@@ -493,6 +493,8 @@ export interface CheckResult {
   feedback: string;
   misconception: string | null;
   model?: string | null;
+  /** Answered again after seeing the rubric (only the first answer counts). */
+  resubmitted?: boolean;
   /** A second opinion; it already replaced score and feedback. */
   appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
 }
@@ -532,6 +534,8 @@ export interface SessionView {
 
 export interface SessionSummary {
   concept: string | null;
+  /** Interleaved problems from an earlier concept. */
+  review?: { concept: string | null; answered: number; correct: number; total: number } | null;
   practice: { answered: number; correct: number; total: number };
   check: number | null;
   reviews: number;

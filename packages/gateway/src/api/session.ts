@@ -42,6 +42,8 @@ interface CheckResult {
   misconception: string | null;
   /** Who graded it, so a second opinion can ask someone else. */
   model?: string | null;
+  /** Submitted again after seeing the rubric: only the first answer counts, so no second opinion. */
+  resubmitted?: boolean;
   /** A second opinion (one per check): it already replaced `score` and `feedback`. */
   appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
 }
@@ -224,7 +226,9 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
       if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     }
-    const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model };
+    const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
+    // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.
+    s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, { result, counted: first, rubric: q.rubric });
@@ -238,7 +242,10 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const prior = checksOf(s).find((c) => c.index === body.index);
     if (!q || !prior || !bp.focus) throw new HttpError(404, "not_found", "Answer that question first.");
     if (prior.appeal) throw new HttpError(409, "conflict", "This answer already has a second opinion.");
+    // Only the first answer counts; one written after seeing the rubric can't replace it.
+    if (prior.resubmitted) throw new HttpError(409, "resubmitted", "Only your first answer can get a second opinion.");
     const second = secondOpinionConfig(config, prior.model ?? null);
+    if (!second.model) throw new HttpError(409, "no_model", "Connect a model first.");
     let grade;
     try {
       grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer({ ...llm, config: second.config }, goal, q, prior.answer, assets.lesson!.keyIdeas));
@@ -246,19 +253,29 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
     }
+    // Re-read after the slow call, and re-check: another request may have appealed or written meanwhile.
+    s = store.session(s.id);
+    const fresh = checksOf(s).find((c) => c.index === body.index);
+    if (!fresh || fresh.appeal || fresh.resubmitted) throw new HttpError(409, "conflict", "This answer changed while it was being re-graded.");
     // The counted evidence (if this check made it) takes the new score.
     store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", grade.score, bp.focus.conceptId, `check:${s.id}:${body.index}`);
     store.recomputeMastery(bp.focus.conceptId);
+    // A clean second grade clears the misconception the first one noted.
+    if (prior.misconception && grade.score >= 0.8 && !grade.misconception) {
+      const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", bp.focus.conceptId, prior.misconception);
+      if (m) store.resolveMisconception(m.id);
+    }
     const result: CheckResult = {
-      ...prior,
+      ...fresh,
       score: grade.score,
       feedback: grade.feedback,
+      misconception: grade.misconception ?? null,
       appeal: { reason: body.reason ?? null, originalScore: prior.score, originalFeedback: prior.feedback, model: grade.model },
     };
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     store.addJournal(goal.id, "session", `Second opinion on an explanation: ${Math.round(prior.score * 100)}% → ${Math.round(grade.score * 100)}%.`);
     await writeGoalWorkspace(store, home, goal.id);
-    sendJson(res, 200, { result, differentModel: !!grade.model && grade.model !== prior.model });
+    sendJson(res, 200, { result, differentModel: !!prior.model && !!grade.model && grade.model !== prior.model });
     return true;
   }
 
@@ -366,8 +383,36 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       }
     }
     const checks = checksOf(s);
+    // Interleaved problems from an earlier concept: counted in the summary, and diagnosed against that concept.
+    const reviewItems = (assets.reviewItemIds ?? []).flatMap((id) => {
+      try {
+        return [store.item(id)];
+      } catch {
+        return [];
+      }
+    });
+    const reviewFirsts = reviewItems.filter((i) => i.attempts.length > 0).map((i) => i.attempts[0]!);
+    if (assets.reviewConcept) {
+      const reviewWrong = reviewItems.flatMap((it) => {
+        const f = it.attempts[0];
+        const pack = practicePack(it.pack);
+        if (!f || f.kind !== "answer" || f.correct || !pack) return [];
+        const body = pack.schema.parse(it.body);
+        return [{ prompt: body.prompt, expected: pack.expectedText(body), response: f.response ?? "" }];
+      });
+      if (reviewWrong.length) {
+        const rc = assets.reviewConcept;
+        const known = store.concepts(goal.id).find((c) => c.id === rc.id)?.openMisconceptions ?? [];
+        try {
+          for (const m of await withUsage({ goalId: goal.id, sessionId: s.id }, () => diagnoseMistakes(llm, goal, rc.title, reviewWrong, known))) store.addMisconception(rc.id, m);
+        } catch {
+          /* best-effort, like the focus diagnosis */
+        }
+      }
+    }
     const summary = {
       concept: bp.focus?.title ?? null,
+      review: reviewItems.length ? { concept: assets.reviewConcept?.title ?? null, answered: reviewFirsts.length, correct: reviewFirsts.filter((f) => f.kind === "answer" && f.correct).length, total: reviewItems.length } : null,
       practice: { answered: firsts.length, correct: firsts.filter((f) => f.first.correct).length, total: items.length },
       check: checks.length ? Math.round((checks.reduce((a, c) => a + c.score, 0) / checks.length) * 100) : null,
       reviews: (s.progress.reviews as number | undefined) ?? 0,

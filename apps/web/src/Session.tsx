@@ -176,7 +176,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
           )}
         </div>
       )}
-      {result && !result.appeal && !appealing && (
+      {result && !result.appeal && !result.resubmitted && !appealing && (
         <button type="button" className="btn ghost small appeal" onClick={() => setAppealing(true)}>This grade looks wrong</button>
       )}
       {appealing && (
@@ -496,6 +496,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
           <h2>Nice work.</h2>
           <ul className="rubric">
             {summary.practice.answered > 0 && <li>Practice: {summary.practice.correct} of {summary.practice.answered} right on the first try</li>}
+            {summary.review && summary.review.answered > 0 && <li>From earlier ({summary.review.concept}): {summary.review.correct} of {summary.review.answered} right</li>}
             {summary.check !== null && <li>Explanations: {summary.check}%</li>}
             {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
             {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}

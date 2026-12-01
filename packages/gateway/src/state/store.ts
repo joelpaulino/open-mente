@@ -564,7 +564,8 @@ export class Store {
     if (recent.length < 3 || recent.some((r) => r.score < 0.8)) return;
     const goalId = this.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", conceptId)!.goal_id;
     for (const m of open) {
-      if (recent.every((r) => r.ts >= m.created_at)) {
+      // Strictly after: the result that noted it (same moment) doesn't count toward clearing it.
+      if (recent.every((r) => r.ts > m.created_at)) {
         this.resolveMisconception(m.id);
         this.addJournal(goalId, "misconception", `No longer an issue: ${m.description}`);
       }
