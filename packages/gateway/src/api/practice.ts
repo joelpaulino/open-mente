@@ -9,6 +9,7 @@ import { practicePack } from "../packs/registry.ts";
 import type { BaseItem, GradeResult, PackContext } from "../packs/types.ts";
 import { StateError, type ItemRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
+import type { ArtLibrary } from "../art/library.ts";
 import { VerifierError } from "../verify/verifier.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -17,6 +18,7 @@ import type { LearnerDeps } from "./learner.ts";
 
 export interface PracticeDeps extends SetupDeps, LearnerDeps {
   verifier?: Verifier;
+  art?: ArtLibrary;
 }
 
 const GenerateSchema = z.strictObject({
@@ -113,7 +115,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     try {
-      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, goal: ctx.goal, signal: abort.signal };
+      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, signal: abort.signal };
       const existing = store.items(ctx.concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
       const result = await generateItems(pack, packCtx, {
         concept: ctx.concept,

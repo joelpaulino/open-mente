@@ -9,10 +9,11 @@ import { handlePractice, type PracticeDeps } from "./api/practice.ts";
 import { handleSession, type SessionDeps } from "./api/session.ts";
 import { handleSetup, type SetupDeps } from "./api/setup.ts";
 import { handleUsage, type UsageDeps } from "./api/usage.ts";
+import { handleArt, type ArtDeps } from "./api/art.ts";
 
 export const VERSION = "0.1.0";
 
-export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps {
+export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps, ArtDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
 }
@@ -96,6 +97,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handlePractice(opts, req, res, url.pathname)) return;
     if (await handleSession(opts, req, res, url.pathname)) return;
     if (await handleUsage(opts, req, res, url)) return;
+    if (await handleArt(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;

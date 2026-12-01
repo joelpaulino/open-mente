@@ -315,7 +315,7 @@ export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<S
 export interface PracticeItem {
   id: string;
   pack?: string;
-  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise";
+  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise" | "identify" | "analysis";
   prompt: string;
   hints: string[];
   difficulty: number;
@@ -326,6 +326,12 @@ export interface PracticeItem {
   products?: string[];
   /** Chronology: events in the order shown (shuffled). */
   events?: string[];
+  /** Visual art: the artwork's image (served by the gateway) and its credit line. */
+  image?: string;
+  credit?: string;
+  medium?: string | null;
+  /** Analysis: shown with the question. Identify: revealed after an attempt. */
+  artwork?: ArtworkLabel | null;
   /** Writing: the brief's word range, or the passage to revise. */
   minWords?: number;
   maxWords?: number;
@@ -352,6 +358,33 @@ export interface PracticeItem {
   firstScore: number | null;
   solution?: string;
   answer?: string;
+}
+
+export interface ArtworkLabel {
+  title: string;
+  artist: string | null;
+  dateText: string | null;
+  medium: string | null;
+  credit: string;
+  pageUrl: string | null;
+}
+
+export interface UploadedArtwork extends ArtworkLabel {
+  id: string;
+  image: string;
+}
+
+export const listArt = (slug: string) => call<{ artworks: UploadedArtwork[] }>(`/api/goals/${encodeURIComponent(slug)}/art`).then((r) => r.artworks);
+
+/** Add your own image (a lecture slide, a photo from a museum visit) with what you know about it. */
+export async function uploadArt(slug: string, file: File, meta: { title: string; artist?: string; year?: number | null; medium?: string }) {
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new ApiError("Couldn't read that file."));
+    reader.readAsDataURL(file);
+  });
+  return send<{ artwork: UploadedArtwork }>("POST", `/api/goals/${encodeURIComponent(slug)}/art`, { contentType: file.type, data, ...meta }).then((r) => r.artwork);
 }
 
 export interface PracticeState {

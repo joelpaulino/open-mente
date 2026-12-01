@@ -53,6 +53,14 @@ async function generate<I extends BaseItem>(
   const seen = new Set(avoid.map(norm));
   let model: string | null = null;
 
+  // Packs that work from real material (artworks) find it once, before any writing.
+  let gathered: { prompt: string; material: unknown } | null = null;
+  if (pack.gather) {
+    gathered = await pack.gather(ctx, opts.concept);
+    if (!gathered) return { items: [], rejected: [{ reason: "nothing to practice on was found for this concept", item: null }], model: null };
+    ctx = { ...ctx, material: gathered.material };
+  }
+
   for (let round = 1; round <= (opts.maxRounds ?? 3) && verified.length < opts.count; round++) {
     if (ctx.signal?.aborted) break;
     progress({ stage: "generating", round });
@@ -67,7 +75,7 @@ async function generate<I extends BaseItem>(
           {
             role: "user",
             // Ask for a few extra: some will fail verification.
-            content: pack.userPrompt({ goal: ctx.goal, concept: opts.concept, count: need + Math.ceil(need / 2), difficulty: opts.difficulty, types, avoid }),
+            content: pack.userPrompt({ goal: ctx.goal, concept: opts.concept, count: need + Math.ceil(need / 2), difficulty: opts.difficulty, types, avoid, ...(gathered ? { material: gathered.prompt } : {}) }),
             timestamp: Date.now(),
           },
         ],

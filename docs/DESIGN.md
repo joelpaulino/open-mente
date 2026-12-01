@@ -252,6 +252,15 @@ the item is dropped) and rubric-graded short answers. Writing: **briefs** (purpo
 length counted by code, a miss docks 20%) and **revisions** of a model-written flawed passage (an unchanged passage
 scores 0 without a model call). Writing takes 15 minutes an item, so a session holds 1–3 pieces.
 
+**Visual-art pack (P2b, D23).** Before writing, the pack *gathers* real works: the model suggests 2–4 search terms,
+the gateway searches the Art Institute of Chicago and the Met (v1.1 search; each object's own `isPublicDomain` and
+image decide) and adds the learner's uploads for the goal. The writer may only use those ids; at verification the
+museum record (artist, dates, medium, credit) is copied into the item and the image must download. **Identify**
+(slide ID) is graded by code against the record: the artist's surname and a year within ±50 / 25 / 10 years by
+difficulty (half credit within twice that). **Formal analysis** is rubric-graded and appealable. Images are cached
+under `~/.openmente/images/` and served by the gateway, so practice works offline and the webview never loads remote
+images. Uploads arrive as base64 JSON (keeping the JSON-only rule for state-changing requests) up to 15 MB.
+
 **Programming pack (R1).** Programming concepts use the math pack's `code` item: a starter, a reference
 solution and assert tests, proven in Pyodide (the reference passes every test, the starter fails one)
 before the learner sees it, and graded by running the learner's code against the same tests. Python only,

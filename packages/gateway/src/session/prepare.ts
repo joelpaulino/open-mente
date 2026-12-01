@@ -5,6 +5,7 @@ import { generateItems } from "../packs/generate.ts";
 import { practicePack } from "../packs/registry.ts";
 import type { SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
+import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, type VerifiedLesson } from "./lesson.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -26,6 +27,8 @@ export interface PreparerDeps {
   store: Store;
   streamer: Streamer;
   verifier?: Verifier | undefined;
+  /** Artworks for visual-art practice. */
+  art?: ArtLibrary | undefined;
   home: string;
   now?: () => Date;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
@@ -157,7 +160,7 @@ export class SessionPreparer {
           emit({ stage: "practice" });
           const r = await generateItems(
             pack,
-            { ...llm, verifier: this.#deps.verifier, goal },
+            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal },
             {
               concept,
               count: blueprint.practiceCount,

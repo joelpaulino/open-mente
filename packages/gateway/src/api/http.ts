@@ -17,12 +17,13 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
 
 const MAX_BODY = 64 * 1024;
 
-export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+/** `maxBytes` raises the 64 KB limit for the few routes that take files (as base64 JSON). */
+export async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, "too_large", "Request body too large.");
+    if (size > maxBytes) throw new HttpError(413, "too_large", "Request body too large.");
     chunks.push(chunk as Buffer);
   }
   try {
