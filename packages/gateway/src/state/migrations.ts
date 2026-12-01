@@ -366,4 +366,24 @@ export const MIGRATIONS: readonly string[] = [
     examined_at    TEXT
   );
   `,
+  // 13 — standing exams (K3): confirm a rung with a mixed, timed, closed-book exam over its syllabus.
+  // Its items carry the exam's id in items.assessment_id, so exam rules apply while it's open.
+  `
+  CREATE TABLE standing_exams (
+    id           TEXT PRIMARY KEY,
+    subfield_id  TEXT NOT NULL REFERENCES subfields(id) ON DELETE CASCADE,
+    rung         INTEGER NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('preparing','open','grading','done','abandoned')),
+    concept_ids  TEXT NOT NULL,   -- JSON array
+    minutes      INTEGER NOT NULL,
+    opened_at    TEXT,
+    deadline     TEXT,            -- answers after this count as unanswered
+    result       TEXT,            -- JSON
+    score        REAL,
+    pledged_at   TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    finished_at  TEXT
+  );
+  CREATE INDEX standing_exams_by_subfield ON standing_exams (subfield_id, created_at);
+  `,
 ];

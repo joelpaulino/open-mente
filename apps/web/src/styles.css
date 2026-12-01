@@ -448,3 +448,4 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .standing .standing-text h2 { font-size: 19px; }
 .standing .standing-text ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; }
 .standing .standing-text > div + div { border-top: 1px solid var(--line); padding-top: 14px; }
+.standing .exam-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }

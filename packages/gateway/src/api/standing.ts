@@ -1,44 +1,141 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import type { ArtLibrary } from "../art/library.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
-import type { Streamer } from "../models/runtime.ts";
+import { CancelledError, ModelCallError, type Streamer } from "../models/runtime.ts";
+import { StandingExams, type ExamRow } from "../standing/exams.ts";
 import { Fields } from "../standing/fields.ts";
-import { standingView } from "../standing/view.ts";
 import { fieldText } from "../standing/text.ts";
-import { writeStandingFile } from "../workspace/write.ts";
-import type { Store } from "../state/store.ts";
-import { HttpError, sendJson } from "./http.ts";
+import { standingView } from "../standing/view.ts";
+import { StateError, type Store } from "../state/store.ts";
+import type { Verifier } from "../verify/verifier.ts";
+import { writeGoalWorkspace, writeStandingFile } from "../workspace/write.ts";
+import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { publicItem } from "./practice.ts";
+import { friendlyModelError } from "./setup.ts";
 
 export interface StandingDeps {
   store?: Store;
   streamer: Streamer;
   home?: string;
   fields?: Fields;
+  exams?: StandingExams;
+  verifier?: Verifier;
+  art?: ArtLibrary;
 }
 
-/** `/api/standing` (fields, subfields, rung syllabi) and `/api/standing/prepare` (K1). */
+const CreateExam = z.strictObject({
+  subfieldId: z.string().min(1).max(80),
+  /** Standing exams are closed-book: always pledged. */
+  pledge: z.literal(true),
+});
+
+function toHttp(err: unknown): never {
+  if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
+  throw err;
+}
+
+const logWriteError = (err: unknown) => console.error(`standing: STANDING.md not written: ${(err as Error).message}`);
+
+/**
+ * `/api/standing` (fields, rung syllabi, standing, exam readiness), `/api/standing/prepare` (K1–K2),
+ * and standing exams: `/api/standing/exams`, `/api/standing/exams/:id[/finish|/abandon]` (K3).
+ */
 export async function handleStanding(deps: StandingDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  if (path !== "/api/standing" && path !== "/api/standing/prepare") return false;
+  const examRoute = /^\/api\/standing\/exams(?:\/([A-Za-z0-9-]+)(?:\/(finish|abandon))?)?$/.exec(path);
+  if (path !== "/api/standing" && path !== "/api/standing/prepare" && !examRoute) return false;
   const { store } = deps;
   if (!store || !deps.fields) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
   const fields = deps.fields;
+  const exams = deps.exams ?? new StandingExams({ store, streamer: deps.streamer, verifier: deps.verifier, art: deps.art });
+  const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+  const examView = (e: ExamRow) => ({ ...e, items: exams.itemIds(e.id).map((id) => publicItem(store.item(id))) });
+
   const body = () => {
     const view = standingView(store);
-    return { fields: view, text: view.map(fieldText).filter(Boolean), pending: fields.pending(), prepare: fields.state };
+    const all = exams.list();
+    return {
+      fields: view,
+      text: view.map(fieldText).filter(Boolean),
+      pending: fields.pending(),
+      prepare: fields.state,
+      exams: {
+        ready: Object.fromEntries(view.flatMap((f) => f.subfields).map((s) => [s.id, exams.ready(s)])),
+        /** The latest exam per subfield (open, being scored, or done). */
+        latest: Object.fromEntries([...all].reverse().map((e) => [e.subfieldId, e])),
+        calibration: exams.calibration(),
+      },
+    };
   };
 
   if (path === "/api/standing" && method === "GET") {
     sendJson(res, 200, body());
     // Best effort, after answering: a read shouldn't fail because the file couldn't be written.
-    writeStandingFile(store, deps.home ?? openmenteHome()).catch((err: unknown) => console.error(`standing: STANDING.md not written: ${(err as Error).message}`));
+    writeStandingFile(store, home).catch(logWriteError);
     return true;
   }
   if (path === "/api/standing/prepare" && method === "POST") {
-    const config = await loadConfig(deps.home ?? openmenteHome());
+    const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
     void fields.prepare();
     sendJson(res, 202, body());
     return true;
+  }
+
+  if (examRoute && !examRoute[1] && method === "POST") {
+    const { subfieldId } = CreateExam.parse(await readJsonBody(req));
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const abort = new AbortController();
+    res.on("close", () => abort.abort());
+    try {
+      const e = await exams.create(subfieldId, config, true, (p) => send("progress", p), abort.signal);
+      send("done", { exam: examView(e) });
+    } catch (err) {
+      if (err instanceof CancelledError || abort.signal.aborted) {
+        if (!res.writableEnded && !res.destroyed) send("cancelled", {});
+      } else if (err instanceof StateError) send("error", { message: err.message });
+      else if (err instanceof ModelCallError) send("error", { message: friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") });
+      else {
+        console.error("[gateway] standing exam failed", err);
+        send("error", { message: (err as Error).message || "Couldn't prepare the exam." });
+      }
+    }
+    res.end();
+    return true;
+  }
+
+  if (examRoute?.[1]) {
+    try {
+      const e = exams.get(examRoute[1]);
+      if (!examRoute[2] && method === "GET") {
+        sendJson(res, 200, { exam: examView(e) });
+        return true;
+      }
+      if (examRoute[2] === "finish" && method === "POST") {
+        const done = await exams.finish(e.id, await loadConfig(home));
+        // Evidence landed in each goal the exam drew from.
+        const goals = new Set(done.conceptIds.flatMap((id) => {
+          try {
+            return [store.conceptWithGoal(id).goal.id];
+          } catch {
+            return [];
+          }
+        }));
+        for (const g of goals) await writeGoalWorkspace(store, home, g).catch(logWriteError);
+        sendJson(res, 200, { exam: examView(done) });
+        return true;
+      }
+      if (examRoute[2] === "abandon" && method === "POST") {
+        sendJson(res, 200, { exam: examView(exams.abandon(e.id)) });
+        return true;
+      }
+    } catch (err) {
+      toHttp(err);
+    }
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
 }
