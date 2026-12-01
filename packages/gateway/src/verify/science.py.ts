@@ -91,9 +91,65 @@ def _science_ns():
     ns["units"] = _u
     ns["molar_mass"] = molar_mass
     ns["convert_to"] = _convert_to
+    ns["celsius"] = celsius
+    ns["fahrenheit"] = fahrenheit
     return ns
 
-def _parse_quantity(text):
+# Temperatures on a scale (°C, °F) are affine, so SymPy units can't hold them: read them as kelvin.
+# A bare "C" is coulombs, so Celsius needs a degree sign, "degC" or "celsius".
+_TEMP = _re.compile(r"^\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*(°\s*C|°\s*F|degC|degF|celsius|fahrenheit|°)\s*$", _re.IGNORECASE)
+
+def _norm_temp(text):
+    t = text.strip().replace("−", "-").replace("º", "°").replace("℃", "°C").replace("℉", "°F")
+    return _re.sub(r"\bdeg\s+([CF])\b", r"deg\g<1>", t, flags=_re.IGNORECASE)
+
+def _temperature(text, default="C"):
+    """(kelvin, scale) for "25 °C" / "77 °F" / "25 celsius" / "25 ℃", else None. A bare "°" takes
+    default (the expected answer's scale)."""
+    m = _TEMP.match(_norm_temp(text))
+    if not m:
+        return None
+    v = float(m.group(1))
+    unit = m.group(2).replace(" ", "").lower()
+    scale = default if unit == "°" else ("F" if unit in ("°f", "degf", "fahrenheit") else "C")
+    if scale == "F":
+        return ((v - 32) * 5 / 9 + 273.15, "F")
+    return (v + 273.15, "C")
+
+def _in_scale(kelvin, scale):
+    return kelvin - 273.15 if scale == "C" else (kelvin - 273.15) * 9 / 5 + 32
+
+def celsius(v):
+    return (sp.Float(v) + sp.Rational(27315, 100)) * _u.kelvin
+
+def fahrenheit(v):
+    return ((sp.Float(v) - 32) * sp.Rational(5, 9) + sp.Rational(27315, 100)) * _u.kelvin
+
+def _kelvin_value(q):
+    """A quantity's value in kelvin, or None if it isn't a temperature."""
+    try:
+        r = sp.simplify(_base(q) / _u.kelvin)
+        if r.atoms(_Quantity) or r.free_symbols:
+            return None
+        return float(sp.N(r))
+    except Exception:
+        return None
+
+def _sig_figs(text):
+    """Significant figures in the number a learner typed ("0.0250 g" -> 3, "2.0e3" -> 2, "300" -> 1)."""
+    m = _re.search(r"[-+]?(\d+\.?\d*|\.\d+)(?:\s*(?:[eE]|[x×*]\s*10\^?)\s*[-+]?\d+)?", text.replace("−", "-"))
+    if not m:
+        return None
+    digits = m.group(1)
+    if "." in digits:
+        d = digits.replace(".", "").lstrip("0")
+        return max(len(d), 1)
+    return max(len(digits.lstrip("0").rstrip("0")), 1)
+
+def _parse_quantity(text, default_scale="C"):
+    temp = _temperature(text, default_scale)
+    if temp is not None:
+        return sp.Float(temp[0]) * _u.kelvin
     t = text.strip().replace("−", "-").replace("×", "*").replace("·", "*")
     t = _re.sub(r"(\d)\s*[x×]\s*10\s*\^", r"\1*10^", t)  # 3.0 x 10^8
     if not t or len(t) > 300:
@@ -106,8 +162,18 @@ def _has_units(q):
 def _base(q):
     return _convert_to(sp.sympify(q), _BASE)
 
-def _same_quantity(a, b, rel):
-    """(ok, reason): same dimension and value within relative tolerance."""
+def _same_quantity(a, b, rel, temperature=False, kelvin_side=False):
+    """(ok, reason): same dimension and value within relative tolerance. Temperatures on a scale are
+    compared in degrees (1% of 298 K would allow 3 degrees): within rel of the reading, at least 0.2°
+    — or 0.5 when one side is in kelvin, which is usually rounded (273 K for 0 °C)."""
+    if temperature:
+        ka, kb = _kelvin_value(a), _kelvin_value(b)
+        if ka is None or kb is None:
+            return False, "units"
+        # A kelvin side may be a small value or a temperature change (5 K), so the reading is the
+        # smaller of kelvin and degrees: 7 K must not pass for 5 K.
+        reading = min(abs(kb), abs(kb - 273.15)) if kelvin_side else abs(kb - 273.15)
+        return abs(ka - kb) <= max(rel * reading, 0.5 if kelvin_side else 0.2), "value"
     ratio = sp.simplify(_base(a) / _base(b))
     if ratio.atoms(_Quantity) or ratio.free_symbols:
         return False, "units"
@@ -131,7 +197,14 @@ def om_check_quantity(check, stated, rel):
         return {"ok": False, "reason": f"stated answer doesn't parse: {err}"}
     if _has_units(computed) != _has_units(expected):
         return {"ok": False, "reason": "the check and the stated answer disagree about having units"}
-    ok, why = _same_quantity(computed, expected, rel)
+    # Degrees whenever a scale is involved, or the check computes a temperature.
+    stated_scale = _temperature(stated)
+    is_temp = stated_scale is not None or (_kelvin_value(computed) is not None and _has_units(computed))
+    ok, why = _same_quantity(computed, expected, rel, is_temp, kelvin_side=stated_scale is None)
+    if not ok and is_temp and why == "value" and stated_scale is not None:
+        kc = _kelvin_value(computed)
+        if kc is not None:
+            return {"ok": False, "reason": f"stated answer {stated} != computed {_in_scale(kc, stated_scale[1]):.4g} °{stated_scale[1]}"}
     if ok:
         return {"ok": True, "reason": None}
     shown = sp.sstr(sp.N(computed, 6))
@@ -146,9 +219,12 @@ def om_check_quantity(check, stated, rel):
             pass
     return {"ok": False, "reason": f"stated answer {stated} != computed {shown}" + (" (different units)" if why == "units" else "")}
 
-def om_grade_quantity(response, expected, rel):
+def om_grade_quantity(response, expected, rel, sig=None):
+    exp_temp = _temperature(expected)
+    scale = exp_temp[1] if exp_temp else "C"
+    resp_temp = _temperature(response, scale)
     try:
-        got = _parse_quantity(response)
+        got = _parse_quantity(response, scale)
     except Exception:
         return {"correct": False, "score": 0, "feedback": "I couldn't read that. Write a number and a unit, like 9.8 m/s^2 or 2.0 kJ/mol."}
     want = _parse_quantity(expected)
@@ -160,11 +236,18 @@ def om_grade_quantity(response, expected, rel):
         except Exception:
             pass
         return {"correct": False, "score": 0, "feedback": "Include a unit with your answer."}
-    ok, why = _same_quantity(got, want, rel)
+    is_temp = exp_temp is not None or resp_temp is not None
+    ok, why = _same_quantity(got, want, rel, is_temp, kelvin_side=exp_temp is None or resp_temp is None)
     if ok:
+        # Precision is part of the answer when the problem asks for it (lab-style questions).
+        given = _sig_figs(response) if sig else None
+        if sig and given is not None and given != int(sig):
+            return {"correct": False, "score": 0.75, "feedback": f"Right value, but give it to {int(sig)} significant figures (you gave {given})."}
         return {"correct": True, "score": 1, "feedback": "Correct."}
     if why == "units":
         return {"correct": False, "score": 0, "feedback": f"Those units don't measure the same thing as the answer (expected something like {sp.sstr(_unit_part(want)[1])})."}
+    if is_temp and resp_temp is not None:
+        return {"correct": False, "score": 0, "feedback": f"Not quite. I read your answer as {_in_scale(resp_temp[0], resp_temp[1]):.4g} °{resp_temp[1]}."}
     return {"correct": False, "score": 0, "feedback": f"Not quite. I read your answer as {sp.sstr(sp.N(got, 4))}."}
 
 def om_balance(reactants, products):

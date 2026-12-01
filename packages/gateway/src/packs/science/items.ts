@@ -16,6 +16,8 @@ export const QuantityItemSchema = z.object({
   check: z.string().trim().min(1).max(3000),
   /** Relative tolerance; 1% by default (rounded constants, significant figures). */
   tolerance: z.coerce.number().positive().max(0.1).nullish(),
+  /** Significant figures the answer must have, when the problem's data sets the precision. */
+  sigFigs: z.coerce.number().int().min(1).max(8).nullish(),
 });
 
 export const ChoiceItemSchema = z.object({
