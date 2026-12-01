@@ -457,4 +457,20 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX connections_by_pair ON connections (concept_a, concept_b);
   `,
+  // 18 — vetting sources (N4, DESIGN §13b): the learner's assessment of a source before relying on
+  // it, graded by rubric. One per source (assessing again replaces it). It is recorded with the
+  // source and is evidence for no concept.
+  `
+  CREATE TABLE source_assessments (
+    source_id       INTEGER PRIMARY KEY REFERENCES library_sources(id) ON DELETE CASCADE,
+    response        TEXT NOT NULL,
+    score           REAL NOT NULL CHECK (score BETWEEN 0 AND 1),
+    feedback        TEXT NOT NULL,
+    grader_model    TEXT,
+    answered_at     TEXT NOT NULL,
+    original_score  REAL,
+    appeal_model    TEXT,
+    appealed_at     TEXT
+  );
+  `,
 ];

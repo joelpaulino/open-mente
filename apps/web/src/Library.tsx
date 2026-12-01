@@ -107,6 +107,56 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
   );
 }
 
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/**
+ * Vetting a source (N4): you assess it against a fixed rubric before relying on it. Graded by your
+ * grader model, with one second opinion; recorded with the source, and never part of your standing.
+ */
+function Vetting({ source, rubric, onChange, onClose }: { source: LibrarySource; rubric: string[]; onChange: (s: LibrarySource[]) => void; onClose: () => void }) {
+  const [response, setResponse] = useState(source.assessment?.response ?? "");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = (label: string, p: () => Promise<LibrarySource[]>) => {
+    setBusy(label);
+    setError(null);
+    p()
+      .then(onChange)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(null));
+  };
+  const a = source.assessment;
+  return (
+    <div className="vetting">
+      <p>{source.vettingQuestion}</p>
+      <details className="brief">
+        <summary>What a good assessment covers</summary>
+        <ul className="rubric">{rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+      </details>
+      <textarea rows={5} value={response} maxLength={6000} aria-label={`Your assessment of ${source.title}`} placeholder="A few sentences is enough" onChange={(e) => setResponse(e.target.value)} />
+      {a && (
+        <p>
+          <span className={`badge ${a.score >= 0.8 ? "ok" : "muted"}`}>{pct(a.score)}</span>
+          {a.originalScore !== null && <span className="muted"> second opinion (first grade: {pct(a.originalScore)})</span>} {a.feedback}
+        </p>
+      )}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn small" disabled={!!busy || response.trim().length === 0 || response.trim() === a?.response} onClick={() => run("assess", () => api.assessSource(source.id, response.trim()))}>
+          {busy === "assess" ? "Grading…" : a ? "Assess again" : "Submit assessment"}
+        </button>
+        {a?.appealable && (
+          <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.appealSourceAssessment(source.id))}>
+            {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
+          </button>
+        )}
+        <button type="button" className="btn ghost small" onClick={onClose}>Close</button>
+      </div>
+      <p className="muted">This is practice in judging sources. It's kept with the source and doesn't change your mastery or standing.</p>
+    </div>
+  );
+}
+
 /**
  * Your library for a goal (N1): the sources you actually learn from, attached to the concepts they
  * cover. Lessons cite them; a source you assign for a concept becomes that session's reading. Your
@@ -118,7 +168,19 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  useEffect(() => void api.getLibrary(slug).then(setSources).catch((e: Error) => setError(e.message)), [slug]);
+  const [rubric, setRubric] = useState<string[]>([]);
+  const [vetting, setVetting] = useState<number | null>(null);
+  useEffect(
+    () =>
+      void api
+        .getLibrary(slug)
+        .then((r) => {
+          setSources(r.sources);
+          setRubric(r.vettingRubric);
+        })
+        .catch((e: Error) => setError(e.message)),
+    [slug],
+  );
   const title = new Map(concepts.map((c) => [c.id, c.title]));
   const run = (p: Promise<LibrarySource[]>) => {
     setError(null);
@@ -221,8 +283,18 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
                     : "Not attached to a concept yet."}
                   {s.excerpt ? " · has pasted text" : ""}
                 </span>
+                {s.needsVetting && vetting !== s.id && (
+                  <span className="vet-nudge">
+                    You've assigned this as a reading but haven't assessed it.{" "}
+                    <button type="button" className="link" onClick={() => setVetting(s.id)}>Assess it</button>
+                  </span>
+                )}
+                {vetting === s.id && <Vetting source={s} rubric={rubric} onChange={setSources} onClose={() => setVetting(null)} />}
               </span>
               <span className="row-end">
+                <button type="button" className="btn ghost small" onClick={() => setVetting(vetting === s.id ? null : s.id)}>
+                  {s.assessment ? `Assessed ${Math.round(s.assessment.score * 100)}%` : "Assess it"}
+                </button>
                 <button type="button" className="btn ghost small" onClick={() => setEditing(s.id)}>Edit</button>
                 <button type="button" className="btn ghost small" onClick={() => void run(api.deleteSource(s.id))} aria-label={`Remove ${s.title}`}>Remove</button>
               </span>
