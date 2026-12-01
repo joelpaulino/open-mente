@@ -126,13 +126,16 @@ export class Connections {
   candidates(): [ConceptRef, ConceptRef][] {
     const db = this.#d.store.db;
     const state = new Map<string, "blocked" | "retry">();
+    /** How often each concept has already been asked about: the next question prefers fresh ones. */
+    const asked = new Map<string, number>();
     for (const r of db.all<{ concept_a: string; concept_b: string; status: string; score: number | null }>("SELECT concept_a, concept_b, status, score FROM connections ORDER BY id")) {
       const key = [r.concept_a, r.concept_b].sort().join("|");
+      if (r.status !== "none") for (const c of [r.concept_a, r.concept_b]) asked.set(c, (asked.get(c) ?? 0) + 1);
       const blocked = r.status !== "answered" || (r.score ?? 0) >= LINK_PROVEN;
       state.set(key, blocked || state.get(key) === "blocked" ? "blocked" : "retry");
     }
     const concepts = this.#mastered().sort((x, y) => x.title.localeCompare(y.title) || x.id.localeCompare(y.id));
-    const pairs: { pair: [ConceptRef, ConceptRef]; rank: number }[] = [];
+    const pairs: { pair: [ConceptRef, ConceptRef]; rank: number; used: number }[] = [];
     for (let i = 0; i < concepts.length; i++) {
       for (let j = i + 1; j < concepts.length; j++) {
         const a = concepts[i]!;
@@ -142,10 +145,11 @@ export class Connections {
         const st = state.get([a.id, b.id].sort().join("|"));
         if (st === "blocked") continue;
         const kind = sameSub ? 2 : a.field === b.field ? 0 : 1;
-        pairs.push({ pair: [a, b], rank: kind + (st === "retry" ? 10 : 0) });
+        pairs.push({ pair: [a, b], rank: kind + (st === "retry" ? 10 : 0), used: (asked.get(a.id) ?? 0) + (asked.get(b.id) ?? 0) });
       }
     }
-    return pairs.sort((x, y) => x.rank - y.rank).map((p) => p.pair);
+    // Within a rank, concepts asked about least come first, so one concept isn't in every question.
+    return pairs.sort((x, y) => x.rank - y.rank || x.used - y.used).map((p) => p.pair);
   }
 
   #ref(id: string): ConceptRef {
@@ -210,6 +214,7 @@ export class Connections {
     if (existing) return this.#view(existing);
     const config = await this.#d.config();
     // A few tries: the model may say a pair has no genuine connection.
+    let setAside = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       const pair = this.candidates()[0];
       if (!pair) break;
@@ -228,6 +233,7 @@ export class Connections {
       const now = this.#now().toISOString();
       if ("none" in value) {
         store.db.run("INSERT INTO connections (concept_a, concept_b, status, model, created_at) VALUES (?, ?, 'none', ?, ?)", a.id, b.id, model, now);
+        setAside++;
         continue;
       }
       // Someone else may have opened one while the model was writing.
@@ -246,6 +252,9 @@ export class Connections {
         ).lastInsertRowid,
       );
       return this.get(id);
+    }
+    if (setAside > 0 && this.candidates().length > 0) {
+      throw new StateError("conflict", `The ${setAside} pair${setAside === 1 ? "" : "s"} tried had no real connection and were set aside. Ask again for a different pair.`);
     }
     throw new StateError("conflict", "There's nothing to connect yet: master concepts in two subfields (or in two goals) and a question will be ready.");
   }

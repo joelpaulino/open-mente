@@ -34,7 +34,11 @@ export function Connections() {
         setState(s);
         after?.();
       })
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setError(e.message);
+        // Pairs may have been set aside even though the request failed: refresh the count.
+        void api.getConnections().then(setState).catch(() => {});
+      })
       .finally(() => setBusy(null));
   };
 
@@ -62,7 +66,7 @@ export function Connections() {
               <button type="button" className="btn" disabled={!!busy || response.trim().length === 0} onClick={() => run("answer", () => api.answerConnection(open.id, response.trim()), () => setResponse(""))}>
                 {busy === "answer" ? "Grading…" : "Submit"}
               </button>
-              <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("skip", () => api.skipConnection(open.id))} title="This pair won't be asked again">
+              <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("skip", () => api.skipConnection(open.id), () => setResponse(""))} title="This pair won't be asked again">
                 Skip this pair
               </button>
             </div>

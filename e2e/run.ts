@@ -459,7 +459,8 @@ try {
     for (const c of ids) for (let k = 0; k < 3; k++) db.prepare("INSERT INTO evidence (concept_id, kind, score, grader, ts) VALUES (?, 'seeded', 1, 'deterministic', ?)").run(c, new Date().toISOString());
     // A pair needs two subfields. When the roadmap sorted into one, the test moves its last matched
     // concept into a second, seeded subfield with a one-entry syllabus.
-    if ((db.prepare("SELECT COUNT(DISTINCT subfield_id) AS n FROM concepts WHERE subfield_id IS NOT NULL").get() as { n: number }).n < 2 && ids.length >= 2) {
+    const withMatches = (db.prepare("SELECT COUNT(DISTINCT c.subfield_id) AS n FROM concepts c JOIN syllabus_matches m ON m.concept_id = c.id").get() as { n: number }).n;
+    if (withMatches < 2 && ids.length >= 2) {
       const first = db.prepare("SELECT field, ladder FROM subfields LIMIT 1").get() as { field: string; ladder: string };
       db.prepare("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('e2e-second', ?, 'Applied calculus', ?, ?)").run(first.field, first.ladder, new Date().toISOString());
       db.prepare("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('e2e-second', 0, 'Can apply the basics (seeded for the test).')").run();
@@ -474,9 +475,9 @@ try {
     await page.getByRole("button", { name: "Standing", exact: true }).click();
     await page.locator(".rung").first().waitFor({ timeout: 30_000 });
     const ask = page.getByRole("button", { name: "Ask me a connection question" });
-    await ask.waitFor({ timeout: 15_000 }).catch(() => {});
-    log(`connections available: ${await page.evaluate(() => fetch("/api/connections").then((r) => r.text()).then((t) => t.slice(0, 300)))}`);
-    if (await ask.isVisible().catch(() => false)) {
+    // The seeding guarantees a pair, so the button must be there: no silent pass.
+    await ask.waitFor({ timeout: 30_000 });
+    {
       await ask.click();
       const box = page.locator(".connections textarea");
       await box.waitFor({ timeout: 120_000 });
@@ -489,8 +490,6 @@ try {
       log(`connection graded: ${await page.locator(".connections .result .badge").innerText()}`);
       await page.locator(".connections").scrollIntoViewIfNeeded();
       await shot(page, "08h-connection-result");
-    } else {
-      log("connections: this roadmap sorted into one subfield, so there is no pair to ask about");
     }
   }
 

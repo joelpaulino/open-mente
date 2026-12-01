@@ -85,6 +85,12 @@ describe("connection questions (N2)", () => {
     expect(pairs.slice(6)).toEqual(["Compactness #1 + Quotients #3", "Open sets #2 + Quotients #3"]);
     expect(pairs).not.toContain("Compactness #1 + Open sets #2"); // one goal, one subfield
     expect(pairs).not.toContain("LA bases #1 + LA maps #2");
+    // Variety: after one question, the next pair uses concepts not asked about yet.
+    const first = await t.connections.next();
+    await t.connections.answer(first.id, "An answer.");
+    const [a, b] = t.connections.candidates()[0]!;
+    expect([a.id, b.id]).not.toContain(first.a.id);
+    expect([a.id, b.id]).not.toContain(first.b.id);
   });
 
   it("has nothing to ask until two such concepts are mastered; a placed concept doesn't count", async () => {
@@ -149,6 +155,12 @@ describe("connection questions (N2)", () => {
     t.connections.skip(q.id);
     expect(t.connections.list()).toMatchObject({ open: null, available: 6 });
     await expect(async () => t.connections.get(q.id)).rejects.toThrow(/not found/);
+  });
+
+  it("says so when the pairs it tried had no real connection but others remain", async () => {
+    const t = await learner(model({ question: () => ({ none: true }) }));
+    await expect(t.connections.next()).rejects.toThrow(/3 pairs tried had no real connection and were set aside\. Ask again/);
+    expect(t.connections.list().available).toBe(5);
   });
 });
 

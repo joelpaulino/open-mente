@@ -20,8 +20,9 @@ function toHttp(err: unknown): never {
   if (err instanceof HttpError) throw err;
   if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
   if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
-  // A reply the model got wrong twice: say so plainly.
-  throw new HttpError(502, "model", (err as Error).message || "The model's reply couldn't be used.");
+  // A reply the model got wrong twice (jsonCall): say so plainly. Anything else is a bug: let it reach the server's log.
+  if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", err.message);
+  throw err;
 }
 
 /**
