@@ -52,6 +52,14 @@ export function buildModel(target: ModelTarget): Model {
   } as Model;
 }
 
+/** The caller cancelled (e.g. the learner stopped preparing a session). Never retried or failed over. */
+export class CancelledError extends Error {
+  constructor(message = "Cancelled.") {
+    super(message);
+    this.name = "CancelledError";
+  }
+}
+
 export class ModelCallError extends Error {
   readonly ref: string;
   constructor(ref: string, message: string) {
@@ -139,6 +147,7 @@ export async function streamWithFallback(
   if (chain.length === 0) throw new ModelCallError("", "No model is configured yet.");
   const failures: ModelCallError[] = [];
   for (const ref of chain) {
+    if (options.signal?.aborted) throw new CancelledError();
     let emitted = false;
     try {
       const target = await resolve(ref, config);
@@ -154,6 +163,8 @@ export async function streamWithFallback(
       );
       return { ...result, failures };
     } catch (err) {
+      // A cancelled call isn't a model failure: don't fall back to the next model.
+      if (options.signal?.aborted) throw new CancelledError();
       const failure = err instanceof ModelCallError ? err : new ModelCallError(ref, String(err));
       if (emitted) throw failure;
       failures.push(failure);

@@ -251,6 +251,9 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   const [tutorOpen, setTutorOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cancelled, setCancelled] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [confirmNew, setConfirmNew] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const usable = (s: SessionView | null) => !!s && (s.status === "active" || (s.status === "ready" && s.fresh));
@@ -261,22 +264,55 @@ export function Session({ slug, goalStatement, onExit }: Props) {
     if (s.status === "active") setStepState(s.progress.step ?? "learn");
   }
 
-  async function prepare() {
+  async function prepare(regenerate = false) {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setPreparing(true);
+    setCancelled(false);
+    setConfirmNew(false);
     setError(null);
+    setPrep(null);
+    if (regenerate) {
+      // Show the preparing state right away; the old session is replaced on the gateway.
+      setSession(null);
+      setItems([]);
+      setStepState(null);
+    }
     try {
-      await api.prepareSession(slug, (e) => {
-        if (e.type === "progress") setPrep(e.progress);
-        else if (e.type === "done") adopt(e.session);
-        else setError(e.message);
-      }, ctrl.signal);
+      await api.prepareSession(
+        slug,
+        (e) => {
+          if (e.type === "progress") setPrep(e.progress);
+          else if (e.type === "done") adopt(e.session);
+          else if (e.type === "cancelled") setCancelled(true);
+          else setError(e.message);
+        },
+        ctrl.signal,
+        regenerate,
+      );
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
     } finally {
       setPreparing(false);
+      setCancelling(false);
+    }
+  }
+
+  /** Stop preparing: the gateway aborts the model calls and discards the half-made session. */
+  async function cancel() {
+    setCancelling(true);
+    try {
+      const r = await api.cancelPreparation(slug);
+      if (!r.cancelled) {
+        // Nothing was running on the gateway (e.g. it just finished); stop listening.
+        abortRef.current?.abort();
+        setCancelled(true);
+        setCancelling(false);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      setCancelling(false);
     }
   }
 
@@ -353,7 +389,12 @@ export function Session({ slug, goalStatement, onExit }: Props) {
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
-          {active && !summary && <button type="button" className="btn secondary small" onClick={() => setTutorOpen(!tutorOpen)}>Ask the tutor</button>}
+          {active && !summary && (
+            <span className="row-end">
+              <button type="button" className="btn ghost small" onClick={() => setConfirmNew(true)}>New session…</button>
+              <button type="button" className="btn secondary small" onClick={() => setTutorOpen(!tutorOpen)}>Ask the tutor</button>
+            </span>
+          )}
         </div>
         <h1>{bp?.focus ? bp.focus.title : summary ? "Session complete" : "Study session"}</h1>
         {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
@@ -370,6 +411,19 @@ export function Session({ slug, goalStatement, onExit }: Props) {
       </div>
 
       {error && <p className="alert error" role="alert">{error}</p>}
+
+      {confirmNew && active && !summary && (
+        <div className="panel confirm" role="alertdialog" aria-label="Start over with a new session">
+          <p>
+            Start over with a new session? Answers you've already given still count toward mastery, but this session's lesson and remaining
+            questions are thrown away and a new one is prepared.
+          </p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void prepare(true)}>Make a new session</button>
+            <button type="button" className="btn ghost" onClick={() => setConfirmNew(false)}>Keep going</button>
+          </div>
+        </div>
+      )}
 
       {summary ? (
         <div className="panel">
@@ -397,16 +451,41 @@ export function Session({ slug, goalStatement, onExit }: Props) {
               else void start(after);
             }}
           />
-          {preparing && <p className="hint thinking">{prepText(prep)} (in the background)</p>}
+          {preparing && (
+            <p className="hint">
+              <span className="thinking">{prepText(prep)} (in the background)</span>{" "}
+              <button type="button" className="btn ghost small" disabled={cancelling} onClick={() => void cancel()}>Cancel</button>
+            </p>
+          )}
         </>
       ) : !usable(session) ? (
         <div className="panel next working" aria-live="polite">
-          <div>
-            <h2>{preparing ? "Preparing your session" : "Couldn't prepare a session"}</h2>
-            <p className="muted thinking">{preparing ? prepText(prep) : session?.error ?? "Something went wrong."}</p>
-            {preparing && <p className="hint">Sessions are usually prepared ahead of your study times. This one is being made now.</p>}
-          </div>
-          {!preparing && <button type="button" className="btn" onClick={() => void prepare()}>Try again</button>}
+          {preparing ? (
+            <>
+              <div>
+                <h2>{cancelling ? "Cancelling…" : "Preparing your session"}</h2>
+                <p className="muted thinking">{cancelling ? "Stopping the model" : prepText(prep)}</p>
+                <p className="hint">Sessions are usually prepared ahead of your study times. This one is being made now.</p>
+              </div>
+              <button type="button" className="btn secondary" disabled={cancelling} onClick={() => void cancel()}>Cancel</button>
+            </>
+          ) : cancelled ? (
+            <>
+              <div>
+                <h2>Session preparation cancelled</h2>
+                <p className="muted">Nothing was saved. Generate a session whenever you're ready.</p>
+              </div>
+              <button type="button" className="btn" onClick={() => void prepare()}>Generate session</button>
+            </>
+          ) : (
+            <>
+              <div>
+                <h2>Couldn't prepare a session</h2>
+                <p className="muted">{error ?? session?.error ?? "Something went wrong."}</p>
+              </div>
+              <button type="button" className="btn" onClick={() => void prepare()}>Try again</button>
+            </>
+          )}
         </div>
       ) : !active ? (
         <div className="panel next">
@@ -421,9 +500,14 @@ export function Session({ slug, goalStatement, onExit }: Props) {
               {!bp!.focus && <li>Everything on your roadmap is mastered. This session is reviews only.</li>}
             </ul>
           </div>
-          <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
-            {busy ? "Starting…" : "Start"}
-          </button>
+          <div className="cta">
+            <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
+              {busy ? "Starting…" : "Start"}
+            </button>
+            <button type="button" className="btn ghost small" disabled={busy} onClick={() => void prepare(true)}>
+              Make a different session
+            </button>
+          </div>
         </div>
       ) : step === "learn" && session!.lesson ? (
         <>
