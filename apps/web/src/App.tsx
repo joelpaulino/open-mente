@@ -8,9 +8,10 @@ import { ModelSettings } from "./ModelSettings.tsx";
 import { Practice } from "./Practice.tsx";
 import { Session } from "./Session.tsx";
 import { Usage } from "./Usage.tsx";
+import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -114,6 +115,7 @@ export function App() {
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
+  const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
 
   async function openGoal(slug: string) {
     const g = await api.getGoal(slug);
@@ -240,6 +242,10 @@ export function App() {
         return goal ? <Session key={goal.goal.id} slug={goal.goal.slug} goalStatement={goal.goal.statement} onExit={() => void load(goal.goal.slug)} /> : null;
       case "practice":
         return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
+      case "assessment":
+        return goal && assessment ? (
+          <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void load(goal.goal.slug)} />
+        ) : null;
       case "usage":
         return <Usage onDone={() => void load(goal?.goal.slug)} onBudgetChanged={setBudget} />;
       case "models":
@@ -256,6 +262,10 @@ export function App() {
               setView("practice");
             }}
             onSession={() => setView("session")}
+            onAssessment={(start) => {
+              setAssessment(start);
+              setView("assessment");
+            }}
           />
         ) : null;
       default:

@@ -50,15 +50,21 @@ export function secondOpinionConfig(config: Config, originalModel: string | null
 export function publicItem(row: ItemRow) {
   const pack = practicePack(row.pack);
   const item = (pack ? pack.schema.parse(row.body) : row.body) as BaseItem;
-  const done = row.attempts.length > 0;
+  // Exam rules (M6): while its assessment is open, an answered question shows only that it was recorded.
+  const done = row.attempts.length > 0 && !row.examOpen;
   const first = row.attempts[0];
   return {
     id: row.id,
     pack: row.pack,
     ...(pack ? pack.publicView(item) : { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty }),
-    attempts: row.attempts.map((a) => ({ kind: a.kind, response: a.response, correct: a.correct, score: a.score, feedback: a.feedback, model: a.model, ts: a.ts, appeal: a.appeal })),
+    attempts: row.attempts.map((a) =>
+      row.examOpen
+        ? { kind: a.kind, response: a.response, correct: false, score: 0, feedback: null, model: null, ts: a.ts, appeal: null, recorded: true }
+        : { kind: a.kind, response: a.response, correct: a.correct, score: a.score, feedback: a.feedback, model: a.model, ts: a.ts, appeal: a.appeal },
+    ),
+    exam: row.examOpen,
     /** Model-graded: the learner may ask for a second opinion on their latest answer. */
-    appealable: !!pack?.appealable?.(item as never) && !![...row.attempts].reverse().find((a) => a.kind === "answer")?.model,
+    appealable: !row.examOpen && !!pack?.appealable?.(item as never) && !![...row.attempts].reverse().find((a) => a.kind === "answer")?.model,
     firstScore: first ? first.score : null,
     ...(done ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
   };
@@ -90,7 +96,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         supported: !!packFor(c),
         // Skills improve gradually: show the recent scores, not just the mastery estimate.
         trend: store.evidenceTrend(c.id),
-        items: store.items(c.id).map(publicItem),
+        // Assessment questions stay with their assessment while it's open.
+        items: store.items(c.id).filter((i) => !i.examOpen).map(publicItem),
       });
     } catch (err) {
       toHttp(err);
@@ -151,6 +158,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     try {
       const { reason } = AppealSchema.parse(await readJsonBody(req));
       const row = store.item(itemAction[1]!);
+      if (row.examOpen) throw new HttpError(409, "exam", "Second opinions are available after the assessment is finished.");
       const pack = practicePack(row.pack);
       const item = pack?.schema.parse(row.body);
       if (!pack || !item || !pack.appealable?.(item)) throw new HttpError(409, "not_appealable", "This answer was graded by code, so there's no second opinion to ask for.");
@@ -187,6 +195,10 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       const item = pack.schema.parse(row.body);
       const { goal } = store.conceptWithGoal(row.conceptId);
       const reveal = itemAction[2] === "reveal";
+      if (row.examOpen) {
+        if (reveal) throw new HttpError(409, "exam", "Solutions show after you finish.");
+        if (row.attempts.some((a) => a.kind === "answer")) throw new HttpError(409, "exam", "You've already answered this one.");
+      }
       const body = await readJsonBody(req);
       let response: string | null = null;
       let feedback: GradeResult;
@@ -211,7 +223,9 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         model: feedback.model ?? null,
       });
       await writeGoalWorkspace(store, home, goal.id);
-      sendJson(res, 200, { ...feedback, counted, mastery, item: publicItem(store.item(row.id)) });
+      // During an exam the grade is kept back until the assessment is finished.
+      if (row.examOpen) sendJson(res, 200, { recorded: true, correct: false, score: 0, feedback: "", counted, item: publicItem(store.item(row.id)) });
+      else sendJson(res, 200, { ...feedback, counted, mastery, item: publicItem(store.item(row.id)) });
     } catch (err) {
       toHttp(err);
     }

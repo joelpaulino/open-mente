@@ -208,6 +208,17 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(b.blueprint.remediation).toContain("mixes up sine and cosine derivatives");
   });
 
+  it("doesn't hand back a session that went stale while a background preparation was running", async () => {
+    const goalId = store.getGoal(goalSlug).id;
+    const background = preparer.prepare(goalId); // e.g. the scheduler
+    await new Promise((r) => setTimeout(r, 5)); // its inputs are fixed once it starts
+    store.addMisconception(chain, "forgets the outer derivative");
+    const s = await preparer.ensure(goalId); // the learner clicks "Start session" meanwhile
+    expect(preparer.isFresh(s)).toBe(true);
+    expect(s.blueprint).toMatchObject({ remediation: expect.arrayContaining(["forgets the outer derivative"]) });
+    await background.catch(() => {});
+  });
+
   it("rates due flashcards at the goal level", async () => {
     const goal = store.getGoal(goalSlug);
     const due = store.dueCards(goal.id);

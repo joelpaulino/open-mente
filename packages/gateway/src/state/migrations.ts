@@ -287,4 +287,30 @@ export const MIGRATIONS: readonly string[] = [
     ts    TEXT NOT NULL
   );
   `,
+  // 9 — assessments (M6): the starting-point check (placement) and checkpoint exams per milestone.
+  `
+  ALTER TABLE concepts ADD COLUMN placed_at TEXT;     -- placed out by the starting-point check
+  ALTER TABLE milestones ADD COLUMN passed_at TEXT;   -- checkpoint passed (or every concept placed)
+  ALTER TABLE items ADD COLUMN assessment_id TEXT;    -- made for an assessment: exam rules apply while it's open
+  CREATE TABLE assessments (
+    id            TEXT PRIMARY KEY,
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL CHECK (kind IN ('diagnostic','checkpoint')),
+    milestone_id  TEXT REFERENCES milestones(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL CHECK (status IN ('preparing','open','done','abandoned')),
+    concept_ids   TEXT NOT NULL,   -- JSON array
+    result        TEXT,            -- JSON: per-concept scores, placed, passed
+    score         REAL,
+    created_at    TEXT NOT NULL,
+    finished_at   TEXT
+  );
+  CREATE INDEX assessments_by_goal ON assessments (goal_id, created_at);
+  -- Existing goals: a milestone already fully mastered counts as passed, so strict goals aren't
+  -- suddenly locked behind checkpoints they had no way to take.
+  UPDATE milestones SET passed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE NOT EXISTS (
+    SELECT 1 FROM milestone_concepts mc LEFT JOIN mastery m ON m.concept_id = mc.concept_id
+    WHERE mc.milestone_id = milestones.id AND NOT (COALESCE(m.estimate, 0) >= 0.8 AND m.confidence >= 0.6)
+  ) AND EXISTS (SELECT 1 FROM milestone_concepts mc WHERE mc.milestone_id = milestones.id);
+  `,
 ];

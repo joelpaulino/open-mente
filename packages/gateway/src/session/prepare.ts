@@ -81,7 +81,12 @@ export class SessionPreparer {
     }
     if (current?.status === "active") return current;
     if (current?.status === "ready" && this.isFresh(current)) return current;
-    return this.prepare(goalId, onProgress);
+    const prepared = await this.prepare(goalId, onProgress);
+    // Joining a preparation that started earlier (e.g. the background scheduler's) can return a
+    // session that went out of date while it was being made (the learner answered something
+    // meanwhile). Make a fresh one rather than hand back a session that can't be started.
+    if (prepared.status === "ready" && !this.isFresh(prepared)) return this.prepare(goalId, onProgress);
+    return prepared;
   }
 
   /** Stop an in-flight preparation: model calls are aborted and the half-made session discarded. */

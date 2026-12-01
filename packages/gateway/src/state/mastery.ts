@@ -53,8 +53,10 @@ export type ConceptStatus = "mastered" | "in_progress" | "ready" | "locked";
  * Where a concept stands: mastered; in progress (has evidence); ready (every prerequisite
  * mastered — the learner's frontier); or locked behind unmastered prerequisites.
  */
-export function conceptStatus(m: MasteryEstimate | undefined, prereqsMastered: boolean): ConceptStatus {
+export function conceptStatus(m: MasteryEstimate | undefined, prereqsMastered: boolean, placed = false): ConceptStatus {
   if (m && m.estimate !== null && m.estimate >= MASTERED.estimate && m.confidence >= MASTERED.confidence) return "mastered";
+  // Placed out by the starting-point check (M6): mastered, until confident evidence says otherwise.
+  if (placed && !(m && m.estimate !== null && m.confidence >= MASTERED.confidence && m.estimate < MASTERED.estimate)) return "mastered";
   if (m && m.evidenceCount > 0) return "in_progress";
   return prereqsMastered ? "ready" : "locked";
 }

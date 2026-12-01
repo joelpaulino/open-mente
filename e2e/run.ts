@@ -12,6 +12,7 @@
  *   pnpm e2e --history | --writing                    # history (chronology, choice, short) or writing (briefs, revisions)
  *   pnpm e2e --art                                    # visual art: museum public-domain works (needs internet)
  *   pnpm e2e --skill                                  # a skill goal: rubric-graded practice tasks
+ *   pnpm e2e --assess                                 # also run the starting-point check (M6)
  *
  * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
  * progress are never touched. The API key is read from your OpenMente key store (or
@@ -36,6 +37,7 @@ const history = args.includes("--history");
 const writing = args.includes("--writing");
 const artGoal = args.includes("--art");
 const skill = args.includes("--skill");
+const assess = args.includes("--assess");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -196,6 +198,28 @@ try {
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
   await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
   log("roadmap approved again");
+
+  // M6: the starting-point check — exam rules (no grade shown), then results and placement.
+  if (assess) {
+    await page.getByRole("button", { name: "Start the check" }).click();
+    const firstQ = page.locator("article.item").first();
+    await firstQ.waitFor({ timeout: 600_000 });
+    log("starting-point check ready");
+    const input = firstQ.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
+    if (await input.count()) await input.first().fill("2x");
+    else if (await firstQ.locator(".option").count()) await firstQ.locator(".option").first().click();
+    await firstQ.getByRole("button", { name: "Submit answer" }).click();
+    await firstQ.getByText(/Answer recorded/).first().waitFor({ timeout: 120_000 });
+    if (await firstQ.locator(".fit").count()) throw new Error("a grade was shown during the exam");
+    await shot(page, "02b-starting-point-check");
+    await page.getByRole("button", { name: "Finish now…" }).click();
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
+    await page.getByRole("heading", { name: /placed out of|starting at the beginning/ }).waitFor({ timeout: 60_000 });
+    log("starting-point check scored");
+    await shot(page, "02c-check-results");
+    await page.getByRole("button", { name: "Back to goal" }).click();
+    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  }
 
   // Study session: prepare → start → learn → check → practice → wrap-up
   await page.getByRole("button", { name: "Start session" }).click();

@@ -277,7 +277,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
   const last = result ?? (attempted ? { correct: item.attempts.at(-1)!.correct, feedback: item.attempts.at(-1)!.feedback ?? "", score: 0 } : null);
 
   return (
-    <article className={`item panel ${last ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
+    <article className={`item panel ${last && !item.exam ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
       <div className="head-row">
         <span className="badge muted">Problem {n}</span>
         <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
@@ -365,15 +365,15 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         <button
           type="button"
           className="btn"
-          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : item.type === "identify" ? !artistGuess.trim() && !yearGuess.trim() : !response.trim() || unchanged)}
+          disabled={busy || (item.exam && attempted) || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : item.type === "identify" ? !artistGuess.trim() && !yearGuess.trim() : !response.trim() || unchanged)}
           onClick={() => void check()}
         >
-          {busy ? "Checking…" : attempted ? "Check again" : "Check"}
+          {busy ? (item.exam ? "Saving…" : "Checking…") : item.exam ? (attempted ? "Answer recorded" : "Submit answer") : attempted ? "Check again" : "Check"}
         </button>
-        {item.hints.length > hints && !item.solution && (
+        {!item.exam && item.hints.length > hints && !item.solution && (
           <button type="button" className="btn ghost small" onClick={() => setHints(hints + 1)}>Hint</button>
         )}
-        {!item.solution && (
+        {!item.exam && !item.solution && (
           <button type="button" className="btn ghost small" disabled={busy} onClick={() => void reveal()} title="Counts as not knowing it yet">
             Show solution
           </button>
@@ -400,14 +400,15 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           {result && !result.counted && <span>Practice only: your first attempt is the one that counts toward mastery.</span>}
         </div>
       )}
-      <SecondOpinion
+      {item.exam && attempted && <p className="hint" aria-live="polite">✓ Answer recorded. You'll see how you did when you finish.</p>}
+      {!item.exam && <SecondOpinion
         key={item.attempts.filter((a) => a.kind === "answer").length}
         item={item}
         onUpdate={(i) => {
           setResult(null);
           onUpdate(i);
         }}
-      />
+      />}
       {error && <p className="alert error">{error}</p>}
       {item.solution && (
         <details className="solution" open={!!result && !result.correct}>

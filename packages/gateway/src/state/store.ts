@@ -4,6 +4,7 @@ import { orderedConcepts, type Draft } from "../planner/draft.ts";
 import { StoredPlanSchema, type StoredPlan } from "../planner/planner.ts";
 import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
+import { packFor } from "../packs/registry.ts";
 import { computeMastery, conceptStatus, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
@@ -95,6 +96,10 @@ export interface ConceptView {
   mastery: MasteryEstimate;
   status: ConceptStatus;
   openMisconceptions: string[];
+  /** Placed out by the starting-point check (M6). */
+  placed: boolean;
+  /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
+  gatedBy: string | null;
 }
 
 export interface CardView {
@@ -128,6 +133,8 @@ export interface MilestoneView {
   title: string;
   checkpoint: string;
   conceptIds: string[];
+  /** Checkpoint passed, or every concept placed out (M6). */
+  passedAt: string | null;
 }
 
 export interface ItemRow {
@@ -140,6 +147,10 @@ export interface ItemRow {
   model: string | null;
   createdAt: string;
   attempts: AttemptRow[];
+  /** Made for an assessment (M6). */
+  assessmentId: string | null;
+  /** That assessment is still open: exam rules apply (one answer, no feedback or solution yet). */
+  examOpen: boolean;
 }
 
 export interface AttemptRow {
@@ -459,7 +470,27 @@ export class Store {
       rows.map((r) => [r.id, { estimate: r.estimate, confidence: r.confidence ?? 0, evidenceCount: r.evidence_count ?? 0 }]),
     );
     const statusOf = new Map<string, ConceptStatus>();
-    const isMastered = (id: string) => conceptStatus(mastery.get(id), true) === "mastered";
+    const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
+    const isMastered = (id: string) => conceptStatus(mastery.get(id), true, placed.has(id)) === "mastered";
+
+    // Strict mode (DESIGN §10): a milestone's concepts wait for every earlier checkpoint to be passed.
+    const goal = this.getGoal(goalId);
+    const gateOf = new Map<string, string>();
+    if (goal.mode === "strict") {
+      const ms = this.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
+      const packOf = new Map(rows.map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
+      let blocking: string | null = null;
+      const earlier = new Set<string>();
+      for (const m of ms) {
+        const members = this.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id).map((r) => r.concept_id);
+        // A concept also in the blocking (or an earlier) milestone isn't gated by it.
+        if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
+        for (const c of members) earlier.add(c);
+        // A milestone with nothing that can be tested has no checkpoint to pass: it never blocks.
+        const testable = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!));
+        if (!m.passed_at && testable && !blocking) blocking = m.title;
+      }
+    }
 
     // Kahn's algorithm, picking the earliest-created ready concept each step.
     const indegree = new Map(rows.map((r) => [r.id, prereqsOf.get(r.id)!.length]));
@@ -474,7 +505,9 @@ export class Store {
 
     return order.map((r) => {
       const prereqs = prereqsOf.get(r.id)!;
-      const status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered));
+      let status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered), placed.has(r.id));
+      const gatedBy = status === "ready" ? (gateOf.get(r.id) ?? null) : null;
+      if (gatedBy) status = "locked";
       statusOf.set(r.id, status);
       return {
         id: r.id,
@@ -487,6 +520,8 @@ export class Store {
         mastery: mastery.get(r.id)!,
         status,
         openMisconceptions: misconceptions.filter((m) => m.concept_id === r.id).map((m) => m.description),
+        placed: placed.has(r.id),
+        gatedBy,
       };
     });
   }
@@ -764,6 +799,8 @@ export class Store {
       this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       this.db.run("UPDATE plans SET status = 'draft', approved_at = NULL WHERE id = ?", approved.id);
       this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
+      // Assessments of the old roadmap lose their concepts and questions.
+      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ? AND status IN ('preparing','open')", goalId);
       this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
       this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
       this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
@@ -773,8 +810,8 @@ export class Store {
   }
 
   milestones(goalId: string): MilestoneView[] {
-    const rows = this.db.all<{ id: string; title: string; checkpoint: string }>(
-      "SELECT id, title, checkpoint FROM milestones WHERE goal_id = ? ORDER BY position",
+    const rows = this.db.all<{ id: string; title: string; checkpoint: string; passedAt: string | null }>(
+      "SELECT id, title, checkpoint, passed_at AS passedAt FROM milestones WHERE goal_id = ? ORDER BY position",
       goalId,
     );
     return rows.map((m) => ({
@@ -833,7 +870,7 @@ export class Store {
       .map((r) => this.toItem(r));
   }
 
-  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }): ItemRow {
+  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string; assessment_id?: string | null }): ItemRow {
     const attempts = this.db
       .all<{ id: number; kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
         `SELECT a.id, a.kind, a.response, a.score, a.correct, a.feedback, a.model, a.ts,
@@ -846,7 +883,9 @@ export class Store {
         correct: !!a.correct,
         appeal: ap_ts ? { reason: ap_reason, originalScore: ap_original!, feedback: ap_feedback!, model: ap_model, ts: ap_ts } : null,
       }));
-    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts };
+    const assessmentId = r.assessment_id ?? null;
+    const examOpen = !!assessmentId && !!this.db.get("SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open')", assessmentId);
+    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, examOpen };
   }
 
   /**
@@ -874,7 +913,8 @@ export class Store {
         a.model ?? null,
         this.iso(),
       );
-      if (!first) return { counted: false, mastery: null };
+      // Exam answers count when the assessment is finished, so nothing about the grade shows meanwhile.
+      if (!first || item.examOpen) return { counted: false, mastery: null };
       const mastery = this.recordEvidence(item.conceptId, {
         kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
         score: a.score,

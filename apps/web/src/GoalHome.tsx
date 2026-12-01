@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { AssessmentStart } from "./Assessment.tsx";
 import * as api from "./api.ts";
 import type { ConceptView, GoalSummary } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
@@ -16,7 +17,8 @@ export function conceptLabel(
   byId: Map<string, ConceptView>,
   mode: "relaxed" | "strict",
 ): { label: string; badge: string; title?: string } {
-  if (c.status === "mastered") return { label: "Mastered", badge: "ok" };
+  if (c.status === "mastered") return c.placed ? { label: "Placed out", badge: "ok", title: "You showed you know this in the starting-point check" } : { label: "Mastered", badge: "ok" };
+  if (c.status === "locked" && c.gatedBy) return { label: `After checkpoint: ${c.gatedBy}`, badge: "muted", title: `Pass the "${c.gatedBy}" checkpoint first (strict mode)` };
   if (c.id === next?.id) return { label: "Up next", badge: "accent" };
   if (c.status === "in_progress") return { label: "In progress", badge: "soft" };
   if (c.status === "ready") return { label: "Ready", badge: "soft" };
@@ -45,15 +47,16 @@ interface Props {
   onEditStudyTimes: () => void;
   onPractice: (conceptId: string) => void;
   onSession: () => void;
+  onAssessment: (start: AssessmentStart) => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onSession }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onSession, onAssessment }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
   const groups = milestones.length
-    ? milestones.map((m) => ({ title: m.title, checkpoint: m.checkpoint, items: m.conceptIds.map((id) => byId.get(id)!).filter(Boolean) }))
-    : [{ title: "", checkpoint: "", items: concepts }];
+    ? milestones.map((m) => ({ id: m.id as string | null, title: m.title, checkpoint: m.checkpoint, items: m.conceptIds.map((id) => byId.get(id)!).filter(Boolean) }))
+    : [{ id: null as string | null, title: "", checkpoint: "", items: concepts }];
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
@@ -72,6 +75,15 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     }
   }
   const estimate = useGoalEstimate(goal.slug, summary);
+  const [assess, setAssess] = useState<Awaited<ReturnType<typeof api.listAssessments>> | null>(null);
+  useEffect(() => {
+    if (concepts.length) api.listAssessments(goal.slug).then(setAssess).catch(() => setAssess(null));
+  }, [goal.slug, summary, concepts.length]);
+  const openOf = (kind: "diagnostic" | "checkpoint", milestoneId: string | null = null) =>
+    assess?.assessments.find((a) => a.kind === kind && a.status === "open" && (a.milestoneId ?? null) === milestoneId);
+  // A check finished without answering anything can be taken again.
+  const diagnosticDone = assess?.assessments.some((a) => a.kind === "diagnostic" && a.status === "done" && (a.result?.concepts.some((c) => c.answered > 0) ?? false));
+  const testable = concepts.some((c) => c.practice && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
   const mastered = concepts.filter((c) => c.status === "mastered").length;
   const pct = concepts.length ? Math.round((mastered / concepts.length) * 100) : 0;
@@ -146,6 +158,20 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </div>
           )}
 
+          {assess && !diagnosticDone && testable && (
+            <div className="panel next diagnostic">
+              <div>
+                <h2>{openOf("diagnostic") ? "Finish your starting-point check" : "Find your starting point"}</h2>
+                <p className="muted">
+                  About 10 minutes: a few questions spread across your roadmap. Concepts you already know are placed out, and your sessions start past them.
+                </p>
+              </div>
+              <button type="button" className="btn secondary" onClick={() => onAssessment(openOf("diagnostic") ? { id: openOf("diagnostic")!.id } : { kind: "diagnostic" })}>
+                {openOf("diagnostic") ? "Continue" : "Start the check"}
+              </button>
+            </div>
+          )}
+
           {summary.canRebuild && (
             <div className="panel rebuild">
               {confirmRebuild ? (
@@ -211,7 +237,20 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   </li>
                 ))}
               </ol>
-              {g.checkpoint && <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>}
+              {g.checkpoint && (
+                <div className="checkpoint-row">
+                  <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
+                  {g.id && milestones.find((m) => m.id === g.id)?.passedAt ? (
+                    <span className="badge ok">Passed</span>
+                  ) : g.id && assess?.checkpointReady[g.id] ? (
+                    <button type="button" className="btn ghost small" onClick={() => onAssessment(openOf("checkpoint", g.id!) ? { id: openOf("checkpoint", g.id!)!.id } : { kind: "checkpoint", milestoneId: g.id! })}>
+                      {openOf("checkpoint", g.id) ? "Continue checkpoint" : "Take checkpoint"}
+                    </button>
+                  ) : g.id && goal.mode === "strict" ? (
+                    <span className="hint">Opens when these are mastered</span>
+                  ) : null}
+                </div>
+              )}
             </section>
           ))}
         </>
