@@ -534,7 +534,8 @@ export class Store {
   evidenceTrend(conceptId: string, limit = 12): { score: number; kind: string; ts: string }[] {
     return this.db
       .all<{ score: number; kind: string; ts: string }>(
-        "SELECT score, kind, ts FROM evidence WHERE concept_id = ? AND kind != 'revealed' ORDER BY ts DESC, id DESC LIMIT ?",
+        // Graded work only: not reveals, and not self-rated flashcard reviews.
+        "SELECT score, kind, ts FROM evidence WHERE concept_id = ? AND kind != 'revealed' AND grader != 'self' ORDER BY ts DESC, id DESC LIMIT ?",
         conceptId,
         limit,
       )

@@ -303,7 +303,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           <textarea
             rows={7}
             value={response}
-            maxLength={12000}
+            maxLength={6000}
             aria-label="Your answer"
             placeholder={item.submit === "work" ? "Paste your work here" : "Do the task, then describe what you did and how it went against each point above"}
             onChange={(e) => setResponse(e.target.value)}

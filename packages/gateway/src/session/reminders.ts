@@ -1,7 +1,7 @@
 import { Cron } from "croner";
 import type { Config } from "../config.ts";
 import type { Store } from "../state/store.ts";
-import { nextSlot } from "./blueprint.ts";
+import { buildBlueprint, nextSlot } from "./blueprint.ts";
 
 /** How long before a study time its reminder goes out. */
 export const SESSION_LEAD_MIN = 15;
@@ -52,13 +52,16 @@ export class Reminders {
     const out: Reminder[] = [];
 
     if (config.reminders.sessions) {
-      const slot = nextSlot(profile, now);
+      // The first slot starting from now: nextSlot also returns one that began up to 30 minutes
+      // ago, which would hide a second study time shortly after it.
+      const slot = nextSlot(profile, new Date(now.getTime() + 30 * 60_000));
       const until = slot ? (new Date(slot.start).getTime() - now.getTime()) / 60_000 : Infinity;
       if (slot && until > 0 && until <= SESSION_LEAD_MIN) {
         const time = new Intl.DateTimeFormat(profile.language || "en", { timeZone: profile.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(slot.start));
+        // What the session will actually teach (maintenance goals refresh the stalest concept).
         const next = goals.flatMap((g) => {
-          const c = this.#store.concepts(g.id).find((x) => x.status === "in_progress") ?? this.#store.concepts(g.id).find((x) => x.status === "ready");
-          return c ? [`${c.title} (${g.statement})`] : [];
+          const focus = buildBlueprint(this.#store, g.id, now).focus;
+          return focus ? [`${focus.title} (${g.statement})`] : [];
         });
         out.push({
           key: `session:${slot.start}`,
@@ -85,6 +88,8 @@ export class Reminders {
   }
 
   async tick(): Promise<Reminder[]> {
+    // Keys only matter for a day or so; keep the table small.
+    this.#store.db.run("DELETE FROM reminders_sent WHERE ts < ?", new Date(this.#now().getTime() - 30 * 86_400_000).toISOString());
     const due = await this.due();
     for (const r of due) {
       this.#store.db.run("INSERT OR IGNORE INTO reminders_sent (key, ts) VALUES (?, ?)", r.key, this.#now().toISOString());

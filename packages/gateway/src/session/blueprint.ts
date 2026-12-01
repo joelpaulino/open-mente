@@ -29,8 +29,10 @@ export function practiceCountFor(practiceMin: number, minutesPerItem: number): n
 }
 
 /** The learner's next study time at or after `now` (a slot that started ≤30 min ago still counts). */
-export function nextSlot(profile: Profile | null, now: Date): { start: string; minutes: number } | null {
+export function nextSlot(profile: Profile | null, at: Date): { start: string; minutes: number } | null {
   if (!profile?.slots.length) return null;
+  // Whole minutes: slot times are on the minute, so the same slot always has the same start.
+  const now = new Date(Math.floor(at.getTime() / 60_000) * 60_000);
   const tz = profile.timezone;
   // Local wall-clock parts for "now" in the learner's time zone.
   const parts = Object.fromEntries(
