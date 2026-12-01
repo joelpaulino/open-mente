@@ -1,15 +1,24 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
+import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "../library/vetting.ts";
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError } from "./setup.ts";
 
+const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
+
 export interface LibraryApiDeps {
   store?: Store;
   streamer: Streamer;
   home?: string;
+}
+
+/** A goal's library as the page needs it: each source with the question that vets it, and the rubric (N4). */
+function body(store: Store, goalId: string) {
+  return { sources: listSources(store, goalId).map((x) => ({ ...x, vettingQuestion: vettingQuestion(x) })), vettingRubric: VETTING_RUBRIC };
 }
 
 function toHttp(err: unknown): never {
@@ -18,10 +27,11 @@ function toHttp(err: unknown): never {
   throw err;
 }
 
-/** The suggest call can also fail because the model's reply couldn't be used: say so, not "something went wrong". */
+/** A model call here can also fail because its reply couldn't be used: say so; anything else is a bug and reaches the log. */
 function suggestFailed(err: unknown): never {
   if (err instanceof StateError || err instanceof ModelCallError || err instanceof HttpError) toHttp(err);
-  throw new HttpError(502, "model", `Your tutor model couldn't suggest sources this time. ${(err as Error).message}`);
+  if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", `The model's reply couldn't be used this time. ${err.message}`);
+  throw err;
 }
 
 /** Pasted text can be long: allow more than the default 64 KB body. */
@@ -33,7 +43,7 @@ const MAX_BODY = 400 * 1024;
  */
 export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/library(\/suggest)?$/.exec(path);
-  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete))?$/.exec(path);
+  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal))?$/.exec(path);
   if (!goalRoute && !one) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The library isn't available.");
@@ -42,29 +52,41 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     if (goalRoute) {
       const goal = store.getGoal(goalRoute[1]!);
       if (!goalRoute[2] && method === "GET") {
-        sendJson(res, 200, { sources: listSources(store, goal.id) });
+        sendJson(res, 200, body(store, goal.id));
         return true;
       }
       if (!goalRoute[2] && method === "POST") {
         addSource(store, goal.id, SourceInputSchema.parse(await readJsonBody(req, MAX_BODY)));
-        sendJson(res, 201, { sources: listSources(store, goal.id) });
+        sendJson(res, 201, body(store, goal.id));
         return true;
       }
       if (goalRoute[2] && method === "POST") {
         const home = deps.home ?? openmenteHome();
         if (!(await loadConfig(home)).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
         const suggested = await suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal).catch(suggestFailed);
-        sendJson(res, 200, { sources: listSources(store, goal.id), suggested: suggested.length });
+        sendJson(res, 200, { ...body(store, goal.id), suggested: suggested.length });
         return true;
       }
     }
     if (one && method === "POST") {
       const id = Number(one[1]);
       const goalId = getSource(store, id).goalId;
+      if (one[2] === "assess" || one[2] === "assess/appeal") {
+        // Vetting (N4): the learner's assessment of the source, graded by rubric; one second opinion.
+        const home = deps.home ?? openmenteHome();
+        if (!(await loadConfig(home)).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+        const vd = { store, streamer: deps.streamer, config: () => loadConfig(home) };
+        if (one[2] === "assess") {
+          const { response } = AssessSchema.parse(await readJsonBody(req));
+          await assessSource(vd, id, response).catch(suggestFailed);
+        } else await appealAssessment(vd, id).catch(suggestFailed);
+        sendJson(res, 200, body(store, goalId));
+        return true;
+      }
       if (one[2] === "confirm") confirmSource(store, id);
       else if (one[2] === "delete") deleteSource(store, id);
       else updateSource(store, id, SourceInputSchema.parse(await readJsonBody(req, MAX_BODY)));
-      sendJson(res, 200, { sources: listSources(store, goalId) });
+      sendJson(res, 200, body(store, goalId));
       return true;
     }
   } catch (err) {

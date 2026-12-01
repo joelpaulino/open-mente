@@ -87,6 +87,7 @@ Rules:
 - Entries are cumulative: a rung's entries are what it adds; holding a rung means the rungs below too.
 - When the subfield isn't normally studied at a rung (no high-school topology), give that rung the prerequisites a strong student at that level would have for the subfield, and say so in the capability.
 - Be accurate and standard; no invented requirements.
+- On an academic ladder, from the graduate-student rung up, one entry of each such rung is about the literature itself: finding, reading and critically assessing the subfield's research sources (who wrote it, how claims are supported, what is left out).
 
 Return ONLY a JSON object in a \`\`\`json code block: { "rungs": [ { "rung": 1, "capability": "...", "entries": ["...", "..."] }, ... ] }, one object per rung, in order.`;
 

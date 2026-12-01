@@ -923,6 +923,12 @@ export interface LibrarySource {
   status: "active" | "suggested";
   createdAt: string;
   concepts: SourceLink[];
+  /** Your assessment of it (N4), once made. */
+  assessment: { response: string; score: number; feedback: string; answeredAt: string; originalScore: number | null; appealable: boolean } | null;
+  /** Assigned as a reading but not assessed yet. */
+  needsVetting: boolean;
+  /** The question that vets this source. */
+  vettingQuestion: string;
 }
 export type SourceInput = Pick<LibrarySource, "kind" | "title" | "url" | "note" | "excerpt"> & { concepts: { conceptId: string; locator?: string | null; assign?: boolean }[] };
 /** A source as a session shows it. */
@@ -935,7 +941,9 @@ export interface SessionSource {
   note: string | null;
 }
 const lib = (r: { sources: LibrarySource[] }) => r.sources;
-export const getLibrary = (slug: string) => call<{ sources: LibrarySource[] }>(`/api/goals/${encodeURIComponent(slug)}/library`).then(lib);
+export const getLibrary = (slug: string) => call<{ sources: LibrarySource[]; vettingRubric: string[] }>(`/api/goals/${encodeURIComponent(slug)}/library`);
+export const assessSource = (id: number, response: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/assess`, { response }).then(lib);
+export const appealSourceAssessment = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/assess/appeal`, {}).then(lib);
 export const addSource = (slug: string, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/library`, s).then(lib);
 export const updateSource = (id: number, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}`, s).then(lib);
 export const confirmSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/confirm`, {}).then(lib);

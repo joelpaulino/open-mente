@@ -216,6 +216,15 @@ try {
   await firstConcept.getByLabel("Assign as my reading").check();
   await page.getByRole("button", { name: "Add to my library" }).click();
   await page.getByText(/assigned reading/).waitFor({ timeout: 15_000 });
+  // Vetting (N4): an assigned reading that hasn't been assessed is flagged; assess it and get it graded.
+  await page.locator(".vet-nudge").getByRole("button", { name: "Assess it" }).click();
+  await page.locator(".vetting textarea").fill("It's the textbook my course is built around, written by a university mathematics professor and used widely, so I trust its definitions and theorems. It proves its results and gives worked examples. It's light on applications and data-science uses, so I'll check those against lecture videos, and I'll use it for the core theory.");
+  await page.locator(".vetting").getByRole("button", { name: "Submit assessment" }).click();
+  await page.locator(".vetting .badge").waitFor({ timeout: 120_000 });
+  log(`source assessed: ${await page.locator(".vetting .badge").innerText()}`);
+  await page.locator(".vetting").scrollIntoViewIfNeeded();
+  await shot(page, "03c-vetting");
+  await page.locator(".vetting").getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Suggest sources" }).click();
   await page.getByText(/Suggested by your tutor|No new suggestions this time/).waitFor({ timeout: 120_000 });
   const kept = page.getByRole("button", { name: "Keep", exact: true });

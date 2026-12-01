@@ -36,6 +36,22 @@ export interface LibrarySource {
   status: "active" | "suggested";
   createdAt: string;
   concepts: SourceLink[];
+  /** The learner's assessment of it (N4), once made. */
+  assessment: SourceAssessment | null;
+  /** Assigned as a reading, but not assessed yet: worth vetting before relying on it. */
+  needsVetting: boolean;
+}
+
+/** The learner's graded assessment of a source (N4). */
+export interface SourceAssessment {
+  response: string;
+  score: number;
+  feedback: string;
+  answeredAt: string;
+  /** The first grade, when a second opinion replaced it. */
+  originalScore: number | null;
+  /** Graded by a model, and no second opinion asked yet. */
+  appealable: boolean;
 }
 
 const text = (max: number) => z.string().trim().max(max);
@@ -70,6 +86,10 @@ function toSource(store: Store, r: Row): LibrarySource {
     "SELECT sc.concept_id, sc.locator, sc.assign FROM source_concepts sc JOIN concepts c ON c.id = sc.concept_id WHERE sc.source_id = ? ORDER BY c.position",
     r.id,
   );
+  const a = store.db.get<{ response: string; score: number; feedback: string; answered_at: string; original_score: number | null; grader_model: string | null; appealed_at: string | null }>(
+    "SELECT response, score, feedback, answered_at, original_score, grader_model, appealed_at FROM source_assessments WHERE source_id = ?",
+    r.id,
+  );
   return {
     id: r.id,
     goalId: r.goal_id,
@@ -81,6 +101,10 @@ function toSource(store: Store, r: Row): LibrarySource {
     status: r.status,
     createdAt: r.created_at,
     concepts: links.map((l) => ({ conceptId: l.concept_id, locator: l.locator, assign: !!l.assign })),
+    assessment: a
+      ? { response: a.response, score: a.score, feedback: a.feedback, answeredAt: a.answered_at, originalScore: a.original_score, appealable: !!a.grader_model && !a.appealed_at }
+      : null,
+    needsVetting: r.status === "active" && !a && links.some((l) => l.assign),
   };
 }
 
