@@ -5,7 +5,7 @@ import { chainFor, ModelCallError } from "../models/runtime.ts";
 import type { Config } from "../config.ts";
 import { withUsage } from "../usage/scope.ts";
 import { generateItems } from "../packs/generate.ts";
-import { practicePack } from "../packs/registry.ts";
+import { packFor, practicePack } from "../packs/registry.ts";
 import type { BaseItem, GradeResult, PackContext } from "../packs/types.ts";
 import { StateError, type ItemRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -87,7 +87,9 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       sendJson(res, 200, {
         goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },
         concept: c,
-        supported: !!practicePack(c.pack),
+        supported: !!packFor(c),
+        // Skills improve gradually: show the recent scores, not just the mastery estimate.
+        trend: store.evidenceTrend(c.id),
         items: store.items(c.id).map(publicItem),
       });
     } catch (err) {
@@ -104,7 +106,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     } catch (err) {
       toHttp(err);
     }
-    const pack = practicePack(ctx.concept.pack);
+    const pack = packFor(ctx.concept);
     if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${ctx.concept.pack} concepts isn't available yet.`);
     if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
     const config = await loadConfig(home);

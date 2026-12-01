@@ -405,6 +405,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
           )}
         </div>
         <h1>{bp?.focus ? bp.focus.title : summary ? "Session complete" : "Study session"}</h1>
+        {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
         {!summary && step && (
           <ol className="stepper session-steps">

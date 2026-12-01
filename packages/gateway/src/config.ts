@@ -77,6 +77,15 @@ export const ConfigSchema = z.strictObject({
       prepareAhead: z.boolean().prefault(true),
     })
     .prefault({}),
+  /** Desktop notifications (P3). */
+  reminders: z
+    .strictObject({
+      /** "Study session in 15 minutes" before each study time. */
+      sessions: z.boolean().prefault(true),
+      /** Once a day (9:00–21:00 local) when 5 or more flashcards are due. */
+      reviews: z.boolean().prefault(true),
+    })
+    .prefault({}),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

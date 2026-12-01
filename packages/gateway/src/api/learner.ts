@@ -3,12 +3,12 @@ import { mkdir, rename, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { z } from "zod";
-import { openmenteHome } from "../config.ts";
+import { loadConfig, openmenteHome, saveConfig } from "../config.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
 import { join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
-import { practicePack } from "../packs/registry.ts";
+import { packFor } from "../packs/registry.ts";
 
 export interface LearnerDeps {
   store?: Store;
@@ -110,7 +110,7 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
   return {
     goal,
     // `practice`: the concept's pack has verified practice (packs/registry.ts), so the UI needn't keep a list.
-    concepts: concepts.map((c) => ({ ...c, practice: !!practicePack(c.pack) })),
+    concepts: concepts.map((c) => ({ ...c, practice: !!packFor(c) })),
     dueCards: store.dueCards(goal.id).length,
     totalCards: store.allCards(goal.id).length,
     workspace,
@@ -140,6 +140,22 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
       // Profile shows up in every goal's LEARNER.md.
       for (const g of store.listGoals()) await writeGoalWorkspace(store, home, g.id);
       sendJson(res, 200, { profile });
+      return true;
+    }
+  }
+
+  // Desktop reminders on/off (P3).
+  if (path === "/api/settings/reminders") {
+    const config = await loadConfig(home);
+    if (method === "PUT") {
+      const body = z.strictObject({ sessions: z.boolean().optional(), reviews: z.boolean().optional() }).parse(await readJsonBody(req));
+      const reminders = { ...config.reminders, ...body };
+      await saveConfig({ ...config, reminders }, home);
+      sendJson(res, 200, { reminders });
+      return true;
+    }
+    if (method === "GET") {
+      sendJson(res, 200, { reminders: config.reminders });
       return true;
     }
   }

@@ -15,12 +15,15 @@ use tauri::{
     AppHandle, Manager, RunEvent, Url, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_notification::NotificationExt as _;
 use tauri_plugin_shell::{
     process::{CommandChild, CommandEvent},
     ShellExt,
 };
 
 const READY_PREFIX: &str = "OPENMENTE_READY ";
+/// A reminder from the gateway, e.g. `OPENMENTE_NOTIFY {"title":"Study session at 7:00 PM","body":"..."}`.
+const NOTIFY_PREFIX: &str = "OPENMENTE_NOTIFY ";
 /// Passed by the login item so a login launch starts quietly in the tray.
 const HIDDEN_ARG: &str = "--hidden";
 const AUTOSTART_MARKER: &str = "autostart-initialized";
@@ -40,6 +43,18 @@ struct Ready {
 pub fn parse_ready_line(line: &str) -> Option<u16> {
     let json = line.trim().strip_prefix(READY_PREFIX)?;
     serde_json::from_str::<Ready>(json).ok().map(|r| r.port)
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+pub struct Notify {
+    pub title: String,
+    pub body: String,
+}
+
+/// Parses a reminder line from the gateway (P3: desktop notifications).
+pub fn parse_notify_line(line: &str) -> Option<Notify> {
+    let json = line.trim().strip_prefix(NOTIFY_PREFIX)?;
+    serde_json::from_str::<Notify>(json).ok()
 }
 
 fn show_main(app: &AppHandle) {
@@ -72,11 +87,17 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         while let Some(event) = events.recv().await {
             match event {
                 CommandEvent::Stdout(bytes) => {
-                    let line = String::from_utf8_lossy(&bytes);
-                    if let Some(port) = parse_ready_line(&line) {
-                        let url = Url::parse(&format!("http://127.0.0.1:{port}/")).expect("valid URL");
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.navigate(url);
+                    // A chunk can hold several lines.
+                    for line in String::from_utf8_lossy(&bytes).lines() {
+                        if let Some(port) = parse_ready_line(line) {
+                            let url = Url::parse(&format!("http://127.0.0.1:{port}/")).expect("valid URL");
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.navigate(url);
+                            }
+                        } else if let Some(n) = parse_notify_line(line) {
+                            if let Err(err) = app.notification().builder().title(&n.title).body(&n.body).show() {
+                                eprintln!("[desktop] could not show a notification: {err}");
+                            }
                         }
                     }
                 }
@@ -181,6 +202,7 @@ pub fn run() {
         // Must be registered first: a second launch just focuses the running app.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))
         .manage(GatewayState::default())
         .setup(|app| {
@@ -212,7 +234,17 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_ready_line;
+    use super::{parse_notify_line, parse_ready_line, Notify};
+
+    #[test]
+    fn parses_notify_line() {
+        assert_eq!(
+            parse_notify_line("OPENMENTE_NOTIFY {\"title\":\"Study session at 7:00 PM\",\"body\":\"Up next: Limits.\"}\n"),
+            Some(Notify { title: "Study session at 7:00 PM".into(), body: "Up next: Limits.".into() })
+        );
+        assert_eq!(parse_notify_line("OPENMENTE_NOTIFY {\"title\":1}"), None);
+        assert_eq!(parse_notify_line("OPENMENTE_READY {\"port\":1}"), None);
+    }
 
     #[test]
     fn parses_ready_line() {

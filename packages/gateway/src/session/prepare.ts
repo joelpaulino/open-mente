@@ -2,7 +2,7 @@ import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
-import { practicePack } from "../packs/registry.ts";
+import { packFor } from "../packs/registry.ts";
 import type { SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
@@ -149,13 +149,14 @@ export class SessionPreparer {
         const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
+          refresh: blueprint.refresh ?? false,
           prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
         });
         stopIfCancelled();
         assets.lesson = lesson;
         assets.models.lesson = model;
 
-        const pack = practicePack(concept.pack);
+        const pack = packFor(concept);
         if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) {
           emit({ stage: "practice" });
           const r = await generateItems(
