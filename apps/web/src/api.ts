@@ -472,6 +472,8 @@ export interface WorkedExample {
   problem: string;
   steps: string;
   answer?: string | null;
+  /** Programming: the example program, which ran and passed its tests if `verified`. */
+  code?: string | null;
   verified: boolean;
 }
 
