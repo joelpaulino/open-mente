@@ -54,7 +54,7 @@ const MapSchema = z.object({
   matches: z.array(
     z.object({
       concept: z.coerce.number().int().min(1),
-      entries: z.array(z.coerce.number().int().min(1)).max(12).default([]),
+      entries: z.array(z.coerce.number().int()).default([]).transform((e) => e.slice(0, 12)),
     }),
   ),
 });
@@ -90,6 +90,10 @@ A concept covers an entry when mastering the concept (as its mastery criteria de
 
 Return ONLY a JSON object in a \`\`\`json code block: { "matches": [ { "concept": 1, "entries": [3, 7] }, ... ] }, one object per concept (entries may be empty).`;
 
+/** Subfields still in use (a goal may have been deleted since) with no syllabus yet. */
+const NEEDS_SYLLABUS =
+  "WHERE NOT EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = s.id) AND EXISTS (SELECT 1 FROM concepts c WHERE c.subfield_id = s.id)";
+
 export interface Pending {
   /** Concepts of approved roadmaps with no subfield yet. */
   untagged: number;
@@ -108,6 +112,8 @@ export interface PrepareState {
 export class Fields {
   readonly #deps: FieldsDeps;
   #running: Promise<void> | null = null;
+  /** Set when prepare() is called during a run: the run goes round again for what arrived since. */
+  #again = false;
   #state: PrepareState = { running: false, error: null, finishedAt: null };
 
   constructor(deps: FieldsDeps) {
@@ -122,16 +128,24 @@ export class Fields {
     const db = this.#deps.store.db;
     return {
       untagged: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NULL")!.n,
-      noSyllabus: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM subfields s WHERE NOT EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = s.id)")!.n,
+      noSyllabus: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM subfields s ${NEEDS_SYLLABUS}`)!.n,
       unmapped: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NOT NULL AND syllabus_mapped_at IS NULL")!.n,
     };
   }
 
   /** Run every pending job once (one at a time); joins a run already in progress. */
   prepare(): Promise<void> {
-    if (this.#running) return this.#running;
+    if (this.#running) {
+      this.#again = true;
+      return this.#running;
+    }
     this.#state = { running: true, error: null, finishedAt: this.#state.finishedAt };
-    this.#running = this.#prepare()
+    this.#running = (async () => {
+      do {
+        this.#again = false;
+        await this.#prepare();
+      } while (this.#again);
+    })()
       .then(() => {
         this.#state = { running: false, error: null, finishedAt: new Date().toISOString() };
       })
@@ -148,7 +162,7 @@ export class Fields {
     const db = this.#deps.store.db;
     const goals = db.all<{ goal_id: string }>("SELECT DISTINCT goal_id FROM concepts WHERE subfield_id IS NULL ORDER BY goal_id");
     for (const g of goals) await this.classifyGoal(g.goal_id);
-    for (const s of db.all<{ id: string }>("SELECT id FROM subfields s WHERE NOT EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = s.id) ORDER BY created_at")) {
+    for (const s of db.all<{ id: string }>(`SELECT id FROM subfields s ${NEEDS_SYLLABUS} ORDER BY created_at`)) {
       await this.writeSyllabus(s.id);
     }
     const toMap = db.all<{ subfield_id: string }>(
@@ -202,6 +216,8 @@ export class Fields {
       });
       concepts.forEach((c, i) => {
         const a = answer.get(i + 1) ?? commonest;
+        // The roadmap may have been rebuilt (or the goal deleted) while the model was answering.
+        if (!db.get("SELECT 1 FROM concepts WHERE id = ?", c.id)) return;
         const id = this.#subfield(a.field, a.subfield, kindsOf.get(`${a.field}\u0000${a.subfield.toLowerCase()}`) ?? []);
         db.run("UPDATE concepts SET subfield_id = ?, syllabus_mapped_at = NULL WHERE id = ?", id, c.id);
       });
@@ -210,7 +226,8 @@ export class Fields {
 
   #subfield(field: Field, name: string, kinds: ("knowledge" | "skill")[]): string {
     const db = this.#deps.store.db;
-    const found = db.get<{ id: string }>("SELECT id FROM subfields WHERE field = ? AND name = ? COLLATE NOCASE", field, name);
+    // Compared in JS: SQLite's NOCASE only folds ASCII ("Álgebra" vs "álgebra").
+    const found = db.all<{ id: string; name: string }>("SELECT id, name FROM subfields WHERE field = ?", field).find((s) => s.name.toLowerCase() === name.toLowerCase());
     if (found) return found.id;
     const id = randomUUID();
     db.run(
@@ -269,8 +286,14 @@ export class Fields {
     );
     if (!entries.length || !concepts.length) return;
     const l = ladder(s.ladder);
-    for (let start = 0; start < concepts.length; start += 30) {
-      const batch = concepts.slice(start, start + 30);
+    // Batches never span goals, so each call is charged to the goal it served.
+    const batches: ConceptRow[][] = [];
+    for (const c of concepts) {
+      const last = batches.at(-1);
+      if (last && last.length < 30 && last[0]!.goal_id === c.goal_id) last.push(c);
+      else batches.push([c]);
+    }
+    for (const batch of batches) {
       const user = [
         `Subfield: ${s.field} → ${s.name}`,
         `Syllabus entries:\n${entries.map((e, i) => `${i + 1}. [${l.rungs[e.rung]?.name ?? e.rung}] ${e.text}`).join("\n")}`,
@@ -286,7 +309,14 @@ export class Fields {
           if (!c) continue;
           for (const e of new Set(m.entries)) {
             const entry = entries[e - 1];
-            if (entry) db.run("INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id) VALUES (?, ?)", entry.id, c.id);
+            // Only concepts that still exist: a rebuilt roadmap deletes them while the model answers.
+            if (entry) {
+              db.run(
+                "INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id) SELECT ?, id FROM concepts WHERE id = ?",
+                entry.id,
+                c.id,
+              );
+            }
           }
         }
         for (const c of batch) db.run("UPDATE concepts SET syllabus_mapped_at = ? WHERE id = ?", now, c.id);

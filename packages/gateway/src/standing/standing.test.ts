@@ -154,6 +154,53 @@ describe("fields and syllabi (K1)", () => {
   });
 });
 
+describe("runs that overlap the roadmap changing (review of #31)", () => {
+  it("goes round again for a goal approved during a run", async () => {
+    goalWith("Learn topology", ["Open sets"]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let first = true;
+    const inner = mathModel();
+    const streamer: Streamer = {
+      streamSimple: (m, c, o) =>
+        (async function* () {
+          if (first) {
+            first = false;
+            await gate; // the first sorting call waits until the second goal is approved
+          }
+          yield* inner.streamer.streamSimple(m, c, o);
+        })(),
+    };
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    const run = fields.prepare();
+    await new Promise((r) => setTimeout(r, 10));
+    goalWith("Algebraic topology", ["Fundamental group"]);
+    const joined = fields.prepare();
+    release();
+    await Promise.all([run, joined]);
+    expect(fields.state.error).toBeNull();
+    expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
+  });
+
+  it("skips concepts deleted while the model was matching them", async () => {
+    const { goal } = goalWith("Learn topology", ["Open sets", "Compactness"]);
+    const inner = mathModel();
+    const streamer: Streamer = {
+      streamSimple: (m, c, o) =>
+        (async function* () {
+          // The roadmap is rebuilt while the matching call is out.
+          if ((c.systemPrompt ?? "").includes("match a learner's study concepts")) store.db.run("DELETE FROM concepts WHERE goal_id = ?", goal.id);
+          yield* inner.streamer.streamSimple(m, c, o);
+        })(),
+    };
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.prepare();
+    expect(fields.state.error).toBeNull();
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM syllabus_matches")!.n).toBe(0);
+    expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
+  });
+});
+
 describe("/api/standing", () => {
   let server: Server;
   afterEach(() => new Promise<void>((r) => server.close(() => r())));

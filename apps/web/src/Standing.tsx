@@ -54,14 +54,23 @@ export function Standing() {
   const [state, setState] = useState<StandingState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => api.getStanding().then(setState).catch((e: Error) => setError(e.message));
+  const load = () =>
+    api
+      .getStanding()
+      .then((s) => {
+        setState(s);
+        setError(null);
+      })
+      .catch((e: Error) => setError(e.message));
   useEffect(() => void load(), []);
   // While the gateway is sorting and writing syllabi, check back every few seconds.
+  // An interval, not a timeout per answer: a failed check mustn't stop the polling.
+  const running = !!state?.prepare.running;
   useEffect(() => {
-    if (!state?.prepare.running) return;
-    const t = setTimeout(() => void load(), 3000);
-    return () => clearTimeout(t);
-  }, [state]);
+    if (!running) return;
+    const t = setInterval(() => void load(), 3000);
+    return () => clearInterval(t);
+  }, [running]);
 
   const pending = state ? state.pending.untagged + state.pending.unmapped + state.pending.noSyllabus : 0;
   const start = () => {
