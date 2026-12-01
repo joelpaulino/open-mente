@@ -268,7 +268,7 @@ images. Uploads arrive as base64 JSON (keeping the JSON-only rule for state-chan
 **Programming pack (R1).** Programming concepts use the math pack's `code` item: a starter, a reference
 solution and assert tests, proven in Pyodide (the reference passes every test, the starter fails one)
 before the learner sees it, and graded by running the learner's code against the same tests. Python only,
-standard library only; the planner tags a concept `programming` only for Python or language-neutral goals.
+standard library only; the planner tags a concept `programming` only for Python or language-neutral goals. Lessons for programming concepts carry each worked example's code and assert tests, which run in Pyodide before the lesson is shown (S2): a failing example is dropped, a passing one is marked as run.
 
 Example mapping: *linear algebra* → math only; *quant* → math + writing (research write-ups); *art history course*
 → visual art + history + writing (exam essays).
