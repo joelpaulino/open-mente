@@ -387,6 +387,16 @@ try {
   log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
   await page.locator(".standing-text h2").first().waitFor({ timeout: 10_000 });
   log(`standing text: ${await page.locator(".standing-text h2").first().innerText()}`);
+  // The tutors' transcript (K4): notes from the session just finished, if it showed anything worth noting.
+  // Notes are written in the background after the session ends: give them a moment, then reload the page.
+  if (!(await page.locator(".transcript").count())) {
+    await page.waitForTimeout(10_000);
+    await page.getByRole("button", { name: "Usage & cost" }).click();
+    await page.getByRole("button", { name: "Standing", exact: true }).click();
+    await page.locator(".rung").first().waitFor({ timeout: 30_000 });
+  }
+  for (const d of await page.locator(".transcript").all()) await d.locator("summary").click();
+  log(`transcript: ${await page.locator(".transcript li").count()} note(s) from the session`);
   await shot(page, "08c-standing", true);
 
   if (standingExam) {

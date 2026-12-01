@@ -73,6 +73,8 @@ describe("ladders", () => {
     expect(ladderFor("Programming", ["knowledge"])).toBe("engineering");
     expect(ladderFor("General", ["skill", "skill"])).toBe("practical");
     expect(ladderFor("Mathematics", ["skill", "knowledge"])).toBe("academic");
+    expect(ladderFor("Mathematics", ["skill", "skill"])).toBe("academic"); // skill-tagged maths stays academic
+    expect(ladderFor("Art", ["skill"], true)).toBe("practical"); // a skill goal
     expect(LADDERS.academic.rungs.at(-1)!.name).toBe("Researcher");
     expect(LADDERS.music.rungs).toHaveLength(9);
   });

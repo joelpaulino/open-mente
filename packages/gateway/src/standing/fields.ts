@@ -230,13 +230,13 @@ export class Fields {
         const a = answer.get(i + 1) ?? commonest;
         // The roadmap may have been rebuilt (or the goal deleted) while the model was answering.
         if (!db.get("SELECT 1 FROM concepts WHERE id = ?", c.id)) return;
-        const id = this.#subfield(a.field, a.subfield, kindsOf.get(`${a.field}\u0000${a.subfield.toLowerCase()}`) ?? []);
+        const id = this.#subfield(a.field, a.subfield, kindsOf.get(`${a.field}\u0000${a.subfield.toLowerCase()}`) ?? [], goal.kind === "skill");
         db.run("UPDATE concepts SET subfield_id = ?, syllabus_mapped_at = NULL WHERE id = ?", id, c.id);
       });
     });
   }
 
-  #subfield(field: Field, name: string, kinds: ("knowledge" | "skill")[]): string {
+  #subfield(field: Field, name: string, kinds: ("knowledge" | "skill")[], skillGoal: boolean): string {
     const db = this.#deps.store.db;
     // Compared in JS: SQLite's NOCASE only folds ASCII ("Álgebra" vs "álgebra").
     const found = db.all<{ id: string; name: string }>("SELECT id, name FROM subfields WHERE field = ?", field).find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -247,7 +247,7 @@ export class Fields {
       id,
       field,
       name,
-      ladderFor(field, kinds),
+      ladderFor(field, kinds, skillGoal),
       new Date().toISOString(),
     );
     return id;

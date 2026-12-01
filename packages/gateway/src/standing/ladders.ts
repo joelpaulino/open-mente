@@ -97,12 +97,13 @@ export function ladder(id: string): Ladder {
 
 /**
  * Which ladder a new subfield uses: Languages → CEFR, Music → graded exams, Programming →
- * engineering; otherwise practical skills (when its concepts are all skills) or academic.
+ * engineering; practical skills for a skill goal, or for skills with no academic field (General);
+ * otherwise academic. A maths subfield whose concepts happen to be tagged as skills stays academic.
  */
-export function ladderFor(field: Field, kinds: readonly ("knowledge" | "skill")[]): LadderId {
+export function ladderFor(field: Field, kinds: readonly ("knowledge" | "skill")[], skillGoal = false): LadderId {
   if (field === "Languages") return "cefr";
   if (field === "Music") return "music";
   if (field === "Programming") return "engineering";
-  if (kinds.length > 0 && kinds.every((k) => k === "skill")) return "practical";
+  if (skillGoal || (field === "General" && kinds.length > 0 && kinds.every((k) => k === "skill"))) return "practical";
   return "academic";
 }
