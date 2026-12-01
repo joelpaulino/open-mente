@@ -934,3 +934,42 @@ export const updateSource = (id: number, s: SourceInput) => send<{ sources: Libr
 export const confirmSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/confirm`, {}).then(lib);
 export const deleteSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/delete`, {}).then(lib);
 export const suggestSources = (slug: string) => send<{ sources: LibrarySource[]; suggested: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/suggest`, {});
+
+// ---------- connection questions (N2) ----------
+
+export interface ConnectionConcept {
+  id: string;
+  title: string;
+  field: string;
+  subfield: string;
+  goalSlug: string;
+}
+export interface LinkQuestion {
+  id: number;
+  a: ConnectionConcept;
+  b: ConnectionConcept;
+  status: "open" | "answered";
+  question: string;
+  rubric: string[];
+  /** A model answer; shown once you've answered. */
+  reference: string | null;
+  response: string | null;
+  score: number | null;
+  feedback: string | null;
+  /** 80% or more: the link is proven. */
+  proven: boolean;
+  originalScore: number | null;
+  appealable: boolean;
+  answeredAt: string | null;
+}
+export interface ConnectionsState {
+  open: LinkQuestion | null;
+  answered: LinkQuestion[];
+  /** How many pairs of your mastered concepts could be asked about now. */
+  available: number;
+}
+export const getConnections = () => call<ConnectionsState>("/api/connections");
+export const nextConnection = () => send<ConnectionsState>("POST", "/api/connections", {});
+export const answerConnection = (id: number, response: string) => send<ConnectionsState>("POST", `/api/connections/${id}/answer`, { response });
+export const appealConnection = (id: number) => send<ConnectionsState>("POST", `/api/connections/${id}/appeal`, {});
+export const skipConnection = (id: number) => send<ConnectionsState>("POST", `/api/connections/${id}/skip`, {});
