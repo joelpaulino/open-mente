@@ -10,11 +10,11 @@ Design and rationale live in [`docs/DESIGN.md`](docs/DESIGN.md); this file only 
 
 ## Open PRs
 
-One PR per step, opened against `main`; merged in the GitHub UI.
+One PR per step, opened against `main`; reviewed by a separate agent, then merged once CI passes.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#14](https://github.com/joelpaulino/open-mente/pull/14) | `docs/plan-cost-tracking` | C1: model call ledger, prices, Settings → Usage, per-session/goal cost (C1a); cost estimates, monthly budget, prepare-ahead setting (C1b) | 🔍 |
+| — | | None open. | |
 
 ## MVP roadmap
 
@@ -30,9 +30,9 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading; Practice view | Problems that fail verification never reach the learner (`pnpm eval:math`) | ✅ | [#8](https://github.com/joelpaulino/open-mente/pull/8) |
 | M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | ✅ | [#9](https://github.com/joelpaulino/open-mente/pull/9) |
 | P1 | **Science pack** (product track): quantities with units, balancing equations, molar mass, multiple choice (independently cross-checked), short answers | Science goals get verified practice | ✅ | [#10](https://github.com/joelpaulino/open-mente/pull/10) |
-| C1a | **Cost & token tracking: ledger + Usage page.** Every model call recorded (job, role, model, tokens incl. cache and local, duration, ok/failed/cancelled, fallback, prepared-ahead, goal/session) and priced at call time; price table (built-in Anthropic, dated 2026-11-03; OpenRouter live; editable per model; local $0); Settings → Usage (week/month/30 days/all; by goal, job, model, role, day; recent calls; prices); cost on the session summary and goal page. USD only. Design: DESIGN §13, D21 | After a study session: "Model use for this session: 11k tokens · $0.004"; Settings → Usage by goal, job, model, role | 🔍 | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
-| C1b | **Cost estimates + budget.** Estimates next to *Build my roadmap*, on the draft ("Completing this plan"), on the goal page (per session, rest of the plan) and in Settings → Models as you change models; low–high ranges by role, from measured defaults, calibrated from the ledger after 3 calls per job / 2 finished sessions. Monthly budget (Settings → Usage) with a banner at 80% / 100%; at the limit background preparation stops, learner actions keep working. *Prepare sessions ahead* setting | "Completing this plan: ~677k–2.8M tokens over about 45–63 sessions, ≈ $0.24–1.03 with your models" (Haiku) | 🔍 | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
-| R1 | Roadmap fixes from testing: planner plans conservatively when the starting point is unknown (no promises of a diagnostic that doesn't exist); **Rebuild roadmap** while a goal has no progress; labels **Ready** / **Up next** (one) / **After: X** ("Not yet" in relaxed mode); programming concepts get code practice | Fix the quant goal's assumed-calculus roadmap | 📋 | |
+| C1a | **Cost & token tracking: ledger + Usage page.** Every model call recorded (job, role, model, tokens incl. cache and local, duration, ok/failed/cancelled, fallback, prepared-ahead, goal/session) and priced at call time; price table (built-in Anthropic, dated 2026-11-03; OpenRouter live; editable per model; local $0); Settings → Usage (week/month/30 days/all; by goal, job, model, role, day; recent calls; prices); cost on the session summary and goal page. USD only. Design: DESIGN §13, D21 | After a study session: "Model use for this session: 11k tokens · $0.004"; Settings → Usage by goal, job, model, role | ✅ | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
+| C1b | **Cost estimates + budget.** Estimates next to *Build my roadmap*, on the draft ("Completing this plan"), on the goal page (per session, rest of the plan) and in Settings → Models as you change models; low–high ranges by role, from measured defaults, calibrated from the ledger after 3 calls per job / 2 finished sessions. Monthly budget (Settings → Usage) with a banner at 80% / 100%; at the limit background preparation stops, learner actions keep working. *Prepare sessions ahead* setting | "Completing this plan: ~677k–2.8M tokens over about 45–63 sessions, ≈ $0.24–1.03 with your models" (Haiku) | ✅ | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
+| R1 | Roadmap fixes from testing: planner plans conservatively when the starting point is unknown (no promises of a diagnostic that doesn't exist); **Rebuild roadmap** while a goal has no progress; labels **Ready** / **Up next** (one) / **After: X** ("Not yet" in relaxed mode); programming concepts get code practice | Fix the quant goal's assumed-calculus roadmap | ⏭️ | |
 | P2 | History and writing packs; visual-art pack (museum public-domain images + your own) | Practice for every subject | 📋 | |
 | P3 | Skill-practice and maintenance goal flows; desktop reminders before study times | Rubric-trend practice; audits; "session in 15 min" notifications | 📋 | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
@@ -49,6 +49,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | Testing | `pnpm e2e` (real Claude models, headless Chrome) + `pnpm pr:screenshots`; `.env.local` for keys | `e2e/` |
 | Math | Pyodide + SymPy verifier (offline), verified practice items, deterministic grading | `packages/gateway/src/verify`, `src/packs/math` |
 | State | SQLite learner model, mastery from evidence, FSRS reviews, readable workspace files | `packages/gateway/src/state`, `src/workspace` |
+| Usage & cost | Model call ledger (every call, priced at call time), price table, estimates calibrated from history, monthly budget gating background preparation, Settings → Usage | `packages/gateway/src/usage`, `apps/web/src/Usage.tsx` |
 
 ## Known gaps (carry forward)
 
