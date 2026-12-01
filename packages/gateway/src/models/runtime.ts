@@ -13,6 +13,7 @@ export interface Streamer {
 /** The subset of `AssistantMessageEvent` we read. */
 export type StreamEvent =
   | { type: "text_delta"; delta: string }
+  | { type: "thinking_delta"; delta: string }
   | { type: "done"; reason: string; message?: { usage?: { input: number; output: number } } }
   | { type: "error"; reason: string; error: { errorMessage?: string } }
   | { type: string };
