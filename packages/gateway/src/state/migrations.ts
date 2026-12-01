@@ -317,4 +317,41 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE assessments ADD COLUMN pledged_at TEXT;
   `,
+  // 11 — fields and ladders (K1, DESIGN §13a): every concept gets a subfield of a fixed top-level
+  // field; each subfield has a ladder and, per rung, a capability statement and syllabus entries
+  // anchored to real curricula. Concepts map onto entries: an entry is the unit standing counts, so
+  // a concept shared by two goals counts once.
+  `
+  CREATE TABLE subfields (
+    id          TEXT PRIMARY KEY,
+    field       TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    ladder      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX subfields_by_name ON subfields (field, name COLLATE NOCASE);
+  ALTER TABLE concepts ADD COLUMN subfield_id TEXT REFERENCES subfields(id);
+  ALTER TABLE concepts ADD COLUMN syllabus_mapped_at TEXT;
+  CREATE TABLE rungs (
+    subfield_id TEXT NOT NULL REFERENCES subfields(id) ON DELETE CASCADE,
+    rung        INTEGER NOT NULL,
+    capability  TEXT NOT NULL,
+    model       TEXT,
+    PRIMARY KEY (subfield_id, rung)
+  );
+  CREATE TABLE syllabus_entries (
+    id          INTEGER PRIMARY KEY,
+    subfield_id TEXT NOT NULL REFERENCES subfields(id) ON DELETE CASCADE,
+    rung        INTEGER NOT NULL,
+    position    INTEGER NOT NULL,
+    text        TEXT NOT NULL
+  );
+  CREATE INDEX syllabus_by_subfield ON syllabus_entries (subfield_id, rung, position);
+  CREATE TABLE syllabus_matches (
+    entry_id    INTEGER NOT NULL REFERENCES syllabus_entries(id) ON DELETE CASCADE,
+    concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    PRIMARY KEY (entry_id, concept_id)
+  );
+  CREATE INDEX syllabus_matches_by_concept ON syllabus_matches (concept_id);
+  `,
 ];

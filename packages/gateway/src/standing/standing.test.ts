@@ -1,0 +1,177 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store } from "../state/store.ts";
+import { Fields } from "./fields.ts";
+import { LADDERS, ladderFor } from "./ladders.ts";
+import { standingView } from "./view.ts";
+
+let home: string;
+let store: Store;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "om-standing-"));
+  store = new Store(statePath(home));
+});
+afterEach(async () => {
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+const config = ConfigSchema.parse({ models: { primary: "ollama/test" } });
+const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
+
+/** A model that answers each job by the system prompt it was given; records the prompts. */
+function fakeModel(answer: (system: string, user: string) => unknown) {
+  const calls: { system: string; user: string }[] = [];
+  const streamer: Streamer = {
+    streamSimple: (_m, c) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const user = String(c.messages[0]!.content);
+        calls.push({ system: c.systemPrompt ?? "", user });
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify(answer(c.systemPrompt ?? "", user)) + "\n```" };
+        yield { type: "done", reason: "stop" };
+      })(),
+  };
+  return { streamer, calls };
+}
+
+function goalWith(statement: string, titles: string[], kind: "knowledge" | "skill" = "knowledge") {
+  const g = store.createGoal({ kind: "competence", statement, weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+  const ids = titles.map((t) => store.addConcept(g.id, { title: t, pack: "math", kind, masteryCriteria: `Can use ${t}` }));
+  return { goal: g, ids };
+}
+
+const academicRungs = (topic: string) => ({
+  rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level in ${topic}, could do things`, entries: [`${topic} entry ${i + 1}a`, `${topic} entry ${i + 1}b`] })),
+});
+
+function mathModel() {
+  return fakeModel((system, user) => {
+    if (system.includes("sort a learner's study concepts")) {
+      const n = (user.match(/^\d+\. /gm) ?? []).length;
+      return { concepts: Array.from({ length: n }, (_, i) => ({ i: i + 1, field: "mathematics", subfield: "Topology" })) };
+    }
+    if (system.includes("rung syllabi")) return academicRungs("Topology");
+    // Map: concept 1 → entry 1, concept 2 → entries 3 and 99 (out of range, ignored).
+    return { matches: [{ concept: 1, entries: [1] }, { concept: 2, entries: [3, 99] }] };
+  });
+}
+
+describe("ladders", () => {
+  it("picks the recognised scale for the field", () => {
+    expect(ladderFor("Languages", ["knowledge"])).toBe("cefr");
+    expect(ladderFor("Music", ["skill"])).toBe("music");
+    expect(ladderFor("Programming", ["knowledge"])).toBe("engineering");
+    expect(ladderFor("General", ["skill", "skill"])).toBe("practical");
+    expect(ladderFor("Mathematics", ["skill", "knowledge"])).toBe("academic");
+    expect(LADDERS.academic.rungs.at(-1)!.name).toBe("Researcher");
+    expect(LADDERS.music.rungs).toHaveLength(9);
+  });
+});
+
+describe("fields and syllabi (K1)", () => {
+  it("sorts concepts, writes the subfield's syllabus once, and maps concepts to entries", async () => {
+    const { ids } = goalWith("Learn point-set topology", ["Open sets", "Compactness"]);
+    const { streamer, calls } = mathModel();
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    expect(fields.pending()).toEqual({ untagged: 2, noSyllabus: 0, unmapped: 0 });
+
+    await fields.prepare();
+    expect(fields.state.error).toBeNull();
+    expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
+    expect(calls).toHaveLength(3);
+
+    const view = standingView(store);
+    expect(view).toHaveLength(1);
+    expect(view[0]!.field).toBe("Mathematics"); // the model's spelling is normalised to the fixed list
+    const topo = view[0]!.subfields[0]!;
+    expect(topo).toMatchObject({ name: "Topology", ladder: { id: "academic" }, conceptCount: 2 });
+    expect(topo.rungs).toHaveLength(6);
+    expect(topo.rungs![0]!.entries[0]!.concepts.map((c) => c.id)).toEqual([ids[0]]);
+    expect(topo.rungs![1]!.entries[0]!.concepts.map((c) => c.id)).toEqual([ids[1]]);
+    expect(topo.rungs![5]!.name).toBe("Researcher");
+
+    // A second goal in the same subfield reuses it: no new syllabus, only sorting and mapping.
+    goalWith("Algebraic topology", ["Fundamental group"]);
+    await fields.prepare();
+    expect(calls).toHaveLength(5);
+    expect(calls[3]!.user).toContain("Mathematics → Topology"); // the existing subfield is offered for reuse
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM subfields")!.n).toBe(1);
+    expect(standingView(store)[0]!.subfields[0]!.conceptCount).toBe(3);
+  });
+
+  it("asks again when the syllabus has the wrong number of rungs", async () => {
+    goalWith("Learn topology", ["Open sets"]);
+    let syllabusCalls = 0;
+    const { streamer } = fakeModel((system, user) => {
+      if (system.includes("sort a learner's study concepts")) return { concepts: [{ i: 1, field: "Mathematics", subfield: "Topology" }] };
+      if (system.includes("rung syllabi")) {
+        syllabusCalls++;
+        return syllabusCalls === 1 ? { rungs: academicRungs("T").rungs.slice(0, 3) } : academicRungs("T");
+      }
+      expect(user).toContain("[Researcher]");
+      return { matches: [{ concept: 1, entries: [] }] };
+    });
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.prepare();
+    expect(fields.state.error).toBeNull();
+    expect(syllabusCalls).toBe(2);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM rungs")!.n).toBe(6);
+  });
+
+  it("gives skill-only subfields the practical ladder and unknown fields General", async () => {
+    goalWith("Speak in public", ["Openings", "Pauses"], "skill");
+    const { streamer } = fakeModel((system) => {
+      if (system.includes("sort a learner's study concepts")) return { concepts: [{ i: 1, field: "Rhetoric", subfield: "Public speaking" }] }; // concept 2 skipped
+      if (system.includes("rung syllabi")) return { rungs: LADDERS.practical.rungs.map((_, i) => ({ rung: i + 1, capability: "Can do it at this level", entries: ["x"] })) };
+      return { matches: [] };
+    });
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.prepare();
+    const view = standingView(store);
+    expect(view[0]!.field).toBe("General");
+    expect(view[0]!.subfields[0]).toMatchObject({ name: "Public speaking", ladder: { id: "practical" }, conceptCount: 2 });
+  });
+
+  it("records a failure and keeps what was done", async () => {
+    goalWith("Learn topology", ["Open sets"]);
+    const { streamer } = fakeModel((system) => {
+      if (system.includes("sort a learner's study concepts")) return { concepts: [{ i: 1, field: "Mathematics", subfield: "Topology" }] };
+      return { nonsense: true };
+    });
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.prepare();
+    expect(fields.state.error).toMatch(/couldn't be used/);
+    expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 1, unmapped: 1 });
+    expect(standingView(store)[0]!.subfields[0]!.rungs).toBeNull();
+  });
+});
+
+describe("/api/standing", () => {
+  let server: Server;
+  afterEach(() => new Promise<void>((r) => server.close(() => r())));
+
+  it("shows the view and starts preparing on request", async () => {
+    await saveConfig(config, home);
+    goalWith("Learn topology", ["Open sets", "Compactness"]);
+    const { streamer } = mathModel();
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    server = createGateway({ home, store, streamer, fields });
+    const base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const before = await (await fetch(`${base}/api/standing`)).json();
+    expect(before).toMatchObject({ fields: [], pending: { untagged: 2 } });
+    const started = await fetch(`${base}/api/standing/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(started.status).toBe(202);
+    await fields.prepare(); // joins the run already in progress
+    const after = await (await fetch(`${base}/api/standing`)).json();
+    expect(after.pending).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
+    expect(after.fields[0].subfields[0].rungs).toHaveLength(6);
+  });
+});

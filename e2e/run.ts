@@ -369,6 +369,19 @@ try {
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  // Standing (K1): approving the roadmap sorted its concepts into fields and wrote the syllabi.
+  await page.getByRole("button", { name: "Standing", exact: true }).click();
+  await page.getByRole("heading", { name: "Standing", exact: true }).waitFor({ timeout: 30_000 });
+  const sortNow = page.getByRole("button", { name: /Sort them now|Try again/ });
+  if (await sortNow.isVisible().catch(() => false)) await sortNow.click();
+  for (let i = 0; i < 60 && !(await page.locator(".rung").count()); i++) {
+    await page.waitForTimeout(3000);
+    await page.getByRole("button", { name: "Standing", exact: true }).click();
+  }
+  if (!(await page.locator(".rung").count())) throw new Error("Standing page never showed a rung syllabus");
+  log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
+  await shot(page, "08c-standing", true);
+
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
   for (const job of ["Building roadmaps", "Writing lessons"]) {

@@ -2,6 +2,7 @@ import { loadConfig, openmenteHome } from "./config.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
 import { Store } from "./state/store.ts";
+import { createFields } from "./api/standing.ts";
 import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
@@ -50,7 +51,8 @@ const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
 );
-const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+const fields = createFields(store, streamer, home);
+const server = createGateway({ streamer, store, home, fields, verifier, preparer, scheduler, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 scheduler.start();

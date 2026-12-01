@@ -8,10 +8,11 @@ import { ModelSettings } from "./ModelSettings.tsx";
 import { Practice } from "./Practice.tsx";
 import { Session } from "./Session.tsx";
 import { Usage } from "./Usage.tsx";
+import { Standing } from "./Standing.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -65,10 +66,11 @@ interface ShellProps {
   onModel: () => void;
   onProfile: () => void;
   onUsage: () => void;
+  onStanding: () => void;
   children: ReactNode;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, children }: ShellProps) {
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
@@ -92,6 +94,7 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
           </button>
         </nav>
         <div className="sidebar-foot">
+          <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
           <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
           <button type="button" className="model-chip" onClick={onModel} title="Change model">
@@ -246,6 +249,8 @@ export function App() {
         return goal && assessment ? (
           <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void load(goal.goal.slug)} />
         ) : null;
+      case "standing":
+        return <Standing />;
       case "usage":
         return <Usage onDone={() => void load(goal?.goal.slug)} onBudgetChanged={setBudget} />;
       case "models":
@@ -287,6 +292,7 @@ export function App() {
         onModel={() => setView("models")}
         onProfile={() => setView("profile")}
         onUsage={() => setView("usage")}
+        onStanding={() => setView("standing")}
       >
         <div className="page">
           {errors}

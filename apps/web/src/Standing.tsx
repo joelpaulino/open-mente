@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import * as api from "./api.ts";
+import type { StandingRung, StandingState, StandingSubfield } from "./api.ts";
+
+function Rung({ rung }: { rung: StandingRung }) {
+  const covered = rung.entries.filter((e) => e.concepts.length > 0).length;
+  const mastered = rung.entries.filter((e) => e.concepts.some((c) => c.mastered)).length;
+  return (
+    <details className="rung" open={covered > 0}>
+      <summary>
+        <strong>{rung.name}</strong>
+        <span className="muted">
+          {mastered} of {rung.entries.length} mastered{covered > mastered ? ` · ${covered - mastered} in your goals` : ""}
+        </span>
+      </summary>
+      <p className="muted rung-capability">{rung.capability}</p>
+      <ul className="rung-entries">
+        {rung.entries.map((e) => {
+          const state = e.concepts.some((c) => c.mastered) ? "mastered" : e.concepts.length ? "planned" : "open";
+          return (
+            <li key={e.id} className={state}>
+              <span className="entry-mark" aria-label={state === "mastered" ? "Mastered" : state === "planned" ? "In your goals" : "Not yet in your goals"}>
+                {state === "mastered" ? "✓" : state === "planned" ? "◐" : "·"}
+              </span>
+              <span>
+                {e.text}
+                {e.concepts.map((c) => (
+                  <span key={c.id} className="tag" title={`From your goal: ${c.goalSlug}`}>{c.title}</span>
+                ))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function Subfield({ s }: { s: StandingSubfield }) {
+  return (
+    <div className="panel subfield">
+      <div className="subfield-head">
+        <h3>{s.name}</h3>
+        <span className="badge muted">{s.ladder.name} ladder</span>
+        <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
+      </div>
+      {s.rungs ? s.rungs.map((r) => <Rung key={r.rung} rung={r} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
+    </div>
+  );
+}
+
+/** Your fields, the ladder for each subfield, and what each rung means (K1, DESIGN §13a). */
+export function Standing() {
+  const [state, setState] = useState<StandingState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => api.getStanding().then(setState).catch((e: Error) => setError(e.message));
+  useEffect(() => void load(), []);
+  // While the gateway is sorting and writing syllabi, check back every few seconds.
+  useEffect(() => {
+    if (!state?.prepare.running) return;
+    const t = setTimeout(() => void load(), 3000);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  const pending = state ? state.pending.untagged + state.pending.unmapped + state.pending.noSyllabus : 0;
+  const start = () => {
+    setError(null);
+    api.prepareStanding().then(setState).catch((e: Error) => setError(e.message));
+  };
+
+  return (
+    <section className="page standing">
+      <div className="page-head">
+        <h1>Standing</h1>
+        <p className="lede">
+          Your fields, and the ladder for each: from high-school student to researcher, or the scale a field already uses (CEFR for languages, graded exams for music).
+          Each rung lists what it means, taken from real curricula, and which of it your goals cover.
+        </p>
+      </div>
+
+      {error && <p className="alert error" role="alert">{error}</p>}
+      {state?.prepare.error && !state.prepare.running && (
+        <p className="alert error" role="alert">Sorting stopped: {state.prepare.error}</p>
+      )}
+      {!state && !error && <p className="muted thinking">Loading</p>}
+
+      {state && state.prepare.running && <p className="muted thinking" role="status">Sorting your concepts into fields and writing syllabi</p>}
+      {state && !state.prepare.running && pending > 0 && (
+        <div className="panel">
+          <p>
+            {state.pending.untagged > 0
+              ? `${state.pending.untagged} concept${state.pending.untagged === 1 ? " isn't" : "s aren't"} sorted into fields yet.`
+              : "Some syllabi aren't finished yet."}{" "}
+            This uses your planner model: one call per goal, one per new subfield.
+          </p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={start}>{state.prepare.error ? "Try again" : "Sort them now"}</button>
+          </div>
+        </div>
+      )}
+
+      {state && state.fields.length === 0 && pending === 0 && <p className="muted">Approve a roadmap and its concepts will appear here, sorted into fields.</p>}
+
+      {state?.fields.map((f) => (
+        <div key={f.field} className="section">
+          <h2>{f.field}</h2>
+          {f.subfields.map((s) => <Subfield key={s.id} s={s} />)}
+        </div>
+      ))}
+    </section>
+  );
+}

@@ -71,6 +71,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D26 | 2026-12-01 | Integrity and strict habits (M6b) | The learner marks a tutor question as graded work. "No outside help": the tutor declines with no model call and suggests a parallel example. Otherwise the reply is generated under the graded-work rules, not streamed, and checked by the grader-chain model ("integrity" usage purpose) for ghost-writing or full solutions; flagged replies are rewritten once with the reason, and if still flagged a fixed safe reply is shown. Every graded question is journaled. Assessments in strict goals or "no outside help" courses require a pledge (`assessments.pledged_at`, migration 10). Strict goals show a nudge when 2+ of the last two weeks' study times passed without a session started within 3 hours of them. |
 | D27 | 2026-12-01 | Interleaving, misconception resolution, check appeals (S1) | A session with practice also gets 2 problems (one model call, best-effort) on the earlier concept practiced longest ago among those studied (mastered or in progress, with a practice pack, quick items only); they count toward that concept. An open misconception is resolved by code when the concept's last 3 graded results (no reveals, no self-ratings) were all recorded after it and all ≥ 80%; the journal says so. "Explain in your own words" checks get one second opinion each (same rules as D23; evidence is linked by `check:<session>:<index>`). |
 | D28 | 2026-12-01 | Science temperatures and significant figures (S4) | Temperatures on a scale are affine, so they are read as kelvin ("25 °C", "77 °F", "degC", "celsius"; a bare "C" remains coulombs) and compared in degrees: within the relative tolerance of the reading, at least 0.05°. Checks use celsius() / fahrenheit(). A quantity item may set `sigFigs`; when it does, the right value with a different number of significant figures scores 0.75 with feedback; otherwise precision isn't graded. |
+| D29 | 2026-12-01 | Fields and ladders (K1) | Fixed top-level fields and ladders live in code; subfields, rung capability statements and syllabus entries come from the planner model, each written once (migration 11). Three jobs after a roadmap is approved: sort concepts into field → subfield (reusing existing subfields), write a new subfield's syllabus (one rung per ladder rung, checked by code), match concepts to entries. Skipped concepts join the goal's commonest subfield; an unknown field becomes General. Usage purpose "standing". |
 
 ## 4. Architecture
 
@@ -378,8 +379,10 @@ tutor who holds the learner's transcript.
 ### Fields
 A fixed top level (~12: Mathematics, Physics, Chemistry, Biology, Programming, History, Art, Writing,
 Languages, Music, Economics, General). Subfields are proposed by the planner and reused once created
-(Mathematics → Topology). Every concept gets a field and subfield when it is approved. A concept
-shared by two goals counts once: the model matches it and the learner confirms.
+(Mathematics → Topology). Every concept gets a field and subfield once its roadmap is approved: a
+separate sorting step with the planner model, so the planner's own prompt is unchanged; goals
+approved before K1 are sorted from the Standing page. A concept shared by two goals counts once:
+both map to the same syllabus entry, and the entry is the unit standing counts.
 
 ### Ladders (K1)
 Standing is a rung on a ladder people already recognise, not a score or a tier. Mathematics, Physics, Chemistry, Biology, Economics, History,
@@ -459,11 +462,9 @@ here you mastered in Linear Algebra").
 - **Agreement.** The learner agrees with their standing text (thumbs up/down), and keeps ≥ 80% of
   transcript facts when reviewing them.
 
-**Decided:** the tutor is a neutral expert with no personality settings (2026-12-01).
-**Pending:**
-- the ladders above;
-- whether the Researcher rung is offered at all;
-- the build order. Recommended: K1–K3 now, and K4–K5 after M7's dogfooding notes.
+**Decided (Joel, 2026-12-01):** the tutor is a neutral expert with no personality settings; the
+ladders above; the Researcher rung is offered (confirmed only by original work); K1–K3 are built
+now and K4–K5 after M7's dogfooding notes.
 
 ## 14. Open questions
 
