@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#21](https://github.com/joelpaulino/open-mente/pull/21) | `feat/m6b-integrity` | M6b: graded-work checks on tutor replies, pledge before assessments, missed-session nudge | 🔍 |
+| — | | None open. | |
 
 ## MVP roadmap
 
@@ -37,14 +37,14 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | P2b | **Visual-art pack.** Public-domain works from the Art Institute of Chicago and the Met open-access APIs (the model suggests search terms; only works the museums return can be used) plus your own images (Practice → *Your own images*), D23. **Identify**: name the artist and year, graded by code against the museum record (surname; year within ±50/25/10 by difficulty, half credit within twice that). **Formal analysis**: rubric-graded, appealable. Images are downloaded once and served by the gateway | Practice on a Monet with its museum credit; slide ID graded from the record | ✅ | [#18](https://github.com/joelpaulino/open-mente/pull/18) |
 | P3 | **Skill and maintenance flows; desktop reminders.** Sub-skills without a subject pack get **practice tasks** (do it, then paste the work or report how it went), graded against a performance rubric, with the recent scores shown as a trend. **Maintenance** goals (and any goal once everything is mastered) get **refresher** sessions on the concept practiced longest ago. **Reminders** (D24): "Study session at 7:00 PM — Up next: …" 15 minutes before each study time and "5 flashcards due" once a day (9:00–21:00), as native notifications from the desktop app; switches under Study times | A skill goal's practice task graded from the learner's report; a reminder before a study time | ✅ | [#19](https://github.com/joelpaulino/open-mente/pull/19) |
 | M6a | **Assessments.** **Starting-point check**: questions on up to 6 untested concepts spread over the roadmap (from their own packs, proven first); every concept answered in full at ≥ 80% is **placed out**, with its prerequisites; placed concepts count as mastered until confident evidence says otherwise. **Checkpoint exams** per milestone: pass at 80%; advisory in relaxed mode; in **strict mode** a milestone's concepts stay locked ("After checkpoint: X") until the previous checkpoint is passed, and the checkpoint opens once its concepts are mastered (placing out of a whole milestone passes it). Exam rules while open: one answer each, no hints, solutions or grades until finished. Also fixes a race where joining a background preparation could return an already-stale session | Find your starting point → placed out of 3 concepts; take a checkpoint | ✅ | [#20](https://github.com/joelpaulino/open-mente/pull/20) |
-| M6b | **Integrity and strict-mode habits.** *This is for graded work* on tutor questions: in a "no outside help" course the tutor declines without calling a model; otherwise the reply follows the graded-work rules, a second model checks it for ghost-writing (rewritten once, else a safe reply) before it's shown, and the help is journaled. Assessments in strict goals or "no outside help" courses start with a pledge. Strict goals get a nudge after 2+ missed study times in two weeks (change study times / hours) | A graded question answered only after its integrity check; the journal notes it | 🔍 | [#21](https://github.com/joelpaulino/open-mente/pull/21) |
+| M6b | **Integrity and strict-mode habits.** *This is for graded work* on tutor questions: in a "no outside help" course the tutor declines without calling a model; otherwise the reply follows the graded-work rules, a second model checks it for ghost-writing (rewritten once, else a safe reply) before it's shown, and the help is journaled. Assessments in strict goals or "no outside help" courses start with a pledge. Strict goals get a nudge after 2+ missed study times in two weeks (change study times / hours) | A graded question answered only after its integrity check; the journal notes it | ✅ | [#21](https://github.com/joelpaulino/open-mente/pull/21) |
 | M7 | Dogfood linear algebra for 2+ weeks: setup and a daily notes template in [`docs/dogfood/`](docs/dogfood/README.md). **Needs Joel** — it can only be done by using the app | Usage notes in `docs/dogfood/`; a summary with the next PLAN items | ⏭️ (ready to start) | |
 
 ## Done in landed/open work (highlights)
 
 | Area | What | Where |
 |---|---|---|
-| Design | Goal-agnostic design, decisions D1–D21, reference goals | `docs/DESIGN.md`, `docs/examples/` |
+| Design | Goal-agnostic design, decisions D1–D26, reference goals | `docs/DESIGN.md`, `docs/examples/` |
 | Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
 | Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
 | Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
@@ -66,13 +66,13 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | Second opinions cover practice answers only; the session's "explain in your own words" checks can't be appealed yet; no background spot-checks | A wrong grade on a session check stays | Spot-checks + session-check appeals later (D23) |
 | History facts in model-written questions are cross-checked by a second model, not against sources | Two models can share a mistake | Source-backed checks with a source library (DESIGN §9) |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
-| Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
+| Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | After M7 (by what dogfooding shows) |
 | Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
 | Built-in prices cover Anthropic only; OpenAI and Google models show "no price yet" until the learner sets one | Cost reads as unknown for those providers | When those providers are tested live |
-| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning in M6 |
-| Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | Prompt fixed in R1 (verify on the quant goal with a strong planner); M6 diagnostic |
+| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning after M7 |
+| Planner assumed a background when the starting point was empty (quant goal: "undergraduate engineering math") | Roadmap starts too far ahead | Prompt fixed in R1 and the starting-point check shipped in M6a; still to verify on the quant goal with a strong planner |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
-| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (R1/M6) |
+| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With history-preserving re-planning (after M7) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
 | API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
 | Subscription sign-in (Claude/Codex/Copilot); Claude subscription tokens are currently rejected | Needs per-provider terms review | Unscheduled |
