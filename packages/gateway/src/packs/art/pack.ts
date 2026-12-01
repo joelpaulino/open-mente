@@ -106,8 +106,10 @@ export function gradeIdentify(item: Extract<ArtItem, { type: "identify" }>, resp
   const parts: { score: number; note: string }[] = [];
   const keys = artistKeys(work.artist);
   if (keys.length) {
-    const given = words(String(answer.artist ?? ""));
-    const ok = keys.some((k) => given.includes(k));
+    // Every name word the learner gives must belong to the artist ("Claude", "Monet", "Van Gogh"),
+    // so a different artist who shares a first name ("Paul Cézanne" for Gauguin) doesn't count.
+    const given = words(String(answer.artist ?? "")).filter((w) => w.length >= 3 && !PARTICLES.has(w));
+    const ok = given.length > 0 && given.every((w) => keys.includes(w));
     parts.push({ score: ok ? 1 : 0, note: ok ? `Yes, ${work.artist}.` : `The artist is ${work.artist}.` });
   }
   if (work.yearStart !== null) {

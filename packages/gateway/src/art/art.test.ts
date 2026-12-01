@@ -119,6 +119,13 @@ describe("identify grading", () => {
     expect(artistKeys("Rembrandt Harmensz. van Rijn")).toContain("rembrandt");
     const bruegel = { ...item, work: { ...item.work!, artist: "Pieter Bruegel, the elder" } };
     expect(gradeIdentify(bruegel, JSON.stringify({ artist: "Bruegel", year: "1906" })).score).toBe(1);
+    // A different artist sharing a first name doesn't count; particles don't matter.
+    const gauguin = { ...item, work: { ...item.work!, artist: "Paul Gauguin" } };
+    expect(gradeIdentify(gauguin, JSON.stringify({ artist: "Paul Cézanne", year: "1906" })).score).toBe(0.5);
+    expect(gradeIdentify(gauguin, JSON.stringify({ artist: "Gauguin", year: "1906" })).score).toBe(1);
+    const vanGogh = { ...item, work: { ...item.work!, artist: "Vincent van Gogh" } };
+    expect(gradeIdentify(vanGogh, JSON.stringify({ artist: "Van Gogh", year: "1906" })).score).toBe(1);
+    expect(gradeIdentify(vanGogh, JSON.stringify({ artist: "van", year: "1906" })).score).toBe(0.5);
     expect(gradeIdentify(item, "null")).toMatchObject({ score: 0, grader: "deterministic" });
     expect(gradeIdentify(item, JSON.stringify({ artist: "Monet", year: 1906 })).score).toBe(1);
     expect(parseYear("500 BC")).toBe(-500);
