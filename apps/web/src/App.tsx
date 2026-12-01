@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
-import type { GoalSummary, Profile, SetupState } from "./api.ts";
+import type { Goal, GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
 import { GoalForm } from "./GoalForm.tsx";
 import { GoalHome } from "./GoalHome.tsx";
@@ -8,30 +8,124 @@ import { ProfileForm } from "./ProfileForm.tsx";
 
 type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal";
 
-const STEPS = [
+const STEPS = ["Connect a model", "About you", "First goal"];
+
+const WELCOME_STEPS = [
   { title: "Connect a model", body: "Use an API key, or a model running on this computer." },
   { title: "Tell us about you", body: "Your language, time zone, and when you can study each week." },
   { title: "Set your first goal", body: "What you want to learn, why, and how good you want to get. A short diagnostic finds where to start." },
 ];
 
+function Brand() {
+  return (
+    <div className="brand">
+      <img src="/logo.svg" alt="" />
+      <span>OpenMente</span>
+    </div>
+  );
+}
+
+function Stepper({ current }: { current: number }) {
+  return (
+    <ol className="stepper" aria-label="Setup progress">
+      {STEPS.map((label, i) => (
+        <li key={label} className={i === current ? "current" : i < current ? "done" : ""} aria-current={i === current ? "step" : undefined}>
+          <span className="n">{i < current ? "✓" : i + 1}</span>
+          <span>{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Onboarding({ step, children }: { step?: number; children: ReactNode }) {
+  return (
+    <main className="onboarding">
+      <div className="onboarding-top">
+        <Brand />
+        {step !== undefined && <Stepper current={step} />}
+      </div>
+      {children}
+    </main>
+  );
+}
+
+interface ShellProps {
+  goals: Goal[];
+  progress: Record<string, number>;
+  activeSlug: string | null;
+  primary: string | null;
+  onOpenGoal: (slug: string) => void;
+  onNewGoal: () => void;
+  onModel: () => void;
+  onProfile: () => void;
+  children: ReactNode;
+}
+
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, children }: ShellProps) {
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <Brand />
+        <nav>
+          <div className="nav-label">Goals</div>
+          <ul className="nav">
+            {goals.map((g) => (
+              <li key={g.id}>
+                <button type="button" className={g.slug === activeSlug ? "active" : ""} onClick={() => onOpenGoal(g.slug)}>
+                  <span className="nav-title">{g.statement}</span>
+                  <span className="mini-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn ghost small" style={{ marginTop: 6 }} onClick={onNewGoal}>
+            + New goal
+          </button>
+        </nav>
+        <div className="sidebar-foot">
+          <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
+          <button type="button" className="model-chip" onClick={onModel} title="Change model">
+            <span>Model</span>
+            <code>{primary ?? "not set"}</code>
+          </button>
+        </div>
+      </aside>
+      <main className="main">{children}</main>
+    </div>
+  );
+}
+
 export function App() {
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [progress, setProgress] = useState<Record<string, number>>({});
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [view, setView] = useState<View>("loading");
   const [loadError, setLoadError] = useState(false);
 
-  /** Resume onboarding wherever the person left off. */
-  async function load() {
-    const [s, p, goals] = await Promise.all([api.getState(), api.getProfile(), api.listGoals()]);
+  async function openGoal(slug: string) {
+    const g = await api.getGoal(slug);
+    setGoal(g);
+    const mastered = g.concepts.filter((c) => c.status === "mastered").length;
+    setProgress((p) => ({ ...p, [g.goal.slug]: g.concepts.length ? mastered / g.concepts.length : 0 }));
+    setView("goal");
+  }
+
+  /** Resume wherever the person left off. */
+  async function load(preferSlug?: string) {
+    const [s, p, list] = await Promise.all([api.getState(), api.getProfile(), api.listGoals()]);
     setSetup(s);
     setProfile(p);
+    setGoals(list);
     if (!s.configured) return setView("welcome");
     if (!p) return setView("profile");
-    const first = goals.find((g) => g.status === "active") ?? goals[0];
-    if (!first) return setView("goal-new");
-    setGoal(await api.getGoal(first.slug));
-    setView("goal");
+    const target = list.find((g) => g.slug === preferSlug) ?? list.find((g) => g.status === "active") ?? list[0];
+    if (!target) return setView("goal-new");
+    await openGoal(target.slug);
   }
 
   useEffect(() => {
@@ -39,85 +133,109 @@ export function App() {
   }, []);
 
   const weeklyHours = (profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
+  const onboarded = !!setup?.configured && !!profile && goals.length > 0;
 
-  return (
-    <main className="shell">
-      <div className="brand">
-        <img src="/logo.svg" alt="" />
-        <span>OpenMente</span>
-      </div>
-
-      {loadError && <p className="error-text">Can't reach the OpenMente gateway. Quit the app and open it again.</p>}
+  const errors = (
+    <>
+      {loadError && <p className="alert error">Can't reach the OpenMente gateway. Quit the app and open it again.</p>}
       {setup?.configError && (
-        <p className="error-text" role="alert">
+        <p className="alert error" role="alert">
           Your settings file has a problem, so OpenMente is using defaults: {setup.configError}
         </p>
       )}
+    </>
+  );
 
-      {view === "welcome" && (
-        <section className="stack">
-          <header>
-            <p className="eyebrow">Welcome</p>
-            <h1>Your personal tutor for learning that takes months, not minutes.</h1>
-            <p className="lede">Setup takes about five minutes. Nothing leaves this computer except what you send to the model you choose.</p>
-          </header>
-          <ol className="steps">
-            {STEPS.map((step, i) => (
-              <li key={step.title}>
-                <span className="num" aria-hidden="true">{i + 1}</span>
-                <div>
-                  <h2>{step.title}</h2>
-                  <p>{step.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div className="actions">
-            <button type="button" onClick={() => setView("connect")}>Get started</button>
-          </div>
-        </section>
-      )}
+  const content = (() => {
+    switch (view) {
+      case "welcome":
+        return (
+          <section className="page">
+            <div className="page-head">
+              <h1>Your personal tutor for learning that takes months, not minutes.</h1>
+              <p className="lede">Setup takes about five minutes. Nothing leaves this computer except what you send to the model you choose.</p>
+            </div>
+            <ol className="hero-steps">
+              {WELCOME_STEPS.map((s, i) => (
+                <li key={s.title}>
+                  <span className="n" aria-hidden="true">{i + 1}</span>
+                  <div>
+                    <h2>{s.title}</h2>
+                    <p>{s.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <div className="actions">
+              <button type="button" className="btn" onClick={() => setView("connect")}>Get started</button>
+            </div>
+          </section>
+        );
+      case "connect":
+        return setup ? (
+          <ConnectModel
+            state={setup}
+            onSaved={(s) => {
+              setSetup(s);
+              void load(goal?.goal.slug);
+            }}
+            {...(setup.configured ? { onCancel: () => void load(goal?.goal.slug) } : {})}
+          />
+        ) : null;
+      case "profile":
+        return (
+          <ProfileForm
+            initial={profile}
+            onSaved={(p) => {
+              setProfile(p);
+              void load(goal?.goal.slug);
+            }}
+            {...(onboarded ? { onCancel: () => setView("goal") } : {})}
+          />
+        );
+      case "goal-new":
+        return (
+          <GoalForm
+            first={!onboarded}
+            weeklyHours={weeklyHours}
+            onCreated={(g) => void load(g.goal.slug)}
+            {...(onboarded ? { onCancel: () => setView("goal") } : {})}
+          />
+        );
+      case "goal":
+        return goal ? <GoalHome summary={goal} /> : null;
+      default:
+        return null;
+    }
+  })();
 
-      {view === "connect" && setup && (
-        <ConnectModel
-          state={setup}
-          onSaved={(s) => {
-            setSetup(s);
-            void load();
-          }}
-          {...(setup.configured ? { onCancel: () => void load() } : {})}
-        />
-      )}
+  if (view === "loading") return <main className="onboarding">{errors}</main>;
 
-      {view === "profile" && (
-        <ProfileForm
-          initial={profile}
-          onSaved={(p) => {
-            setProfile(p);
-            void load();
-          }}
-        />
-      )}
+  if (onboarded) {
+    return (
+      <AppShell
+        goals={goals}
+        progress={progress}
+        activeSlug={view === "goal" ? (goal?.goal.slug ?? null) : null}
+        primary={setup?.primary ?? null}
+        onOpenGoal={(slug) => void openGoal(slug)}
+        onNewGoal={() => setView("goal-new")}
+        onModel={() => setView("connect")}
+        onProfile={() => setView("profile")}
+      >
+        <div className="page">
+          {errors}
+          {content}
+        </div>
+      </AppShell>
+    );
+  }
 
-      {view === "goal-new" && (
-        <GoalForm
-          weeklyHours={weeklyHours}
-          onCreated={(g) => {
-            setGoal(g);
-            setView("goal");
-          }}
-          {...(goal ? { onCancel: () => setView("goal") } : {})}
-        />
-      )}
-
-      {view === "goal" && goal && (
-        <GoalHome
-          summary={goal}
-          primaryModel={setup?.primary ?? null}
-          onNewGoal={() => setView("goal-new")}
-          onChangeModel={() => setView("connect")}
-        />
-      )}
-    </main>
+  const step = view === "connect" ? 0 : view === "profile" ? 1 : view === "goal-new" ? 2 : undefined;
+  return (
+    <Onboarding {...(step !== undefined ? { step } : {})}>
+      {errors}
+      {content}
+    </Onboarding>
   );
 }

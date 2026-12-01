@@ -144,6 +144,7 @@ export interface GoalSummary {
   dueCards: number;
   totalCards: number;
   workspace: string;
+  workspaceDisplay: string;
 }
 
 async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
@@ -158,3 +159,4 @@ export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/a
 export const listGoals = () => call<{ goals: Goal[] }>("/api/goals").then((r) => r.goals);
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);
+export const revealGoal = (slug: string) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/reveal`, {});

@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -8,6 +10,22 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 export interface LearnerDeps {
   store?: Store;
   home?: string;
+  /** Opens a folder in the OS file manager. Injectable for tests. */
+  reveal?: (dir: string) => Promise<void>;
+}
+
+/** Open a directory in Finder / Explorer / the Linux file manager. Arguments only, no shell. */
+export function revealInFileManager(dir: string): Promise<void> {
+  const [cmd, args] =
+    process.platform === "darwin" ? ["open", [dir]] : process.platform === "win32" ? ["explorer", [dir]] : ["xdg-open", [dir]];
+  return new Promise((resolve, reject) => {
+    execFile(cmd as string, args as string[], (err) => (err && process.platform !== "win32" ? reject(err) : resolve()));
+  });
+}
+
+/** "/Users/ada/.openmente/…" → "~/.openmente/…" for display. */
+export function displayPath(path: string, home = homedir()): string {
+  return home && (path === home || path.startsWith(home + "/")) ? "~" + path.slice(home.length) : path;
 }
 
 const isTimeZone = (tz: string) => {
@@ -86,6 +104,7 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     dueCards: store.dueCards(goal.id).length,
     totalCards: store.allCards(goal.id).length,
     workspace,
+    workspaceDisplay: displayPath(workspace),
   };
 }
 
@@ -125,6 +144,21 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
       sendJson(res, 201, goalSummary(store, goal.id, workspace));
       return true;
     }
+  }
+
+  const reveal = /^\/api\/goals\/([A-Za-z0-9-]+)\/reveal$/.exec(path);
+  if (reveal && method === "POST") {
+    const store = requireStore(deps);
+    try {
+      // Only ever opens the goal's own workspace folder, never a caller-supplied path.
+      const dir = await writeGoalWorkspace(store, home, store.getGoal(reveal[1]!).id);
+      await (deps.reveal ?? revealInFileManager)(dir);
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      if (err instanceof StateError) stateToHttp(err);
+      throw new HttpError(500, "reveal_failed", "Couldn't open the folder.");
+    }
+    return true;
   }
 
   const match = /^\/api\/goals\/([A-Za-z0-9-]+)$/.exec(path);

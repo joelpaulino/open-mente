@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGateway, listen } from "../server.ts";
+import { displayPath } from "./learner.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 
@@ -11,11 +12,20 @@ let home: string;
 let store: Store;
 let server: Server;
 let base: string;
+let revealed: string[];
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-learner-"));
   store = new Store(statePath(home));
-  server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() } });
+  revealed = [];
+  server = createGateway({
+    home,
+    store,
+    streamer: { streamSimple: () => (async function* () {})() },
+    reveal: async (dir) => {
+      revealed.push(dir);
+    },
+  });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
@@ -72,9 +82,25 @@ describe("learner API", () => {
     expect((await fetch(`${base}/api/goals/nope`)).status).toBe(404);
   });
 
+  it("reveals only the goal's own workspace folder", async () => {
+    await send("PUT", "/api/profile", PROFILE);
+    const { goal, workspace, workspaceDisplay } = await (await send("POST", "/api/goals", GOAL)).json();
+    expect(workspaceDisplay).toBe(workspace); // temp dir is outside the home folder
+    expect((await send("POST", `/api/goals/${goal.slug}/reveal`, {})).status).toBe(200);
+    expect(revealed).toEqual([workspace]);
+    expect((await send("POST", "/api/goals/nope/reveal", {})).status).toBe(404);
+  });
+
   it("requires a date for courses and exams", async () => {
     await send("PUT", "/api/profile", PROFILE);
     expect((await send("POST", "/api/goals", { ...GOAL, kind: "course" })).status).toBe(400);
     expect((await send("POST", "/api/goals", { ...GOAL, kind: "course", deadline: "2027-05-10" })).status).toBe(201);
+  });
+});
+
+describe("displayPath", () => {
+  it("abbreviates the home folder", () => {
+    expect(displayPath("/Users/ada/.openmente/workspace", "/Users/ada")).toBe("~/.openmente/workspace");
+    expect(displayPath("/Users/adam/x", "/Users/ada")).toBe("/Users/adam/x");
   });
 });
