@@ -6,6 +6,7 @@ import { jsonCall } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
 import type { Store } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
+import { placeProven } from "./next.ts";
 
 /**
  * Fields, subfields and rung syllabi (K1, DESIGN §13a). Three model jobs, each run once per thing:
@@ -181,7 +182,11 @@ export class Fields {
       `SELECT DISTINCT c.subfield_id FROM concepts c WHERE c.subfield_id IS NOT NULL AND c.syllabus_mapped_at IS NULL
        AND EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = c.subfield_id)`,
     );
-    for (const s of toMap) await this.mapConcepts(s.subfield_id);
+    for (const s of toMap) {
+      const mapped = await this.mapConcepts(s.subfield_id);
+      // Now that they're on the syllabus: newly mapped concepts that other goals have already proven are placed out (K5).
+      placeProven(this.#deps.store, s.subfield_id, mapped);
+    }
   }
 
   /** Job 1: field and subfield for each of a goal's untagged concepts. */
@@ -284,10 +289,10 @@ export class Fields {
   }
 
   /** Job 3: match the subfield's unmapped concepts to its syllabus entries. */
-  async mapConcepts(subfieldId: string): Promise<void> {
+  async mapConcepts(subfieldId: string): Promise<string[]> {
     const db = this.#deps.store.db;
     const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
-    if (!s) return;
+    if (!s) return [];
     const entries = db.all<{ id: number; rung: number; text: string }>(
       "SELECT id, rung, text FROM syllabus_entries WHERE subfield_id = ? ORDER BY rung, position",
       subfieldId,
@@ -296,7 +301,7 @@ export class Fields {
       "SELECT id, goal_id, title, kind, mastery_criteria FROM concepts WHERE subfield_id = ? AND syllabus_mapped_at IS NULL ORDER BY goal_id, position",
       subfieldId,
     );
-    if (!entries.length || !concepts.length) return;
+    if (!entries.length || !concepts.length) return [];
     const l = ladder(s.ladder);
     // Batches never span goals, so each call is charged to the goal it served.
     const batches: ConceptRow[][] = [];
@@ -338,6 +343,7 @@ export class Fields {
         for (const c of batch) db.run("UPDATE concepts SET syllabus_mapped_at = ? WHERE id = ?", now, c.id);
       });
     }
+    return concepts.map((c) => c.id);
   }
 
   async #call<S extends z.ZodType>(

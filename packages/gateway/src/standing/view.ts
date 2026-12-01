@@ -102,7 +102,10 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
         id: c.id,
         title: c.title,
         goalSlug: c.slug,
-        mastered: conceptStatus(computeMastery(evidence.get(c.id) ?? [], now), true, !!c.placed_at) === "mastered",
+        // By graded evidence only, as of now. Being placed out (by a starting-point check, or past
+        // material other goals proved) lets a goal skip a concept; it isn't proof for standing, so it
+        // can't hold a rung up after the real evidence fades or its goal is deleted.
+        mastered: conceptStatus(computeMastery(evidence.get(c.id) ?? [], now), true, false) === "mastered",
       },
     ]),
   );

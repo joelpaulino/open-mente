@@ -426,6 +426,16 @@ try {
     await page.getByRole("button", { name: "Back to Standing" }).click();
   }
 
+  // Next rung (K5): the gap becomes a goal in one click; its roadmap is reviewed like any other.
+  await page.getByRole("button", { name: "Standing", exact: true }).click();
+  const planNext = page.getByRole("button", { name: /^Plan a goal for / }).first();
+  await planNext.waitFor({ timeout: 30_000 });
+  log(`next rung: ${await page.locator(".next-rung").first().innerText()}`);
+  await planNext.click();
+  await page.getByRole("heading", { name: /^Reach .+ in / }).first().waitFor({ timeout: 30_000 });
+  log(`next-rung goal created: ${await page.getByRole("heading", { name: /^Reach .+ in / }).first().innerText()}`);
+  await shot(page, "08f-next-rung-goal");
+
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
   for (const job of ["Building roadmaps", "Writing lessons"]) {

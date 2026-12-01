@@ -815,6 +815,12 @@ export interface StandingSubfield {
   rungs: StandingRung[] | null;
   standing: StandingOf | null;
 }
+export interface StandingGap {
+  rung: number;
+  rungName: string;
+  entries: { text: string; rungName: string; inGoals: boolean }[];
+  needed: number;
+}
 export type ExamReady = { rung: number; name: string; originalWork: boolean } | { rung: null; reason: string };
 export interface StandingExamView {
   id: string;
@@ -836,6 +842,8 @@ export interface StandingExamView {
 export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
   text: StandingText[];
+  /** Per subfield: what separates you from the next rung (absent at the top of a ladder). */
+  gaps: Record<string, StandingGap>;
   exams: {
     ready: Record<string, ExamReady>;
     latest: Record<string, Omit<StandingExamView, "items">>;
@@ -881,3 +889,6 @@ export interface TranscriptFact {
 }
 export const getTranscript = () => call<{ facts: TranscriptFact[] }>("/api/transcript").then((r) => r.facts);
 export const deleteTranscriptFact = (id: number) => send<{ facts: TranscriptFact[] }>("POST", `/api/transcript/${id}/delete`, {}).then((r) => r.facts);
+
+/** A goal for the next rung in a subfield, made from the gap (K5). You review its roadmap as usual. */
+export const createNextRungGoal = (subfieldId: string) => send<{ goal: Goal }>("POST", "/api/standing/next-goal", { subfieldId }).then((r) => r.goal);
