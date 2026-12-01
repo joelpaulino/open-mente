@@ -536,7 +536,7 @@ not add a second source model.
   its grader, not where the learning came from). The count is of node kinds with at least one
   record in the subfield: a session whose lesson was model-written; a session that assigned a
   learner's source (by `Source.kind`: text, paper, video, site, person, tool); and a proven link to
-  another subfield (N2). People and tools count only through a source the learner recorded and a
+  another subfield (N2: a connection answer scored 80% or more). People and tools count only through a source the learner recorded and a
   session used. This needs sessions to record which source they assigned, which N1 adds.
 - The Standing page shows it and flags a subfield learned from one kind only. It never changes
   standing.
@@ -552,7 +552,8 @@ not add a second source model.
   them to an existing syllabus would need a versioned-syllabus rule, which is out of scope here.
 
 ### The map (N5)
-One page showing concepts, the syllabus entries they cover, and their sources as a single graph.
+One page showing concepts, the syllabus entries they cover, their sources and the proven links
+between them (N2) as a single graph.
 Display only.
 
 ### Success measures
