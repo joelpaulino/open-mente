@@ -11,7 +11,7 @@ import type { Blueprint } from "../session/blueprint.ts";
 import { StateError, type SessionRow, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
-import { publicItem, type PracticeDeps } from "./practice.ts";
+import { publicItem, secondOpinionConfig, type PracticeDeps } from "./practice.ts";
 import { friendlyModelError } from "./setup.ts";
 import { withUsage } from "../usage/scope.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
@@ -25,6 +25,7 @@ export interface SessionDeps extends PracticeDeps {
 const PrepareSchema = z.strictObject({ regenerate: z.boolean().optional() });
 const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
 const StepSchema = z.strictObject({ step: z.enum(["warmup", "learn", "check", "practice", "wrapup"]) });
+const CheckAppealSchema = z.strictObject({ index: z.number().int().min(0).max(5), reason: z.string().trim().max(1000).optional().nullable() });
 const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(5), answer: z.string().trim().min(1).max(6000) });
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
@@ -39,6 +40,10 @@ interface CheckResult {
   score: number;
   feedback: string;
   misconception: string | null;
+  /** Who graded it, so a second opinion can ask someone else. */
+  model?: string | null;
+  /** A second opinion (one per check): it already replaced `score` and `feedback`. */
+  appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
 }
 
 const assetsOf = (s: SessionRow) => (s.assets ?? { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 }) as SessionAssets;
@@ -68,6 +73,15 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
         return [];
       }
     }),
+    // Interleaved problems from an earlier concept.
+    reviewItems: (assets.reviewItemIds ?? []).flatMap((id) => {
+      try {
+        return [publicItem(store.item(id))];
+      } catch {
+        return [];
+      }
+    }),
+    reviewConcept: assets.reviewConcept ?? null,
     progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
     messages: store.tutorMessages(s.id),
     summary: s.summary,
@@ -85,7 +99,7 @@ function toHttp(err: unknown): never {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|ask|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|ask|complete)$/.exec(path);
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
@@ -207,13 +221,44 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     }
     const first = !checksOf(s).some((c) => c.index === body.index);
     if (first) {
-      store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200) });
+      store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
       if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     }
-    const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null };
+    const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model };
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, { result, counted: first, rubric: q.rubric });
+    return true;
+  }
+
+  // POST /check-appeal — a second opinion on an "explain in your own words" answer (one per check).
+  if (action === "check-appeal") {
+    const body = CheckAppealSchema.parse(await readJsonBody(req));
+    const q = assets.lesson?.checkQuestions[body.index];
+    const prior = checksOf(s).find((c) => c.index === body.index);
+    if (!q || !prior || !bp.focus) throw new HttpError(404, "not_found", "Answer that question first.");
+    if (prior.appeal) throw new HttpError(409, "conflict", "This answer already has a second opinion.");
+    const second = secondOpinionConfig(config, prior.model ?? null);
+    let grade;
+    try {
+      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer({ ...llm, config: second.config }, goal, q, prior.answer, assets.lesson!.keyIdeas));
+    } catch (err) {
+      const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
+      throw new HttpError(502, "grader", msg);
+    }
+    // The counted evidence (if this check made it) takes the new score.
+    store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", grade.score, bp.focus.conceptId, `check:${s.id}:${body.index}`);
+    store.recomputeMastery(bp.focus.conceptId);
+    const result: CheckResult = {
+      ...prior,
+      score: grade.score,
+      feedback: grade.feedback,
+      appeal: { reason: body.reason ?? null, originalScore: prior.score, originalFeedback: prior.feedback, model: grade.model },
+    };
+    s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
+    store.addJournal(goal.id, "session", `Second opinion on an explanation: ${Math.round(prior.score * 100)}% → ${Math.round(grade.score * 100)}%.`);
+    await writeGoalWorkspace(store, home, goal.id);
+    sendJson(res, 200, { result, differentModel: !!grade.model && grade.model !== prior.model });
     return true;
   }
 

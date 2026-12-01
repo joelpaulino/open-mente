@@ -122,6 +122,22 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
   const [rubric, setRubric] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [appealing, setAppealing] = useState(false);
+  const [reason, setReason] = useState("");
+
+  async function appeal() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.appealCheck(sessionId, index, reason.trim() || null);
+      setResult(r.result);
+      setAppealing(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit() {
     setBusy(true);
@@ -149,14 +165,31 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
       </div>
       {result && (
         <div className={`fit ${result.score >= 0.8 ? "ok" : result.score >= 0.5 ? "warn" : "error"}`}>
-          <strong>{Math.round(result.score * 100)}%</strong>
+          <strong>{result.appeal ? "Second opinion: " : ""}{Math.round(result.score * 100)}%</strong>
           <MathText text={result.feedback} />
+          {result.appeal && <span className="hint">First grade was {Math.round(result.appeal.originalScore * 100)}%; this replaces it.</span>}
           {rubric && (
             <details>
               <summary>What a full answer covers</summary>
               <ul className="rubric">{rubric.map((r) => <li key={r}>{r}</li>)}</ul>
             </details>
           )}
+        </div>
+      )}
+      {result && !result.appeal && !appealing && (
+        <button type="button" className="btn ghost small appeal" onClick={() => setAppealing(true)}>This grade looks wrong</button>
+      )}
+      {appealing && (
+        <div className="second-opinion">
+          <label className="field">
+            <span>What did the grader miss? <em>— optional</em></span>
+            <textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <span className="hint">A different model grades your answer again from scratch. Its grade replaces this one, even if it's lower.</span>
+          <div className="actions">
+            <button type="button" className="btn secondary small" disabled={busy} onClick={() => void appeal()}>{busy ? "Getting a second opinion…" : "Get a second opinion"}</button>
+            <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAppealing(false)}>Cancel</button>
+          </div>
         </div>
       )}
       {error && <p className="alert error">{error}</p>}
@@ -267,6 +300,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   const [prep, setPrep] = useState<PrepareProgress | null>(null);
   const [step, setStepState] = useState<SessionStep | null>(null);
   const [items, setItems] = useState<PracticeItem[]>([]);
+  const [reviewItems, setReviewItems] = useState<PracticeItem[]>([]);
   const [reflection, setReflection] = useState("");
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
@@ -285,6 +319,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   function adopt(s: SessionView) {
     setSession(s);
     setItems(s.items);
+    setReviewItems(s.reviewItems ?? []);
     if (s.status === "active") setStepState(s.progress.step ?? "learn");
   }
 
@@ -301,6 +336,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
       // Show the preparing state right away; the old session is replaced on the gateway.
       setSession(null);
       setItems([]);
+      setReviewItems([]);
       setStepState(null);
     }
     try {
@@ -534,6 +570,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
               {session!.lesson && <li>Learn: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
               {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"} in your own words</li> : null}
               {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
+              {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
               {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
               {!bp!.focus && <li>Everything on your roadmap is mastered. This session is reviews only.</li>}
             </ul>
@@ -564,6 +601,15 @@ export function Session({ slug, goalStatement, onExit }: Props) {
           {items.map((item, i) => (
             <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} />
           ))}
+          {reviewItems.length > 0 && (
+            <>
+              <h2 className="section-title">From earlier: {session!.reviewConcept?.title}</h2>
+              <p className="hint">Mixing in an older topic helps it stick.</p>
+              {reviewItems.map((item, i) => (
+                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} />
+              ))}
+            </>
+          )}
           <div className="actions"><button type="button" className="btn" onClick={() => void go("wrapup")}>Finish practice</button></div>
         </>
       ) : (

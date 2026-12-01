@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| — | | None open. | |
+| [#23](https://github.com/joelpaulino/open-mente/pull/23) | `feat/s1-session-improvements` | S1: interleaving, misconceptions resolved by evidence, second opinions on session checks | 🔍 |
 
 ## MVP roadmap
 
@@ -39,6 +39,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | M6a | **Assessments.** **Starting-point check**: questions on up to 6 untested concepts spread over the roadmap (from their own packs, proven first); every concept answered in full at ≥ 80% is **placed out**, with its prerequisites; placed concepts count as mastered until confident evidence says otherwise. **Checkpoint exams** per milestone: pass at 80%; advisory in relaxed mode; in **strict mode** a milestone's concepts stay locked ("After checkpoint: X") until the previous checkpoint is passed, and the checkpoint opens once its concepts are mastered (placing out of a whole milestone passes it). Exam rules while open: one answer each, no hints, solutions or grades until finished. Also fixes a race where joining a background preparation could return an already-stale session | Find your starting point → placed out of 3 concepts; take a checkpoint | ✅ | [#20](https://github.com/joelpaulino/open-mente/pull/20) |
 | M6b | **Integrity and strict-mode habits.** *This is for graded work* on tutor questions: in a "no outside help" course the tutor declines without calling a model; otherwise the reply follows the graded-work rules, a second model checks it for ghost-writing (rewritten once, else a safe reply) before it's shown, and the help is journaled. Assessments in strict goals or "no outside help" courses start with a pledge. Strict goals get a nudge after 2+ missed study times in two weeks (change study times / hours) | A graded question answered only after its integrity check; the journal notes it | ✅ | [#21](https://github.com/joelpaulino/open-mente/pull/21) |
 | M7 | Dogfood linear algebra for 2+ weeks: setup and a daily notes template in [`docs/dogfood/`](docs/dogfood/README.md). **Needs Joel** — it can only be done by using the app | Usage notes in `docs/dogfood/`; a summary with the next PLAN items | ⏭️ (ready to start) | |
+| S1 | **Sessions, from the known gaps.** **Interleaving**: sessions with practice add 2 problems on the earlier concept practiced longest ago ("From earlier: X"). **Misconceptions** resolve by code once the concept's last 3 graded results since they were noted are all ≥ 80% (journaled). **Second opinions** on the session's "explain in your own words" checks (replaces the score and the counted evidence) | "From earlier: Derivative basics"; "No longer an issue: …" in the journal | 🔍 | [#23](https://github.com/joelpaulino/open-mente/pull/23) |
 
 ## Done in landed/open work (highlights)
 
@@ -63,10 +64,9 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
 | Practice exists for every pack except "general"; answers are typed as text (no MathLive editor yet) | Nicer math input | MathLive later |
 | New visual-art practice needs internet (museum APIs); images already downloaded work offline. Museum search quality varies by concept | No new art practice offline; occasional thin results | Learner uploads fill gaps |
-| Second opinions cover practice answers only; the session's "explain in your own words" checks can't be appealed yet; no background spot-checks | A wrong grade on a session check stays | Spot-checks + session-check appeals later (D23) |
+| No background spot-checks of model grades (appeals cover practice answers and session checks) | A wrong grade nobody questions stays | After M7 |
 | History facts in model-written questions are cross-checked by a second model, not against sources | Two models can share a mistake | Source-backed checks with a source library (DESIGN §9) |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
-| Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | After M7 (by what dogfooding shows) |
 | Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
 | Built-in prices cover Anthropic only; OpenAI and Google models show "no price yet" until the learner sets one | Cost reads as unknown for those providers | When those providers are tested live |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning after M7 |
