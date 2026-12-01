@@ -66,7 +66,7 @@ Rules:
 - prereqs lists only concepts that genuinely must be mastered first. No cycles.
 - Every concept belongs to exactly one milestone. Milestones are in learning order, so a concept's prerequisites are in the same or an earlier milestone.
 - masteryCriteria must be checkable: what the learner can do, not what they have read.
-- pack is the kind of teaching material the concept needs: math (anything with calculation or proof), history, writing, visual-art (images and visual analysis), or general.
+- pack is the kind of teaching material the concept needs: math (pure math: calculation or proof), science (physics, chemistry, biology, earth science, including their calculations with units), history, writing, visual-art (images and visual analysis), or general.
 - estHours are honest estimates for this learner at their starting level. Do not shrink the plan to fit their time; the app checks feasibility itself.
 - Write titles, criteria, summary, capstone and assumptions in the learner's language.`;
 

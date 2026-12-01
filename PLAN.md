@@ -14,8 +14,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#8](https://github.com/joelpaulino/open-mente/pull/8) | `feat/m4-math-pack` | M4: math pack — verified practice, deterministic grading | 🔍 |
-| [#9](https://github.com/joelpaulino/open-mente/pull/9) | `feat/m5-sessions` | M5: study sessions — warm-up, lesson, check, practice, wrap-up; ask the tutor; JIT preparation (includes #8 until it merges) | 🔍 |
+| [#10](https://github.com/joelpaulino/open-mente/pull/10) | `feat/science-pack` | Science pack: units, chemistry, multiple choice, short answers; pluggable packs | 🔍 |
 
 ## MVP roadmap
 
@@ -28,8 +27,11 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M2 | State: SQLite + migrations, evidence → mastery, FSRS reviews, workspace markdown; learner profile + goal intake screens | Onboard in the app → `GOAL.md` / `PLAN.md` / `LEARNER.md` / journal render; `pnpm seed:demo` shows mastery + reviews | ✅ | #4 |
 | M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | ✅ | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
 | M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | ✅ | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
-| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading; Practice view | Problems that fail verification never reach the learner (`pnpm eval:math`) | 🔍 | [#8](https://github.com/joelpaulino/open-mente/pull/8) |
-| M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | 🔍 | [#9](https://github.com/joelpaulino/open-mente/pull/9) |
+| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading; Practice view | Problems that fail verification never reach the learner (`pnpm eval:math`) | ✅ | [#8](https://github.com/joelpaulino/open-mente/pull/8) |
+| M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | ✅ | [#9](https://github.com/joelpaulino/open-mente/pull/9) |
+| P1 | **Science pack** (product track): quantities with units, balancing equations, molar mass, multiple choice (independently cross-checked), short answers | Science goals get verified practice | 🔍 | [#10](https://github.com/joelpaulino/open-mente/pull/10) |
+| P2 | History and writing packs; visual-art pack (museum public-domain images + your own) | Practice for every subject | 📋 | |
+| P3 | Skill-practice and maintenance goal flows; desktop reminders before study times | Rubric-trend practice; audits; "session in 15 min" notifications | 📋 | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
 | M7 | Dogfood linear algebra for 2+ weeks | Usage notes in `docs/dogfood/` | 📋 | |
 
@@ -51,7 +53,8 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | UI checked by headless-browser screenshots only (light/dark, 1100px); not yet on Windows/Linux webviews | WebKit/WebView2 rendering can differ | Before Windows/Linux builds |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
-| Practice exists only for math; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | Packs post-MVP; MathLive later |
+| Practice exists for math and science only; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | P2; MathLive later |
+| Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
 | Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
 | Background preparation spends model tokens without asking (within 24 h of a study time) | Cost surprise on hosted models | Show cost/"prepare ahead" toggle in settings (M6) |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | M5/M6 (with diagnostic + sessions) |
@@ -66,7 +69,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 **Desktop track:** code signing + notarization · auto-update · Windows/Linux builds in CI · background gateway service (launchd/systemd) · OS keychain.
 
-**Product track:** history / writing / visual-art packs · skill-practice and maintenance goals · chat-app channels for reminders and quick reviews · syllabus import for course goals.
+**Product track:** in progress as P1–P3 above. Later: chat-app channels (Telegram first, OpenClaw-style pairing) · email · syllabus import (PDF/photo).
 
 ## Stacked PR workflow
 

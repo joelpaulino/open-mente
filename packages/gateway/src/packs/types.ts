@@ -1,0 +1,56 @@
+import type { z } from "zod";
+import type { Config } from "../config.ts";
+import type { ModelTarget, Streamer } from "../models/runtime.ts";
+import type { ConceptView, Goal } from "../state/store.ts";
+import type { Verifier } from "../verify/verifier.ts";
+
+export interface PackContext {
+  streamer: Streamer;
+  config: Config;
+  verifier?: Verifier | undefined;
+  goal: Goal;
+  resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  signal?: AbortSignal;
+}
+
+export interface GradeResult {
+  correct: boolean;
+  score: number;
+  feedback: string;
+  /** Who decided: code (SymPy, tests, answer key) or a model with a rubric. */
+  grader: "deterministic" | "llm";
+  failures?: { test: string; error: string }[];
+}
+
+export interface BaseItem {
+  type: string;
+  prompt: string;
+  solution: string;
+  hints: string[];
+  difficulty: number;
+}
+
+/**
+ * A subject pack (DESIGN §9): how to write practice items for a concept, prove them before a
+ * learner sees them, grade answers, and what the browser may see before and after an attempt.
+ */
+export interface Pack<I extends BaseItem = BaseItem> {
+  id: string;
+  types: readonly string[];
+  schema: z.ZodType<I>;
+  system: string;
+  userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[] }): string;
+  /** Prove one item. Returns the (possibly enriched) item, or why it was rejected. */
+  verify(item: I, ctx: PackContext): Promise<{ item: I } | { reason: string }>;
+  /** Optional batch check across items (e.g. an independent model answering multiple choice). */
+  verifyBatch?(items: I[], ctx: PackContext): Promise<(string | null)[]>;
+  grade(item: I, response: string, ctx: PackContext): Promise<GradeResult>;
+  /** Fields safe to show before an attempt. */
+  publicView(item: I): Record<string, unknown>;
+  /** Extra fields revealed after an attempt (answer key, balanced coefficients, ...). */
+  revealView(item: I): Record<string, unknown>;
+  /** The correct answer as text, for diagnosing wrong answers. */
+  expectedText(item: I): string;
+  /** Needs the SymPy verifier to generate or grade. */
+  needsVerifier: boolean;
+}

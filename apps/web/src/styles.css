@@ -324,3 +324,14 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .tutor-input { display: flex; gap: 8px; align-items: flex-end; }
 .tutor-input textarea { min-height: 44px; }
 @media (min-width: 1200px) { .session.with-tutor { padding-right: 380px; } }
+
+/* --- science pack --- */
+.formula sub { font-size: 0.72em; }
+.equation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; font-size: 18px; }
+.equation .term { display: inline-flex; align-items: center; gap: 6px; }
+.equation .op { color: var(--muted); padding: 0 6px; }
+.equation .coef { width: 52px; height: 38px; text-align: center; font-size: 16px; padding: 0 6px; }
+.option.right { background: var(--ok-soft); }
+.option.right .dot { border-color: var(--ok); }
+.option.wrong { background: var(--err-soft); }
+.option .option-label .math-text { font-size: 14.5px; font-weight: 500; }

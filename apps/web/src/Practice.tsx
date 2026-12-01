@@ -7,17 +7,55 @@ const TYPE_HINT: Record<PracticeItem["type"], string> = {
   numeric: "A number: 3/4, 2^3, sqrt(2), pi/2",
   expression: "A formula: use ^ for powers, * or a space for multiplication, sqrt(), sin(), e^x",
   code: "Python. Run against the problem's tests when you check.",
+  quantity: "A number and a unit: 9.8 m/s^2, 2.0 kJ/mol, 0.25 M",
+  choice: "",
+  equation: "",
+  short: "A few sentences in your own words",
 };
+
+/** "C3H8" → C₃H₈ with real subscripts. */
+function Formula({ f }: { f: string }) {
+  return (
+    <span className="formula">
+      {f.split(/(\d+)/).map((part, i) => (/^\d+$/.test(part) ? <sub key={i}>{part}</sub> : <span key={i}>{part}</span>))}
+    </span>
+  );
+}
+
+/** Balance an equation: one small number box in front of each substance. */
+function EquationInput({ item, value, onChange, disabled }: { item: PracticeItem; value: string[]; onChange: (v: string[]) => void; disabled: boolean }) {
+  const species = [...(item.reactants ?? []), ...(item.products ?? [])];
+  const nR = item.reactants?.length ?? 0;
+  return (
+    <div className="equation" aria-label="Balance the equation">
+      {species.map((f, i) => (
+        <span key={`${f}-${i}`} className="term">
+          {i > 0 && <span className="op">{i === nR ? "→" : "+"}</span>}
+          <input
+            className="coef"
+            inputMode="numeric"
+            aria-label={`Coefficient for ${f}`}
+            value={value[i] ?? ""}
+            disabled={disabled}
+            onChange={(e) => onChange(species.map((_, j) => (j === i ? e.target.value.replace(/\D/g, "").slice(0, 3) : (value[j] ?? ""))))}
+          />
+          <Formula f={f} />
+        </span>
+      ))}
+    </div>
+  );
+}
 
 function progressText(p: PracticeProgress | null): string {
   if (!p) return "Starting…";
   if (p.stage === "generating") return p.round === 1 ? "Writing problems…" : "Writing a few more…";
-  if (p.stage === "verifying") return `Checking each answer with SymPy (${p.checked} of ${p.total})…`;
+  if (p.stage === "verifying") return `Checking each answer (${p.checked} of ${p.total})…`;
   return "Dropped a problem that failed its check…";
 }
 
 export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : "");
+  const [coefs, setCoefs] = useState<string[]>([]);
   const [result, setResult] = useState<api.AttemptResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [hints, setHints] = useState(0);
@@ -28,7 +66,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.attempt(item.id, response);
+      const r = await api.attempt(item.id, item.type === "equation" ? coefs.join(", ") : response);
       setResult(r);
       onUpdate(r.item);
     } catch (e) {
@@ -62,6 +100,24 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
 
       {item.type === "code" ? (
         <textarea className="code-input" rows={Math.min(14, Math.max(5, response.split("\n").length + 1))} spellCheck={false} value={response} onChange={(e) => setResponse(e.target.value)} aria-label="Your code" />
+      ) : item.type === "short" ? (
+        <textarea rows={3} value={response} maxLength={4000} placeholder={TYPE_HINT.short} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
+      ) : item.type === "choice" ? (
+        <div className="options" role="radiogroup" aria-label="Choose one">
+          {(item.options ?? []).map((o, i) => {
+            const revealed = item.correctIndex !== undefined;
+            const state = revealed ? (i === item.correctIndex ? "right" : String(i) === response ? "wrong" : "") : "";
+            return (
+              <label key={i} className={`option ${String(i) === response ? "selected" : ""} ${state}`}>
+                <input type="radio" name={`choice-${item.id}`} checked={String(i) === response} onChange={() => setResponse(String(i))} />
+                <span className="dot" aria-hidden="true" />
+                <span className="option-label"><MathText text={o} /></span>
+              </label>
+            );
+          })}
+        </div>
+      ) : item.type === "equation" ? (
+        <EquationInput item={item} value={coefs} onChange={setCoefs} disabled={busy} />
       ) : (
         <input
           value={response}
@@ -78,7 +134,12 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
 
       <div className="actions">
-        <button type="button" className="btn" disabled={busy || !response.trim()} onClick={() => void check()}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : !response.trim())}
+          onClick={() => void check()}
+        >
           {busy ? "Checking…" : attempted ? "Check again" : "Check"}
         </button>
         {item.hints.length > hints && !item.solution && (
@@ -106,14 +167,25 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
               ))}
             </ul>
           )}
+          {result?.grader === "llm" && <span>Graded by your grader model against a rubric.</span>}
           {result && !result.counted && <span>Practice only: your first attempt is the one that counts toward mastery.</span>}
         </div>
       )}
       {error && <p className="alert error">{error}</p>}
       {item.solution && (
         <details className="solution" open={!!result && !result.correct}>
-          <summary>Worked solution{item.answer ? <> · answer <code>{item.answer}</code></> : null}</summary>
+          <summary>
+            {item.type === "short" ? "Model answer" : "Worked solution"}
+            {item.answer ? <> · answer <code>{item.answer}</code></> : null}
+            {item.coefficients ? <> · balanced <code>{item.coefficients.join(", ")}</code></> : null}
+          </summary>
           <MathText text={item.solution} />
+          {item.rubric && (
+            <>
+              <p className="hint">A full answer covers:</p>
+              <ul className="rubric">{item.rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+            </>
+          )}
         </details>
       )}
     </article>
@@ -171,7 +243,7 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
       </div>
 
       {!state.supported ? (
-        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math concepts have it now.</p></div>
+        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math and science concepts have it now.</p></div>
       ) : (
         <>
           {state.items.map((item, i) => (
@@ -183,12 +255,12 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
               <div aria-live="polite">
                 <h2>Making problems</h2>
                 <p className="muted thinking">{progressText(progress)}</p>
-                <p className="hint">Every answer is checked by SymPy before you see it.</p>
+                <p className="hint">Every answer is checked before you see it.</p>
               </div>
             ) : (
               <div>
                 <h2>{state.items.length ? "More practice" : "Start practicing"}</h2>
-                <p className="muted">Five new problems. Every answer is computer-checked before you see it, and your first try on each counts toward mastery.</p>
+                <p className="muted">Five new problems. Every answer is checked before you see it, and your first try on each counts toward mastery.</p>
                 <div className="pills" role="radiogroup" aria-label="Difficulty" style={{ marginTop: 10 }}>
                   {[1, 2, 3].map((d) => (
                     <label key={d} className={`pill ${difficulty === d ? "selected" : ""}`}>

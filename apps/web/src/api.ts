@@ -306,12 +306,20 @@ export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<S
 
 export interface PracticeItem {
   id: string;
-  type: "numeric" | "expression" | "code";
+  pack?: string;
+  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short";
   prompt: string;
   hints: string[];
   difficulty: number;
   variables?: string[];
   starter?: string;
+  options?: string[];
+  reactants?: string[];
+  products?: string[];
+  /** Revealed after an attempt. */
+  correctIndex?: number;
+  coefficients?: number[] | null;
+  rubric?: string[];
   attempts: { kind: "answer" | "reveal"; response: string | null; correct: boolean; feedback: string | null; ts: string }[];
   firstScore: number | null;
   solution?: string;
@@ -333,6 +341,7 @@ export type PracticeProgress =
 export interface AttemptResult {
   correct: boolean;
   score: number;
+  grader?: "deterministic" | "llm";
   feedback: string;
   failures?: { test: string; error: string }[];
   counted: boolean;

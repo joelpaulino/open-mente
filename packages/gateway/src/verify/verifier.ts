@@ -120,7 +120,11 @@ export class Verifier {
   }
 
   /** Call a prelude function (`om_check`, `om_grade`, `om_run_code`) with JSON arguments. */
-  call<T>(fn: "om_check" | "om_grade" | "om_run_code", args: unknown[], timeoutMs = 10_000): Promise<T> {
+  call<T>(
+    fn: "om_check" | "om_grade" | "om_run_code" | "om_check_quantity" | "om_grade_quantity" | "om_balance" | "om_grade_balance",
+    args: unknown[],
+    timeoutMs = 10_000,
+  ): Promise<T> {
     // Serialize: Pyodide is single-threaded, and a timeout must only kill its own job.
     const run = async (): Promise<T> => {
       await this.start();

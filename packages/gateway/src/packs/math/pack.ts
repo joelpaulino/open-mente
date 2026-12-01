@@ -1,20 +1,13 @@
 import type { Config } from "../../config.ts";
-import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../../models/runtime.ts";
-import { extractJson } from "../../planner/draft.ts";
+import type { ModelTarget, Streamer } from "../../models/runtime.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { Verifier } from "../../verify/verifier.ts";
-import { GeneratedSchema, isTrivialCheck, MathItemSchema, type MathItem, type MathItemType } from "./items.ts";
+import { generateItems, type PracticeProgress } from "../generate.ts";
+import type { GradeResult, Pack } from "../types.ts";
+import { isTrivialCheck, MathItemSchema, publicView, type MathItem, type MathItemType } from "./items.ts";
 import { MATH_SYSTEM, mathUserPrompt } from "./prompt.ts";
 
-export type PracticeProgress =
-  | { stage: "generating"; round: number }
-  | { stage: "verifying"; checked: number; total: number }
-  | { stage: "rejected"; reason: string };
-
-export interface Rejection {
-  reason: string;
-  item: unknown;
-}
+export type { PracticeProgress, Rejection } from "../generate.ts";
 
 const EXACT = 1e-9;
 
@@ -42,11 +35,26 @@ export async function verifyItem(verifier: Verifier, item: MathItem): Promise<st
   return r.ok ? null : (r.reason ?? "answer and check disagree");
 }
 
-/**
- * Generate practice for a math concept: the drill model chain writes items, the verifier proves
- * each one, and only verified items are returned. Retries to fill the requested count.
- */
-export async function generateMathItems(opts: {
+export const mathPack: Pack<MathItem> = {
+  id: "math",
+  types: ["numeric", "expression", "code"],
+  schema: MathItemSchema,
+  system: MATH_SYSTEM,
+  userPrompt: (o) => mathUserPrompt({ ...o, types: o.types as MathItemType[] }),
+  needsVerifier: true,
+  async verify(item, ctx) {
+    if (!ctx.verifier) return { reason: "the math checker isn't available" };
+    const reason = await verifyItem(ctx.verifier, item);
+    return reason ? { reason } : { item };
+  },
+  grade: (item, response, ctx) => gradeMathItem(ctx.verifier!, item, response),
+  publicView: (item) => ({ ...publicView(item) }),
+  revealView: (item) => (item.type === "code" ? {} : { answer: item.answer }),
+  expectedText: (item) => (item.type === "code" ? "(see tests)" : item.answer),
+};
+
+/** Math practice (kept for callers from M4): the generic generator with the math pack. */
+export function generateMathItems(opts: {
   streamer: Streamer;
   verifier: Verifier;
   config: Config;
@@ -60,91 +68,27 @@ export async function generateMathItems(opts: {
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   maxRounds?: number;
-}): Promise<{ items: MathItem[]; rejected: Rejection[]; model: string | null }> {
-  const progress = opts.onProgress ?? (() => {});
-  const types = opts.types ?? ["numeric", "expression", "code"];
-  const verified: MathItem[] = [];
-  const rejected: Rejection[] = [];
-  const avoid = [...(opts.avoid ?? [])];
-  // Models repeat themselves across rounds; a repeated problem is rejected, not shown twice.
-  const norm = (p: string) => p.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const seen = new Set(avoid.map(norm));
-  let model: string | null = null;
-
-  for (let round = 1; round <= (opts.maxRounds ?? 3) && verified.length < opts.count; round++) {
-    if (opts.signal?.aborted) break;
-    progress({ stage: "generating", round });
-    const need = opts.count - verified.length;
-    const result = await streamWithFallback(
-      opts.streamer,
-      chainFor(opts.config, "drill"),
-      opts.config,
-      {
-        systemPrompt: MATH_SYSTEM,
-        messages: [
-          {
-            role: "user",
-            // Ask for a few extra: some will fail verification.
-            content: mathUserPrompt({ goal: opts.goal, concept: opts.concept, count: need + Math.ceil(need / 2), difficulty: opts.difficulty, types, avoid }),
-            timestamp: Date.now(),
-          },
-        ],
-      },
-      () => {},
-      opts.resolve ?? resolveTarget,
-      { maxTokens: 16_000, ...(opts.signal ? { signal: opts.signal } : {}) },
-    );
-    model = result.ref;
-
-    let raw: unknown[];
-    try {
-      raw = GeneratedSchema.parse(extractJson(result.text)).items;
-    } catch (err) {
-      rejected.push({ reason: `unreadable reply: ${(err as Error).message}`, item: null });
-      progress({ stage: "rejected", reason: "The model's reply wasn't valid JSON." });
-      continue;
-    }
-
-    for (let i = 0; i < raw.length && verified.length < opts.count; i++) {
-      progress({ stage: "verifying", checked: i + 1, total: raw.length });
-      const parsed = MathItemSchema.safeParse(raw[i]);
-      if (!parsed.success) {
-        rejected.push({ reason: `malformed: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`, item: raw[i] });
-        continue;
-      }
-      if (seen.has(norm(parsed.data.prompt))) {
-        rejected.push({ reason: "repeats an existing problem", item: parsed.data });
-        continue;
-      }
-      if (!types.includes(parsed.data.type)) {
-        rejected.push({ reason: `type ${parsed.data.type} not requested`, item: raw[i] });
-        continue;
-      }
-      let reason: string | null;
-      try {
-        reason = await verifyItem(opts.verifier, parsed.data);
-      } catch (err) {
-        reason = `verification failed: ${(err as Error).message}`;
-      }
-      if (reason) {
-        rejected.push({ reason, item: parsed.data });
-        progress({ stage: "rejected", reason });
-        continue;
-      }
-      verified.push(parsed.data);
-      avoid.push(parsed.data.prompt);
-      seen.add(norm(parsed.data.prompt));
-    }
-  }
-  return { items: verified, rejected, model };
-}
-
-export interface GradeResult {
-  correct: boolean;
-  score: number;
-  feedback: string;
-  /** Code items: which tests failed. */
-  failures?: { test: string; error: string }[];
+}) {
+  return generateItems(
+    mathPack,
+    {
+      streamer: opts.streamer,
+      config: opts.config,
+      verifier: opts.verifier,
+      goal: opts.goal,
+      ...(opts.resolve ? { resolve: opts.resolve } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    },
+    {
+      concept: opts.concept,
+      count: opts.count,
+      difficulty: opts.difficulty,
+      ...(opts.types ? { types: opts.types } : {}),
+      ...(opts.avoid ? { avoid: opts.avoid } : {}),
+      ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
+      ...(opts.maxRounds ? { maxRounds: opts.maxRounds } : {}),
+    },
+  );
 }
 
 /** Deterministic grading against the verified answer. */
@@ -156,12 +100,13 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
       15_000,
     );
     const score = r.total ? r.passed / r.total : 0;
-    if (r.error) return { correct: false, score: 0, feedback: `Your code didn't run: ${r.error}` };
+    if (r.error) return { correct: false, score: 0, feedback: `Your code didn't run: ${r.error}`, grader: "deterministic" };
     return {
       correct: r.passed === r.total,
       score,
       feedback: r.passed === r.total ? `All ${r.total} tests pass.` : `${r.passed} of ${r.total} tests pass.`,
       failures: r.failures ?? [],
+      grader: "deterministic",
     };
   }
   const rel = item.type === "numeric" ? (item.tolerance ?? 1e-6) : 1e-9;
@@ -173,10 +118,11 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     rel,
     1e-9,
   ]);
-  if (r.feedback) return { correct: false, score: 0, feedback: r.feedback };
+  if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic" };
   return {
     correct: r.correct,
     score: r.correct ? 1 : 0,
     feedback: r.correct ? "Correct." : `Not quite. I read your answer as ${r.parsed}.`,
+    grader: "deterministic",
   };
 }

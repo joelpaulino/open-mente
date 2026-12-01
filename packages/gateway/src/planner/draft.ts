@@ -4,7 +4,7 @@ import { z } from "zod";
  * The roadmap a planner model proposes. Parsed leniently (models add stray fields), then
  * checked structurally by `validateDraft` — the model proposes, code decides (DESIGN §8.2).
  */
-export const PACKS = ["math", "history", "writing", "visual-art", "general"] as const;
+export const PACKS = ["math", "science", "history", "writing", "visual-art", "general"] as const;
 
 const key = z
   .string()
