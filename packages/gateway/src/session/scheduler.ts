@@ -1,4 +1,5 @@
 import { Cron } from "croner";
+import { CancelledError } from "../models/runtime.ts";
 import type { Store } from "../state/store.ts";
 import { nextSlot } from "./blueprint.ts";
 import type { SessionPreparer } from "./prepare.ts";
@@ -56,7 +57,7 @@ export class SessionScheduler {
       try {
         await this.#preparer.prepare(goalId);
       } catch (err) {
-        console.error(`[scheduler] couldn't prepare a session for ${goalId}: ${(err as Error).message}`);
+        if (!(err instanceof CancelledError)) console.error(`[scheduler] couldn't prepare a session for ${goalId}: ${(err as Error).message}`);
       }
     }
   }
@@ -64,7 +65,9 @@ export class SessionScheduler {
   /** Prepare the next session for a goal soon (after a session ends). */
   kick(goalId: string): void {
     setTimeout(() => {
-      void this.#preparer.prepare(goalId).catch((err: Error) => console.error(`[scheduler] ${err.message}`));
+      void this.#preparer.prepare(goalId).catch((err: Error) => {
+        if (!(err instanceof CancelledError)) console.error(`[scheduler] ${err.message}`);
+      });
     }, 1000).unref();
   }
 }

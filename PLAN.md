@@ -15,6 +15,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | PR | Branch | What | Status |
 |---|---|---|---|
 | [#10](https://github.com/joelpaulino/open-mente/pull/10) | `feat/science-pack` | Science pack: units, chemistry, multiple choice, short answers; pluggable packs | 🔍 |
+| [#11](https://github.com/joelpaulino/open-mente/pull/11) | `feat/session-cancel` | Cancel session preparation; try again; regenerate a session (includes #10 until it merges) | 🔍 |
 
 ## MVP roadmap
 

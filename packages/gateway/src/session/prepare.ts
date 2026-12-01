@@ -1,6 +1,6 @@
 import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
-import type { ModelTarget, Streamer } from "../models/runtime.ts";
+import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { practicePack } from "../packs/registry.ts";
 import type { SessionRow, Store } from "../state/store.ts";
@@ -42,7 +42,7 @@ function difficultyFor(estimate: number | null): number {
  */
 export class SessionPreparer {
   readonly #deps: PreparerDeps;
-  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void> }>();
+  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController }>();
 
   constructor(deps: PreparerDeps) {
     this.#deps = deps;
@@ -62,12 +62,30 @@ export class SessionPreparer {
     return inputsHash(this.#deps.store, bp) === session.inputsHash;
   }
 
-  /** Return a fresh ready/active session, preparing (or re-preparing a stale one) if needed. */
-  async ensure(goalId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
+  /**
+   * Return a fresh ready/active session, preparing (or re-preparing a stale one) if needed.
+   * With `regenerate`, throw away the current unfinished session (even an active one) and make a new one.
+   */
+  async ensure(goalId: string, onProgress?: (p: PrepareProgress) => void, regenerate = false): Promise<SessionRow> {
     const current = this.#deps.store.currentSession(goalId);
+    if (regenerate) {
+      if (this.#inflight.has(goalId)) this.cancel(goalId);
+      // Let a cancelled run record its "discarded" status before replacing it.
+      await this.#inflight.get(goalId)?.promise.catch(() => {});
+      if (current && current.status !== "done") this.#deps.store.updateSession(current.id, { status: "discarded" });
+      return this.prepare(goalId, onProgress);
+    }
     if (current?.status === "active") return current;
     if (current?.status === "ready" && this.isFresh(current)) return current;
     return this.prepare(goalId, onProgress);
+  }
+
+  /** Stop an in-flight preparation: model calls are aborted and the half-made session discarded. */
+  cancel(goalId: string): boolean {
+    const running = this.#inflight.get(goalId);
+    if (!running) return false;
+    running.abort.abort();
+    return true;
   }
 
   prepare(goalId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
@@ -78,12 +96,13 @@ export class SessionPreparer {
     }
     const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
     const emit = (p: PrepareProgress) => listeners.forEach((l) => l(p));
-    const promise = this.#run(goalId, emit).finally(() => this.#inflight.delete(goalId));
-    this.#inflight.set(goalId, { promise, listeners });
+    const abort = new AbortController();
+    const promise = this.#run(goalId, emit, abort.signal).finally(() => this.#inflight.delete(goalId));
+    this.#inflight.set(goalId, { promise, listeners, abort });
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
@@ -92,7 +111,10 @@ export class SessionPreparer {
     const hash = inputsHash(store, blueprint);
     store.discardUnstartedSessions(goalId);
     const id = store.createSession(goalId, hash, blueprint);
-    const llm = { streamer: this.#deps.streamer, config, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+    const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+    const stopIfCancelled = () => {
+      if (signal.aborted) throw new CancelledError();
+    };
 
     try {
       const assets: SessionAssets = { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 };
@@ -100,12 +122,14 @@ export class SessionPreparer {
         const goal = store.getGoal(goalId);
         const concepts = store.concepts(goalId);
         const concept = concepts.find((c) => c.id === blueprint.focus!.conceptId)!;
+        stopIfCancelled();
         emit({ stage: "lesson" });
         const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
           prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
         });
+        stopIfCancelled();
         assets.lesson = lesson;
         assets.models.lesson = model;
 
@@ -123,6 +147,7 @@ export class SessionPreparer {
               onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
             },
           );
+          stopIfCancelled();
           assets.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
           assets.models.practice = r.model;
           assets.rejectedPractice = r.rejected.length;
@@ -132,6 +157,10 @@ export class SessionPreparer {
       emit({ stage: "ready" });
       return done;
     } catch (err) {
+      if (signal.aborted || err instanceof CancelledError) {
+        store.updateSession(id, { status: "discarded", error: "Cancelled." });
+        throw new CancelledError();
+      }
       store.updateSession(id, { status: "failed", error: (err as Error).message });
       throw err;
     }

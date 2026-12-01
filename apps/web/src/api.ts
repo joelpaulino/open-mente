@@ -460,14 +460,30 @@ export const completeSession = (id: string, reflection: string | null) => send<{
 export const reviewCard = (slug: string, cardId: string, rating: 1 | 2 | 3 | 4) =>
   send<{ due: string; dueCards: DueCard[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/reviews`, { cardId, rating });
 
-export async function prepareSession(slug: string, onEvent: (e: { type: "progress"; progress: PrepareProgress } | { type: "done"; session: SessionView } | { type: "error"; message: string }) => void, signal?: AbortSignal) {
-  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", ...(signal ? { signal } : {}) });
+export type PrepareEvent =
+  | { type: "progress"; progress: PrepareProgress }
+  | { type: "done"; session: SessionView }
+  | { type: "cancelled" }
+  | { type: "error"; message: string };
+
+/** Prepare (or with `regenerate`, replace) the goal's session; progress arrives over SSE. */
+export async function prepareSession(slug: string, onEvent: (e: PrepareEvent) => void, signal?: AbortSignal, regenerate = false) {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(regenerate ? { regenerate: true } : {}),
+    ...(signal ? { signal } : {}),
+  });
   await readEvents(res, (name, data) => {
     if (name === "progress") onEvent({ type: "progress", progress: data as PrepareProgress });
     else if (name === "done") onEvent({ type: "done", session: (data as { session: SessionView }).session });
+    else if (name === "cancelled") onEvent({ type: "cancelled" });
     else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
   });
 }
+
+/** Stop an in-flight preparation (its model calls are aborted on the gateway). */
+export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
 
 export async function askTutor(sessionId: string, question: string, onDelta: (t: string) => void, signal?: AbortSignal): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }), ...(signal ? { signal } : {}) });

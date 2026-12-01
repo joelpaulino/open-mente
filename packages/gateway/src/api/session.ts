@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { practicePack } from "../packs/registry.ts";
 import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
@@ -19,6 +19,7 @@ export interface SessionDeps extends PracticeDeps {
   scheduler?: SessionScheduler;
 }
 
+const PrepareSchema = z.strictObject({ regenerate: z.boolean().optional() });
 const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
 const StepSchema = z.strictObject({ step: z.enum(["warmup", "learn", "check", "practice", "wrapup"]) });
 const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(5), answer: z.string().trim().min(1).max(6000) });
@@ -75,7 +76,7 @@ function toHttp(err: unknown): never {
 
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|reviews)$/.exec(path);
+  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
   const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|ask|complete)$/.exec(path);
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
@@ -105,20 +106,31 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       return true;
     }
 
-    // POST /api/goals/:id/session/prepare — make sure a fresh session exists; progress over SSE.
-    if (goalRoute[2] === "session/prepare" && method === "POST") {
+    // POST /api/goals/:id/session/cancel — stop an in-flight preparation (its model calls are aborted).
+    if (goalRoute[2] === "session/cancel" && method === "POST") {
       await readJsonBody(req);
+      sendJson(res, 200, { cancelled: preparer.cancel(goal.id) });
+      return true;
+    }
+
+    // POST /api/goals/:id/session/prepare — make sure a fresh session exists; progress over SSE.
+    // { regenerate: true } throws away the current unfinished session and makes a new one.
+    if (goalRoute[2] === "session/prepare" && method === "POST") {
+      const { regenerate } = PrepareSchema.parse(await readJsonBody(req));
       if (store.concepts(goal.id).length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
       const send = (event: string, data: unknown) => {
         if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
       try {
-        const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p));
+        const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p), regenerate ?? false);
         send("done", { session: sessionView(store, s, true) });
       } catch (err) {
-        const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
-        send("error", { message: msg });
+        if (err instanceof CancelledError) send("cancelled", {});
+        else {
+          const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
+          send("error", { message: msg });
+        }
       }
       res.end();
       return true;
