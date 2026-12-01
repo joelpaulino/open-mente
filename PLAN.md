@@ -14,7 +14,6 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#38](https://github.com/joelpaulino/open-mente/pull/38) | `docs/connected-learning-proposal` | Connected learning (connectivism) proposal, N1–N5 | 🔍 |
 
 ## MVP roadmap
 
