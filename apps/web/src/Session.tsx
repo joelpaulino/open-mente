@@ -169,10 +169,16 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
 function TutorDrawer({ session, open, onClose }: { session: SessionView; open: boolean; onClose: () => void }) {
   const [messages, setMessages] = useState(session.messages);
   const [question, setQuestion] = useState("");
+  const [graded, setGraded] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [messages, open]);
+  // A block body: newer browsers return a Promise from scrollIntoView, and an effect must return
+  // nothing or a cleanup function (React crashes on anything else).
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, open]);
 
   async function ask() {
     const q = question.trim();
@@ -184,15 +190,24 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
     setMessages([...base, { role: "assistant", text: "", ts: "" }]);
     let text = "";
     try {
-      await api.askTutor(session.id, q, (d) => {
-        text += d;
-        setMessages([...base, { role: "assistant", text, ts: "" }]);
-      });
+      await api.askTutor(
+        session.id,
+        q,
+        (d) => {
+          setChecking(false);
+          text += d;
+          setMessages([...base, { role: "assistant", text, ts: "" }]);
+        },
+        undefined,
+        graded,
+        () => setChecking(true),
+      );
     } catch (e) {
       setError((e as Error).message);
       setMessages(base);
     } finally {
       setBusy(false);
+      setChecking(false);
     }
   }
 
@@ -206,7 +221,7 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
       <div className="tutor-log">
         {messages.length === 0 && <p className="hint">Stuck on something in the lesson? Ask. For practice problems, the tutor gives hints, not answers.</p>}
         {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>{m.text ? <MathText text={m.text} /> : <span className="muted thinking">Thinking</span>}</div>
+          <div key={i} className={`bubble ${m.role}`}>{m.text ? <MathText text={m.text} /> : <span className="muted thinking">{checking ? "Checking the reply" : "Thinking"}</span>}</div>
         ))}
         <div ref={endRef} />
       </div>
@@ -226,6 +241,12 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
         />
         <button type="button" className="btn small" disabled={busy || !question.trim()} onClick={() => void ask()}>Send</button>
       </div>
+      <label className="check graded-switch">
+        <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
+        <span>
+          This is for graded work <em>— the tutor gives feedback and guiding questions, never the answer; noted in your journal</em>
+        </span>
+      </label>
     </aside>
   );
 }

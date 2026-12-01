@@ -14,6 +14,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { publicItem, type PracticeDeps } from "./practice.ts";
 import { friendlyModelError } from "./setup.ts";
 import { withUsage } from "../usage/scope.ts";
+import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
 import { usageTotals } from "../usage/ledger.ts";
 
 export interface SessionDeps extends PracticeDeps {
@@ -25,7 +26,11 @@ const PrepareSchema = z.strictObject({ regenerate: z.boolean().optional() });
 const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
 const StepSchema = z.strictObject({ step: z.enum(["warmup", "learn", "check", "practice", "wrapup"]) });
 const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(5), answer: z.string().trim().min(1).max(6000) });
-const AskSchema = z.strictObject({ question: z.string().trim().min(1).max(4000) });
+const AskSchema = z.strictObject({
+  question: z.string().trim().min(1).max(4000),
+  /** The learner says this is about graded work (DESIGN §11). */
+  graded: z.boolean().optional(),
+});
 const CompleteSchema = z.strictObject({ reflection: z.string().trim().max(2000).optional().nullable() });
 
 interface CheckResult {
@@ -214,7 +219,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
 
   // POST /ask — the tutor answers a question in context, streamed.
   if (action === "ask") {
-    const { question } = AskSchema.parse(await readJsonBody(req));
+    const { question, graded } = AskSchema.parse(await readJsonBody(req));
     const history = store.tutorMessages(s.id).slice(-10);
     store.addTutorMessage(s.id, "user", question);
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
@@ -223,19 +228,53 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     res.on("close", () => abort.abort());
     try {
       const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-      const r = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () => streamWithFallback(
-        deps.streamer,
-        chainFor(config, "tutor"),
-        config,
-        {
-          systemPrompt: tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null),
-          messages: [{ role: "user", content: transcript ? `Conversation so far:\n${transcript}\n\nLearner: ${question}` : question, timestamp: Date.now() }],
-        },
-        (d) => send("delta", { text: d }),
-        resolveTarget,
-        { maxTokens: 4000, signal: abort.signal },
-      ));
-      store.addTutorMessage(s.id, "assistant", r.text.trim());
+      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null);
+      const ask = (extra: string | null, onDelta: (d: string) => void) =>
+        withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () =>
+          streamWithFallback(
+            deps.streamer,
+            chainFor(config, "tutor"),
+            config,
+            {
+              systemPrompt: extra ? `${system}\n\n${extra}` : system,
+              messages: [{ role: "user", content: transcript ? `Conversation so far:\n${transcript}\n\nLearner: ${question}` : question, timestamp: Date.now() }],
+            },
+            onDelta,
+            resolveTarget,
+            { maxTokens: 4000, signal: abort.signal },
+          ),
+        );
+
+      let reply: string;
+      if (!graded) {
+        reply = (await ask(null, (d) => send("delta", { text: d }))).text.trim();
+      } else if (goal.integrity === "no_outside_help") {
+        // The course forbids help on graded work: no model call at all.
+        reply = NO_OUTSIDE_HELP_REPLY;
+        send("delta", { text: reply });
+        store.addJournal(goal.id, "integrity", `Asked the tutor about graded work ("${question.slice(0, 120)}"); this course allows no outside help, so it didn't engage.`);
+      } else {
+        // Graded work: write the whole reply, have a second model check it, and only then show it.
+        send("checking", {});
+        let draft = (await ask(GRADED_RULES, () => {})).text.trim();
+        // The check stops too if the learner closes the drawer.
+        const checker = { ...llm, signal: abort.signal };
+        let verdict = await withUsage({ goalId: goal.id, sessionId: s.id }, () => checkGradedReply(checker, goal, question, draft));
+        let rewritten = false;
+        if (verdict.ghostwritten) {
+          rewritten = true;
+          draft = (await ask(`${GRADED_RULES}\n\nA reviewer rejected your previous reply because: ${verdict.reason} Answer again without doing the graded work.`, () => {})).text.trim();
+          verdict = await withUsage({ goalId: goal.id, sessionId: s.id }, () => checkGradedReply(checker, goal, question, draft));
+        }
+        reply = verdict.ghostwritten ? SAFE_FALLBACK : draft;
+        send("delta", { text: reply });
+        store.addJournal(
+          goal.id,
+          "integrity",
+          `Tutor help on graded work: "${question.slice(0, 120)}" — reply checked for ghost-writing${rewritten ? (verdict.ghostwritten ? "; rewritten, then replaced with a safe reply" : "; rewritten once") : ""}.`,
+        );
+      }
+      store.addTutorMessage(s.id, "assistant", reply);
       send("done", {});
     } catch (err) {
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The tutor couldn't answer.";

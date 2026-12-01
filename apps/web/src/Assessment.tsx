@@ -18,23 +18,33 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // A new assessment starts only when the learner says so (with a pledge where required, M6b).
+  const [go, setGo] = useState("id" in start);
+  const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
+  const [pledge, setPledge] = useState(false);
+  useEffect(() => {
+    if (!("id" in start)) api.listAssessments(slug).then((r) => setPledgeRequired(r.pledgeRequired)).catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
+  }, [slug, start]);
 
   useEffect(() => {
     if ("id" in start) {
       api.getAssessment(start.id).then(setA).catch((e: Error) => setError(e.message));
       return;
     }
+    if (!go) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     void api
-      .createAssessment(slug, start.kind === "checkpoint" ? { kind: "checkpoint", milestoneId: start.milestoneId } : { kind: "diagnostic" }, (e) => {
+      .createAssessment(slug, { ...(start.kind === "checkpoint" ? { kind: "checkpoint", milestoneId: start.milestoneId } : { kind: "diagnostic" }), pledge }, (e) => {
         if (e.type === "progress") setProgress(e);
         else if (e.type === "done") setA(e.assessment);
         else if (e.type === "error") setError(e.message);
+        else if (e.type === "cancelled") setError("This assessment was replaced by a newer one. Go back to the goal to continue that one.");
       }, ctrl.signal)
       .catch((e: Error) => e.name !== "AbortError" && setError(e.message));
     return () => ctrl.abort();
-  }, [slug, start]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pledge is fixed once started
+  }, [slug, start, go]);
 
   const title = a?.kind === "checkpoint" || ("kind" in start && start.kind === "checkpoint") ? `Checkpoint${a?.milestoneTitle ? `: ${a.milestoneTitle}` : ""}` : "Find your starting point";
   const items = a?.items ?? [];
@@ -87,7 +97,22 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
 
       {error && <p className="alert error" role="alert">{error}</p>}
 
-      {!a && !error && (
+      {!go && !error && (
+        <div className="panel next">
+          <div>
+            {pledgeRequired && (
+              <label className="check">
+                <input type="checkbox" checked={pledge} onChange={(e) => setPledge(e.target.checked)} />
+                <span>I'll answer on my own, without notes, other people, or other AI tools.</span>
+              </label>
+            )}
+            <p className="hint">{pledgeRequired ? "This goal is strict (or its course allows no outside help), so assessments start with this pledge." : "Take it when you have about 10 quiet minutes."}</p>
+          </div>
+          <button type="button" className="btn" disabled={pledgeRequired === null || (pledgeRequired && !pledge)} onClick={() => setGo(true)}>Start</button>
+        </div>
+      )}
+
+      {go && !a && !error && (
         <div className="panel" aria-live="polite">
           <p className="muted thinking">{progress ? `Writing questions on ${progress.concept} (${progress.done + 1} of ${progress.total})` : "Choosing what to ask"}</p>
           <p className="hint">Every question is checked before you see it.</p>

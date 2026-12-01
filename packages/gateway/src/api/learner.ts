@@ -9,6 +9,7 @@ import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
 import { join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { packFor } from "../packs/registry.ts";
+import { missedStudyTimes } from "../session/missed.ts";
 
 export interface LearnerDeps {
   store?: Store;
@@ -119,6 +120,8 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     plan: store.currentPlan(goal.id) ?? null,
     /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
     canRebuild: concepts.length > 0 && !store.hasProgress(goal.id),
+    /** Study times missed in the last two weeks (strict goals get a nudge, DESIGN §10). */
+    missed: concepts.length > 0 ? missedStudyTimes(store, goal.id, new Date()) : { missed: 0, scheduled: 0, nudge: false },
     sources: store.sources(goal.id).map(({ id, kind, title, text }) => ({ id, kind, title, chars: text.length })),
   };
 }

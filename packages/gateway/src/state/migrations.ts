@@ -313,4 +313,8 @@ export const MIGRATIONS: readonly string[] = [
     WHERE mc.milestone_id = milestones.id AND NOT (COALESCE(m.estimate, 0) >= 0.8 AND m.confidence >= 0.6)
   ) AND EXISTS (SELECT 1 FROM milestone_concepts mc WHERE mc.milestone_id = milestones.id);
   `,
+  // 10 — the learner's pledge before an assessment (M6b): strict mode or "no outside help".
+  `
+  ALTER TABLE assessments ADD COLUMN pledged_at TEXT;
+  `,
 ];

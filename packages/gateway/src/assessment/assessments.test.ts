@@ -91,7 +91,8 @@ describe("strict mode gating", () => {
 describe("starting-point check", () => {
   it("keeps exam rules while open, then places out of passed concepts and their prerequisites", async () => {
     const { goal, a, b, c, m1 } = roadmap("strict");
-    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text());
+    expect(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text()).toMatch(/answer on your own/); // strict: pledge first (M6b)
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic", pledge: true })).text());
     expect(assessment).toMatchObject({ kind: "diagnostic", status: "open" });
     expect(assessment.items).toHaveLength(6);
     expect(JSON.stringify(assessment.items)).not.toMatch(/"correctIndex"|Because it is right/);
@@ -123,10 +124,10 @@ describe("starting-point check", () => {
 describe("checkpoints", () => {
   it("strict: opens once the milestone is mastered; passing at 80% passes the milestone", async () => {
     const { goal, a, b, m1 } = roadmap("strict");
-    expect((await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text())).toMatch(/event: error/);
+    expect((await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1, pledge: true })).text())).toMatch(/event: error/);
     master(a);
     master(b);
-    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1, pledge: true })).text());
     for (const it of assessment.items) await post(`/api/items/${it.id}/attempt`, { response: "1" });
     const done = (await (await post(`/api/assessments/${assessment.id}/finish`)).json()).assessment;
     expect(done).toMatchObject({ score: 1, result: { passed: true } });
