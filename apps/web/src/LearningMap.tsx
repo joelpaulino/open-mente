@@ -91,7 +91,7 @@ export function LearningMap() {
     return ids;
   }, [hover, edges]);
 
-  const empty = map && map.concepts.length === 0;
+  const empty = map && map.concepts.length === 0 && map.sources.length === 0;
   return (
     <section className="page learning-map">
       <div className="page-head">
