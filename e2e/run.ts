@@ -372,12 +372,15 @@ try {
   // Standing (K1): approving the roadmap sorted its concepts into fields and wrote the syllabi.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   await page.getByRole("heading", { name: "Standing", exact: true }).waitFor({ timeout: 30_000 });
+  // Either it's already sorted, still sorting (the page polls), or waiting for "Sort them now".
   const sortNow = page.getByRole("button", { name: /Sort them now|Try again/ });
-  if (await sortNow.isVisible().catch(() => false)) await sortNow.click();
-  for (let i = 0; i < 60 && !(await page.locator(".rung").count()); i++) {
-    await page.waitForTimeout(3000);
-    await page.getByRole("button", { name: "Standing", exact: true }).click();
+  await page.locator(".rung").or(sortNow).or(page.getByText(/Sorting your concepts/)).first().waitFor({ timeout: 30_000 });
+  if (await sortNow.isVisible()) {
+    log(`standing: not sorted yet (${(await page.locator(".standing .alert, .standing .panel p").first().innerText()).slice(0, 200)}); sorting now`);
+    await sortNow.click();
   }
+  await page.locator(".rung").first().waitFor({ timeout: 240_000 }).catch(() => {});
+  await page.getByText(/Sorting your concepts/).waitFor({ state: "hidden", timeout: 240_000 }).catch(() => {});
   if (!(await page.locator(".rung").count())) throw new Error("Standing page never showed a rung syllabus");
   log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
   await shot(page, "08c-standing", true);

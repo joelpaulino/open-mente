@@ -38,5 +38,5 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
 
 /** Fields wired to the gateway's store and model settings. */
 export function createFields(store: Store, streamer: Streamer, home: string): Fields {
-  return new Fields({ store, streamer, config: () => loadConfig(home) });
+  return new Fields({ store, streamer, config: () => loadConfig(home), log: (m) => console.error(m) });
 }

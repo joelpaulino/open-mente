@@ -779,7 +779,9 @@ export async function createAssessment(
 export interface StandingEntry {
   id: number;
   text: string;
-  concepts: { id: string; title: string; goalSlug: string; mastered: boolean }[];
+  concepts: { id: string; title: string; goalSlug: string; mastered: boolean; coverage: "full" | "part" }[];
+  /** Computed by the gateway from coverage and mastery. */
+  mastered: boolean;
 }
 export interface StandingRung {
   rung: number;

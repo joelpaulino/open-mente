@@ -10,7 +10,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Fields } from "./fields.ts";
 import { LADDERS, ladderFor } from "./ladders.ts";
-import { standingView } from "./view.ts";
+import { entryMastered, standingView } from "./view.ts";
 
 let home: string;
 let store: Store;
@@ -60,7 +60,7 @@ function mathModel() {
     }
     if (system.includes("rung syllabi")) return academicRungs("Topology");
     // Map: concept 1 → entry 1, concept 2 → entries 3 and 99 (out of range, ignored).
-    return { matches: [{ concept: 1, entries: [1] }, { concept: 2, entries: [3, 99] }] };
+    return { matches: [{ concept: 1, full: [1] }, { concept: 2, part: [3, 99] }] };
   });
 }
 
@@ -73,6 +73,18 @@ describe("ladders", () => {
     expect(ladderFor("Mathematics", ["skill", "knowledge"])).toBe("academic");
     expect(LADDERS.academic.rungs.at(-1)!.name).toBe("Researcher");
     expect(LADDERS.music.rungs).toHaveLength(9);
+  });
+});
+
+describe("entry mastery", () => {
+  const c = (coverage: "full" | "part", mastered: boolean) => ({ id: "x", title: "x", goalSlug: "g", coverage, mastered });
+  it("counts an entry through a full match, or through 2+ parts all mastered", () => {
+    expect(entryMastered([c("full", true)])).toBe(true);
+    expect(entryMastered([c("full", false), c("part", true)])).toBe(false);
+    expect(entryMastered([c("part", true)])).toBe(false); // one part isn't the whole entry
+    expect(entryMastered([c("part", true), c("part", true)])).toBe(true);
+    expect(entryMastered([c("part", true), c("part", false)])).toBe(false);
+    expect(entryMastered([])).toBe(false);
   });
 });
 
@@ -95,7 +107,8 @@ describe("fields and syllabi (K1)", () => {
     expect(topo).toMatchObject({ name: "Topology", ladder: { id: "academic" }, conceptCount: 2 });
     expect(topo.rungs).toHaveLength(6);
     expect(topo.rungs![0]!.entries[0]!.concepts.map((c) => c.id)).toEqual([ids[0]]);
-    expect(topo.rungs![1]!.entries[0]!.concepts.map((c) => c.id)).toEqual([ids[1]]);
+    expect(topo.rungs![0]!.entries[0]!.concepts[0]!.coverage).toBe("full");
+    expect(topo.rungs![1]!.entries[0]!.concepts.map((c) => [c.id, c.coverage])).toEqual([[ids[1], "part"]]);
     expect(topo.rungs![5]!.name).toBe("Researcher");
 
     // A second goal in the same subfield reuses it: no new syllabus, only sorting and mapping.
@@ -117,7 +130,7 @@ describe("fields and syllabi (K1)", () => {
         return syllabusCalls === 1 ? { rungs: academicRungs("T").rungs.slice(0, 3) } : academicRungs("T");
       }
       expect(user).toContain("[Researcher]");
-      return { matches: [{ concept: 1, entries: [] }] };
+      return { matches: [{ concept: 1 }] };
     });
     const fields = new Fields({ store, streamer, config: async () => config, resolve });
     await fields.prepare();
@@ -178,6 +191,20 @@ describe("runs that overlap the roadmap changing (review of #31)", () => {
     const joined = fields.prepare();
     release();
     await Promise.all([run, joined]);
+    expect(fields.state.error).toBeNull();
+    expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
+  });
+
+  it("sorts a roadmap rebuilt while its first version was being sorted", async () => {
+    const { goal } = goalWith("Learn topology", ["Open sets", "Compactness"]);
+    const { streamer } = mathModel();
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    const run = fields.prepare();
+    // Reopen + approve again: the concepts are replaced while the first sorting call is out.
+    store.db.run("DELETE FROM concepts WHERE goal_id = ?", goal.id);
+    for (const t of ["Open sets", "Compactness"]) store.addConcept(goal.id, { title: t, pack: "math", masteryCriteria: `Can use ${t}` });
+    const again = fields.prepare();
+    await Promise.all([run, again]);
     expect(fields.state.error).toBeNull();
     expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
   });

@@ -350,6 +350,7 @@ export const MIGRATIONS: readonly string[] = [
   CREATE TABLE syllabus_matches (
     entry_id    INTEGER NOT NULL REFERENCES syllabus_entries(id) ON DELETE CASCADE,
     concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    coverage    TEXT NOT NULL CHECK (coverage IN ('full','part')),  -- the whole entry, or a substantial part of it
     PRIMARY KEY (entry_id, concept_id)
   );
   CREATE INDEX syllabus_matches_by_concept ON syllabus_matches (concept_id);

@@ -6,7 +6,15 @@ export interface EntryView {
   id: number;
   text: string;
   /** The learner's concepts that cover this entry, from any goal. */
-  concepts: { id: string; title: string; goalSlug: string; mastered: boolean }[];
+  concepts: { id: string; title: string; goalSlug: string; mastered: boolean; coverage: "full" | "part" }[];
+  /** Computed by code: a mastered concept covers all of it, or 2+ concepts cover parts and all are mastered. */
+  mastered: boolean;
+}
+
+export function entryMastered(concepts: EntryView["concepts"]): boolean {
+  if (concepts.some((c) => c.coverage === "full" && c.mastered)) return true;
+  const parts = concepts.filter((c) => c.coverage === "part");
+  return parts.length >= 2 && parts.every((c) => c.mastered);
 }
 
 export interface RungView {
@@ -61,8 +69,8 @@ export function standingView(store: Store): FieldView[] {
     let rungs: RungView[] | null = null;
     if (rungRows.length) {
       const entries = db.all<{ id: number; rung: number; text: string }>("SELECT id, rung, text FROM syllabus_entries WHERE subfield_id = ? ORDER BY rung, position", s.id);
-      const matches = db.all<{ entry_id: number; concept_id: string }>(
-        "SELECT m.entry_id, m.concept_id FROM syllabus_matches m JOIN syllabus_entries e ON e.id = m.entry_id WHERE e.subfield_id = ?",
+      const matches = db.all<{ entry_id: number; concept_id: string; coverage: "full" | "part" }>(
+        "SELECT m.entry_id, m.concept_id, m.coverage FROM syllabus_matches m JOIN syllabus_entries e ON e.id = m.entry_id WHERE e.subfield_id = ?",
         s.id,
       );
       rungs = rungRows.map((r) => ({
@@ -71,11 +79,13 @@ export function standingView(store: Store): FieldView[] {
         capability: r.capability,
         entries: entries
           .filter((e) => e.rung === r.rung)
-          .map((e) => ({
-            id: e.id,
-            text: e.text,
-            concepts: matches.filter((m) => m.entry_id === e.id).flatMap((m) => conceptById.get(m.concept_id) ?? []),
-          })),
+          .map((e) => {
+            const concepts = matches.filter((m) => m.entry_id === e.id).flatMap((m) => {
+              const c = conceptById.get(m.concept_id);
+              return c ? [{ ...c, coverage: m.coverage }] : [];
+            });
+            return { id: e.id, text: e.text, concepts, mastered: entryMastered(concepts) };
+          }),
       }));
     }
     const f = out.get(s.field) ?? { field: s.field, subfields: [] };

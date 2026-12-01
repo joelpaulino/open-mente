@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { StandingRung, StandingState, StandingSubfield } from "./api.ts";
+import type { StandingEntry, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 
-function Rung({ rung }: { rung: StandingRung }) {
+const entryMastered = (e: StandingEntry) => e.mastered;
+
+function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
   const covered = rung.entries.filter((e) => e.concepts.length > 0).length;
-  const mastered = rung.entries.filter((e) => e.concepts.some((c) => c.mastered)).length;
+  const mastered = rung.entries.filter(entryMastered).length;
   return (
-    <details className="rung" open={covered > 0}>
+    <details className="rung" open={open}>
       <summary>
         <strong>{rung.name}</strong>
         <span className="muted">
@@ -16,7 +18,7 @@ function Rung({ rung }: { rung: StandingRung }) {
       <p className="muted rung-capability">{rung.capability}</p>
       <ul className="rung-entries">
         {rung.entries.map((e) => {
-          const state = e.concepts.some((c) => c.mastered) ? "mastered" : e.concepts.length ? "planned" : "open";
+          const state = entryMastered(e) ? "mastered" : e.concepts.length ? "planned" : "open";
           return (
             <li key={e.id} className={state}>
               <span className="entry-mark" aria-label={state === "mastered" ? "Mastered" : state === "planned" ? "In your goals" : "Not yet in your goals"}>
@@ -25,7 +27,11 @@ function Rung({ rung }: { rung: StandingRung }) {
               <span>
                 {e.text}
                 {e.concepts.map((c) => (
-                  <span key={c.id} className="tag" title={`From your goal: ${c.goalSlug}`}>{c.title}</span>
+                  <span key={c.id} className="tag" title={`From your goal: ${c.goalSlug}${c.coverage === "part" ? " — covers part of this" : ""}`}>
+                    {c.mastered ? "✓ " : ""}
+                    {c.title}
+                    {c.coverage === "part" ? " (part)" : ""}
+                  </span>
                 ))}
               </span>
             </li>
@@ -37,6 +43,8 @@ function Rung({ rung }: { rung: StandingRung }) {
 }
 
 function Subfield({ s }: { s: StandingSubfield }) {
+  // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
+  const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
   return (
     <div className="panel subfield">
       <div className="subfield-head">
@@ -44,7 +52,7 @@ function Subfield({ s }: { s: StandingSubfield }) {
         <span className="badge muted">{s.ladder.name} ladder</span>
         <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
       </div>
-      {s.rungs ? s.rungs.map((r) => <Rung key={r.rung} rung={r} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
+      {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
     </div>
   );
 }

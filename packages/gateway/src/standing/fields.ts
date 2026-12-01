@@ -20,6 +20,8 @@ export interface FieldsDeps {
   streamer: Streamer;
   config: () => Promise<Config>;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  /** Where a failed run is reported (the gateway log). */
+  log?: (message: string) => void;
 }
 
 interface ConceptRow {
@@ -54,7 +56,8 @@ const MapSchema = z.object({
   matches: z.array(
     z.object({
       concept: z.coerce.number().int().min(1),
-      entries: z.array(z.coerce.number().int()).default([]).transform((e) => e.slice(0, 12)),
+      full: z.array(z.coerce.number().int()).default([]).transform((e) => e.slice(0, 12)),
+      part: z.array(z.coerce.number().int()).default([]).transform((e) => e.slice(0, 12)),
     }),
   ),
 });
@@ -86,9 +89,13 @@ Return ONLY a JSON object in a \`\`\`json code block: { "rungs": [ { "rung": 1, 
 
 const MAP_SYSTEM = `You match a learner's study concepts to the entries of a subfield syllabus for OpenMente, a personal tutor.
 
-A concept covers an entry when mastering the concept (as its mastery criteria describe) means the learner has that entry. A concept can cover several entries or none; only claim what the mastery criteria actually require.
+For each concept, list the entries it teaches:
+- "full": mastering the concept (as its mastery criteria describe) means having the whole entry.
+- "part": the concept is a substantial part of the entry but not all of it ("Implicit differentiation" is part of "Implicit differentiation and related rates"; "Critical points and finding maxima and minima" is part of "Curve sketching and optimisation").
 
-Return ONLY a JSON object in a \`\`\`json code block: { "matches": [ { "concept": 1, "entries": [3, 7] }, ... ] }, one object per concept (entries may be empty).`;
+Match on what the concept teaches, at any rung; most concepts teach at least one entry. Be honest about full vs part: standing is computed from it. A concept that only uses an entry as a tool doesn't teach it.
+
+Return ONLY a JSON object in a \`\`\`json code block: { "matches": [ { "concept": 1, "full": [3], "part": [7, 8] }, ... ] }, one object per concept (lists may be empty).`;
 
 /** Subfields still in use (a goal may have been deleted since) with no syllabus yet. */
 const NEEDS_SYLLABUS =
@@ -150,6 +157,7 @@ export class Fields {
         this.#state = { running: false, error: null, finishedAt: new Date().toISOString() };
       })
       .catch((err: unknown) => {
+        this.#deps.log?.(`standing: sorting stopped: ${(err as Error).message}`);
         this.#state = { running: false, error: (err as Error).message, finishedAt: new Date().toISOString() };
       })
       .finally(() => {
@@ -307,13 +315,17 @@ export class Fields {
         for (const m of value.matches) {
           const c = batch[m.concept - 1];
           if (!c) continue;
-          for (const e of new Set(m.entries)) {
+          const coverage = new Map<number, "full" | "part">();
+          for (const e of m.part) coverage.set(e, "part");
+          for (const e of m.full) coverage.set(e, "full"); // listed as both: full wins
+          for (const [e, cov] of coverage) {
             const entry = entries[e - 1];
             // Only concepts that still exist: a rebuilt roadmap deletes them while the model answers.
             if (entry) {
               db.run(
-                "INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id) SELECT ?, id FROM concepts WHERE id = ?",
+                "INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id, coverage) SELECT ?, id, ? FROM concepts WHERE id = ?",
                 entry.id,
+                cov,
                 c.id,
               );
             }
