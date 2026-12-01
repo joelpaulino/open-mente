@@ -131,7 +131,13 @@ export function inputsHash(store: Store, bp: Blueprint): string {
     mode: bp.mode,
     // The learner's sources for the focus (N1): attaching one, or assigning a reading, makes a prepared
     // lesson stale. Left out when there are none, so sessions prepared before N1 keep their hash.
-    ...(own.sources.length ? { sources: own.sources.map((x) => `${x.id}:${x.locator ?? ""}`), reading: own.reading?.id ?? null } : {}),
+    // Their content counts too: pasting a passage or fixing a link must rebuild the lesson that used the old one.
+    ...(own.sources.length
+      ? {
+          sources: own.sources.map((x) => createHash("sha256").update(JSON.stringify([x.id, x.kind, x.title, x.url, x.locator, x.note, x.excerpt])).digest("hex").slice(0, 12)),
+          reading: own.reading?.id ?? null,
+        }
+      : {}),
   };
   return createHash("sha256").update(JSON.stringify(key)).digest("hex").slice(0, 16);
 }

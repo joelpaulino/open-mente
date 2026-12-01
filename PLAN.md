@@ -91,6 +91,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | Transcript notes can be deleted but not edited; no review prompt for old notes | A stale note keeps shaping lessons until deleted | After M7's dogfooding notes |
 | Standing exams and original work are graded by the connected models; with one model connected the second opinion is the same model | Weaker independence | Suggest a second model in Settings → Models |
 | GitHub's macOS runner stopped picking up the `desktop` CI job on 2026-12-01 (every run cancelled after 15 minutes in the queue); K3–K5 were merged with `js` green and the desktop steps run locally | CI isn't checking the desktop bundle | Check Actions billing / runner availability |
+| Rebuilding a roadmap detaches library sources from its concepts (the sources stay; their locators and assigned readings are lost) | Re-attaching by hand after a rebuild | With history-preserving re-planning (later) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
 | API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
 | Subscription sign-in (Claude/Codex/Copilot); Claude subscription tokens are currently rejected | Needs per-provider terms review | Unscheduled |

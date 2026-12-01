@@ -18,8 +18,14 @@ function toHttp(err: unknown): never {
   throw err;
 }
 
+/** The suggest call can also fail because the model's reply couldn't be used: say so, not "something went wrong". */
+function suggestFailed(err: unknown): never {
+  if (err instanceof StateError || err instanceof ModelCallError || err instanceof HttpError) toHttp(err);
+  throw new HttpError(502, "model", `Your tutor model couldn't suggest sources this time. ${(err as Error).message}`);
+}
+
 /** Pasted text can be long: allow more than the default 64 KB body. */
-const MAX_BODY = 200 * 1024;
+const MAX_BODY = 400 * 1024;
 
 /**
  * The learner's library (N1): `/api/goals/:id/library` (list, add), `/api/goals/:id/library/suggest`
@@ -47,7 +53,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       if (goalRoute[2] && method === "POST") {
         const home = deps.home ?? openmenteHome();
         if (!(await loadConfig(home)).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-        const suggested = await suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal);
+        const suggested = await suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal).catch(suggestFailed);
         sendJson(res, 200, { sources: listSources(store, goal.id), suggested: suggested.length });
         return true;
       }

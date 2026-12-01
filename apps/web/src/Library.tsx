@@ -68,7 +68,7 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
         <input value={f.note} maxLength={600} onChange={(e) => setF({ ...f, note: e.target.value })} />
       </label>
       <label className="field">
-        <span>Text from it <em>optional: paste a passage your lessons can teach from and quote</em></span>
+        <span>Text from it <em>optional: paste a passage your lessons can teach from and quote (they read the first 6,000 characters)</em></span>
         <textarea rows={4} value={f.excerpt} maxLength={60000} onChange={(e) => setF({ ...f, excerpt: e.target.value })} />
       </label>
       <fieldset className="field source-concepts">
@@ -89,7 +89,7 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
                   aria-label={`Where in the source: ${c.title}`}
                   onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, locator: e.target.value } })}
                 />
-                <label className="check" title="Sessions on this concept give you a guide to this reading instead of a written lesson">
+                <label className="check" title="Sessions on this concept give you a guide to this reading instead of a written lesson. One reading per concept: this replaces another source's.">
                   <input type="checkbox" checked={links[c.id]!.assign} onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, assign: e.target.checked } })} />
                   <span>Assign as my reading</span>
                 </label>
@@ -120,7 +120,10 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => void api.getLibrary(slug).then(setSources).catch((e: Error) => setError(e.message)), [slug]);
   const title = new Map(concepts.map((c) => [c.id, c.title]));
-  const run = (p: Promise<LibrarySource[]>) => p.then(setSources).catch((e: Error) => setError(e.message));
+  const run = (p: Promise<LibrarySource[]>) => {
+    setError(null);
+    return p.then(setSources).catch((e: Error) => setError(e.message));
+  };
 
   async function suggest() {
     setBusy(true);
