@@ -146,40 +146,54 @@ export function extractJson(text: string): unknown {
   const braces = cleaned.indexOf("{") >= 0 ? cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1) : "";
   const candidates = [...new Set([firstFence, lastFence, braces].filter((c): c is string => !!c?.trim()))];
   if (candidates.length === 0) throw new Error("The reply contained no JSON object.");
+  // Only an object counts (a code block inside a string can hold a bare number or list that parses),
+  // and the longest one wins: it's the whole reply rather than a fragment of it.
+  let best: { value: object; length: number } | null = null;
   let firstError: Error | null = null;
   for (const candidate of candidates) {
     for (const attempt of [candidate, escapeControlCharsInStrings(candidate)]) {
       try {
-        return JSON.parse(attempt);
+        const value: unknown = JSON.parse(attempt);
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          if (!best || attempt.length > best.length) best = { value, length: attempt.length };
+          break;
+        }
+        firstError ??= new Error("it isn't a JSON object");
       } catch (err) {
         firstError ??= err as Error;
       }
     }
   }
+  if (best) return best.value;
   throw new Error(`The reply's JSON doesn't parse: ${firstError!.message}`);
 }
+
+const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
+const escapeControl = (ch: string) => CONTROL_ESCAPES[ch] ?? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
 
 /**
  * Models writing code inside JSON strings often leave real line breaks and tabs in them, which JSON
  * forbids. Escape control characters that appear inside string literals; leave everything else.
+ * A backslash right before one (a Python line continuation) is kept as a literal backslash.
  */
 export function escapeControlCharsInStrings(json: string): string {
   let out = "";
   let inString = false;
   let escaped = false;
   for (const ch of json) {
+    const control = ch < " ";
     if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
+      if (escaped) {
+        escaped = false;
+        if (control) {
+          // out already ends with the backslash: double it, then escape the control character.
+          out += "\\" + escapeControl(ch);
+          continue;
+        }
+      } else if (ch === "\\") escaped = true;
       else if (ch === '"') inString = false;
-      else if (ch === "\n") {
-        out += "\\n";
-        continue;
-      } else if (ch === "\r") {
-        out += "\\r";
-        continue;
-      } else if (ch === "\t") {
-        out += "\\t";
+      else if (control) {
+        out += escapeControl(ch);
         continue;
       }
     } else if (ch === '"') inString = true;

@@ -71,6 +71,17 @@ describe("rebuild roadmap (R1)", () => {
     expect(store.concepts(goal.id)).toHaveLength(3);
   });
 
+  it("counts a started session as progress even after it was discarded (it holds a tutor conversation)", async () => {
+    const { goal } = await approvedGoal();
+    const id = store.createSession(goal.id, "h", {});
+    store.updateSession(id, { status: "active", startedAt: true });
+    store.addTutorMessage(id, "user", "Why?");
+    store.updateSession(id, { status: "discarded" }); // "New session…" replaces an active one
+    expect(store.hasProgress(goal.id)).toBe(true);
+    expect((await post(`/api/goals/${goal.slug}/plan/reopen`)).status).toBe(409);
+    expect(store.tutorMessages(id)).toHaveLength(1);
+  });
+
   it("refuses once there's progress, and when there's nothing approved", async () => {
     const { goal } = await approvedGoal();
     store.recordEvidence(store.concepts(goal.id)[0]!.id, { kind: "problem", score: 1, grader: "deterministic" });
@@ -150,6 +161,17 @@ describe("reading model JSON (R1: code inside lessons)", async () => {
   it("repairs raw line breaks and tabs inside strings", () => {
     const reply = '```json\n{ "code": "def f():\n\treturn 1", "n": 2 }\n```';
     expect(extractJson(reply)).toEqual({ code: "def f():\n\treturn 1", n: 2 });
+  });
+
+  it("doesn't mistake a code block inside an unfenced reply for the reply", () => {
+    const reply = '{"explanation": "Output:\n```\n42\n```\nDone", "n": 1}';
+    expect(extractJson(reply)).toEqual({ explanation: "Output:\n```\n42\n```\nDone", n: 1 });
+  });
+
+  it("keeps a backslash before a raw line break (Python line continuation)", () => {
+    // The model wrote a backslash and then a real line break inside a JSON string.
+    const reply = '```json\n{ "code": "x = 1 + \\\n    2", "tab": "a\tb" }\n```';
+    expect(extractJson(reply)).toEqual({ code: "x = 1 + \\\n    2", tab: "a\tb" });
   });
 
   it("still reports replies that aren't JSON", () => {

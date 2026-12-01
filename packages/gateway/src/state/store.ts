@@ -705,7 +705,8 @@ export class Store {
 
   /**
    * Has the learner done anything on this goal's roadmap: graded work, a practice attempt, a
-   * flashcard review, or a started session? Until then, the roadmap can be rebuilt freely.
+   * flashcard review, or a started session (even one later discarded: it holds a tutor
+   * conversation)? Until then, the roadmap can be rebuilt freely.
    */
   hasProgress(goalId: string): boolean {
     const concepts = "SELECT id FROM concepts WHERE goal_id = ?";
@@ -713,7 +714,7 @@ export class Store {
       `SELECT 1 WHERE EXISTS (SELECT 1 FROM evidence WHERE concept_id IN (${concepts}))
          OR EXISTS (SELECT 1 FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${concepts}))
          OR EXISTS (SELECT 1 FROM review_log r JOIN cards c ON c.id = r.card_id WHERE c.concept_id IN (${concepts}))
-         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND status IN ('active','done'))`,
+         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND started_at IS NOT NULL)`,
       goalId,
       goalId,
       goalId,

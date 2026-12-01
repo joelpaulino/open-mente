@@ -26,9 +26,6 @@ export function conceptLabel(
   return mode === "relaxed" ? { label: "Not yet", badge: "muted", ...(title ? { title } : {}) } : { label: after, badge: "muted", ...(title ? { title } : {}) };
 }
 
-/** Packs with verified practice (gateway: packs/registry.ts). */
-const PRACTICE_PACKS = ["math", "science", "programming"];
-
 const KIND: Record<GoalSummary["goal"]["kind"], string> = {
   competence: "Competence",
   course: "Course",
@@ -154,8 +151,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               {confirmRebuild ? (
                 <>
                   <p>
-                    The roadmap goes back to a draft. You can ask for changes, build a new one, or approve it again. Sessions already prepared for it are
-                    removed.
+                    The roadmap goes back to a draft. You can ask for changes, build a new one, or approve it again. Lessons and practice already
+                    prepared for it are removed (what they cost stays on the Usage page).
                   </p>
                   <div className="actions">
                     <button type="button" className="btn secondary small" disabled={rebuilding} onClick={() => void rebuild()}>
@@ -207,7 +204,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         const l = conceptLabel(c, next, byId, goal.mode);
                         return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
                       })()}
-                      {c.pack && PRACTICE_PACKS.includes(c.pack) && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
                     </span>

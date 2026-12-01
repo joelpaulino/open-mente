@@ -5,6 +5,8 @@ import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.t
 
 const PACK_LABEL: Record<string, string> = {
   math: "Math",
+  science: "Science",
+  programming: "Programming",
   history: "History",
   writing: "Writing",
   "visual-art": "Visual art",

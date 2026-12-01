@@ -162,6 +162,8 @@ export interface ConceptView {
   pack?: string;
   /** Ids of concepts that must be mastered first. */
   prereqs: string[];
+  /** Its pack has verified practice (math, science, programming, …). */
+  practice?: boolean;
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
 }
