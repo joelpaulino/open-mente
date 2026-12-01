@@ -25,6 +25,13 @@ describe("prices", () => {
     expect(await resolvePrice("openai", "gpt-unknown", cfg())).toBeNull();
   });
 
+  it("has OpenAI and Google prices too, with their own check dates", async () => {
+    expect(await resolvePrice("openai", "gpt-5.4-mini", cfg())).toMatchObject({ input: 0.75, output: 4.5, cacheRead: 0.075, source: "builtin", asOf: "2026-12-01" });
+    expect(await resolvePrice("openai", "gpt-4o-2024-08-06", cfg())).toMatchObject({ input: 2.5, output: 10 });
+    expect(await resolvePrice("google", "gemini-3.1-pro-preview", cfg())).toMatchObject({ input: 2, output: 12, cacheRead: 0.2 });
+    expect(await resolvePrice("anthropic", "claude-opus-5-5", cfg())).toMatchObject({ asOf: "2026-11-03" });
+  });
+
   it("charges nothing for local models, and lets the learner override any price", async () => {
     expect(await resolvePrice("ollama", "qwen3-vl:8b", cfg())).toMatchObject({ input: 0, output: 0, source: "local" });
     const c = cfg({ usage: { prices: { "anthropic/claude-opus-5-5": { input: 3, output: 15 } } } });

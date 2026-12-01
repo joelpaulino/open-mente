@@ -17,8 +17,10 @@ export interface ResolvedPrice extends Price {
   asOf: string | null;
 }
 
-/** When `BUILTIN_PRICES` was last checked against the providers' price pages. */
-export const BUILTIN_PRICES_AS_OF = "2026-11-03";
+/** When each provider's built-in prices were last checked against its price page. */
+export const BUILTIN_PRICES_CHECKED: Record<string, string> = { anthropic: "2026-11-03", openai: "2026-12-01", google: "2026-12-01" };
+/** The oldest of those dates (what Settings → Usage shows). */
+export const BUILTIN_PRICES_AS_OF = Object.values(BUILTIN_PRICES_CHECKED).sort()[0]!;
 
 /** Prices are kept to 6 decimals ($ per million tokens), so 0.1 × $3 is $0.3, not $0.30000000000000004. */
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -28,7 +30,6 @@ const p = (input: number, output: number, cacheRead = round(input * 0.1), cacheW
 /**
  * First-party list prices. Keys are model ids; a dated snapshot id ("claude-haiku-4-5-20251001")
  * matches its base id. Models not listed here have no price until the learner sets one.
- * TODO(C1): OpenAI and Google, once those providers are tested live.
  */
 export const BUILTIN_PRICES: Record<string, Record<string, Price>> = {
   anthropic: {
@@ -46,6 +47,53 @@ export const BUILTIN_PRICES: Record<string, Record<string, Price>> = {
     "claude-haiku-5-5": p(0.1, 0.5),
     "claude-haiku-4-5": p(1, 5),
   },
+  // developers.openai.com/api/docs/pricing, Standard tier, prompts ≤ 272K tokens. Cached input is
+  // billed at its own rate; there's no separate cache-write charge (writes are billed as input).
+  openai: {
+    "gpt-6.2-astra": p(8, 40, 0.4, 8),
+    "gpt-6.2-sol": p(2, 10, 0.1, 2),
+    "gpt-6.1-sol": p(2, 10, 0.1, 2),
+    "gpt-6.1-terra": p(1, 5, 0.05, 1),
+    "gpt-6-astra": p(10, 50, 1, 10),
+    "gpt-6-sol": p(2, 10, 0.2, 2),
+    "gpt-6-luna": p(0.1, 0.5, 0.01, 0.1),
+    "gpt-5.6-sol": p(5, 30, 0.5, 5),
+    "gpt-5.6-terra": p(2, 12, 0.2, 2),
+    "gpt-5.6-luna": p(0.2, 1.2, 0.02, 0.2),
+    "gpt-5.5": p(5, 30, 0.5, 5),
+    "gpt-5.5-pro": p(30, 180, 30, 30),
+    "gpt-5.4": p(2.5, 15, 0.25, 2.5),
+    "gpt-5.4-pro": p(30, 180, 30, 30),
+    "gpt-5.4-mini": p(0.75, 4.5, 0.075, 0.75),
+    "gpt-5.4-nano": p(0.2, 1.25, 0.02, 0.2),
+    "gpt-5.2": p(1.75, 14, 0.175, 1.75),
+    "gpt-5.2-pro": p(21, 168, 21, 21),
+    "gpt-5.1": p(1.25, 10, 0.125, 1.25),
+    "gpt-5": p(1.25, 10, 0.125, 1.25),
+    "gpt-5-mini": p(0.25, 2, 0.025, 0.25),
+    "gpt-5-nano": p(0.05, 0.4, 0.005, 0.05),
+    "gpt-5-pro": p(15, 120, 15, 15),
+    "gpt-4.1": p(2, 8, 0.5, 2),
+    "gpt-4.1-mini": p(0.4, 1.6, 0.1, 0.4),
+    "gpt-4o": p(2.5, 10, 1.25, 2.5),
+    "gpt-4o-mini": p(0.15, 0.6, 0.075, 0.15),
+    "o3-pro": p(20, 80, 20, 20),
+    "o3": p(2, 8, 0.5, 2),
+  },
+  // aistudio.google.com/docs/pricing, paid tier, Standard, prompts ≤ 200K tokens. Note: the 3.6 and
+  // 3.8 Flash prices double on 2027-01-01 (to $1.50 / $0.15 / $7.50) — update this table then.
+  google: {
+    "gemini-4-carbon": p(4, 20, 0.2, 4),
+    "gemini-4-argon": p(4, 20, 0.2, 4),
+    "gemini-4-neon": p(3, 15, 0.15, 3),
+    "gemini-4-hydrogen": p(1.5, 7.5, 0.075, 1.5),
+    "gemini-3.8-flash": p(0.75, 3.75, 0.075, 0.75),
+    "gemini-3.6-flash": p(0.75, 3.75, 0.075, 0.75),
+    "gemini-3.5-flash-lite": p(0.3, 2.5, 0.03, 0.3),
+    "gemini-3.1-pro-preview": p(2, 12, 0.2, 2),
+    "gemini-3.1-flash-lite": p(0.25, 1.5, 0.025, 0.25),
+    "gemini-3-flash-preview": p(0.5, 3, 0.05, 0.5),
+  },
 };
 
 function builtin(provider: string, model: string): Price | null {
@@ -54,7 +102,8 @@ function builtin(provider: string, model: string): Price | null {
   if (table[model]) return table[model];
   // Longest matching base id wins: "claude-opus-5-5-…" must not match "claude-opus-5".
   const base = Object.keys(table)
-    .filter((k) => model.startsWith(k + "-") && /^\d{8}$/.test(model.slice(k.length + 1)))
+    // Dated snapshots: Anthropic "-20251001", OpenAI "-2024-08-06".
+    .filter((k) => model.startsWith(k + "-") && /^(\d{8}|\d{4}-\d{2}-\d{2})$/.test(model.slice(k.length + 1)))
     .sort((a, b) => b.length - a.length)[0];
   return base ? table[base]! : null;
 }
@@ -123,7 +172,7 @@ export async function resolvePrice(
     if (live) return { ...live, source: "openrouter", asOf: openrouter.fetchedAt };
   }
   const fixed = builtin(provider, model);
-  return fixed ? { ...fixed, source: "builtin", asOf: BUILTIN_PRICES_AS_OF } : null;
+  return fixed ? { ...fixed, source: "builtin", asOf: BUILTIN_PRICES_CHECKED[provider] ?? BUILTIN_PRICES_AS_OF } : null;
 }
 
 export function costOf(price: Price, t: { input: number; output: number; cacheRead: number; cacheWrite: number }): number {
