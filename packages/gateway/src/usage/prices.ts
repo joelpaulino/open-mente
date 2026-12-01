@@ -47,19 +47,20 @@ export const BUILTIN_PRICES: Record<string, Record<string, Price>> = {
     "claude-haiku-5-5": p(0.1, 0.5),
     "claude-haiku-4-5": p(1, 5),
   },
-  // developers.openai.com/api/docs/pricing, Standard tier, prompts ≤ 272K tokens. Cached input is
-  // billed at its own rate; there's no separate cache-write charge (writes are billed as input).
+  // developers.openai.com/api/docs/pricing, Standard tier, prompts ≤ 272K tokens. Cached input has its
+  // own rate. GPT-6.x and GPT-5.6 charge for cache writes (1.25× input for the 30-minute write, the
+  // default here; 12-hour writes cost 2×); older models have no write charge (writes billed as input).
   openai: {
-    "gpt-6.2-astra": p(8, 40, 0.4, 8),
-    "gpt-6.2-sol": p(2, 10, 0.1, 2),
-    "gpt-6.1-sol": p(2, 10, 0.1, 2),
-    "gpt-6.1-terra": p(1, 5, 0.05, 1),
-    "gpt-6-astra": p(10, 50, 1, 10),
-    "gpt-6-sol": p(2, 10, 0.2, 2),
-    "gpt-6-luna": p(0.1, 0.5, 0.01, 0.1),
-    "gpt-5.6-sol": p(5, 30, 0.5, 5),
-    "gpt-5.6-terra": p(2, 12, 0.2, 2),
-    "gpt-5.6-luna": p(0.2, 1.2, 0.02, 0.2),
+    "gpt-6.2-astra": p(8, 40, 0.4),
+    "gpt-6.2-sol": p(2, 10, 0.1),
+    "gpt-6.1-sol": p(2, 10, 0.1),
+    "gpt-6.1-terra": p(1, 5, 0.05),
+    "gpt-6-astra": p(10, 50, 1),
+    "gpt-6-sol": p(2, 10, 0.2),
+    "gpt-6-luna": p(0.1, 0.5, 0.01),
+    "gpt-5.6-sol": p(5, 30, 0.5),
+    "gpt-5.6-terra": p(2, 12, 0.2),
+    "gpt-5.6-luna": p(0.2, 1.2, 0.02),
     "gpt-5.5": p(5, 30, 0.5, 5),
     "gpt-5.5-pro": p(30, 180, 30, 30),
     "gpt-5.4": p(2.5, 15, 0.25, 2.5),
@@ -80,7 +81,8 @@ export const BUILTIN_PRICES: Record<string, Record<string, Price>> = {
     "o3-pro": p(20, 80, 20, 20),
     "o3": p(2, 8, 0.5, 2),
   },
-  // aistudio.google.com/docs/pricing, paid tier, Standard, prompts ≤ 200K tokens. Note: the 3.6 and
+  // aistudio.google.com/docs/pricing, paid tier, Standard, prompts ≤ 200K tokens. Not modelled: cache
+  // storage (per token-hour) and the long-context tier, so those costs read low. Note: the 3.6 and
   // 3.8 Flash prices double on 2027-01-01 (to $1.50 / $0.15 / $7.50) — update this table then.
   google: {
     "gemini-4-carbon": p(4, 20, 0.2, 4),
