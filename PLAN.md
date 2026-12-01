@@ -42,7 +42,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | Area | What | Where |
 |---|---|---|
-| Design | Goal-agnostic design, decisions D1–D14, reference goals | `docs/DESIGN.md`, `docs/examples/` |
+| Design | Goal-agnostic design, decisions D1–D21, reference goals | `docs/DESIGN.md`, `docs/examples/` |
 | Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
 | Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
 | Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
@@ -66,11 +66,11 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | R1 (no-progress rebuild), M6 (history-preserving) |
 | Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | R1, then M6 diagnostic |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
-| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (M5/M6) |
+| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (R1/M6) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
 | API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
 | Subscription sign-in (Claude/Codex/Copilot); Claude subscription tokens are currently rejected | Needs per-provider terms review | Unscheduled |
-| Refusal handling / server-side fallbacks for Claude 5.x models | A safety decline should route to a fallback model, not just error | M5 (tutor sessions) |
+| Refusal handling / server-side fallbacks for Claude 5.x models | A safety decline should route to a fallback model, not just error | Unscheduled (not done in M5) |
 
 ## After the MVP
 
@@ -78,12 +78,9 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 **Product track:** in progress as P1–P3 above. Later: chat-app channels (Telegram first, OpenClaw-style pairing) · email · syllabus import (PDF/photo).
 
-## Stacked PR workflow
+## PR workflow
 
-1. Cut the next branch from the top of the stack: `git checkout -b <branch> <top-branch>`.
-2. Open its PR against that branch: `gh pr create --base <top-branch>`.
-3. Change a lower PR → commit on its branch, then rebase each branch above it in order
-   (`git rebase <lower-branch>` on each) and force-push with `--force-with-lease`.
-4. When the bottom PR merges into `main`: rebase the next branch onto `main`, retarget its PR
-   (`gh pr edit <n> --base main`), and repeat up the stack.
-5. Update the **Current stack** diagram and the roadmap table in the PR that changes them.
+1. Branch from `main` for each step; open the PR against `main` with this file updated.
+2. A separate agent reviews the diff; fix what it confirms.
+3. Merge (merge commit) once CI (`js`, `desktop`) passes, then start the next step from `main`.
+4. Commits pushed after a PR merges aren't in it: open a new PR for them.
