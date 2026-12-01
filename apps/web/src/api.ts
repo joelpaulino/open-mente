@@ -183,6 +183,8 @@ export interface GoalSummary {
   plan: PlanView | null;
   /** The roadmap is approved but nothing has been studied, so it can still be rebuilt. */
   canRebuild: boolean;
+  /** Study times missed in the last two weeks (strict goals get a nudge). */
+  missed?: { missed: number; scheduled: number };
   sources: { id: number; kind: "syllabus" | "exam_spec" | "notes"; title: string; chars: number }[];
 }
 
@@ -580,11 +582,13 @@ export async function prepareSession(slug: string, onEvent: (e: PrepareEvent) =>
 /** Stop an in-flight preparation (its model calls are aborted on the gateway). */
 export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
 
-export async function askTutor(sessionId: string, question: string, onDelta: (t: string) => void, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(`/api/sessions/${sessionId}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }), ...(signal ? { signal } : {}) });
+/** `graded`: the question is about graded work; the reply is checked before it's shown (DESIGN §11). */
+export async function askTutor(sessionId: string, question: string, onDelta: (t: string) => void, signal?: AbortSignal, graded = false, onChecking?: () => void): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question, ...(graded ? { graded: true } : {}) }), ...(signal ? { signal } : {}) });
   let error: string | null = null;
   await readEvents(res, (name, data) => {
-    if (name === "delta") onDelta((data as { text: string }).text);
+    if (name === "checking") onChecking?.();
+    else if (name === "delta") onDelta((data as { text: string }).text);
     else if (name === "error") error = (data as { message: string }).message;
   });
   if (error) throw new ApiError(error);
@@ -733,7 +737,7 @@ export interface AssessmentView {
 }
 
 export const listAssessments = (slug: string) =>
-  call<{ assessments: Omit<AssessmentView, "items" | "milestoneTitle" | "checkpoint">[]; checkpointReady: Record<string, boolean> }>(`/api/goals/${encodeURIComponent(slug)}/assessments`);
+  call<{ assessments: Omit<AssessmentView, "items" | "milestoneTitle" | "checkpoint">[]; checkpointReady: Record<string, boolean>; pledgeRequired: boolean }>(`/api/goals/${encodeURIComponent(slug)}/assessments`);
 export const getAssessment = (id: string) => call<{ assessment: AssessmentView }>(`/api/assessments/${id}`).then((r) => r.assessment);
 export const finishAssessment = (id: string) => send<{ assessment: AssessmentView }>("POST", `/api/assessments/${id}/finish`, {}).then((r) => r.assessment);
 export const abandonAssessment = (id: string) => send<{ assessment: AssessmentView }>("POST", `/api/assessments/${id}/abandon`, {}).then((r) => r.assessment);
@@ -741,7 +745,7 @@ export const abandonAssessment = (id: string) => send<{ assessment: AssessmentVi
 /** Write the questions for a starting-point check or a checkpoint; progress arrives over SSE. */
 export async function createAssessment(
   slug: string,
-  body: { kind: "diagnostic" | "checkpoint"; milestoneId?: string },
+  body: { kind: "diagnostic" | "checkpoint"; milestoneId?: string; pledge?: boolean },
   onEvent: (e: { type: "progress"; concept: string; done: number; total: number } | { type: "done"; assessment: AssessmentView } | { type: "error"; message: string } | { type: "cancelled" }) => void,
   signal?: AbortSignal,
 ): Promise<void> {

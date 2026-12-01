@@ -158,6 +158,15 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </div>
           )}
 
+          {goal.mode === "strict" && summary.missed && summary.missed.missed >= 2 && (
+            <div className="alert muted-alert missed" role="status">
+              You've missed {summary.missed.missed} of your last {summary.missed.scheduled} study times. Want to adjust the plan so it fits your weeks?{" "}
+              <button type="button" className="link" onClick={onEditStudyTimes}>Change study times</button>
+              {" · "}
+              <button type="button" className="link" onClick={onEdit}>Change hours or deadline</button>
+            </div>
+          )}
+
           {assess && !diagnosticDone && testable && (
             <div className="panel next diagnostic">
               <div>

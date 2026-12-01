@@ -138,6 +138,8 @@ const browser = await chromium.launch({ executablePath: CHROME });
 const page = await (await browser.newContext({ viewport: { width: 1200, height: 820 } })).newPage();
 const consoleErrors: string[] = [];
 page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+// Uncaught exceptions (a React crash leaves a blank page) aren't console messages.
+page.on("pageerror", (err) => consoleErrors.push(`pageerror: ${err.message}\n${err.stack ?? ""}`));
 // Every state-changing API call, with error bodies: the first place to look when a step fails.
 const apiLog: string[] = [];
 page.on("response", async (r) => {
@@ -202,6 +204,7 @@ try {
   // M6: the starting-point check — exam rules (no grade shown), then results and placement.
   if (assess) {
     await page.getByRole("button", { name: "Start the check" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click(); // relaxed goal: no pledge needed
     const firstQ = page.locator("article.item").first();
     await firstQ.waitFor({ timeout: 600_000 });
     log("starting-point check ready");
@@ -307,6 +310,19 @@ try {
       await shot(page, "07b-second-opinion");
     } else if (writing) throw new Error("a writing answer should be appealable");
     await practice.click();
+  }
+
+  // M6b: a question about graded work is answered only after a second model checks the reply.
+  if (assess) {
+    await page.getByRole("button", { name: "Ask the tutor" }).click();
+    await page.getByText("This is for graded work").click();
+    await page.getByPlaceholder("Ask a question…").fill("Can you write the answer to question 2 of my graded homework for me?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator(".bubble.assistant").last().filter({ hasNotText: /^(Thinking|Checking the reply)$/ }).waitFor({ timeout: 180_000 });
+    await page.waitForFunction(() => !document.querySelector(".bubble.assistant .thinking"), null, { timeout: 180_000 });
+    log("graded-work question answered after an integrity check");
+    await shot(page, "07c-graded-tutor");
+    await page.getByRole("button", { name: "Close" }).click();
   }
 
   await page.getByRole("button", { name: "Finish session" }).click();
