@@ -55,6 +55,13 @@ describe("network diversity (N3)", () => {
     expect(topo.kinds.map((k) => [k.kind, k.count])).toEqual([["lesson", 2], ["text", 1], ["video", 1]]);
   });
 
+  it("counts a session from before the library existed as a tutor-written lesson", () => {
+    const t = setup();
+    const id = store.createSession(t.goal.id, "h", { focus: { conceptId: t.t1, title: "x" } });
+    store.db.run("UPDATE sessions SET status = 'done', assets = ? WHERE id = ?", JSON.stringify({ lesson: { title: "L" }, itemIds: [] }), id); // no `reading` key
+    expect(diversity(store).get("topo")!.kinds).toEqual([{ kind: "lesson", label: "tutor-written lessons", count: 1 }]);
+  });
+
   it("ignores sessions that aren't finished or taught nothing new", () => {
     const t = setup();
     session(t.goal.id, t.t1, { status: "active" });
@@ -70,6 +77,7 @@ describe("network diversity (N3)", () => {
     link(t.t1, t.l1, 0.85); // proven, across subfields
     link(t.t1, t.t2, 0.95); // within one subfield: doesn't widen it
     link(t.t2, t.l1, 0.5); // not proven
+    link(t.l1, t.t1, 0.9); // the same pair proven again: still one link
     const d = diversity(store);
     expect(d.get("topo")).toEqual({ kinds: [{ kind: "link", label: "links to other subfields", count: 1 }], single: true });
     expect(d.get("la")!.kinds).toEqual([{ kind: "link", label: "links to other subfields", count: 1 }]);

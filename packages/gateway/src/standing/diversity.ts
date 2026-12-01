@@ -60,10 +60,15 @@ export function diversity(store: Store): Map<string, Diversity> {
     add(subfieldOf.get(focus), reading && SOURCE_KINDS.has(reading) ? (reading as NodeKind) : "lesson");
   }
 
+  const linked = new Set<string>();
   for (const l of db.all<{ concept_a: string; concept_b: string }>("SELECT concept_a, concept_b FROM connections WHERE status = 'answered' AND score >= ?", LINK_PROVEN)) {
     const a = subfieldOf.get(l.concept_a);
     const b = subfieldOf.get(l.concept_b);
     if (!a || !b || a === b) continue; // a link within one subfield doesn't widen it
+    // A pair proven twice (asked again, then the first answer's grade raised) is still one link.
+    const pair = [l.concept_a, l.concept_b].sort().join("|");
+    if (linked.has(pair)) continue;
+    linked.add(pair);
     add(a, "link");
     add(b, "link");
   }
