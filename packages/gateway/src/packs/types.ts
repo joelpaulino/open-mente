@@ -1,3 +1,4 @@
+import type { ArtLibrary } from "../art/library.ts";
 import type { z } from "zod";
 import type { Config } from "../config.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
@@ -5,6 +6,10 @@ import type { ConceptView, Goal } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 
 export interface PackContext {
+  /** Museum artworks and the learner's images (visual-art pack). */
+  art?: ArtLibrary | undefined;
+  /** What `gather` found for this generation run (e.g. the candidate artworks). */
+  material?: unknown;
   streamer: Streamer;
   config: Config;
   verifier?: Verifier | undefined;
@@ -41,7 +46,12 @@ export interface Pack<I extends BaseItem = BaseItem> {
   types: readonly string[];
   schema: z.ZodType<I>;
   system: string;
-  userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[] }): string;
+  userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[]; material?: string }): string;
+  /**
+   * Find what the items must be about before writing them (visual art: real public-domain works).
+   * `prompt` goes to the writer; `material` reaches verify() as ctx.material. Null: nothing found.
+   */
+  gather?(ctx: PackContext, concept: ConceptView): Promise<{ prompt: string; material: unknown } | null>;
   /** Prove one item. Returns the (possibly enriched) item, or why it was rejected. */
   verify(item: I, ctx: PackContext): Promise<{ item: I } | { reason: string }>;
   /** Optional batch check across items (e.g. an independent model answering multiple choice). */

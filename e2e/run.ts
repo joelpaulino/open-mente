@@ -10,6 +10,7 @@
  *   pnpm e2e --science                                # a science goal instead of math
  *   pnpm e2e --programming                            # a Python goal: code practice run against tests
  *   pnpm e2e --history | --writing                    # history (chronology, choice, short) or writing (briefs, revisions)
+ *   pnpm e2e --art                                    # visual art: museum public-domain works (needs internet)
  *
  * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
  * progress are never touched. The API key is read from your OpenMente key store (or
@@ -32,10 +33,13 @@ const science = args.includes("--science");
 const programming = args.includes("--programming");
 const history = args.includes("--history");
 const writing = args.includes("--writing");
+const artGoal = args.includes("--art");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-const GOAL = history
+const GOAL = artGoal
+  ? { statement: "Recognize the major Impressionist painters and describe their styles", why: "Museum visits mean more" }
+  : history
   ? { statement: "Understand the French Revolution and Napoleon", why: "A trip to Paris next spring" }
   : writing
   ? { statement: "Write clearer, more persuasive emails and short reports at work", why: "Getting my proposals approved" }
@@ -120,7 +124,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 }
 
 // ---------- the run ----------
-console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : ""}`);
+console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : ""}`);
 console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
 const { proc, url } = await startGateway();
 log(`gateway on ${url}`);
@@ -209,7 +213,9 @@ try {
   const answer = page.getByPlaceholder("Explain in your own words…").first();
   if (await answer.count()) {
     await answer.fill(
-      history
+      artGoal
+        ? "Impressionists painted outdoors in short, visible brushstrokes to catch changing light, and left edges loose instead of blending them smoothly."
+        : history
         ? "Bread prices, royal debt and new ideas about rights made people angry at the monarchy, and the Estates-General gave them a place to act together."
         : writing
         ? "A clear email puts the request in the first sentence, gives only the reasons the reader needs, and ends with what happens next and by when."
@@ -228,14 +234,18 @@ try {
 
   const practice = page.getByRole("button", { name: "Finish practice" });
   const hasPractice = await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false);
-  if ((programming || history || writing) && !hasPractice) throw new Error("this session should include practice");
+  if ((programming || history || writing || artGoal) && !hasPractice) throw new Error("this session should include practice");
   if (hasPractice) {
     // Answer the first problem (deliberately simply; it may be wrong — grading is what's tested).
     const first = page.locator("article.item").first();
     const text = first.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
     const code = first.locator('textarea[aria-label="Your code"]');
+    const artist = first.getByLabel("Artist", { exact: true });
     if (programming && !(await code.count())) throw new Error("programming practice should be a code exercise");
-    if (await code.count()) await code.first().fill((await code.first().inputValue()) + "\n# e2e: starter left as is");
+    if (await artist.count()) {
+      await artist.fill("Monet");
+      await first.getByLabel("Year", { exact: true }).fill("1880");
+    } else if (await code.count()) await code.first().fill((await code.first().inputValue()) + "\n# e2e: starter left as is");
     else if (await text.count())
       await text
         .first()
@@ -269,11 +279,39 @@ try {
   await page.getByRole("button", { name: "Finish session" }).click();
   await page.getByText("Nice work.").waitFor({ timeout: 180_000 });
   log("session complete");
-  await shot(page, "08-summary", true);
+  await shot(page, "08-summary"); // viewport only: a full-page shot right before a click drops the click
   if (!(await page.getByText(/Model use for this session: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
 
+  // Visual art (P2b): practice on a visual-art concept, with real museum images served by the gateway.
+  if (artGoal) {
+    await page.getByRole("button", { name: "Back to goal" }).click();
+    await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+    const { goals } = (await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] };
+    const summary = (await (await fetch(`${url}/api/goals/${encodeURIComponent(goals[0]!.slug)}`)).json()) as { concepts: { title: string; pack: string }[] };
+    const art = summary.concepts.find((c) => c.pack === "visual-art");
+    if (!art) throw new Error("the roadmap has no visual-art concept");
+    await page.locator("li", { hasText: art.title }).getByRole("button", { name: "Practice" }).click();
+    await page.getByRole("button", { name: "Make 5 problems" }).click();
+    const item = page.locator("article.item").first();
+    await item.waitFor({ timeout: 300_000 });
+    const img = item.locator("figure.artwork img");
+    await img.waitFor({ timeout: 30_000 });
+    await page.waitForFunction((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0, await img.elementHandle(), { timeout: 30_000 });
+    log(`visual-art practice for "${art.title}" with a museum image`);
+    const identify = page.locator("article.item").filter({ has: page.getByLabel("Artist", { exact: true }) }).first();
+    if (await identify.count()) {
+      await identify.getByLabel("Artist", { exact: true }).fill("Monet");
+      await identify.getByLabel("Year", { exact: true }).fill("1880");
+      await identify.getByRole("button", { name: /^Check/ }).click();
+      await identify.locator(".fit").waitFor({ timeout: 60_000 });
+      log("identify answer graded against the museum record");
+    }
+    await shot(page, "08b-art-practice", true);
+    await page.getByRole("button", { name: /^← / }).first().click();
+  }
+
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
-  await page.getByRole("button", { name: "Back to goal" }).click();
+  if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });

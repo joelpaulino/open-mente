@@ -14,7 +14,87 @@ const TYPE_HINT: Record<PracticeItem["type"], string> = {
   chronology: "",
   essay: "Write your answer here",
   revise: "",
+  identify: "",
+  analysis: "What do you see, and what does it do?",
 };
+
+/** "Water Lilies — Claude Monet, 1906, Oil on canvas" */
+const label = (a: api.ArtworkLabel) => [`${a.title}${a.artist ? ` — ${a.artist}` : ""}`, a.dateText, a.medium].filter(Boolean).join(", ");
+
+/** The artwork, with its label only when the question isn't asking who made it. */
+function ArtImage({ item }: { item: PracticeItem }) {
+  if (!item.image) return null;
+  const shown = item.artwork;
+  return (
+    <figure className="artwork">
+      <img src={item.image} alt={shown ? label(shown) : "The artwork for this question"} loading="lazy" />
+      <figcaption>
+        {shown ? <span>{label(shown)}</span> : item.medium ? <span>{item.medium}</span> : null}
+        <span className="hint">
+          {item.credit}
+          {shown?.pageUrl ? <> · <a href={shown.pageUrl} target="_blank" rel="noreferrer">Museum page</a></> : null}
+        </span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Your own images (lecture slides, museum photos) for visual-art practice. */
+function ArtUploads({ slug }: { slug: string }) {
+  const [works, setWorks] = useState<api.UploadedArtwork[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [artist, setArtist] = useState("");
+  const [year, setYear] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.listArt(slug).then(setWorks).catch(() => setWorks([]));
+  }, [slug]);
+
+  async function add() {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const a = await api.uploadArt(slug, file, { title: title.trim(), ...(artist.trim() ? { artist: artist.trim() } : {}), year: year.trim() ? Number(year) : null });
+      setWorks((w) => [a, ...w.filter((x) => x.id !== a.id)]);
+      setFile(null);
+      setTitle("");
+      setArtist("");
+      setYear("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="panel art-uploads">
+      <summary>Your own images {works.length ? `(${works.length})` : ""}</summary>
+      <p className="hint">
+        Add slides from your course or photos from a museum visit. Practice mixes them with public-domain works from the Art Institute of Chicago and the Met. What
+        you enter is what answers are checked against, so be accurate.
+      </p>
+      {works.length > 0 && (
+        <ul className="art-thumbs">
+          {works.map((w) => (
+            <li key={w.id}><img src={w.image} alt={label(w)} /><span>{label(w)}</span></li>
+          ))}
+        </ul>
+      )}
+      <div className="upload-row">
+        <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Image file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <input value={title} maxLength={300} placeholder="Title" aria-label="Title" onChange={(e) => setTitle(e.target.value)} />
+        <input value={artist} maxLength={200} placeholder="Artist (if known)" aria-label="Artist" onChange={(e) => setArtist(e.target.value)} />
+        <input value={year} inputMode="numeric" maxLength={5} placeholder="Year" aria-label="Year" onChange={(e) => setYear(e.target.value.replace(/[^\d-]/g, ""))} />
+        <button type="button" className="btn secondary small" disabled={busy || !file || !title.trim()} onClick={() => void add()}>{busy ? "Adding…" : "Add image"}</button>
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </details>
+  );
+}
 
 /** Put events in order: move each one earlier or later (keyboard- and screen-reader-friendly). */
 function ChronologyInput({ events, order, onChange, disabled }: { events: string[]; order: number[]; onChange: (o: number[]) => void; disabled: boolean }) {
@@ -144,6 +224,8 @@ function progressText(p: PracticeProgress | null): string {
 export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
+  const [artistGuess, setArtistGuess] = useState("");
+  const [yearGuess, setYearGuess] = useState("");
   const words = (response.trim().match(/\S+/g) ?? []).length;
   const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
   const unchanged = item.type === "revise" && norm(response) === norm(item.passage ?? "");
@@ -158,7 +240,15 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.attempt(item.id, item.type === "equation" ? coefs.join(", ") : item.type === "chronology" ? order.join(",") : response);
+      const answer =
+        item.type === "equation"
+          ? coefs.join(", ")
+          : item.type === "chronology"
+            ? order.join(",")
+            : item.type === "identify"
+              ? JSON.stringify({ artist: artistGuess.trim(), year: yearGuess.trim() })
+              : response;
+      const r = await api.attempt(item.id, answer);
       setResult(r);
       onUpdate(r.item);
     } catch (e) {
@@ -189,10 +279,18 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         <span className="badge muted">Problem {n}</span>
         <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
       </div>
+      <ArtImage item={item} />
       <MathText text={item.prompt} />
 
       {item.type === "code" ? (
         <textarea className="code-input" rows={Math.min(14, Math.max(5, response.split("\n").length + 1))} spellCheck={false} value={response} onChange={(e) => setResponse(e.target.value)} aria-label="Your code" />
+      ) : item.type === "identify" ? (
+        <div className="identify-row">
+          <input value={artistGuess} maxLength={200} placeholder="Artist" aria-label="Artist" autoComplete="off" onChange={(e) => setArtistGuess(e.target.value)} />
+          <input value={yearGuess} inputMode="numeric" maxLength={5} placeholder="Year (about)" aria-label="Year" autoComplete="off" onChange={(e) => setYearGuess(e.target.value.replace(/[^\d-]/g, ""))} />
+        </div>
+      ) : item.type === "analysis" ? (
+        <textarea rows={5} value={response} maxLength={6000} placeholder={TYPE_HINT.analysis} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
       ) : item.type === "chronology" ? (
         <ChronologyInput events={item.events ?? []} order={order} onChange={setOrder} disabled={busy} />
       ) : item.type === "essay" || item.type === "revise" ? (
@@ -247,7 +345,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         <button
           type="button"
           className="btn"
-          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : !response.trim() || unchanged)}
+          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : item.type === "identify" ? !artistGuess.trim() && !yearGuess.trim() : !response.trim() || unchanged)}
           onClick={() => void check()}
         >
           {busy ? "Checking…" : attempted ? "Check again" : "Check"}
@@ -294,7 +392,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
       {item.solution && (
         <details className="solution" open={!!result && !result.correct}>
           <summary>
-            {item.type === "short" || item.type === "essay" ? "Model answer" : item.type === "revise" ? "A strong revision" : item.type === "chronology" ? "Why this order" : "Worked solution"}
+            {item.type === "short" || item.type === "essay" || item.type === "analysis" ? "Model answer" : item.type === "revise" ? "A strong revision" : item.type === "chronology" ? "Why this order" : item.type === "identify" ? "How to tell" : "Worked solution"}
             {item.answer ? <> · answer <code>{item.answer}</code></> : null}
             {item.coefficients ? <> · balanced <code>{item.coefficients.join(", ")}</code></> : null}
           </summary>
@@ -365,9 +463,10 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
       </div>
 
       {!state.supported ? (
-        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math, science, programming, history and writing concepts have it now.</p></div>
+        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math, science, programming, history, writing and visual-art concepts have it now.</p></div>
       ) : (
         <>
+          {concept.pack === "visual-art" && <ArtUploads slug={state.goal.slug} />}
           {state.items.map((item, i) => (
             <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} />
           ))}

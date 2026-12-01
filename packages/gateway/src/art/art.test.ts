@@ -1,0 +1,171 @@
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Context } from "@openclaw/ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { artistKey, artPack, ArtItemSchema, gradeIdentify } from "../packs/art/pack.ts";
+import { generateItems } from "../packs/generate.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store } from "../state/store.ts";
+import { ArtLibrary } from "./library.ts";
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+let fetches: string[] = [];
+
+/** A fake of the two museum APIs and their image hosts. */
+const museums = (async (input: string | URL | Request) => {
+  const url = String(input);
+  fetches.push(url);
+  if (url.startsWith("https://api.artic.edu/api/v1/artworks/search")) {
+    return Response.json({
+      data: [
+        { id: 16568, title: "Water Lilies", artist_title: "Claude Monet", date_display: "1906", date_start: 1906, date_end: 1906, medium_display: "Oil on canvas", image_id: "abc", is_public_domain: true },
+        { id: 99, title: "Recent Work", artist_title: "Someone Living", date_display: "2001", date_start: 2001, date_end: 2001, image_id: "def", is_public_domain: false },
+      ],
+    });
+  }
+  if (url.startsWith("https://collectionapi.metmuseum.org/public/collection/v1.1/search")) return Response.json({ total: 2, objectIDs: [1, 2] });
+  if (url.endsWith("/v1/objects/1")) {
+    return Response.json({ objectID: 1, isPublicDomain: true, primaryImageSmall: "https://images.metmuseum.org/1.jpg", title: "Bridge over a Pond of Water Lilies", artistDisplayName: "Claude Monet", objectDate: "1899", objectBeginDate: 1899, objectEndDate: 1899, medium: "Oil on canvas", objectURL: "https://www.metmuseum.org/art/collection/search/1" });
+  }
+  if (url.endsWith("/v1/objects/2")) return Response.json({ objectID: 2, isPublicDomain: false, primaryImageSmall: "", title: "Not public" });
+  if (url.startsWith("https://www.artic.edu/iiif/") || url.startsWith("https://images.metmuseum.org/")) {
+    return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
+  }
+  return new Response("not found", { status: 404 });
+}) as typeof fetch;
+
+let home: string;
+let store: Store;
+let art: ArtLibrary;
+
+beforeEach(async () => {
+  fetches = [];
+  home = await mkdtemp(join(tmpdir(), "om-art-"));
+  store = new Store(statePath(home));
+  art = new ArtLibrary(store.db, home, museums);
+});
+afterEach(async () => {
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+describe("art library", () => {
+  it("finds public-domain works with images in both museums, and records them", async () => {
+    const works = await art.search(["monet"]);
+    expect(works.map((w) => w.id).sort()).toEqual(["aic-16568", "met-1"]);
+    expect(works.find((w) => w.id === "aic-16568")).toMatchObject({ artist: "Claude Monet", yearStart: 1906, credit: "Art Institute of Chicago, public domain" });
+    expect(fetches.some((u) => u.includes("/v1.1/search"))).toBe(true);
+    expect(art.get("met-1")?.title).toBe("Bridge over a Pond of Water Lilies");
+  });
+
+  it("downloads an image once and serves it from disk after", async () => {
+    await art.search(["monet"]);
+    const first = await art.readImage("aic-16568");
+    expect(first.contentType).toBe("image/jpeg");
+    const before = fetches.length;
+    await art.readImage("aic-16568");
+    expect(fetches.length).toBe(before);
+    expect(await readdir(join(home, "images"))).toContain("aic-16568.jpg");
+  });
+
+  it("skips a museum that's down", async () => {
+    const half = new ArtLibrary(store.db, home, (async (u: string | URL | Request) => (String(u).includes("artic") ? new Response("", { status: 503 }) : museums(u))) as typeof fetch);
+    expect((await half.search(["monet"])).map((w) => w.id)).toEqual(["met-1"]);
+  });
+
+  it("stores the learner's own images with their facts", async () => {
+    const goal = store.createGoal({ kind: "course", statement: "Art history survey", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const a = await art.addUpload(goal.id, { title: "Lecture slide 4", artist: "Artemisia Gentileschi", year: 1620, dateText: "c. 1620", medium: null }, JPEG, "image/jpeg");
+    expect(a).toMatchObject({ source: "upload", credit: "Your image", yearStart: 1620 });
+    expect(art.uploads(goal.id).map((x) => x.id)).toEqual([a.id]);
+    await expect(art.addUpload(goal.id, { title: "x", artist: null, year: null, dateText: null, medium: null }, JPEG, "image/gif")).rejects.toThrow(/JPEG, PNG or WebP/);
+  });
+});
+
+describe("identify grading", () => {
+  const item = ArtItemSchema.parse({
+    type: "identify", artworkId: "aic-16568", prompt: "Who painted this, and when?", solution: "Loose broken brushwork on water.", difficulty: 2,
+    work: { title: "Water Lilies", artist: "Claude Monet", dateText: "1906", yearStart: 1906, yearEnd: 1906, medium: "Oil on canvas", credit: "AIC", pageUrl: null },
+  }) as Extract<ReturnType<typeof ArtItemSchema.parse>, { type: "identify" }>;
+
+  it("checks the surname and the year against the record, with partial credit", () => {
+    expect(gradeIdentify(item, JSON.stringify({ artist: "monet", year: "1900" }))).toMatchObject({ correct: true, score: 1, grader: "deterministic" });
+    expect(gradeIdentify(item, JSON.stringify({ artist: "Claude Monét", year: "1860" }))).toMatchObject({ correct: false, score: 0.75 }); // 46 years off: half credit
+    expect(gradeIdentify(item, JSON.stringify({ artist: "Renoir", year: "1700" })).score).toBe(0);
+    expect(artistKey("Attributed to Jan van Eyck (Netherlandish, ca. 1390–1441)")).toBe("eyck");
+    expect(artistKey("Unknown artist")).toBeNull();
+  });
+});
+
+describe("visual-art generation", () => {
+  const goal = () => store.createGoal({ kind: "competence", statement: "Understand Impressionism", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+  const writer = (items: unknown[]): Streamer => ({
+    streamSimple: (_m, c: Context) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const sys = c.systemPrompt ?? "";
+        const reply = sys.includes("museum search terms") ? { queries: ["monet water lilies"] } : { items };
+        yield { type: "text_delta", delta: JSON.stringify(reply) };
+        yield { type: "done", reason: "stop" };
+      })(),
+  });
+  const run = async (items: unknown[]) => {
+    const g = goal();
+    const concept = store.concepts(g.id).find(() => true) ?? (store.addConcept(g.id, { title: "Monet's series paintings", pack: "visual-art", masteryCriteria: "Recognize Monet's late style" }), store.concepts(g.id)[0]!);
+    return generateItems(artPack, { streamer: writer(items), config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), art, goal: g, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) }, { concept, count: 2, difficulty: 2, maxRounds: 1 });
+  };
+
+  it("writes questions only about works the museums returned, with facts from their records", async () => {
+    const r = await run([
+      { type: "identify", artworkId: "aic-16568", prompt: "Who painted this, and when?", solution: "Broken color on water.", hints: [], difficulty: 2 },
+      { type: "analysis", artworkId: "met-1", prompt: "How does the bridge organize the space?", rubric: ["names the bridge as a framing device", "describes depth"], solution: "The arc frames the pond.", hints: [], difficulty: 2 },
+      { type: "identify", artworkId: "made-up-1", prompt: "Who painted this?", solution: "Invented.", hints: [], difficulty: 2 },
+    ]);
+    expect(r.items.map((i) => i.artworkId)).toEqual(["aic-16568", "met-1"]);
+    expect(r.items[0]!.work).toMatchObject({ artist: "Claude Monet", yearStart: 1906 });
+    expect(r.rejected.map((x) => x.reason)).toContain("not one of the artworks found");
+    const pub = artPack.publicView(r.items[0]!);
+    expect(JSON.stringify(pub)).not.toMatch(/Monet|1906|Water Lilies/);
+    expect(pub).toMatchObject({ image: "/api/art/aic-16568/image" });
+  });
+
+  it("rejects an identify question that gives the answer away", async () => {
+    const r = await run([{ type: "identify", artworkId: "aic-16568", prompt: "When did Monet paint this?", solution: "Late work.", hints: [], difficulty: 2 }]);
+    expect(r.items).toEqual([]);
+    expect(r.rejected[0]!.reason).toMatch(/gives away/);
+  });
+});
+
+describe("art API", () => {
+  let server: Server;
+  let base: string;
+  beforeEach(async () => {
+    await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+    server = createGateway({ home, store, art, streamer: { streamSimple: () => (async function* () {})() } });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+  });
+  afterEach(async () => {
+    await new Promise((r) => server.close(r));
+  });
+
+  it("serves images and takes uploads as base64 JSON", async () => {
+    await art.search(["monet"]);
+    const img = await fetch(`${base}/api/art/aic-16568/image`);
+    expect(img.headers.get("content-type")).toBe("image/jpeg");
+    expect((await fetch(`${base}/api/art/nope/image`)).status).toBe(404);
+
+    const goal = store.createGoal({ kind: "course", statement: "Survey", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const up = await fetch(`${base}/api/goals/${goal.slug}/art`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ contentType: "image/jpeg", data: JPEG.toString("base64"), title: "Slide 4", artist: "Gentileschi", year: 1620 }),
+    });
+    expect(up.status).toBe(200);
+    const list = await (await fetch(`${base}/api/goals/${goal.slug}/art`)).json();
+    expect(list.artworks[0]).toMatchObject({ title: "Slide 4", image: expect.stringMatching(/^\/api\/art\/upload-/) });
+  });
+});

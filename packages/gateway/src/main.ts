@@ -7,6 +7,7 @@ import { SessionPreparer } from "./session/prepare.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
+import { ArtLibrary } from "./art/library.ts";
 import { OpenRouterPrices } from "./usage/prices.ts";
 import { setUsageRecorder } from "./usage/scope.ts";
 import { budgetStatus } from "./usage/budget.ts";
@@ -39,12 +40,14 @@ const ledger = new UsageLedger(store.db, { config: () => loadConfig(home), openr
 setUsageRecorder(ledger.recorder);
 // Started lazily on first use: Pyodide + SymPy take a second or two to load.
 const verifier = new Verifier();
-const preparer = new SessionPreparer({ store, streamer, verifier, home });
+// Museum public-domain artworks and the learner's own images (visual-art pack).
+const art = new ArtLibrary(store.db, home);
+const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
 );
-const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, ...(webDir ? { webDir } : {}) });
+const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, art, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 scheduler.start();

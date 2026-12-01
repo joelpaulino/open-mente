@@ -258,4 +258,26 @@ export const MIGRATIONS: readonly string[] = [
     ts              TEXT NOT NULL
   );
   `,
+  // 7 — artworks for the visual-art pack (P2b, D23): museum public-domain records and the
+  // learner's own images. Facts come from the museum or the learner, never a model.
+  `
+  CREATE TABLE artworks (
+    id          TEXT PRIMARY KEY,          -- "aic-16568", "met-437133", "upload-<sha256 prefix>"
+    source      TEXT NOT NULL CHECK (source IN ('aic','met','upload')),
+    source_id   TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    artist      TEXT,
+    date_text   TEXT,
+    year_start  INTEGER,
+    year_end    INTEGER,
+    medium      TEXT,
+    credit      TEXT NOT NULL,
+    image_url   TEXT,                      -- museum images: downloaded on first use
+    page_url    TEXT,
+    image_file  TEXT,                      -- under ~/.openmente/images/
+    goal_id     TEXT REFERENCES goals(id) ON DELETE CASCADE,  -- uploads belong to a goal
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX artworks_by_goal ON artworks (goal_id, created_at);
+  `,
 ];
