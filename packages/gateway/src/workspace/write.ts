@@ -23,8 +23,8 @@ export async function writeGoalWorkspace(store: Store, home: string, goalId: str
   const cards = store.allCards(goal.id);
   const dir = goalDir(home, goal.slug);
   await mkdir(join(dir, "journal"), { recursive: true, mode: 0o700 });
-  await writeAtomic(join(dir, "GOAL.md"), renderGoal(goal, profile.timezone));
-  await writeAtomic(join(dir, "PLAN.md"), renderPlan(goal, concepts));
+  await writeAtomic(join(dir, "GOAL.md"), renderGoal(goal, profile.timezone, store.sources(goal.id)));
+  await writeAtomic(join(dir, "PLAN.md"), renderPlan(goal, concepts, store.currentPlan(goal.id), store.milestones(goal.id)));
   await writeAtomic(join(dir, "LEARNER.md"), renderLearner(goal, profile, concepts, cards, now));
   for (const [day, content] of renderJournal(goal, store.journal(goal.id), profile.timezone)) {
     await writeAtomic(join(dir, "journal", `${day}.md`), content);

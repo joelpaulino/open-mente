@@ -1,0 +1,66 @@
+{
+  "name": "linear-algebra",
+  "doc": "docs/examples/linear-algebra.md",
+  "goal": {
+    "kind": "competence",
+    "statement": "Become competent at linear algebra",
+    "why": "Prep for ML coursework next term",
+    "deadline": "2027-02-09",
+    "weeklyHours": 6,
+    "selfEstimate": "some",
+    "selfEstimateNote": "Finished Calc II; no proofs experience",
+    "targetLevel": "proficient",
+    "targetNote": "Compute fluently and explain geometrically; read ML papers' linear algebra without stalling",
+    "mode": "strict"
+  },
+  "profileWeeklyHours": 6,
+  "today": "2026-12-01",
+  "expect": {
+    "concepts": [
+      8,
+      40
+    ],
+    "mustCover": [
+      [
+        "vector"
+      ],
+      [
+        "elimination",
+        "linear system",
+        "systems of"
+      ],
+      [
+        "rank",
+        "null space",
+        "nullspace",
+        "column space",
+        "subspace",
+        "basis",
+        "dimension"
+      ],
+      [
+        "orthogonal",
+        "projection"
+      ],
+      [
+        "least squares",
+        "least-squares"
+      ],
+      [
+        "eigen"
+      ],
+      [
+        "singular value",
+        "svd"
+      ]
+    ],
+    "packsOnly": [
+      "math",
+      "general"
+    ],
+    "fit": [
+      "tight",
+      "infeasible"
+    ]
+  }
+}

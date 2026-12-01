@@ -1,0 +1,242 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../config.ts";
+import type { Model } from "@openclaw/ai";
+import type { ModelTarget, StreamEvent, Streamer } from "../models/runtime.ts";
+import { resolveProvider } from "../models/providers.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store, type GoalInput } from "../state/store.ts";
+import { DraftSchema, extractJson, orderedConcepts, validateDraft, type Draft } from "./draft.ts";
+import { generatePlan, PlannerError } from "./planner.ts";
+import { plannerUserPrompt } from "./prompt.ts";
+import { timeFit } from "./timefit.ts";
+
+const DRAFT: Draft = DraftSchema.parse({
+  summary: "Vectors first, then matrices, then eigen-things, ending with SVD.",
+  capstone: { description: "Implement PCA from scratch and explain each step.", rubric: ["Correct SVD", "Clear explanation"] },
+  concepts: [
+    { key: "eigen", title: "Eigenvalues", masteryCriteria: "Find eigenpairs of 3x3 matrices", estHours: 6, pack: "math", prereqs: ["matrices"] },
+    { key: "vectors", title: "Vectors", masteryCriteria: "Add, scale, dot product", estHours: 3, pack: "math" },
+    { key: "matrices", title: "Matrices", masteryCriteria: "Multiply and invert", estHours: 5, pack: "math", prereqs: ["vectors"] },
+  ],
+  milestones: [
+    { title: "Foundations", conceptKeys: ["vectors", "matrices"], checkpoint: "Compute with vectors and matrices" },
+    { title: "Spectral", conceptKeys: ["eigen"], checkpoint: "Find and interpret eigenpairs" },
+  ],
+});
+
+const GOAL: GoalInput = {
+  kind: "competence",
+  statement: "Become competent at linear algebra",
+  weeklyHours: 6,
+  targetLevel: "proficient",
+  mode: "strict",
+  language: "en",
+};
+
+describe("draft validation", () => {
+  it("accepts a sound draft and orders prerequisites first", () => {
+    expect(validateDraft(DRAFT)).toEqual([]);
+    expect(orderedConcepts(DRAFT).map((c) => c.key)).toEqual(["vectors", "matrices", "eigen"]);
+  });
+
+  it("reports unknown, self and cyclic prerequisites", () => {
+    const bad = structuredClone(DRAFT);
+    bad.concepts[1]!.prereqs = ["eigen"]; // vectors needs eigen → cycle
+    bad.concepts[0]!.prereqs.push("nope");
+    const problems = validateDraft(bad);
+    expect(problems.some((p) => p.includes('"nope"'))).toBe(true);
+    expect(problems.some((p) => p.startsWith("Prerequisites form a cycle"))).toBe(true);
+  });
+
+  it("reports milestone coverage and ordering problems", () => {
+    const bad = structuredClone(DRAFT);
+    bad.milestones = [
+      { title: "A", conceptKeys: ["eigen", "vectors"], checkpoint: "x x x x x" },
+      { title: "B", conceptKeys: ["vectors"], checkpoint: "y y y y y" },
+    ];
+    const problems = validateDraft(bad);
+    expect(problems).toContain('Concept "vectors" appears in more than one milestone.');
+    expect(problems).toContain('Concept "matrices" is not in any milestone.');
+  });
+
+  it("parses leniently: coerces numbers, defaults unknown packs, normalizes keys", () => {
+    const d = DraftSchema.parse({
+      ...DRAFT,
+      concepts: DRAFT.concepts.map((c, i) => (i === 0 ? { ...c, key: "Eigen", estHours: "6", pack: "astrology", extra: 1 } : c)),
+      milestones: [{ ...DRAFT.milestones[0]!, conceptKeys: ["vectors", "matrices"] }, { ...DRAFT.milestones[1]!, conceptKeys: ["eigen"] }],
+    });
+    expect(d.concepts[0]).toMatchObject({ key: "eigen", estHours: 6, pack: "general" });
+  });
+});
+
+describe("extractJson", () => {
+  it("handles fenced blocks, bare objects and thinking tags", () => {
+    expect(extractJson('Here:\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
+    expect(extractJson('<think>{"no":1}</think> Sure! {"a":2} thanks')).toEqual({ a: 2 });
+    expect(() => extractJson("no json here")).toThrow(/no JSON/);
+    expect(() => extractJson("```json\n{bad}\n```")).toThrow(/doesn't parse/);
+  });
+});
+
+describe("time fit", () => {
+  const today = new Date("2026-12-01T12:00:00Z");
+  it("projects a finish date without a deadline", () => {
+    const tf = timeFit({ studyHours: 48, weeklyHours: 6, deadline: null, profileWeeklyHours: 6, today });
+    expect(tf).toMatchObject({ totalHours: 60, weeks: 10, fit: "no_deadline", overcommitted: false });
+    expect(tf.projectedFinish).toBe("2027-02-09");
+  });
+  it("classifies on track, tight and infeasible, and flags overcommitment", () => {
+    const fit = (studyHours: number) => timeFit({ studyHours, weeklyHours: 6, deadline: "2027-02-09", profileWeeklyHours: 4, today }).fit;
+    expect(fit(30)).toBe("on_track");
+    expect(fit(46)).toBe("tight");
+    expect(fit(80)).toBe("infeasible");
+    const tf = timeFit({ studyHours: 80, weeklyHours: 6, deadline: "2027-02-09", profileWeeklyHours: 4, today });
+    expect(tf.requiredWeeklyHours).toBeGreaterThan(6);
+    expect(tf.overcommitted).toBe(true);
+  });
+});
+
+describe("planner prompt", () => {
+  it("includes sources as authoritative anchors and learner feedback", () => {
+    const goal = { ...GOAL, id: "g", slug: "g", kind: "course" as const, why: null, deadline: "2027-05-14", selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "" };
+    const p = plannerUserPrompt({ goal, profile: null, sources: [{ kind: "syllabus", title: "Course syllabus", text: "Unit 1: Renaissance" }], feedback: "fewer concepts" });
+    expect(p).toContain("If a syllabus is given it is authoritative");
+    expect(p).toContain("Unit 1: Renaissance");
+    expect(p).toContain("asked for these changes: fewer concepts");
+  });
+});
+
+/** A streamer that answers each successive call with the next scripted reply. */
+function scripted(replies: string[]): Streamer & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    streamSimple: (_model: Model, ctx) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const content = ctx.messages[0]!.content;
+        calls.push(typeof content === "string" ? content : "");
+        yield { type: "thinking_start" };
+        yield { type: "text_delta", delta: replies[calls.length - 1] ?? "{}" };
+        yield { type: "done", reason: "stop" };
+      })(),
+  };
+}
+
+const resolve = async (): Promise<ModelTarget> => ({ provider: resolveProvider("ollama")!, modelId: "test", apiKey: "local" });
+
+describe("generatePlan", () => {
+  const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "" };
+  const config = ConfigSchema.parse({ models: { primary: "ollama/test" } });
+
+  it("returns a validated draft with time fit", async () => {
+    const stages: string[] = [];
+    const r = await generatePlan({
+      streamer: scripted(["```json\n" + JSON.stringify(DRAFT) + "\n```"]),
+      config,
+      goal,
+      profile: null,
+      sources: [],
+      resolve,
+      onProgress: (p) => stages.push(p.stage),
+    });
+    expect(r.attempts).toBe(1);
+    expect(r.draft.concepts).toHaveLength(3);
+    expect(r.timeFit.studyHours).toBe(14);
+    expect(stages).toContain("thinking");
+    expect(stages.at(-1)).toBe("checking");
+  });
+
+  it("feeds problems back to the model and accepts the repaired draft", async () => {
+    const broken = structuredClone(DRAFT);
+    broken.concepts[0]!.prereqs = ["missing"];
+    const s = scripted([JSON.stringify(broken), JSON.stringify(DRAFT)]);
+    const r = await generatePlan({ streamer: s, config, goal, profile: null, sources: [], resolve });
+    expect(r.attempts).toBe(2);
+    expect(s.calls[1]).toContain('prerequisite "missing", which is not a concept key');
+  });
+
+  it("gives up with the remaining problems after the repair budget", async () => {
+    const err = await generatePlan({ streamer: scripted(["nope", "nope", "nope"]), config, goal, profile: null, sources: [], resolve }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlannerError);
+    expect((err as PlannerError).problems[0]).toMatch(/no JSON/);
+  });
+});
+
+describe("plan API and approval", () => {
+  let home: string;
+  let store: Store;
+  let server: Server;
+  let base: string;
+  let replies: string[];
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "om-plan-"));
+    await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+    store = new Store(statePath(home));
+    store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 360 }] });
+    replies = [JSON.stringify(DRAFT)];
+    const streamer = scripted(replies);
+    server = createGateway({ home, store, streamer });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+  });
+  afterEach(async () => {
+    await new Promise((r) => server.close(r));
+    store.close();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const post = (path: string, body: unknown, method = "POST") =>
+    fetch(`${base}${path}`, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("generates a draft over SSE, approves it into concepts and milestones, and renders PLAN.md", async () => {
+    const goal = store.createGoal(GOAL);
+    const sse = await (await post(`/api/goals/${goal.slug}/plan`, {})).text();
+    expect(sse).toContain("event: progress");
+    const done = /event: done\ndata: (.*)\n/.exec(sse);
+    expect(done).not.toBeNull();
+    const { plan } = JSON.parse(done![1]!);
+    expect(plan.status).toBe("draft");
+
+    const current = await (await fetch(`${base}/api/goals/${goal.slug}/plan`)).json();
+    expect(current.plan.id).toBe(plan.id);
+
+    const approved = await post(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    const concepts = store.concepts(goal.id);
+    expect(concepts.map((c) => c.title)).toEqual(["Vectors", "Matrices", "Eigenvalues"]);
+    expect(concepts[0]!.status).toBe("ready");
+    expect(store.milestones(goal.id).map((m) => m.title)).toEqual(["Foundations", "Spectral"]);
+
+    const md = await readFile(join(home, "workspace", "goals", goal.slug, "PLAN.md"), "utf8");
+    expect(md).toContain("## Milestone 1: Foundations");
+    expect(md).toContain("**Checkpoint:** Find and interpret eigenpairs");
+    expect(md).toContain("## Capstone");
+    expect(md).toMatch(/About 17\.5 hours in total/);
+
+    // A goal with a roadmap can't be re-planned or re-approved (yet).
+    expect((await post(`/api/goals/${goal.slug}/plan`, {})).status).toBe(409);
+    expect((await post(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {})).status).toBe(409);
+  });
+
+  it("stores a syllabus as the goal's anchor", async () => {
+    const goal = store.createGoal({ ...GOAL, kind: "course", deadline: "2027-05-14" });
+    expect((await post(`/api/goals/${goal.slug}/sources`, { kind: "syllabus", text: "short" }, "PUT")).status).toBe(400);
+    const res = await post(`/api/goals/${goal.slug}/sources`, { kind: "syllabus", text: "Unit 1: Early Renaissance\nUnit 2: High Renaissance" }, "PUT");
+    expect(res.status).toBe(200);
+    expect(store.sources(goal.id)).toHaveLength(1);
+    expect(await readFile(join(home, "workspace", "goals", goal.slug, "GOAL.md"), "utf8")).toContain("## Course syllabus");
+  });
+
+  it("reports planner failure as an SSE error, not a crash", async () => {
+    replies.splice(0, 1, "garbage", "garbage", "garbage");
+    const goal = store.createGoal(GOAL);
+    const sse = await (await post(`/api/goals/${goal.slug}/plan`, {})).text();
+    expect(sse).toContain("event: error");
+    expect(sse).toContain("stronger planner model");
+  });
+});

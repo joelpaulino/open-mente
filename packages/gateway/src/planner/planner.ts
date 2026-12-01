@@ -1,0 +1,128 @@
+import type { Config } from "../config.ts";
+import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
+import type { Goal, Profile } from "../state/store.ts";
+import { DraftSchema, extractJson, validateDraft, type Draft } from "./draft.ts";
+import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type Source } from "./prompt.ts";
+import { timeFit, type TimeFit } from "./timefit.ts";
+import { z } from "zod";
+
+export type PlanProgress =
+  | { stage: "thinking" }
+  | { stage: "writing"; chars: number }
+  | { stage: "checking" }
+  | { stage: "repairing"; attempt: number; problems: string[] };
+
+export interface PlanResult {
+  draft: Draft;
+  timeFit: TimeFit;
+  model: string;
+  attempts: number;
+}
+
+export class PlannerError extends Error {
+  readonly problems: string[];
+  constructor(message: string, problems: string[] = []) {
+    super(message);
+    this.problems = problems;
+  }
+}
+
+/** Planning needs room: a full roadmap is several thousand tokens, plus thinking. */
+const PLANNER_MAX_TOKENS = 32_000;
+export const MAX_REPAIRS = 2;
+
+function parse(text: string): { draft?: Draft; problems: string[] } {
+  let raw: unknown;
+  try {
+    raw = extractJson(text);
+  } catch (err) {
+    return { problems: [(err as Error).message] };
+  }
+  const parsed = DraftSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { problems: parsed.error.issues.slice(0, 15).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
+  }
+  return { draft: parsed.data, problems: validateDraft(parsed.data) };
+}
+
+/**
+ * Generate a roadmap draft with the planner model chain (role "planner" → primary → fallbacks).
+ * The model proposes; code validates structure and asks for repairs; code computes time fit.
+ */
+export async function generatePlan(opts: {
+  streamer: Streamer;
+  config: Config;
+  goal: Goal;
+  profile: Profile | null;
+  sources: Source[];
+  feedback?: string | null;
+  onProgress?: (p: PlanProgress) => void;
+  signal?: AbortSignal;
+  resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  today?: Date;
+}): Promise<PlanResult> {
+  const chain = chainFor(opts.config, "planner");
+  const progress = opts.onProgress ?? (() => {});
+  let prompt = plannerUserPrompt(opts);
+  let lastProblems: string[] = [];
+
+  for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
+    let chars = 0;
+    const result = await streamWithFallback(
+      opts.streamer,
+      chain,
+      opts.config,
+      { systemPrompt: PLANNER_SYSTEM, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+      (d) => {
+        chars += d.length;
+        progress({ stage: "writing", chars });
+      },
+      opts.resolve ?? resolveTarget,
+      {
+        maxTokens: PLANNER_MAX_TOKENS,
+        onThinking: () => progress({ stage: "thinking" }),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      },
+    );
+
+    progress({ stage: "checking" });
+    const { draft, problems } = parse(result.text);
+    if (draft && problems.length === 0) {
+      const profileWeeklyHours = (opts.profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
+      return {
+        draft,
+        timeFit: timeFit({
+          studyHours: draft.concepts.reduce((s, c) => s + c.estHours, 0),
+          weeklyHours: opts.goal.weeklyHours,
+          deadline: opts.goal.deadline,
+          profileWeeklyHours,
+          ...(opts.today ? { today: opts.today } : {}),
+        }),
+        model: result.ref,
+        attempts: attempt + 1,
+      };
+    }
+    if (result.stopReason === "length") {
+      problems.unshift("Your reply was cut off before it finished. Use fewer, larger concepts and shorter text.");
+    }
+    lastProblems = problems;
+    if (attempt < MAX_REPAIRS) {
+      progress({ stage: "repairing", attempt: attempt + 1, problems });
+      prompt = `${plannerUserPrompt(opts)}\n\n${repairPrompt(result.text, problems)}`;
+    }
+  }
+  throw new PlannerError(
+    `The model couldn't produce a valid roadmap after ${MAX_REPAIRS + 1} tries. A stronger planner model usually fixes this.`,
+    lastProblems,
+  );
+}
+
+/** Shape stored in the plans table. */
+export const StoredPlanSchema = z.object({
+  draft: DraftSchema,
+  timeFit: z.custom<TimeFit>(),
+  model: z.string(),
+  attempts: z.number(),
+  feedback: z.string().nullish(),
+});
+export type StoredPlan = z.infer<typeof StoredPlanSchema>;

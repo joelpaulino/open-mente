@@ -109,6 +109,29 @@ export interface Profile {
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 
+/** Read a server-sent-event stream from a POST response, calling onEvent(name, data) per event. */
+async function readEvents(res: Response, onEvent: (name: string, data: unknown) => void): Promise<void> {
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    let split: number;
+    while ((split = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      const name = /^event: (.+)$/m.exec(frame)?.[1];
+      const data = /^data: (.+)$/m.exec(frame)?.[1];
+      if (name && data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
+
 export interface GoalInput {
   kind: GoalKind;
   statement: string;
@@ -121,6 +144,7 @@ export interface GoalInput {
   targetNote?: string | null;
   mode: "relaxed" | "strict";
   integrity?: "feedback" | "no_outside_help";
+  sourceText?: string | null;
 }
 
 export interface Goal extends Required<GoalInput> {
@@ -145,7 +169,73 @@ export interface GoalSummary {
   totalCards: number;
   workspace: string;
   workspaceDisplay: string;
+  milestones: MilestoneView[];
+  plan: PlanView | null;
+  sources: { id: number; kind: "syllabus" | "exam_spec" | "notes"; title: string; chars: number }[];
 }
+
+export interface MilestoneView {
+  id: string;
+  title: string;
+  checkpoint: string;
+  conceptIds: string[];
+}
+
+export interface ConceptDraft {
+  key: string;
+  title: string;
+  masteryCriteria: string;
+  estHours: number;
+  pack: string;
+  kind: "knowledge" | "skill";
+  prereqs: string[];
+  anchorRef?: string | null;
+  enrichment?: boolean | null;
+}
+
+export interface TimeFit {
+  studyHours: number;
+  totalHours: number;
+  weeklyHours: number;
+  weeks: number;
+  projectedFinish: string;
+  deadline: string | null;
+  weeksAvailable: number | null;
+  requiredWeeklyHours: number | null;
+  fit: "no_deadline" | "on_track" | "tight" | "infeasible";
+  overcommitted: boolean;
+  profileWeeklyHours: number;
+}
+
+export interface PlanView {
+  id: number;
+  status: "draft" | "approved" | "discarded";
+  createdAt: string;
+  plan: {
+    model: string;
+    attempts: number;
+    feedback?: string | null;
+    timeFit: TimeFit;
+    draft: {
+      summary: string;
+      capstone: { description: string; rubric: string[] };
+      concepts: ConceptDraft[];
+      milestones: { title: string; conceptKeys: string[]; checkpoint: string }[];
+      assumptions: string[];
+    };
+  };
+}
+
+export type PlanProgress =
+  | { stage: "thinking" }
+  | { stage: "writing"; chars: number }
+  | { stage: "checking" }
+  | { stage: "repairing"; attempt: number; problems: string[] };
+
+export type PlanEvent =
+  | { type: "progress"; progress: PlanProgress }
+  | { type: "done"; plan: PlanView }
+  | { type: "error"; message: string; problems?: string[] };
 
 async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -160,3 +250,24 @@ export const listGoals = () => call<{ goals: Goal[] }>("/api/goals").then((r) =>
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);
 export const revealGoal = (slug: string) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/reveal`, {});
+
+export const setSource = (slug: string, kind: "syllabus" | "exam_spec", text: string) =>
+  send<{ source: unknown }>("PUT", `/api/goals/${encodeURIComponent(slug)}/sources`, { kind, text });
+
+export const approvePlan = (slug: string, planId: number) =>
+  send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/approve`, {});
+
+/** Generate a roadmap draft; progress, the finished draft, or an error arrive through onEvent. */
+export async function generatePlan(slug: string, feedback: string | null, onEvent: (e: PlanEvent) => void, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/plan`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(feedback ? { feedback } : {}),
+    ...(signal ? { signal } : {}),
+  });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as PlanProgress });
+    else if (name === "done") onEvent({ type: "done", plan: (data as { plan: PlanView }).plan });
+    else if (name === "error") onEvent({ type: "error", ...(data as { message: string; problems?: string[] }) });
+  });
+}

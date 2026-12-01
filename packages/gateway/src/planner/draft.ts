@@ -1,0 +1,149 @@
+import { z } from "zod";
+
+/**
+ * The roadmap a planner model proposes. Parsed leniently (models add stray fields), then
+ * checked structurally by `validateDraft` — the model proposes, code decides (DESIGN §8.2).
+ */
+export const PACKS = ["math", "history", "writing", "visual-art", "general"] as const;
+
+const key = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{0,47}$/, "keys are lowercase words joined by hyphens");
+
+export const ConceptDraftSchema = z.object({
+  key,
+  title: z.string().trim().min(2).max(120),
+  masteryCriteria: z.string().trim().min(5).max(500),
+  estHours: z.coerce.number().positive().max(80),
+  pack: z.enum(PACKS).catch("general"),
+  kind: z.enum(["knowledge", "skill"]).catch("knowledge"),
+  prereqs: z.array(key).default([]),
+  /** For course/exam goals: the syllabus unit this concept covers. */
+  anchorRef: z.string().trim().max(200).nullish(),
+  /** Beyond the syllabus (course/exam goals only). */
+  enrichment: z.boolean().nullish(),
+});
+
+export const MilestoneDraftSchema = z.object({
+  title: z.string().trim().min(2).max(120),
+  conceptKeys: z.array(key).min(1),
+  checkpoint: z.string().trim().min(5).max(600),
+});
+
+export const DraftSchema = z.object({
+  summary: z.string().trim().min(10).max(1500),
+  capstone: z.object({
+    description: z.string().trim().min(10).max(800),
+    rubric: z.array(z.string().trim().min(3).max(300)).min(2).max(10),
+  }),
+  concepts: z.array(ConceptDraftSchema).min(3).max(60),
+  milestones: z.array(MilestoneDraftSchema).min(1).max(16),
+  assumptions: z.array(z.string().trim().max(400)).max(12).default([]),
+});
+
+export type ConceptDraft = z.infer<typeof ConceptDraftSchema>;
+export type MilestoneDraft = z.infer<typeof MilestoneDraftSchema>;
+export type Draft = z.infer<typeof DraftSchema>;
+
+/**
+ * Structural checks a model can't be trusted to get right. Returns plain-language problems,
+ * which are fed back to the model for a repair attempt.
+ */
+export function validateDraft(draft: Draft): string[] {
+  const problems: string[] = [];
+  const keys = new Set<string>();
+  for (const c of draft.concepts) {
+    if (keys.has(c.key)) problems.push(`Concept key "${c.key}" is used more than once.`);
+    keys.add(c.key);
+  }
+  for (const c of draft.concepts) {
+    for (const p of c.prereqs) {
+      if (p === c.key) problems.push(`"${c.key}" lists itself as a prerequisite.`);
+      else if (!keys.has(p)) problems.push(`"${c.key}" has prerequisite "${p}", which is not a concept key.`);
+    }
+  }
+  const cycle = findCycle(draft.concepts);
+  if (cycle) problems.push(`Prerequisites form a cycle: ${cycle.join(" → ")}.`);
+
+  // Every concept in exactly one milestone; milestones in an order that respects prerequisites.
+  const milestoneOf = new Map<string, number>();
+  draft.milestones.forEach((m, i) => {
+    for (const k of m.conceptKeys) {
+      if (!keys.has(k)) problems.push(`Milestone "${m.title}" lists "${k}", which is not a concept key.`);
+      else if (milestoneOf.has(k)) problems.push(`Concept "${k}" appears in more than one milestone.`);
+      else milestoneOf.set(k, i);
+    }
+  });
+  for (const c of draft.concepts) {
+    const mi = milestoneOf.get(c.key);
+    if (mi === undefined) {
+      problems.push(`Concept "${c.key}" is not in any milestone.`);
+      continue;
+    }
+    for (const p of c.prereqs) {
+      const pi = milestoneOf.get(p);
+      if (pi !== undefined && pi > mi) {
+        problems.push(`"${c.key}" (milestone ${mi + 1}) needs "${p}", which comes later (milestone ${pi + 1}).`);
+      }
+    }
+  }
+  return problems;
+}
+
+function findCycle(concepts: readonly ConceptDraft[]): string[] | null {
+  const prereqs = new Map(concepts.map((c) => [c.key, c.prereqs]));
+  const state = new Map<string, "visiting" | "done">();
+  const stack: string[] = [];
+  const visit = (k: string): string[] | null => {
+    if (state.get(k) === "done") return null;
+    if (state.get(k) === "visiting") return [...stack.slice(stack.indexOf(k)), k];
+    state.set(k, "visiting");
+    stack.push(k);
+    for (const p of prereqs.get(k) ?? []) {
+      if (!prereqs.has(p)) continue;
+      const found = visit(p);
+      if (found) return found;
+    }
+    stack.pop();
+    state.set(k, "done");
+    return null;
+  };
+  for (const c of concepts) {
+    const found = visit(c.key);
+    if (found) return found.reverse();
+  }
+  return null;
+}
+
+/** Concepts in learning order: milestone order, prerequisites first within a milestone. */
+export function orderedConcepts(draft: Draft): ConceptDraft[] {
+  const byKey = new Map(draft.concepts.map((c) => [c.key, c]));
+  const placed = new Set<string>();
+  const out: ConceptDraft[] = [];
+  const place = (k: string) => {
+    if (placed.has(k)) return;
+    const c = byKey.get(k);
+    if (!c) return;
+    placed.add(k);
+    for (const p of c.prereqs) place(p);
+    out.push(c);
+  };
+  for (const m of draft.milestones) for (const k of m.conceptKeys) place(k);
+  for (const c of draft.concepts) place(c.key);
+  return out;
+}
+
+/** Pull a JSON object out of model output: fenced ```json block, or the outermost {…}. */
+export function extractJson(text: string): unknown {
+  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
+  const candidate = fence?.[1] ?? cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1);
+  if (!candidate.trim()) throw new Error("The reply contained no JSON object.");
+  try {
+    return JSON.parse(candidate);
+  } catch (err) {
+    throw new Error(`The reply's JSON doesn't parse: ${(err as Error).message}`);
+  }
+}

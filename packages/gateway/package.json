@@ -9,7 +9,8 @@
     "start": "node src/main.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "seed:demo": "node scripts/seed-demo.ts"
+    "seed:demo": "node scripts/seed-demo.ts",
+    "eval:planner": "node evals/planner/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.137.0",

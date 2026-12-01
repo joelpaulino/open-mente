@@ -245,3 +245,26 @@ details.advanced[open] summary { margin-bottom: 10px; }
   .main { padding: 24px 20px 48px; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
+
+/* --- roadmap (M3) --- */
+.fit { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: var(--radius); font-size: 14px; border: 1px solid transparent; }
+.fit strong { font-size: 14.5px; }
+.fit span { color: var(--muted); }
+.fit.ok { background: var(--ok-soft); }
+.fit.ok strong { color: var(--ok); }
+.fit.warn { background: var(--accent-soft); }
+.fit.warn strong { color: var(--accent-text); }
+.fit.error { background: var(--err-soft); }
+.fit.error strong { color: var(--err); }
+.milestone { display: flex; flex-direction: column; gap: 10px; }
+.milestone-head { display: flex; align-items: center; gap: 10px; }
+.milestone-head h2 { flex: 1; }
+.checkpoint { font-size: 13.5px; color: var(--muted); padding: 0 4px; }
+.checkpoint strong { color: var(--fg); font-weight: 600; }
+.concepts li.concept-row { grid-template-columns: 24px 1fr auto; align-items: start; }
+.concept-row .title { display: flex; align-items: center; gap: 8px; font-weight: 550; }
+.concept-row .hint { margin-top: 2px; }
+.concept-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.rubric { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.panel p { line-height: 1.55; }
+.working h2 { margin-bottom: 4px; }

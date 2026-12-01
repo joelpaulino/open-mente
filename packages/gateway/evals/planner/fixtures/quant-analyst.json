@@ -1,0 +1,32 @@
+{
+  "name": "quant-analyst",
+  "doc": "docs/examples/quant-analyst.md",
+  "goal": {
+    "kind": "competence",
+    "statement": "Become a competent quantitative analyst",
+    "why": "Career move from software engineering",
+    "deadline": null,
+    "weeklyHours": 10,
+    "selfEstimate": "rusty",
+    "selfEstimateNote": "Software engineer; college calculus years ago",
+    "targetLevel": "proficient",
+    "targetNote": "Pass junior quant interviews and have 2–3 rigorous portfolio projects",
+    "mode": "strict"
+  },
+  "profileWeeklyHours": 10,
+  "today": "2026-12-01",
+  "expect": {
+    "concepts": [15, 60],
+    "mustCover": [
+      ["probability"],
+      ["linear algebra", "matri", "eigen"],
+      ["regression"],
+      ["time series", "arma", "garch"],
+      ["stochastic", "brownian", "itô", "ito"],
+      ["black-scholes", "black scholes", "option pricing", "derivatives pricing"],
+      ["portfolio", "factor"]
+    ],
+    "packsInclude": ["math"],
+    "minTotalHours": 300
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "art-history-course",
+  "doc": "docs/examples/art-history-course.md",
+  "goal": {
+    "kind": "course",
+    "statement": "Pass ARTH 101: Survey of Western Art, Renaissance to Modern, with a B or better",
+    "why": "General-education requirement",
+    "deadline": "2027-03-16",
+    "weeklyHours": 4,
+    "selfEstimate": "new",
+    "targetLevel": "working",
+    "mode": "relaxed",
+    "integrity": "feedback"
+  },
+  "profileWeeklyHours": 4,
+  "today": "2026-12-01",
+  "source": {
+    "kind": "syllabus",
+    "title": "Course syllabus",
+    "text": "ARTH 101 — Survey of Western Art: Renaissance to Modern (15 weeks)\n\nWeek 1: Introduction to visual analysis (line, color, composition, space)\nWeeks 2–3: Early Renaissance in Italy (Masaccio, Brunelleschi, Donatello)\nWeek 4: High Renaissance (Leonardo, Michelangelo, Raphael)\nWeek 5: Northern Renaissance (van Eyck, Dürer, Bruegel)\nWeek 6: Baroque (Caravaggio, Bernini, Rembrandt, Velázquez)\nWeek 7: MIDTERM EXAM — slide identifications (artist, title, date, period) and one compare-and-contrast essay\nWeek 8: Rococo and Neoclassicism (Fragonard, David)\nWeek 9: Romanticism and Realism (Delacroix, Goya, Courbet)\nWeek 10: Impressionism and Post-Impressionism (Monet, Degas, Cézanne, Van Gogh)\nWeek 11: PAPER DUE — 1,500-word formal analysis of a work in a local museum\nWeeks 12–13: Early Modernism (Fauvism, Cubism, Expressionism)\nWeek 14: Abstraction and the postwar avant-garde\nWeek 15: FINAL EXAM — cumulative slide identifications and essay\n\nGrading: Midterm 30%, Paper 25%, Final 35%, Participation 10%."
+  },
+  "expect": {
+    "concepts": [8, 40],
+    "syllabusUnits": [
+      ["visual analysis"],
+      ["early renaissance"],
+      ["high renaissance"],
+      ["northern renaissance"],
+      ["baroque"],
+      ["rococo", "neoclassic"],
+      ["romanticism", "realism"],
+      ["impressionism"],
+      ["modernism", "cubism", "fauvism"],
+      ["abstraction", "postwar"]
+    ],
+    "mustCover": [["slide", "identif"], ["formal analysis"], ["compare", "contrast"]],
+    "packsInclude": ["visual-art", "writing"]
+  }
+}

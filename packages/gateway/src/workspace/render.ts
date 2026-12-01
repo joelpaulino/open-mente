@@ -1,4 +1,5 @@
-import type { CardView, ConceptView, Goal, JournalEntry, Profile } from "../state/store.ts";
+import type { CardView, ConceptView, Goal, JournalEntry, MilestoneView, PlanView, Profile, SourceView } from "../state/store.ts";
+import type { TimeFit } from "../planner/timefit.ts";
 import type { ConceptStatus } from "../state/mastery.ts";
 
 /**
@@ -61,7 +62,7 @@ function localTime(ts: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit" }).format(new Date(ts));
 }
 
-export function renderGoal(goal: Goal, timezone: string): string {
+export function renderGoal(goal: Goal, timezone: string, sources: SourceView[] = []): string {
   const rows: [string, string][] = [
     ["Kind", KIND_LABEL[goal.kind]],
     ["Why", goal.why ?? "—"],
@@ -80,26 +81,65 @@ export function renderGoal(goal: Goal, timezone: string): string {
     ]);
   }
   rows.push(["Language", goal.language], ["Set on", localDate(goal.createdAt, timezone)]);
-  return `${HEADER}# ${goal.statement}\n\n| | |\n|---|---|\n${rows.map(([k, v]) => `| ${k} | ${cell(v)} |`).join("\n")}\n`;
+  let out = `${HEADER}# ${goal.statement}\n\n| | |\n|---|---|\n${rows.map(([k, v]) => `| ${k} | ${cell(v)} |`).join("\n")}\n`;
+  for (const s of sources) out += `\n## ${s.title}\n\n${s.text.trim()}\n`;
+  return out;
 }
 
-export function renderPlan(goal: Goal, concepts: ConceptView[]): string {
+/** One line on whether the plan fits the learner's time. */
+export function describeFit(tf: TimeFit): string {
+  const base = `About ${tf.totalHours} hours in total (${tf.studyHours} h of study plus practice and reviews) at ${tf.weeklyHours} h/week: roughly ${tf.weeks} weeks, finishing around ${tf.projectedFinish}.`;
+  const over = tf.overcommitted ? ` Note: your weekly study times add up to only ${tf.profileWeeklyHours} h.` : "";
+  switch (tf.fit) {
+    case "no_deadline":
+      return base + over;
+    case "on_track":
+      return `${base} That fits before your deadline (${tf.deadline}).${over}`;
+    case "tight":
+      return `${base} That's tight for your deadline (${tf.deadline}); there's little room for slips.${over}`;
+    case "infeasible":
+      return `${base} That doesn't fit before ${tf.deadline}: you'd need about ${tf.requiredWeeklyHours} h/week, or a narrower plan.${over}`;
+  }
+}
+
+export function renderPlan(goal: Goal, concepts: ConceptView[], plan?: PlanView, milestones: MilestoneView[] = []): string {
   let out = `${HEADER}# Plan: ${goal.statement}\n\n`;
   if (concepts.length === 0) {
-    return (
-      out +
-      "Your roadmap hasn't been built yet. OpenMente builds it after a short diagnostic that finds where you're starting from.\n"
-    );
+    if (plan?.status === "draft") {
+      return out + `A draft roadmap is waiting for your review in the app (${plan.plan.draft.concepts.length} concepts, about ${plan.plan.timeFit.totalHours} hours).\n`;
+    }
+    return out + "Your roadmap hasn't been built yet. Open the goal in OpenMente and choose **Build my roadmap**.\n";
   }
-  const titleOf = new Map(concepts.map((c) => [c.id, c.title]));
+  const byId = new Map(concepts.map((c) => [c.id, c]));
+  const titleOf = (id: string) => byId.get(id)?.title ?? "?";
   const mastered = concepts.filter((c) => c.status === "mastered").length;
   out += `**Progress:** ${mastered} of ${concepts.length} concepts mastered.\n\n`;
-  out += "| # | Concept | Status | Needs first |\n|---|---|---|---|\n";
-  concepts.forEach((c, i) => {
-    const needs = c.prereqs.map((p) => titleOf.get(p) ?? "?").join(", ") || "—";
-    out += `| ${i + 1} | ${cell(c.title)} | ${STATUS_LABEL[c.status]} | ${cell(needs)} |\n`;
+  if (plan?.status === "approved") {
+    out += `${plan.plan.draft.summary}\n\n**Time:** ${describeFit(plan.plan.timeFit)}\n\n`;
+  }
+
+  const groups: { title: string; checkpoint?: string; items: ConceptView[] }[] = milestones.length
+    ? milestones.map((m) => ({ title: m.title, checkpoint: m.checkpoint, items: m.conceptIds.map((id) => byId.get(id)!).filter(Boolean) }))
+    : [{ title: "Concepts", items: concepts }];
+  let n = 0;
+  groups.forEach((g, gi) => {
+    out += `## ${milestones.length ? `Milestone ${gi + 1}: ` : ""}${g.title}\n\n`;
+    out += "| # | Concept | Hours | Status | Needs first |\n|---|---|---|---|---|\n";
+    for (const c of g.items) {
+      n++;
+      const needs = c.prereqs.map(titleOf).join(", ") || "—";
+      out += `| ${n} | ${cell(c.title)} | ${c.estHours ?? "—"} | ${STATUS_LABEL[c.status]} | ${cell(needs)} |\n`;
+    }
+    if (g.checkpoint) out += `\n**Checkpoint:** ${g.checkpoint}\n`;
+    out += "\n";
   });
-  out += "\n## What \"mastered\" means for each concept\n\n";
+
+  if (plan?.status === "approved") {
+    const { capstone, assumptions } = plan.plan.draft;
+    out += `## Capstone\n\n${capstone.description}\n\n${capstone.rubric.map((r) => `- ${r}`).join("\n")}\n\n`;
+    if (assumptions.length) out += `## Assumptions to check\n\n${assumptions.map((a) => `- ${a}`).join("\n")}\n\n`;
+  }
+  out += "## What \"mastered\" means for each concept\n\n";
   for (const c of concepts) out += `- **${c.title}:** ${c.masteryCriteria}\n`;
   return out;
 }

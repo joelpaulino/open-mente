@@ -119,4 +119,44 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX journal_by_goal ON journal (goal_id, ts);
   `,
+
+  // 2 — planner: anchors (syllabus etc.), plan drafts, milestones (DESIGN §8.2)
+  `
+  CREATE TABLE sources (
+    id          INTEGER PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL CHECK (kind IN ('syllabus','exam_spec','notes')),
+    title       TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+
+  -- Every generated roadmap is kept; at most one per goal is approved.
+  CREATE TABLE plans (
+    id           INTEGER PRIMARY KEY,
+    goal_id      TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    status       TEXT NOT NULL CHECK (status IN ('draft','approved','discarded')),
+    body         TEXT NOT NULL,   -- StoredPlan JSON (draft, timeFit, model, attempts, feedback)
+    created_at   TEXT NOT NULL,
+    approved_at  TEXT
+  );
+  CREATE UNIQUE INDEX one_approved_plan ON plans (goal_id) WHERE status = 'approved';
+
+  CREATE TABLE milestones (
+    id          TEXT PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    checkpoint  TEXT NOT NULL,
+    position    INTEGER NOT NULL
+  );
+
+  CREATE TABLE milestone_concepts (
+    milestone_id  TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,
+    concept_id    TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    PRIMARY KEY (milestone_id, concept_id)
+  );
+
+  ALTER TABLE concepts ADD COLUMN anchor_ref TEXT;
+  ALTER TABLE concepts ADD COLUMN enrichment INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
