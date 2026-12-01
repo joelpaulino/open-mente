@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as api from "./api.ts";
-import type { GoalInput, GoalKind, GoalSummary } from "./api.ts";
+import type { Goal, GoalInput, GoalKind, GoalSummary } from "./api.ts";
 
 const KINDS: { value: GoalKind; label: string; hint: string }[] = [
   { value: "competence", label: "Get good at something", hint: "Build real competence, at your own pace" },
@@ -61,35 +61,69 @@ function Options<T extends string>({
 interface Props {
   first: boolean;
   weeklyHours: number;
+  /** Edit an existing goal instead of creating one. */
+  editing?: Goal;
   onCreated: (g: GoalSummary) => void;
+  onDeleted?: () => void;
   onCancel?: () => void;
 }
 
-/** Onboarding step 3 (and "New goal" later): what you want to learn, why, and how far. */
-export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
-  const [kind, setKind] = useState<GoalKind>("competence");
-  const [statement, setStatement] = useState("");
-  const [why, setWhy] = useState("");
-  const [deadline, setDeadline] = useState("");
-  const [hours, setHours] = useState(Math.max(0.5, Math.round(weeklyHours * 2) / 2) || 3);
-  const [start, setStart] = useState<GoalInput["selfEstimate"]>(null);
-  const [startNote, setStartNote] = useState("");
-  const [target, setTarget] = useState<GoalInput["targetLevel"]>("working");
-  const [targetNote, setTargetNote] = useState("");
-  const [mode, setMode] = useState<GoalInput["mode"]>("relaxed");
-  const [noOutsideHelp, setNoOutsideHelp] = useState(false);
+/** Onboarding step 3, "New goal", and "Edit goal": what you want to learn, why, and how far. */
+export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, onCancel }: Props) {
+  const [kind, setKind] = useState<GoalKind>(editing?.kind ?? "competence");
+  const [statement, setStatement] = useState(editing?.statement ?? "");
+  const [why, setWhy] = useState(editing?.why ?? "");
+  const [deadline, setDeadline] = useState(editing?.deadline ?? "");
+  const [hours, setHours] = useState(editing?.weeklyHours ?? (Math.max(0.5, Math.round(weeklyHours * 2) / 2) || 3));
+  const [start, setStart] = useState<GoalInput["selfEstimate"]>(editing?.selfEstimate ?? null);
+  const [startNote, setStartNote] = useState(editing?.selfEstimateNote ?? "");
+  const [target, setTarget] = useState<GoalInput["targetLevel"]>(editing?.targetLevel ?? "working");
+  const [targetNote, setTargetNote] = useState(editing?.targetNote ?? "");
+  const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? "relaxed");
+  const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help");
   const [sourceText, setSourceText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const dated = kind === "course" || kind === "exam";
   const today = new Date().toISOString().slice(0, 10);
+
+  async function remove() {
+    if (!editing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteGoal(editing.slug);
+      onDeleted?.();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
+      if (editing) {
+        onCreated(
+          await api.updateGoal(editing.slug, {
+            statement: statement.trim(),
+            why: why.trim() || null,
+            deadline: deadline || null,
+            weeklyHours: hours,
+            selfEstimate: start,
+            selfEstimateNote: start ? startNote.trim() || null : null,
+            targetLevel: target,
+            targetNote: targetNote.trim() || null,
+            mode,
+            ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
+          }),
+        );
+        return;
+      }
       onCreated(
         await api.createGoal({
           kind,
@@ -115,16 +149,26 @@ export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
   return (
     <form className="page" onSubmit={(e) => void submit(e)}>
       <div className="page-head">
-        <h1>{first ? "Set your first goal" : "New goal"}</h1>
-        <p className="lede">Be specific. "Pass ARTH 101 with a B" gives your tutor more to work with than "learn art".</p>
+        <h1>{editing ? "Edit goal" : first ? "Set your first goal" : "New goal"}</h1>
+        <p className="lede">
+          {editing
+            ? "Changes apply right away. If you have a roadmap, its time estimate updates to match."
+            : 'Be specific. "Pass ARTH 101 with a B" gives your tutor more to work with than "learn art".'}
+        </p>
       </div>
 
       <div className="section">
         <h2>What you want</h2>
-        <fieldset>
-          <legend>Kind of goal</legend>
-          <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
-        </fieldset>
+        {editing ? (
+          <p className="hint">
+            Kind: <strong>{KINDS.find((k) => k.value === kind)?.label}</strong>. To change the kind, create a new goal.
+          </p>
+        ) : (
+          <fieldset>
+            <legend>Kind of goal</legend>
+            <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
+          </fieldset>
+        )}
         <label className="field">
           <span>Your goal</span>
           <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
@@ -135,7 +179,7 @@ export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
         </label>
       </div>
 
-      {dated && (
+      {dated && !editing && (
         <div className="section">
           <h2>{kind === "exam" ? "Exam outline" : "Syllabus"}</h2>
           <label className="field">
@@ -211,9 +255,36 @@ export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
 
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
-        <button type="submit" className="btn" disabled={busy || !statement.trim()}>{busy ? "Saving…" : "Create goal"}</button>
+        <button type="submit" className="btn" disabled={busy || !statement.trim()}>
+          {busy ? "Saving…" : editing ? "Save changes" : "Create goal"}
+        </button>
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
+
+      {editing && (
+        <div className="section danger-zone">
+          <h2>Delete goal</h2>
+          {!confirmDelete ? (
+            <div className="actions">
+              <button type="button" className="btn danger secondary" onClick={() => setConfirmDelete(true)}>Delete this goal…</button>
+              <span className="hint">Its roadmap, progress and reviews are removed. Its files move to OpenMente's trash folder.</span>
+            </div>
+          ) : (
+            <div className="panel confirm" role="alertdialog" aria-label="Confirm delete">
+              <p>
+                Delete <strong>{editing.statement}</strong>? Progress, reviews and the roadmap can't be restored in the app. The goal's files
+                will be kept in <code>~/.openmente/trash</code>.
+              </p>
+              <div className="actions">
+                <button type="button" className="btn danger" disabled={busy} onClick={() => void remove()}>
+                  {busy ? "Deleting…" : "Delete goal"}
+                </button>
+                <button type="button" className="btn ghost" onClick={() => setConfirmDelete(false)}>Keep it</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </form>
   );
 }

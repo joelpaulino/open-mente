@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createEmptyCard, fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { orderedConcepts, type Draft } from "../planner/draft.ts";
 import { StoredPlanSchema, type StoredPlan } from "../planner/planner.ts";
+import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
 import { computeMastery, conceptStatus, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
@@ -36,6 +37,35 @@ export interface GoalInput {
   integrity?: "feedback" | "no_outside_help" | undefined;
   language: string;
 }
+
+/** Fields a learner can change after creating a goal. Kind is fixed: it changes what the goal means. */
+export type GoalPatch = Partial<Omit<GoalInput, "kind" | "language">>;
+
+const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
+  statement: "statement",
+  why: "why",
+  deadline: "deadline",
+  weeklyHours: "weekly_hours",
+  selfEstimate: "self_estimate",
+  selfEstimateNote: "self_estimate_note",
+  targetLevel: "target_level",
+  targetNote: "target_note",
+  mode: "mode",
+  integrity: "integrity",
+};
+
+const PATCH_LABELS: Record<keyof GoalPatch, string> = {
+  statement: "goal",
+  why: "why",
+  deadline: "deadline",
+  weeklyHours: "hours per week",
+  selfEstimate: "starting point",
+  selfEstimateNote: "starting point note",
+  targetLevel: "target level",
+  targetNote: "target note",
+  mode: "mode",
+  integrity: "graded-work setting",
+};
 
 export interface Goal extends Required<Omit<GoalInput, "integrity">> {
   id: string;
@@ -259,6 +289,36 @@ export class Store {
     const row = this.db.get<GoalRow>("SELECT * FROM goals WHERE id = ? OR slug = ?", id, id);
     if (!row) throw new StateError("not_found", "Goal not found.");
     return toGoal(row);
+  }
+
+  /** Change a goal's settings. The slug (and so the workspace folder) never changes. */
+  updateGoal(id: string, patch: GoalPatch): Goal {
+    return this.db.tx(() => {
+      const before = this.getGoal(id);
+      const changed = (Object.keys(patch) as (keyof GoalPatch)[]).filter(
+        (k) => patch[k] !== undefined && (patch[k] ?? null) !== ((before as unknown as Record<string, unknown>)[k] ?? null),
+      );
+      if (changed.length === 0) return before;
+      const sets = changed.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
+      const values = changed.map((k) => (patch[k] ?? null) as string | number | null);
+      this.db.run(`UPDATE goals SET ${sets}, updated_at = ? WHERE id = ?`, ...values, this.iso(), before.id);
+      const after = this.getGoal(before.id);
+      const describe = (k: keyof GoalPatch) => {
+        if (k === "weeklyHours") return `hours per week ${before.weeklyHours} → ${after.weeklyHours}`;
+        if (k === "deadline") return `deadline ${before.deadline ?? "none"} → ${after.deadline ?? "none"}`;
+        if (k === "mode") return `mode ${before.mode} → ${after.mode}`;
+        return PATCH_LABELS[k];
+      };
+      this.addJournal(before.id, "goal", `Goal updated: ${changed.map(describe).join("; ")}.`);
+      return after;
+    });
+  }
+
+  /** Delete a goal and everything recorded under it. The caller handles workspace files. */
+  deleteGoal(id: string): Goal {
+    const goal = this.getGoal(id);
+    this.db.run("DELETE FROM goals WHERE id = ?", goal.id);
+    return goal;
   }
 
   listGoals(): Goal[] {
@@ -544,14 +604,28 @@ export class Store {
     return { id: row.id, status: row.status, plan: StoredPlanSchema.parse(JSON.parse(row.body)), createdAt: row.created_at, approvedAt: row.approved_at };
   }
 
-  /** The approved plan if there is one, else the newest draft. */
+  /**
+   * The approved plan if there is one, else the newest draft. Its time fit is recomputed from the
+   * goal's current hours and deadline and today's date, so editing a goal updates it instantly.
+   */
   currentPlan(goalId: string): PlanView | undefined {
     const row = this.db.get<{ id: number }>(
       `SELECT id FROM plans WHERE goal_id = ? AND status IN ('approved','draft')
        ORDER BY (status = 'approved') DESC, id DESC LIMIT 1`,
       goalId,
     );
-    return row ? this.plan(row.id) : undefined;
+    const view = row ? this.plan(row.id) : undefined;
+    if (!view) return undefined;
+    const goal = this.getGoal(goalId);
+    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots")?.m ?? 0;
+    view.plan.timeFit = timeFit({
+      studyHours: view.plan.draft.concepts.reduce((sum, c) => sum + c.estHours, 0),
+      weeklyHours: goal.weeklyHours,
+      deadline: goal.deadline,
+      profileWeeklyHours: profileMinutes / 60,
+      today: this.#now(),
+    });
+    return view;
   }
 
   /**

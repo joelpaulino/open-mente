@@ -12,6 +12,7 @@ export interface SetupState {
   configured: boolean;
   primary: string | null;
   fallbacks: string[];
+  roles?: Partial<Record<"planner" | "tutor" | "grader" | "drill", string>>;
   providers: ProviderSummary[];
   configError?: string;
 }
@@ -271,3 +272,31 @@ export async function generatePlan(slug: string, feedback: string | null, onEven
     else if (name === "error") onEvent({ type: "error", ...(data as { message: string; problems?: string[] }) });
   });
 }
+
+export const updateGoal = (slug: string, patch: Partial<Omit<GoalInput, "kind" | "sourceText">>) =>
+  fetch(`/api/goals/${encodeURIComponent(slug)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) }).then(
+    async (res) => {
+      const data = (await res.json().catch(() => ({}))) as GoalSummary & { message?: string };
+      if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+      return data;
+    },
+  );
+
+export const deleteGoal = (slug: string) =>
+  fetch(`/api/goals/${encodeURIComponent(slug)}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }).then(async (res) => {
+    const data = (await res.json().catch(() => ({}))) as { trashedTo?: string | null; message?: string };
+    if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+    return data;
+  });
+
+export interface AvailableModel {
+  ref: string;
+  label: string;
+  provider: string;
+  recommended: boolean;
+}
+
+export type Role = "planner" | "tutor" | "grader" | "drill";
+
+export const getRoles = () => call<{ primary: string | null; roles: Partial<Record<Role, string>>; available: AvailableModel[] }>("/api/setup/roles");
+export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<SetupState>("PUT", "/api/setup/roles", roles);

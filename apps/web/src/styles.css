@@ -268,3 +268,17 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .rubric { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .panel p { line-height: 1.55; }
 .working h2 { margin-bottom: 4px; }
+
+/* --- goal settings (M3.1) --- */
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.btn.danger { background: var(--err); color: #fff; }
+.btn.danger:hover:not(:disabled) { background: var(--err); filter: brightness(1.08); }
+.btn.danger.secondary { background: var(--surface); color: var(--err); border-color: var(--line-strong); }
+.btn.danger.secondary:hover:not(:disabled) { border-color: var(--err); background: var(--err-soft); filter: none; }
+.danger-zone { margin-top: 8px; }
+.confirm { border-color: var(--err); }
+.roles { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.role-row { display: grid; grid-template-columns: 1fr minmax(220px, 300px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
+.role-row:first-child { border-top: 0; }
+@media (max-width: 760px) { .role-row { grid-template-columns: 1fr; } }
