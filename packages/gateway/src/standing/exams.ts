@@ -290,7 +290,9 @@ export class StandingExams {
           id,
         ).changes;
         if (changed === 0) throw new CancelledError("A newer exam replaced this one.");
+        const replaced = store.db.all<{ id: string }>("SELECT id FROM standing_exams WHERE subfield_id = ? AND status IN ('preparing','open') AND id != ?", subfieldId, id);
         store.db.run("UPDATE standing_exams SET status = 'abandoned' WHERE subfield_id = ? AND status IN ('preparing','open') AND id != ?", subfieldId, id);
+        for (const r of replaced) this.#retireOriginalWork(r.id);
       });
       return this.get(id);
     } catch (err) {
@@ -301,8 +303,21 @@ export class StandingExams {
 
   abandon(id: string): ExamRow {
     const e = this.get(id);
-    if (e.status === "open" || e.status === "preparing") this.#d.store.db.run("UPDATE standing_exams SET status = 'abandoned' WHERE id = ?", id);
+    if (e.status === "open" || e.status === "preparing") {
+      this.#d.store.db.run("UPDATE standing_exams SET status = 'abandoned' WHERE id = ?", id);
+      this.#retireOriginalWork(id);
+    }
     return this.get(id);
+  }
+
+  /** An abandoned open problem doesn't become an ordinary practice item on the concept it hung on. */
+  #retireOriginalWork(id: string): void {
+    this.#d.store.db.run(
+      "UPDATE items SET retired_at = ? WHERE assessment_id = ? AND retired_at IS NULL AND EXISTS (SELECT 1 FROM standing_exams e WHERE e.id = ? AND e.kind = 'original_work')",
+      this.#now().toISOString(),
+      id,
+      id,
+    );
   }
 
   /**

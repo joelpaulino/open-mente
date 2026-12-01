@@ -207,6 +207,15 @@ describe("the Researcher rung: original work (K3b)", () => {
     expect(store.item(itemId!)).toMatchObject({ pack: "skill", type: "task", examOpen: true, body: { submit: "work", difficulty: 3, original: true, hints: [] } });
   });
 
+  it("retires the problem when the work is abandoned", async () => {
+    const t = await researcher();
+    const exam = await t.exams.create(t.sub().id, config, true);
+    const [itemId] = t.exams.itemIds(exam.id);
+    const conceptId = store.item(itemId!).conceptId;
+    t.exams.abandon(exam.id);
+    expect(store.items(conceptId).map((i) => i.id)).not.toContain(itemId);
+  });
+
   it("is confirmed only when both graders are convinced: the lower grade stands", async () => {
     const t = await researcher();
     const exam = await t.exams.create(t.sub().id, config, true);
