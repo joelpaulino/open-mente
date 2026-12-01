@@ -1,0 +1,69 @@
+# OpenMente — Plan & status
+
+Roadmap and status of in-flight work. **Update this file in the same PR as the work it describes.**
+Design and rationale live in [`docs/DESIGN.md`](docs/DESIGN.md); this file only tracks *what* and *where it stands*.
+
+> Not to be confused with a learner's `PLAN.md` (their study roadmap), which OpenMente generates
+> under `~/.openmente/workspace/goals/<slug>/`.
+
+**Status key:** ✅ merged · 🔍 in review (open PR) · 🚧 in progress · ⏭️ next · 📋 planned
+
+## Current stack
+
+PRs are stacked: each branch is cut from the one below it, and its PR targets that branch.
+
+```
+main
+ └─ #1  feat/desktop-v0   Design + desktop v0 + M1 + brand      🔍
+     └─ #2  docs/plan     This file                             🔍
+```
+
+## MVP roadmap
+
+| # | Milestone | Demo | Status | PR |
+|---|---|---|---|---|
+| M0 | pnpm TypeScript monorepo, Vitest, CI | `pnpm dev` serves the web UI from the gateway | 🔍 | [#1](https://github.com/joelpaulino/open-mente/pull/1) |
+| M0.5 | **Desktop v0:** Tauri shell, Bun-compiled gateway sidecar, tray, launch at login, single instance, unsigned `.dmg` | Double-click the app → onboarding served by the bundled gateway | 🔍 | [#1](https://github.com/joelpaulino/open-mente/pull/1) |
+| M1 | Model connection: `@openclaw/ai` adapters, JSON5 config, credential store, failover, onboarding wizard (detect → connect → verify → save) | Connect Ollama or an API key; a test reply streams back | 🔍 | [#1](https://github.com/joelpaulino/open-mente/pull/1) |
+| M2 | State: SQLite + migrations, evidence → mastery, FSRS reviews, workspace markdown; learner profile + goal intake screens | Seed a goal; `PLAN.md` / `LEARNER.md` render | ⏭️ | |
+| M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | 📋 | |
+| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Problems that fail verification never reach the learner | 📋 | |
+| M5 | JIT scheduler + session runner; session UI with KaTeX + MathLive | A full session; failing a problem rebuilds the next one | 📋 | |
+| M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
+| M7 | Dogfood linear algebra for 2+ weeks | Usage notes in `docs/dogfood/` | 📋 | |
+
+## Done in landed/open work (highlights)
+
+| Area | What | Where |
+|---|---|---|
+| Design | Goal-agnostic design, decisions D1–D14, reference goals | `docs/DESIGN.md`, `docs/examples/` |
+| Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
+| Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
+| Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
+
+## Known gaps (carry forward)
+
+| Gap | Why it matters | Target |
+|---|---|---|
+| Hosted providers (Anthropic, OpenAI, Google, OpenRouter) only tested with mocks | Real APIs may differ from fixtures | Before M2 merges (needs keys) |
+| Wizard UI not visually reviewed | Layout bugs would hit first-run users | Next review pass |
+| Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
+| API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
+| Subscription sign-in (Claude/Codex/Copilot) | Needs per-provider terms review | Unscheduled |
+| Model roles (planner/tutor/grader/drill) not in UI | Everything uses the primary model | M3 (planner is first consumer) |
+
+## After the MVP
+
+**Desktop track:** code signing + notarization · auto-update · Windows/Linux builds in CI · background gateway service (launchd/systemd) · OS keychain.
+
+**Product track:** history / writing / visual-art packs · skill-practice and maintenance goals · chat-app channels for reminders and quick reviews · syllabus import for course goals.
+
+## Stacked PR workflow
+
+1. Cut the next branch from the top of the stack: `git checkout -b <branch> <top-branch>`.
+2. Open its PR against that branch: `gh pr create --base <top-branch>`.
+3. Change a lower PR → commit on its branch, then rebase each branch above it in order
+   (`git rebase <lower-branch>` on each) and force-push with `--force-with-lease`.
+4. When the bottom PR merges into `main`: rebase the next branch onto `main`, retarget its PR
+   (`gh pr edit <n> --base main`), and repeat up the stack.
+5. Update the **Current stack** diagram and the roadmap table in the PR that changes them.

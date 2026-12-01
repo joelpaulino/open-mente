@@ -285,23 +285,7 @@ practice.
 
 ### Build order
 
-Each milestone ends with something we can demo.
-
-| # | Milestone | Demo |
-|---|---|---|
-| M0 | pnpm TypeScript monorepo, Vitest, CI; packages added as milestones need them | `pnpm dev` serves a React page from the gateway |
-| M0.5 | **Desktop v0:** Tauri shell, Bun-compiled gateway sidecar, tray, launch-at-login, single instance, unsigned `.dmg` via `pnpm dist` | Double-click the app on macOS → onboarding placeholder served by the bundled gateway |
-| M1 | Model layer on `@openclaw/ai`: JSON5 config + schema, credential store, fallbacks, roles; web onboarding wizard (detect → connect → verify) | Connect an API key or Ollama in the browser; a test completion streams back |
-| M2 | State: SQLite schema + migrations, evidence → mastery, FSRS (`ts-fsrs`), workspace markdown rendering | Seed a goal; `PLAN.md` / `LEARNER.md` render |
-| M3 | Planner: intake → anchor → concept graph (validated) → time fit + feasibility check; eval harness on the reference fixtures | `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history |
-| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Generated problems that fail verification never reach the learner |
-| M5 | JIT scheduler + session runner: blueprints, asset prefetch, invalidation; session UI with KaTeX + MathLive | A full study session; failing a problem rebuilds the next session |
-| M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra goal from onboarding through the first checkpoint |
-| M7 | Dogfood linear algebra for 2+ weeks; fix what hurts | Real usage notes in `docs/dogfood/` |
-
-Next after desktop v0: code signing + notarization, auto-update, Windows/Linux builds in CI.
-
-Post-MVP: background gateway service, history/writing/visual-art packs, skill-practice and maintenance flows, chat-app channels.
+The milestone roadmap and the status of each effort are tracked in [`PLAN.md`](../PLAN.md).
 
 ## 13. Open questions
 

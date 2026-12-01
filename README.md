@@ -1,7 +1,7 @@
 # OpenMente
 
 A self-hosted, bring-your-own-model personal tutor for long-form learning.
-See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and decisions log.
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and decisions log, and [`PLAN.md`](PLAN.md) for the roadmap and status.
 
 ## Layout
 
