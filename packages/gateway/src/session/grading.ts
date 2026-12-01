@@ -29,6 +29,27 @@ export async function gradeOpenAnswer(deps: LlmDeps, goal: Goal, q: { question: 
   return { ...value, model };
 }
 
+/** Original work (K3b) may run to a few pages. */
+export const ORIGINAL_WORK_MAX_CHARS = 20_000;
+
+const ORIGINAL_SYSTEM = `You referee a piece of original work that a learner has handed in to confirm research-level standing in a subfield. Be a fair, demanding reader, as for a first research paper.
+Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "...", "misconception": null }
+- score: the fraction of the rubric the work genuinely satisfies. Judge correctness first (a flawed argument can't score above 0.5), then originality (restating a known result or the reference notes isn't original), rigour or evidence, and clarity. 0.8 or more means: this would stand as a sound piece of original work.
+- feedback: 3–6 sentences in the learner's language: what holds, the most serious gap or error, and what would fix it.`;
+
+/** Grade original work against its rubric: the whole submission, read as a referee would. */
+export async function gradeOriginalWork(deps: LlmDeps, goal: Goal, q: { problem: string; rubric: string[]; reference: string }, work: string): Promise<OpenGrade & { model: string }> {
+  const user = [
+    `Learner's language: ${goal.language}`,
+    `Problem set: ${q.problem}`,
+    `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
+    `Setter's notes on what a strong submission contains (a guide, not the only acceptable route):\n${q.reference}`,
+    `The submission:\n"""\n${work.slice(0, ORIGINAL_WORK_MAX_CHARS)}\n"""`,
+  ].join("\n\n");
+  const { value, model } = await jsonCall(deps, "grader", "grade", ORIGINAL_SYSTEM, user, OpenGradeSchema, { maxTokens: 6000 });
+  return { ...value, model };
+}
+
 const DiagnosisSchema = z.object({ misconceptions: z.array(z.string().trim().min(3).max(300)).max(3) });
 
 const DIAGNOSE_SYSTEM = `You look at a learner's wrong answers to practice problems and name the misconceptions behind them.

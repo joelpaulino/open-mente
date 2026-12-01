@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { gradeOpenAnswer } from "../../session/grading.ts";
+import { gradeOpenAnswer, gradeOriginalWork } from "../../session/grading.ts";
 import type { Pack } from "../types.ts";
 
 /**
@@ -16,6 +16,8 @@ const TaskSchema = z.object({
   solution: z.string().trim().min(5).max(6000),
   hints: z.array(z.string().trim().min(2).max(600)).max(4).default([]),
   difficulty: z.coerce.number().int().min(1).max(3).catch(2),
+  /** Original work for the Researcher rung (K3b): a longer submission, read as a referee would. */
+  original: z.boolean().optional(),
 });
 
 export const SkillItemSchema = TaskSchema;
@@ -59,6 +61,10 @@ export const skillPack: Pack<SkillItem> = {
   },
 
   async grade(item, response, ctx) {
+    if (item.original) {
+      const g = await gradeOriginalWork(ctx, ctx.goal, { problem: item.prompt, rubric: item.rubric, reference: item.solution }, response);
+      return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm", model: g.model };
+    }
     const question =
       item.submit === "work"
         ? `Practice task: ${item.prompt}\n(The learner submitted their work below.)`
@@ -68,7 +74,7 @@ export const skillPack: Pack<SkillItem> = {
   },
 
   appealable: () => true,
-  publicView: (item) => ({ type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty, rubric: item.rubric, submit: item.submit }),
+  publicView: (item) => ({ type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty, rubric: item.rubric, submit: item.submit, ...(item.original ? { original: true } : {}) }),
   revealView: () => ({}),
   expectedText: (item) => item.solution,
 };

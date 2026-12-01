@@ -301,13 +301,18 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
             </details>
           )}
           <textarea
-            rows={7}
+            rows={item.original ? 16 : 7}
             value={response}
-            maxLength={6000}
-            aria-label="Your answer"
-            placeholder={item.submit === "work" ? "Paste your work here" : "Do the task, then describe what you did and how it went against each point above"}
+            maxLength={item.original ? 20_000 : 6000}
+            aria-label={item.original ? "Your work" : "Your answer"}
+            placeholder={item.original ? "Write or paste your work here: the whole argument, up to a few pages" : item.submit === "work" ? "Paste your work here" : "Do the task, then describe what you did and how it went against each point above"}
             onChange={(e) => setResponse(e.target.value)}
           />
+          {item.original && (
+            <p className={`hint${response.length >= 19_000 ? " warn" : ""}`}>
+              {response.length.toLocaleString()} of 20,000 characters. You hand it in once.
+            </p>
+          )}
         </>
       ) : item.type === "analysis" ? (
         <textarea rows={5} value={response} maxLength={6000} placeholder={TYPE_HINT.analysis} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />

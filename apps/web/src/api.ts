@@ -342,6 +342,8 @@ export interface PracticeItem {
   events?: string[];
   /** Skill task: paste the work itself, or report what you did and how it went. */
   submit?: "work" | "report";
+  /** Original work for the Researcher rung: a longer submission. */
+  original?: boolean;
   /** Visual art: the artwork's image (served by the gateway) and its credit line. */
   image?: string;
   credit?: string;
