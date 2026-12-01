@@ -2,6 +2,8 @@ import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../state/store.ts";
 import { renderGoal, renderJournal, renderLearner, renderPlan } from "./render.ts";
+import { renderStanding } from "../standing/text.ts";
+import { standingView } from "../standing/view.ts";
 
 export const workspaceDir = (home: string) => join(home, "workspace");
 export const goalDir = (home: string, slug: string) => join(workspaceDir(home), "goals", slug);
@@ -29,5 +31,12 @@ export async function writeGoalWorkspace(store: Store, home: string, goalId: str
   for (const [day, content] of renderJournal(goal, store.journal(goal.id), profile.timezone)) {
     await writeAtomic(join(dir, "journal", `${day}.md`), content);
   }
+  await writeStandingFile(store, home, now);
   return dir;
+}
+
+/** workspace/STANDING.md: standing across all goals (K2). Also records any newly reached rung. */
+export async function writeStandingFile(store: Store, home: string, now = new Date()): Promise<void> {
+  await mkdir(workspaceDir(home), { recursive: true, mode: 0o700 });
+  await writeAtomic(join(workspaceDir(home), "STANDING.md"), renderStanding(standingView(store, now)));
 }

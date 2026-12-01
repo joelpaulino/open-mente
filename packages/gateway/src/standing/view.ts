@@ -1,4 +1,4 @@
-import { conceptStatus } from "../state/mastery.ts";
+import { computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
 import type { Store } from "../state/store.ts";
 import { FIELDS, ladder } from "./ladders.ts";
 
@@ -17,20 +17,43 @@ export function entryMastered(concepts: EntryView["concepts"]): boolean {
   return parts.length >= 2 && parts.every((c) => c.mastered);
 }
 
+/** A rung's syllabus is met when at least this share of its entries is mastered (DESIGN §13a). */
+export const RUNG_MET = 0.8;
+
 export interface RungView {
   rung: number;
   name: string;
   capability: string;
   entries: EntryView[];
+  masteredCount: number;
+  /** ≥ 80% of this rung's entries mastered. */
+  met: boolean;
+}
+
+/**
+ * Standing in a subfield (K2), computed by code. Rungs are 0-based; -1 = not on the ladder yet.
+ * - provisional: highest rung whose syllabus is met, with every rung below it met too (today's mastery);
+ * - held: the highest rung ever reached; kept when mastery decays (then `rusty`), never silently lowered;
+ * - examined: confirmed by a standing exam (K3), null until then.
+ */
+export interface StandingOf {
+  provisional: number;
+  held: number;
+  examined: number | null;
+  rusty: boolean;
+  /** The rung above the one held, and how many entries (at or below it) are still to master. */
+  next: { rung: number; name: string; entriesLeft: number } | null;
 }
 
 export interface SubfieldView {
   id: string;
   name: string;
+  field: string;
   ladder: { id: string; name: string };
   conceptCount: number;
   /** null until the syllabus is written. */
   rungs: RungView[] | null;
+  standing: StandingOf | null;
 }
 
 export interface FieldView {
@@ -38,17 +61,35 @@ export interface FieldView {
   subfields: SubfieldView[];
 }
 
-/** Fields → subfields → rung syllabi with the learner's concepts on each entry (K1). Facts only. */
-export function standingView(store: Store): FieldView[] {
+/** Highest rung r with rungs 0..r all met; -1 when the first isn't. */
+export function provisionalRung(rungs: readonly { met: boolean }[]): number {
+  let r = -1;
+  while (r + 1 < rungs.length && rungs[r + 1]!.met) r++;
+  return r;
+}
+
+/**
+ * Fields → subfields → rung syllabi with the learner's concepts on each entry (K1), and each
+ * subfield's standing (K2). Mastery is recomputed from evidence as of `now`, so it reflects decay.
+ * Records a newly reached rung (its only write).
+ */
+export function standingView(store: Store, now: Date = new Date()): FieldView[] {
   const db = store.db;
   const subfields = db.all<{ id: string; field: string; name: string; ladder: string; n: number }>(
     `SELECT s.id, s.field, s.name, s.ladder, COUNT(c.id) AS n FROM subfields s
      JOIN concepts c ON c.subfield_id = s.id GROUP BY s.id ORDER BY s.field, s.name`,
   );
-  const concepts = db.all<{ id: string; title: string; slug: string; placed_at: string | null; estimate: number | null; confidence: number | null; evidence_count: number | null }>(
-    `SELECT c.id, c.title, g.slug, c.placed_at, m.estimate, m.confidence, m.evidence_count FROM concepts c
-     JOIN goals g ON g.id = c.goal_id LEFT JOIN mastery m ON m.concept_id = c.id WHERE c.subfield_id IS NOT NULL`,
+  const concepts = db.all<{ id: string; title: string; slug: string; placed_at: string | null }>(
+    "SELECT c.id, c.title, g.slug, c.placed_at FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id IS NOT NULL",
   );
+  const evidence = new Map<string, { score: number; grader: Grader; ts: string }[]>();
+  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string }>(
+    "SELECT e.concept_id, e.score, e.grader, e.ts FROM evidence e JOIN concepts c ON c.id = e.concept_id WHERE c.subfield_id IS NOT NULL",
+  )) {
+    const list = evidence.get(e.concept_id) ?? [];
+    list.push(e);
+    evidence.set(e.concept_id, list);
+  }
   const conceptById = new Map(
     concepts.map((c) => [
       c.id,
@@ -56,8 +97,7 @@ export function standingView(store: Store): FieldView[] {
         id: c.id,
         title: c.title,
         goalSlug: c.slug,
-        mastered:
-          conceptStatus({ estimate: c.estimate, confidence: c.confidence ?? 0, evidenceCount: c.evidence_count ?? 0 }, true, !!c.placed_at) === "mastered",
+        mastered: conceptStatus(computeMastery(evidence.get(c.id) ?? [], now), true, !!c.placed_at) === "mastered",
       },
     ]),
   );
@@ -67,31 +107,68 @@ export function standingView(store: Store): FieldView[] {
     const l = ladder(s.ladder);
     const rungRows = db.all<{ rung: number; capability: string }>("SELECT rung, capability FROM rungs WHERE subfield_id = ? ORDER BY rung", s.id);
     let rungs: RungView[] | null = null;
+    let standing: StandingOf | null = null;
     if (rungRows.length) {
       const entries = db.all<{ id: number; rung: number; text: string }>("SELECT id, rung, text FROM syllabus_entries WHERE subfield_id = ? ORDER BY rung, position", s.id);
       const matches = db.all<{ entry_id: number; concept_id: string; coverage: "full" | "part" }>(
         "SELECT m.entry_id, m.concept_id, m.coverage FROM syllabus_matches m JOIN syllabus_entries e ON e.id = m.entry_id WHERE e.subfield_id = ?",
         s.id,
       );
-      rungs = rungRows.map((r) => ({
-        rung: r.rung,
-        name: l.rungs[r.rung]?.name ?? `Rung ${r.rung + 1}`,
-        capability: r.capability,
-        entries: entries
+      rungs = rungRows.map((r) => {
+        const rungEntries = entries
           .filter((e) => e.rung === r.rung)
           .map((e) => {
-            const concepts = matches.filter((m) => m.entry_id === e.id).flatMap((m) => {
+            const covering = matches.filter((m) => m.entry_id === e.id).flatMap((m) => {
               const c = conceptById.get(m.concept_id);
               return c ? [{ ...c, coverage: m.coverage }] : [];
             });
-            return { id: e.id, text: e.text, concepts, mastered: entryMastered(concepts) };
-          }),
-      }));
+            return { id: e.id, text: e.text, concepts: covering, mastered: entryMastered(covering) };
+          });
+        const masteredCount = rungEntries.filter((e) => e.mastered).length;
+        return {
+          rung: r.rung,
+          name: l.rungs[r.rung]?.name ?? `Rung ${r.rung + 1}`,
+          capability: r.capability,
+          entries: rungEntries,
+          masteredCount,
+          met: rungEntries.length > 0 && masteredCount / rungEntries.length >= RUNG_MET,
+        };
+      });
+      standing = standingOf(store, s.id, rungs, now);
     }
     const f = out.get(s.field) ?? { field: s.field, subfields: [] };
-    f.subfields.push({ id: s.id, name: s.name, ladder: { id: l.id, name: l.name }, conceptCount: s.n, rungs });
+    f.subfields.push({ id: s.id, name: s.name, field: s.field, ladder: { id: l.id, name: l.name }, conceptCount: s.n, rungs, standing });
     out.set(s.field, f);
   }
   const order = (f: string) => (FIELDS as readonly string[]).indexOf(f);
   return [...out.values()].sort((a, b) => order(a.field) - order(b.field));
+}
+
+function standingOf(store: Store, subfieldId: string, rungs: RungView[], now: Date): StandingOf {
+  const db = store.db;
+  const provisional = provisionalRung(rungs);
+  const row = db.get<{ held_rung: number; examined_rung: number | null }>("SELECT held_rung, examined_rung FROM standing WHERE subfield_id = ?", subfieldId);
+  let held = row?.held_rung ?? -1;
+  if (provisional > held) {
+    held = provisional;
+    db.run(
+      `INSERT INTO standing (subfield_id, held_rung, reached_at) VALUES (?, ?, ?)
+       ON CONFLICT (subfield_id) DO UPDATE SET held_rung = excluded.held_rung, reached_at = excluded.reached_at`,
+      subfieldId,
+      held,
+      now.toISOString(),
+    );
+  }
+  const examined = row?.examined_rung ?? null;
+  const top = Math.max(held, examined ?? -1);
+  const nextRung = rungs[top + 1];
+  return {
+    provisional,
+    held,
+    examined,
+    rusty: held >= 0 && provisional < held,
+    next: nextRung
+      ? { rung: nextRung.rung, name: nextRung.name, entriesLeft: rungs.slice(0, top + 2).reduce((n, r) => n + r.entries.filter((e) => !e.mastered).length, 0) }
+      : null,
+  };
 }

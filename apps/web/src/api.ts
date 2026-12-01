@@ -788,6 +788,22 @@ export interface StandingRung {
   name: string;
   capability: string;
   entries: StandingEntry[];
+  masteredCount: number;
+  met: boolean;
+}
+export interface StandingOf {
+  provisional: number;
+  held: number;
+  examined: number | null;
+  rusty: boolean;
+  next: { rung: number; name: string; entriesLeft: number } | null;
+}
+export interface StandingText {
+  field: string;
+  headline: string;
+  summary: string;
+  rusty: string | null;
+  details: string[];
 }
 export interface StandingSubfield {
   id: string;
@@ -795,9 +811,11 @@ export interface StandingSubfield {
   ladder: { id: string; name: string };
   conceptCount: number;
   rungs: StandingRung[] | null;
+  standing: StandingOf | null;
 }
 export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
+  text: StandingText[];
   pending: { untagged: number; noSyllabus: number; unmapped: number };
   prepare: { running: boolean; error: string | null; finishedAt: string | null };
 }
