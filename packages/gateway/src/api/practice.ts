@@ -2,8 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError } from "../models/runtime.ts";
-import { MathItemSchema, publicView, type MathItem } from "../packs/math/items.ts";
-import { generateMathItems, gradeMathItem } from "../packs/math/pack.ts";
+import { generateItems } from "../packs/generate.ts";
+import { practicePack } from "../packs/registry.ts";
+import type { BaseItem, GradeResult, PackContext } from "../packs/types.ts";
 import { StateError, type ItemRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { VerifierError } from "../verify/verifier.ts";
@@ -16,33 +17,33 @@ export interface PracticeDeps extends SetupDeps, LearnerDeps {
   verifier?: Verifier;
 }
 
-/** Packs with practice generation so far. */
-const PRACTICE_PACKS = new Set(["math"]);
-
 const GenerateSchema = z.strictObject({
   count: z.number().int().min(1).max(10).default(5),
   difficulty: z.number().int().min(1).max(3).default(2),
-  types: z.array(z.enum(["numeric", "expression", "code"])).min(1).optional(),
+  types: z.array(z.string().max(20)).min(1).optional(),
 });
 const AttemptSchema = z.strictObject({ response: z.string().max(20_000) });
 
-/** What the browser sees: the problem, and the solution only once it's been attempted or revealed. */
+/** What the browser sees: the problem, and the answer/solution only once attempted or revealed. */
 export function publicItem(row: ItemRow) {
-  const item = MathItemSchema.parse(row.body);
+  const pack = practicePack(row.pack);
+  const item = (pack ? pack.schema.parse(row.body) : row.body) as BaseItem;
   const done = row.attempts.length > 0;
   const first = row.attempts[0];
   return {
     id: row.id,
-    ...publicView(item),
+    pack: row.pack,
+    ...(pack ? pack.publicView(item) : { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty }),
     attempts: row.attempts.map((a) => ({ kind: a.kind, response: a.response, correct: a.correct, feedback: a.feedback, ts: a.ts })),
     firstScore: first ? first.score : null,
-    ...(done ? { solution: item.solution, ...(item.type === "code" ? {} : { answer: item.answer }) } : {}),
+    ...(done ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
   };
 }
 
 function toHttp(err: unknown): never {
   if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
-  if (err instanceof VerifierError) throw new HttpError(503, "verifier", `The math checker had a problem: ${err.message}`);
+  if (err instanceof VerifierError) throw new HttpError(503, "verifier", `The checker had a problem: ${err.message}`);
+  if (err instanceof ModelCallError) throw new HttpError(502, "grader", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
   throw err;
 }
 
@@ -62,7 +63,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       sendJson(res, 200, {
         goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },
         concept: c,
-        supported: PRACTICE_PACKS.has(c.pack),
+        supported: !!practicePack(c.pack),
         items: store.items(c.id).map(publicItem),
       });
     } catch (err) {
@@ -79,10 +80,9 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     } catch (err) {
       toHttp(err);
     }
-    if (!PRACTICE_PACKS.has(ctx.concept.pack)) {
-      throw new HttpError(409, "pack_unsupported", `Practice for ${ctx.concept.pack} concepts isn't available yet.`);
-    }
-    if (!deps.verifier) throw new HttpError(503, "verifier", "The math checker isn't available.");
+    const pack = practicePack(ctx.concept.pack);
+    if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${ctx.concept.pack} concepts isn't available yet.`);
+    if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
 
@@ -91,21 +91,17 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     try {
-      const existing = store.items(ctx.concept.id).map((r) => MathItemSchema.parse(r.body).prompt);
-      const result = await generateMathItems({
-        streamer: deps.streamer,
-        verifier: deps.verifier,
-        config,
-        goal: ctx.goal,
+      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, goal: ctx.goal, signal: abort.signal };
+      const existing = store.items(ctx.concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
+      const result = await generateItems(pack, packCtx, {
         concept: ctx.concept,
         count: body.count,
         difficulty: body.difficulty,
         ...(body.types ? { types: body.types } : {}),
         avoid: existing,
-        signal: abort.signal,
         onProgress: (p) => send("progress", p),
       });
-      const ids = result.items.map((item: MathItem) => store.addItem(ctx.concept.id, "math", item.type, item, item.difficulty, result.model));
+      const ids = result.items.map((item) => store.addItem(ctx.concept.id, pack.id, item.type, item, item.difficulty, result.model));
       store.addJournal(
         ctx.goal.id,
         "practice",
@@ -114,7 +110,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       send("done", { items: ids.map((id) => publicItem(store.item(id))), rejected: result.rejected.length, model: result.model });
     } catch (err) {
       if (err instanceof ModelCallError) send("error", { message: friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") });
-      else if (err instanceof VerifierError) send("error", { message: `The math checker had a problem: ${err.message}` });
+      else if (err instanceof VerifierError) send("error", { message: `The checker had a problem: ${err.message}` });
       else if (!abort.signal.aborted) {
         console.error("[gateway] practice generation failed", err);
         send("error", { message: "Couldn't make practice problems." });
@@ -125,22 +121,24 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
   }
 
   if (itemAction && method === "POST") {
-    const verifier = deps.verifier;
     try {
       const row = store.item(itemAction[1]!);
-      const item = MathItemSchema.parse(row.body);
+      const pack = practicePack(row.pack);
+      if (!pack) throw new HttpError(409, "pack_unsupported", "This problem can't be graded.");
+      const item = pack.schema.parse(row.body);
       const { goal } = store.conceptWithGoal(row.conceptId);
       const reveal = itemAction[2] === "reveal";
       const body = await readJsonBody(req);
       let response: string | null = null;
-      let feedback: { correct: boolean; score: number; feedback: string; failures?: { test: string; error: string }[] };
+      let feedback: GradeResult;
       if (reveal) {
         // Looking at the solution before answering counts as not knowing it (first time only).
-        feedback = { correct: false, score: 0, feedback: "Solution shown." };
+        feedback = { correct: false, score: 0, feedback: "Solution shown.", grader: "deterministic" };
       } else {
         response = AttemptSchema.parse(body).response;
-        if (!verifier) throw new HttpError(503, "verifier", "The math checker isn't available.");
-        feedback = await gradeMathItem(verifier, item, response);
+        if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
+        const config = await loadConfig(home);
+        feedback = await pack.grade(item, response, { streamer: deps.streamer, config, verifier: deps.verifier, goal });
       }
       const { counted, mastery } = store.recordAttempt(row.id, {
         kind: reveal ? "reveal" : "answer",
@@ -148,6 +146,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         score: feedback.score,
         correct: feedback.correct,
         feedback: feedback.feedback,
+        grader: feedback.grader,
       });
       await writeGoalWorkspace(store, home, goal.id);
       sendJson(res, 200, { ...feedback, counted, mastery, item: publicItem(store.item(row.id)) });

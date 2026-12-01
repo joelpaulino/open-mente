@@ -6,7 +6,9 @@
  * `micropip` and `ctypes` are blocked, so generated or learner code can't reach the host
  * JavaScript environment. The worker also runs with an empty environment.
  */
-export const PRELUDE = String.raw`
+import { SCIENCE_PRELUDE } from "./science.py.ts";
+
+const CORE = String.raw`
 import json, math, random, sys, io, traceback, contextlib
 import sympy as sp
 from sympy.parsing.sympy_parser import (
@@ -150,6 +152,9 @@ def om_run_code(code, tests, timeout_hint=None):
             failures.append({"test": src, "error": f"{type(err).__name__}: {err}"})
     return {"passed": passed, "total": len(statements), "failures": failures[:5], "stdout": out.getvalue()[-2000:]}
 
+`;
+
+const SANDBOX = String.raw`
 # --- sandbox: no route from Python back into the host JavaScript environment ---
 _BLOCKED = ("js", "pyodide_js", "pyodide.ffi", "pyodide.http", "pyodide.webloop", "micropip", "ctypes", "_pyodide_core")
 
@@ -164,3 +169,5 @@ for _name in list(sys.modules):
         sys.modules[_name] = None
 sys.meta_path.insert(0, _Blocker())
 `;
+
+export const PRELUDE = CORE + SCIENCE_PRELUDE + SANDBOX;

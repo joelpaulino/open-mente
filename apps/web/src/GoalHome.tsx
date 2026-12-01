@@ -135,7 +135,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                     <span className="title">{c.title}</span>
                     <span className="row-end">
                       <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
-                      {c.pack === "math" && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {(c.pack === "math" || c.pack === "science") && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
                     </span>

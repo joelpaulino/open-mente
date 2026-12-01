@@ -416,7 +416,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
               {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"}</li>}
               {session!.lesson && <li>Learn: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
               {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"} in your own words</li> : null}
-              {items.length > 0 && <li>Practice: {items.length} computer-checked problems</li>}
+              {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
               {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
               {!bp!.focus && <li>Everything on your roadmap is mastered. This session is reviews only.</li>}
             </ul>

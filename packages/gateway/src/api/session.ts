@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
-import { MathItemSchema } from "../packs/math/items.ts";
+import { practicePack } from "../packs/registry.ts";
 import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "../session/prepare.ts";
@@ -243,9 +243,11 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const firsts = items.filter((i) => i.attempts.length > 0).map((i) => ({ item: i, first: i.attempts[0]! }));
     const wrong = firsts
       .filter((f) => f.first.kind === "answer" && !f.first.correct)
-      .map((f) => {
-        const body = MathItemSchema.parse(f.item.body);
-        return { prompt: body.prompt, expected: body.type === "code" ? "(see tests)" : body.answer, response: f.first.response ?? "" };
+      .flatMap((f) => {
+        const pack = practicePack(f.item.pack);
+        if (!pack) return [];
+        const body = pack.schema.parse(f.item.body);
+        return [{ prompt: body.prompt, expected: pack.expectedText(body), response: f.first.response ?? "" }];
       });
     let newMisconceptions: string[] = [];
     if (bp.focus && wrong.length) {

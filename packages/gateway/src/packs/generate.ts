@@ -1,0 +1,135 @@
+import { chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { extractJson } from "../planner/draft.ts";
+import type { ConceptView } from "../state/store.ts";
+import type { BaseItem, Pack, PackContext } from "./types.ts";
+import { z } from "zod";
+
+export type PracticeProgress =
+  | { stage: "generating"; round: number }
+  | { stage: "verifying"; checked: number; total: number }
+  | { stage: "rejected"; reason: string };
+
+export interface Rejection {
+  reason: string;
+  item: unknown;
+}
+
+const GeneratedSchema = z.object({ items: z.array(z.unknown()).min(1).max(20) });
+const norm = (p: string) => p.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * Generate practice for any pack: the drill model chain writes items, the pack proves each one,
+ * and only verified, non-repeated items are returned. Retries to fill the requested count.
+ */
+export async function generateItems<I extends BaseItem>(
+  pack: Pack<I>,
+  ctx: PackContext,
+  opts: {
+    concept: ConceptView;
+    count: number;
+    difficulty: number;
+    types?: readonly string[];
+    avoid?: string[];
+    onProgress?: (p: PracticeProgress) => void;
+    maxRounds?: number;
+  },
+): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
+  const progress = opts.onProgress ?? (() => {});
+  const types = opts.types?.filter((t) => pack.types.includes(t)) ?? pack.types;
+  const verified: I[] = [];
+  const rejected: Rejection[] = [];
+  const avoid = [...(opts.avoid ?? [])];
+  const seen = new Set(avoid.map(norm));
+  let model: string | null = null;
+
+  for (let round = 1; round <= (opts.maxRounds ?? 3) && verified.length < opts.count; round++) {
+    if (ctx.signal?.aborted) break;
+    progress({ stage: "generating", round });
+    const need = opts.count - verified.length;
+    const result = await streamWithFallback(
+      ctx.streamer,
+      chainFor(ctx.config, "drill"),
+      ctx.config,
+      {
+        systemPrompt: pack.system,
+        messages: [
+          {
+            role: "user",
+            // Ask for a few extra: some will fail verification.
+            content: pack.userPrompt({ goal: ctx.goal, concept: opts.concept, count: need + Math.ceil(need / 2), difficulty: opts.difficulty, types, avoid }),
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      () => {},
+      ctx.resolve ?? resolveTarget,
+      { maxTokens: 16_000, ...(ctx.signal ? { signal: ctx.signal } : {}) },
+    );
+    model = result.ref;
+
+    let raw: unknown[];
+    try {
+      raw = GeneratedSchema.parse(extractJson(result.text)).items;
+    } catch (err) {
+      rejected.push({ reason: `unreadable reply: ${(err as Error).message}`, item: null });
+      progress({ stage: "rejected", reason: "The model's reply wasn't valid JSON." });
+      continue;
+    }
+
+    // Parse and de-duplicate first, then verify one by one.
+    const candidates: I[] = [];
+    for (const r of raw) {
+      const parsed = pack.schema.safeParse(r);
+      if (!parsed.success) {
+        rejected.push({ reason: `malformed: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`, item: r });
+        continue;
+      }
+      const item = parsed.data;
+      if (!types.includes(item.type)) {
+        rejected.push({ reason: `type ${item.type} not requested`, item });
+        continue;
+      }
+      if (seen.has(norm(item.prompt))) {
+        rejected.push({ reason: "repeats an existing problem", item });
+        continue;
+      }
+      seen.add(norm(item.prompt));
+      candidates.push(item);
+    }
+
+    const proven: I[] = [];
+    for (let i = 0; i < candidates.length; i++) {
+      progress({ stage: "verifying", checked: i + 1, total: candidates.length });
+      let outcome: { item: I } | { reason: string };
+      try {
+        outcome = await pack.verify(candidates[i]!, ctx);
+      } catch (err) {
+        outcome = { reason: `verification failed: ${(err as Error).message}` };
+      }
+      if ("reason" in outcome) {
+        rejected.push({ reason: outcome.reason, item: candidates[i] });
+        progress({ stage: "rejected", reason: outcome.reason });
+      } else proven.push(outcome.item);
+    }
+
+    let batchReasons: (string | null)[] = proven.map(() => null);
+    if (pack.verifyBatch && proven.length) {
+      try {
+        batchReasons = await pack.verifyBatch(proven, ctx);
+      } catch (err) {
+        batchReasons = proven.map(() => `batch check failed: ${(err as Error).message}`);
+      }
+    }
+    proven.forEach((item, i) => {
+      const reason = batchReasons[i];
+      if (reason) {
+        rejected.push({ reason, item });
+        progress({ stage: "rejected", reason });
+      } else if (verified.length < opts.count) {
+        verified.push(item);
+        avoid.push(item.prompt);
+      }
+    });
+  }
+  return { items: verified, rejected, model };
+}

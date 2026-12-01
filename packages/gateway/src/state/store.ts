@@ -778,7 +778,10 @@ export class Store {
    * Record an answer or a reveal. Only the first one per item counts as mastery evidence, so
    * retrying after seeing feedback (or the solution) can't inflate the estimate.
    */
-  recordAttempt(itemId: string, a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null }): {
+  recordAttempt(
+    itemId: string,
+    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader },
+  ): {
     counted: boolean;
     mastery: MasteryEstimate | null;
   } {
@@ -797,9 +800,9 @@ export class Store {
       );
       if (!first) return { counted: false, mastery: null };
       const mastery = this.recordEvidence(item.conceptId, {
-        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : "problem",
+        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : "problem",
         score: a.score,
-        grader: "deterministic",
+        grader: a.grader ?? "deterministic",
         artifactRef: `item:${itemId}`,
       });
       return { counted: true, mastery };

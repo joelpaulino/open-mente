@@ -1,7 +1,8 @@
 import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
-import { generateMathItems } from "../packs/math/pack.ts";
+import { generateItems } from "../packs/generate.ts";
+import { practicePack } from "../packs/registry.ts";
 import type { SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
@@ -108,19 +109,21 @@ export class SessionPreparer {
         assets.lesson = lesson;
         assets.models.lesson = model;
 
-        if (blueprint.practiceCount > 0 && this.#deps.verifier) {
+        const pack = practicePack(concept.pack);
+        if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) {
           emit({ stage: "practice" });
-          const r = await generateMathItems({
-            ...llm,
-            verifier: this.#deps.verifier,
-            goal,
-            concept,
-            count: blueprint.practiceCount,
-            difficulty: difficultyFor(concept.mastery.estimate),
-            avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
-            onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
-          });
-          assets.itemIds = r.items.map((item) => store.addItem(concept.id, "math", item.type, item, item.difficulty, r.model));
+          const r = await generateItems(
+            pack,
+            { ...llm, verifier: this.#deps.verifier, goal },
+            {
+              concept,
+              count: blueprint.practiceCount,
+              difficulty: difficultyFor(concept.mastery.estimate),
+              avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
+              onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
+            },
+          );
+          assets.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
           assets.models.practice = r.model;
           assets.rejectedPractice = r.rejected.length;
         }

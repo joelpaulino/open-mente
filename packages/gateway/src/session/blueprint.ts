@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { practicePack } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
 
 /**
@@ -63,7 +64,8 @@ export function buildBlueprint(store: Store, goalId: string, now: Date): Bluepri
   // Reviews first (capped), then the new material; practice gets the largest share for math.
   const reviewsMin = Math.min(10, Math.round(minutes * 0.15));
   const rest = minutes - reviewsMin;
-  const math = focus?.pack === "math";
+  // Packs with practice (math, science) give practice the largest share; others lean on the lesson.
+  const math = !!focus && !!practicePack(focus.pack);
   const plan = math
     ? { reviewsMin, learnMin: Math.round(rest * 0.4), checkMin: Math.round(rest * 0.15), practiceMin: rest - Math.round(rest * 0.4) - Math.round(rest * 0.15) }
     : { reviewsMin, learnMin: Math.round(rest * 0.6), checkMin: rest - Math.round(rest * 0.6), practiceMin: 0 };
