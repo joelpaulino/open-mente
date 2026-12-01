@@ -219,7 +219,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (!q || !bp.focus) throw new HttpError(404, "not_found", "Question not found.");
     let grade;
     try {
-      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, q, body.answer, assets.lesson!.keyIdeas, tutorBrief(store, goal, bp.focus!.conceptId)));
+      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, q, body.answer, assets.lesson!.keyIdeas));
     } catch (err) {
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
@@ -434,7 +434,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     store.addJournal(goal.id, "session", `Session on ${summary.concept ?? "reviews"}: ${parts.join(", ") || "done"}.${reflection ? ` Reflection: ${reflection}` : ""}`);
     await writeGoalWorkspace(store, home, goal.id);
     // In the background: note what this session showed about the learner (its own errors are logged).
-    void deps.transcript?.afterSession(s.id);
+    void deps.transcript?.afterSession(s.id); // once: only an active session can be completed
     deps.scheduler?.kick(goal.id);
     sendJson(res, 200, { summary, usage: usageTotals(store.db, { sessionId: s.id }) });
     return true;

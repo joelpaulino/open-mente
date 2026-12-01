@@ -232,6 +232,10 @@ export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void })
           <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}
+      {/* Notes for a field with no goals left stay visible (and deletable): they'd be used again if you came back to it. */}
+      {[...new Set(facts.map((x) => x.field).filter((f): f is string => f !== null && !(state?.fields ?? []).some((v) => v.field === f)))].map((f) => (
+        <TranscriptPanel key={f} title={`What your ${f} tutor has noted about you`} facts={facts.filter((x) => x.field === f)} onDelete={removeFact} />
+      ))}
       <TranscriptPanel title="What every tutor knows about how you learn" facts={facts.filter((x) => x.field === null)} onDelete={removeFact} />
       {facts.length > 0 && (
         <p className="muted">

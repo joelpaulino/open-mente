@@ -47,7 +47,18 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
   const factRoute = /^\/api\/transcript(?:\/(\d+)\/delete)?$/.exec(path);
   if (path !== "/api/standing" && path !== "/api/standing/prepare" && !examRoute && !factRoute) return false;
   const { store } = deps;
-  if (!store || !deps.fields) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
+  if (!store) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
+  // The tutors' transcript (K4): every fact with its source; the learner can delete any of them.
+  if (factRoute && !factRoute[1] && (req.method ?? "GET") === "GET") {
+    sendJson(res, 200, { facts: facts(store) });
+    return true;
+  }
+  if (factRoute?.[1] && req.method === "POST") {
+    if (!deleteFact(store, Number(factRoute[1]))) throw new HttpError(404, "not_found", "That note is already gone.");
+    sendJson(res, 200, { facts: facts(store) });
+    return true;
+  }
+  if (!deps.fields) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
   const fields = deps.fields;
   const exams = deps.exams ?? new StandingExams({ store, streamer: deps.streamer, verifier: deps.verifier, art: deps.art });
   const home = deps.home ?? openmenteHome();
@@ -70,17 +81,6 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
       },
     };
   };
-
-  // The tutors' transcript (K4): every fact with its source; the learner can delete any of them.
-  if (factRoute && !factRoute[1] && method === "GET") {
-    sendJson(res, 200, { facts: facts(store) });
-    return true;
-  }
-  if (factRoute?.[1] && method === "POST") {
-    if (!deleteFact(store, Number(factRoute[1]))) throw new HttpError(404, "not_found", "That note is already gone.");
-    sendJson(res, 200, { facts: facts(store) });
-    return true;
-  }
 
   if (path === "/api/standing" && method === "GET") {
     sendJson(res, 200, body());

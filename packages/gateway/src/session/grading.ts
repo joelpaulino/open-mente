@@ -15,22 +15,15 @@ Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "
 - feedback: 2–4 sentences in the learner's language. Say what was right, then point at the gap with a question or hint. Don't simply hand over the full model answer.
 - misconception: if the answer reveals a specific wrong belief, name it in under 15 words (e.g. "treats d/dx f(g(x)) as f'(g'(x))"); otherwise null.`;
 
-export async function gradeOpenAnswer(
-  deps: LlmDeps,
-  goal: Goal,
-  q: { question: string; rubric: string[] },
-  answer: string,
-  keyIdeas: string[],
-  /** The field tutor's brief (K4): shapes how the feedback is worded, never the score. */
-  brief?: string | null,
-): Promise<OpenGrade & { model: string }> {
+// Grading never sees the tutor's brief (K4): a grade becomes evidence, mastery and standing, so it
+// must not depend on the learner's standing or on notes that came from the learner's own words.
+export async function gradeOpenAnswer(deps: LlmDeps, goal: Goal, q: { question: string; rubric: string[] }, answer: string, keyIdeas: string[]): Promise<OpenGrade & { model: string }> {
   const user = [
     `Learner's language: ${goal.language}`,
     `Question: ${q.question}`,
     `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
     keyIdeas.length ? `Key ideas from the lesson:\n${keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
     `Learner's answer:\n"""\n${answer.slice(0, 6000)}\n"""`,
-    brief ? `About this learner (for the wording and level of the feedback only; the score follows the rubric alone):\n${brief}` : null,
   ]
     .filter(Boolean)
     .join("\n\n");
