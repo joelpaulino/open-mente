@@ -9,6 +9,7 @@ import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
 import { OpenRouterPrices } from "./usage/prices.ts";
 import { setUsageRecorder } from "./usage/scope.ts";
+import { budgetStatus } from "./usage/budget.ts";
 
 /**
  * Gateway entry point.
@@ -39,7 +40,10 @@ setUsageRecorder(ledger.recorder);
 // Started lazily on first use: Pyodide + SymPy take a second or two to load.
 const verifier = new Verifier();
 const preparer = new SessionPreparer({ store, streamer, verifier, home });
-const scheduler = new SessionScheduler(store, preparer);
+// Background preparation stops when prepare-ahead is off or this month's budget is reached.
+const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
+  budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
+);
 const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import * as api from "./api.ts";
-import type { ConceptView, GoalSummary, UsageTotals } from "./api.ts";
+import type { ConceptView, GoalSummary } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
+import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 
 const STATUS: Record<ConceptView["status"], { label: string; badge: string }> = {
@@ -41,10 +42,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     : [{ title: "", checkpoint: "", items: concepts }];
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
-  const [usage, setUsage] = useState<UsageTotals | null>(null);
-  useEffect(() => {
-    api.getGoalUsage(goal.slug).then(setUsage).catch(() => setUsage(null));
-  }, [goal.slug, summary]);
+  const estimate = useGoalEstimate(goal.slug, summary);
+  const usage = estimate?.spent ?? null;
   const mastered = concepts.filter((c) => c.status === "mastered").length;
   const pct = concepts.length ? Math.round((mastered / concepts.length) * 100) : 0;
   const next = concepts.find((c) => c.status === "in_progress") ?? concepts.find((c) => c.status === "ready");
@@ -99,6 +98,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               {usage.unpricedCalls < usage.calls && <> · {formatUsd(usage.costUsd)}{usage.unpricedCalls > 0 ? " + calls without a price" : ""}</>}
             </p>
           )}
+          <RoadmapCost estimate={estimate} remaining />
 
           {next && (
             <div className="panel next">
@@ -112,6 +112,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div className="cta">
                 <button type="button" className="btn" onClick={onSession}>Start session</button>
                 {dueCards > 0 && <span className="hint">{dueCards} review{dueCards === 1 ? "" : "s"} due</span>}
+                {estimate && <span className="hint">{costText(estimate.session, "a session")}</span>}
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { ModelPrice, UsageGroup, UsageRange, UsageReport } from "./api.ts";
+import type { BudgetStatus, ModelPrice, UsageGroup, UsageRange, UsageReport } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
 
 const RANGES: { range: UsageRange; label: string }[] = [
@@ -132,8 +132,77 @@ function PriceRow({ m, onSaved }: { m: ModelPrice; onSaved: () => void }) {
   );
 }
 
+/** Monthly budget and the prepare-ahead setting (DESIGN §13.4, D21). */
+function BudgetPanel({ onChanged }: { onChanged?: (b: BudgetStatus) => void }) {
+  const [status, setStatus] = useState<BudgetStatus | null>(null);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const apply = (b: BudgetStatus) => {
+    setStatus(b);
+    setAmount(b.budgetUsd === null ? "" : String(b.budgetUsd));
+    onChanged?.(b);
+  };
+  useEffect(() => {
+    api.getBudget().then(apply).catch((e: Error) => setError(e.message));
+  }, []);
+
+  async function save(s: Parameters<typeof api.saveUsageSettings>[0]) {
+    setBusy(true);
+    setError(null);
+    try {
+      apply(await api.saveUsageSettings(s));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!status) return error ? <p className="alert error">{error}</p> : null;
+  const value = amount.trim() === "" ? null : Number(amount);
+  const changed = value !== status.budgetUsd && (value === null || (Number.isFinite(value) && value >= 0));
+  const pct = status.fraction === null ? 0 : Math.min(1, status.fraction);
+  return (
+    <div className="panel budget">
+      <h2>Monthly budget</h2>
+      <p className="hint">
+        When this month's spending reaches the budget, OpenMente stops preparing sessions ahead of time. Anything you start yourself keeps working. You get a warning at 80%.
+      </p>
+      <div className="budget-row">
+        <label className="price-input">
+          $
+          <input type="number" min="0" step="1" placeholder="No limit" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Monthly budget in US dollars" />
+          a month
+        </label>
+        <button type="button" className="btn small" disabled={!changed || busy} onClick={() => void save({ monthlyBudgetUsd: value })}>
+          {value === null && status.budgetUsd !== null ? "Remove budget" : "Save"}
+        </button>
+      </div>
+      {status.budgetUsd !== null && (
+        <div className={`budget-meter ${status.state}`}>
+          <div className="bar" aria-hidden="true"><span style={{ width: `${Math.max(1, pct * 100)}%` }} /></div>
+          <span className="hint">
+            {formatUsd(status.spentUsd)} of ${status.budgetUsd} used this month
+            {status.state === "reached" ? " — budget reached: sessions are no longer prepared ahead." : status.state === "warning" ? " — getting close." : "."}
+          </span>
+        </div>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={status.prepareAhead} disabled={busy} onChange={(e) => void save({ prepareAhead: e.target.checked })} />
+        <span>
+          Prepare sessions ahead of time
+          <span className="hint"> — within a day of a study time, so sessions start instantly. Off: sessions are made when you start them.</span>
+        </span>
+      </label>
+      {error && <p className="error-text">{error}</p>}
+    </div>
+  );
+}
+
 /** Settings → Usage: what learning has cost, by goal, job and model (DESIGN §13). */
-export function Usage({ onDone }: { onDone: () => void }) {
+export function Usage({ onDone, onBudgetChanged }: { onDone: () => void; onBudgetChanged?: (b: BudgetStatus) => void }) {
   const [range, setRange] = useState<UsageRange>("month");
   const [report, setReport] = useState<UsageReport | null>(null);
   const [prices, setPrices] = useState<{ builtinAsOf: string; models: ModelPrice[] } | null>(null);
@@ -184,6 +253,8 @@ export function Usage({ onDone }: { onDone: () => void }) {
       )}
 
       {empty && <p className="muted">No model calls in this period yet.</p>}
+
+      <BudgetPanel {...(onBudgetChanged ? { onChanged: onBudgetChanged } : {})} />
 
       {report && !empty && (
         <>

@@ -147,7 +147,8 @@ try {
   await page.getByRole("heading", { name: GOAL.statement }).waitFor({ timeout: 15_000 });
   log("goal created");
 
-  // Roadmap: build → review → approve
+  // Roadmap: build → review → approve. Cost estimates (C1b) show before building and on the draft.
+  await page.getByText(/^≈ \$/).first().waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Build my roadmap" }).click();
   log("building roadmap…");
   await Promise.race([
@@ -157,10 +158,12 @@ try {
     }),
   ]);
   log("draft roadmap ready");
+  await page.getByText(/Completing this plan: .* sessions/).waitFor({ timeout: 10_000 });
   await shot(page, "02-roadmap-draft");
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
   await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
   log("roadmap approved");
+  await page.getByText(/a session$/).first().waitFor({ timeout: 10_000 });
   await shot(page, "03-goal-home");
 
   // Study session: prepare → start → learn → check → practice → wrap-up
@@ -226,6 +229,21 @@ try {
   }
   log("usage page lists the run's model calls");
   await shot(page, "09-usage", true);
+
+  // Budget (C1b): a limit below what this run spent → reached → banner everywhere else.
+  await page.getByLabel("Monthly budget in US dollars").fill("0.001");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText(/budget reached: sessions are no longer prepared ahead/).waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByText(/Monthly budget reached/).waitFor({ timeout: 30_000 });
+  log("budget reached banner shown");
+  await shot(page, "10-budget-banner");
+
+  // Settings → Models previews what model choices cost.
+  await page.getByTitle("Change model").click();
+  await page.getByText("Building a roadmap").waitFor({ timeout: 30_000 });
+  log("model settings show cost previews");
+  await shot(page, "11-model-costs", true);
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);

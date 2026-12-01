@@ -1,12 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { chainFor } from "../models/runtime.ts";
-import { loadConfig, openmenteHome, ROLES, saveConfig } from "../config.ts";
+import { ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
 import { parseModelRef } from "../models/refs.ts";
-import type { Store } from "../state/store.ts";
+import type { Goal, Store } from "../state/store.ts";
+import { budgetStatus } from "../usage/budget.ts";
+import { estimatePlan, estimateSession, sessionsFor, type Estimate } from "../usage/estimate.ts";
 import { usageTotals, type UsageLedger } from "../usage/ledger.ts";
 import { BUILTIN_PRICES_AS_OF, resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { RANGES, rangeBounds } from "../usage/ranges.ts";
+
+export { rangeBounds } from "../usage/ranges.ts";
 
 export interface UsageDeps {
   store?: Store;
@@ -16,7 +21,6 @@ export interface UsageDeps {
   now?: () => Date;
 }
 
-const RANGES = ["week", "month", "30d", "all"] as const;
 const PriceBody = z.strictObject({
   ref: z.string().refine((r) => parseModelRef(r) !== null, 'expected "provider/model"'),
   /** null removes the override and goes back to the built-in / live price. */
@@ -30,49 +34,109 @@ const PriceBody = z.strictObject({
     .nullable(),
 });
 
-/** UTC instant of local midnight on `y-m-d` in `timeZone`. */
-export function zonedMidnight(y: number, m: number, d: number, timeZone: string): Date {
-  const guess = Date.UTC(y, m - 1, d);
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-    .formatToParts(new Date(guess))
-    .reduce<Record<string, number>>((acc, p) => (p.type === "literal" ? acc : { ...acc, [p.type]: Number(p.value) }), {});
-  const asLocal = Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!);
-  return new Date(guess - (asLocal - guess));
+const SettingsBody = z.strictObject({
+  /** null removes the budget. */
+  monthlyBudgetUsd: z.number().min(0).max(100_000).nullable().optional(),
+  prepareAhead: z.boolean().optional(),
+});
+
+const ModelRef = z.string().refine((r) => parseModelRef(r) !== null, 'expected "provider/model"');
+/** Preview estimates for model choices not saved yet (Settings → Models). */
+const EstimateBody = z.strictObject({
+  roles: z.partialRecord(z.enum(ROLES), ModelRef.nullable()).optional(),
+});
+
+/** Average study-time length from the learner's profile; an hour when there are none. */
+function sessionMinutes(store: Store): number {
+  const slots = store.getProfile()?.slots ?? [];
+  return slots.length ? slots.reduce((s, x) => s + x.minutes, 0) / slots.length : 60;
 }
 
-/** [from, to) for a named range in the learner's time zone. Weeks start on Monday. */
-export function rangeBounds(range: (typeof RANGES)[number], now: Date, timeZone: string): { from: string; to: string } {
-  const to = new Date(now.getTime() + 1).toISOString();
-  const local = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" }).formatToParts(now);
-  const get = (t: string) => local.find((p) => p.type === t)!.value;
-  const [y, m, d] = [Number(get("year")), Number(get("month")), Number(get("day"))];
-  if (range === "all") return { from: "0000", to };
-  if (range === "month") return { from: zonedMidnight(y, m, 1, timeZone).toISOString(), to };
-  const back = range === "30d" ? 29 : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(get("weekday"));
-  const start = new Date(Date.UTC(y, m - 1, d - back));
-  return { from: zonedMidnight(start.getUTCFullYear(), start.getUTCMonth() + 1, start.getUTCDate(), timeZone).toISOString(), to };
+/**
+ * Hours left in a goal's current roadmap (draft or approved): its total hours (study, practice and
+ * reviews) scaled by the share of concept hours not yet mastered.
+ */
+function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: "draft" | "approved" } | null {
+  const plan = store.currentPlan(goal.id);
+  if (!plan || plan.status === "discarded") return null;
+  const total = plan.plan.timeFit.totalHours;
+  if (plan.status === "draft") return { hours: total, planStatus: "draft" };
+  const concepts = store.concepts(goal.id);
+  const all = concepts.reduce((s, c) => s + (c.estHours ?? 1), 0);
+  const left = concepts.filter((c) => c.status !== "mastered").reduce((s, c) => s + (c.estHours ?? 1), 0);
+  return { hours: all > 0 ? (total * left) / all : 0, planStatus: "approved" };
 }
 
-/** Handles `/api/usage*` and `/api/goals/:id/usage`. */
+/** Handles `/api/usage*`, `/api/goals/:id/usage` and `/api/goals/:id/estimate`. */
 export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const path = url.pathname;
-  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/usage$/.exec(path);
+  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(usage|estimate)$/.exec(path);
   if (!path.startsWith("/api/usage") && !goalRoute) return false;
   const { store, ledger } = deps;
   if (!store || !ledger) throw new HttpError(503, "state_unavailable", "Usage tracking isn't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
-  const route = `${method} ${goalRoute ? "/api/goals/:id/usage" : path}`;
+  const route = `${method} ${goalRoute ? `/api/goals/:id/${goalRoute[2]}` : path}`;
+  const goal = (): Goal => {
+    try {
+      return store.getGoal(goalRoute![1]!); // the UI addresses goals by slug; calls are recorded by id
+    } catch {
+      throw new HttpError(404, "not_found", "Goal not found.");
+    }
+  };
+  const ctx = (config: Config) => ({ db: store.db, config, openrouter: deps.openrouterPrices });
 
   switch (route) {
     case "GET /api/goals/:id/usage": {
-      let goalId: string;
-      try {
-        goalId = store.getGoal(goalRoute![1]!).id; // the UI addresses goals by slug; calls are recorded by id
-      } catch {
-        throw new HttpError(404, "not_found", "Goal not found.");
+      sendJson(res, 200, { totals: usageTotals(store.db, { goalId: goal().id }) });
+      return true;
+    }
+
+    // What the next actions on a goal will likely cost, and what finishing its roadmap will (DESIGN §13.3).
+    case "GET /api/goals/:id/estimate": {
+      const g = goal();
+      const config = await loadConfig(home);
+      const left = remainingHours(store, g);
+      const sessions = left ? sessionsFor(left.hours, sessionMinutes(store)) : null;
+      const roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null =
+        left && sessions ? { ...(await estimateSession(ctx(config), sessions)), sessions, hours: left.hours, planStatus: left.planStatus } : null;
+      sendJson(res, 200, {
+        plan: await estimatePlan(ctx(config)),
+        session: await estimateSession(ctx(config)),
+        roadmap,
+        spent: usageTotals(store.db, { goalId: g.id }),
+      });
+      return true;
+    }
+
+    case "POST /api/usage/estimate": {
+      const body = EstimateBody.parse(await readJsonBody(req));
+      const saved = await loadConfig(home);
+      const roles = { ...saved.models.roles };
+      for (const [role, ref] of Object.entries(body.roles ?? {})) {
+        if (ref) roles[role as keyof typeof roles] = ref;
+        else delete roles[role as keyof typeof roles];
       }
-      sendJson(res, 200, { totals: usageTotals(store.db, { goalId }) });
+      const config = ConfigSchema.parse({ ...saved, models: { ...saved.models, roles } });
+      sendJson(res, 200, { plan: await estimatePlan(ctx(config)), session: await estimateSession(ctx(config)) });
+      return true;
+    }
+
+    case "GET /api/usage/budget": {
+      const config = await loadConfig(home);
+      sendJson(res, 200, budgetStatus(store.db, config, store.getProfile()?.timezone ?? "UTC", deps.now?.() ?? new Date()));
+      return true;
+    }
+
+    case "PUT /api/usage/settings": {
+      const body = SettingsBody.parse(await readJsonBody(req));
+      const config = await loadConfig(home);
+      const usage = { ...config.usage };
+      if (body.monthlyBudgetUsd === null) delete usage.monthlyBudgetUsd;
+      else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
+      if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
+      await saveConfig({ ...config, usage }, home);
+      sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.getProfile()?.timezone ?? "UTC", deps.now?.() ?? new Date()));
       return true;
     }
 

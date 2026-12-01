@@ -14,7 +14,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#14](https://github.com/joelpaulino/open-mente/pull/14) | `docs/plan-cost-tracking` | C1a: model call ledger, prices, Settings → Usage, per-session/goal cost | 🔍 |
+| [#14](https://github.com/joelpaulino/open-mente/pull/14) | `docs/plan-cost-tracking` | C1: model call ledger, prices, Settings → Usage, per-session/goal cost (C1a); cost estimates, monthly budget, prepare-ahead setting (C1b) | 🔍 |
 
 ## MVP roadmap
 
@@ -31,7 +31,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | ✅ | [#9](https://github.com/joelpaulino/open-mente/pull/9) |
 | P1 | **Science pack** (product track): quantities with units, balancing equations, molar mass, multiple choice (independently cross-checked), short answers | Science goals get verified practice | ✅ | [#10](https://github.com/joelpaulino/open-mente/pull/10) |
 | C1a | **Cost & token tracking: ledger + Usage page.** Every model call recorded (job, role, model, tokens incl. cache and local, duration, ok/failed/cancelled, fallback, prepared-ahead, goal/session) and priced at call time; price table (built-in Anthropic, dated 2026-11-03; OpenRouter live; editable per model; local $0); Settings → Usage (week/month/30 days/all; by goal, job, model, role, day; recent calls; prices); cost on the session summary and goal page. USD only. Design: DESIGN §13, D21 | After a study session: "Model use for this session: 11k tokens · $0.004"; Settings → Usage by goal, job, model, role | 🔍 | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
-| C1b | **Cost estimates + budget.** Estimates before actions and for a whole roadmap (by role, low–high range, calibrated from the ledger); next to model choices in Settings → Models; monthly budget with 80%/100% warnings (at the limit: pause background preparation; learner actions keep working) | "Completing this plan: ~2.4M tokens, ≈ $4–7 with your models" | ⏭️ | |
+| C1b | **Cost estimates + budget.** Estimates next to *Build my roadmap*, on the draft ("Completing this plan"), on the goal page (per session, rest of the plan) and in Settings → Models as you change models; low–high ranges by role, from measured defaults, calibrated from the ledger after 3 calls per job / 2 finished sessions. Monthly budget (Settings → Usage) with a banner at 80% / 100%; at the limit background preparation stops, learner actions keep working. *Prepare sessions ahead* setting | "Completing this plan: ~677k–2.8M tokens over about 45–63 sessions, ≈ $0.24–1.03 with your models" (Haiku) | 🔍 | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
 | R1 | Roadmap fixes from testing: planner plans conservatively when the starting point is unknown (no promises of a diagnostic that doesn't exist); **Rebuild roadmap** while a goal has no progress; labels **Ready** / **Up next** (one) / **After: X** ("Not yet" in relaxed mode); programming concepts get code practice | Fix the quant goal's assumed-calculus roadmap | 📋 | |
 | P2 | History and writing packs; visual-art pack (museum public-domain images + your own) | Practice for every subject | 📋 | |
 | P3 | Skill-practice and maintenance goal flows; desktop reminders before study times | Rubric-trend practice; audits; "session in 15 min" notifications | 📋 | |
@@ -60,7 +60,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | Practice exists for math and science only; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | P2; MathLive later |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
 | Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
-| Background preparation spends model tokens without asking (within 24 h of a study time); now recorded and visible ("prepared ahead") but not capped | Cost surprise on hosted models | C1b (budget + prepare-ahead setting) |
+| Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
 | Built-in prices cover Anthropic only; OpenAI and Google models show "no price yet" until the learner sets one | Cost reads as unknown for those providers | When those providers are tested live |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | R1 (no-progress rebuild), M6 (history-preserving) |
 | Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | R1, then M6 diagnostic |

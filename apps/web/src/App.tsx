@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
-import type { Goal, GoalSummary, Profile, SetupState } from "./api.ts";
+import type { BudgetStatus, Goal, GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
 import { GoalForm } from "./GoalForm.tsx";
 import { GoalHome } from "./GoalHome.tsx";
@@ -113,6 +113,7 @@ export function App() {
   const [view, setView] = useState<View>("loading");
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
+  const [budget, setBudget] = useState<BudgetStatus | null>(null);
 
   async function openGoal(slug: string) {
     const g = await api.getGoal(slug);
@@ -128,6 +129,7 @@ export function App() {
     setSetup(s);
     setProfile(p);
     setGoals(list);
+    api.getBudget().then(setBudget).catch(() => setBudget(null));
     if (!s.configured) return setView("welcome");
     if (!p) return setView("profile");
     const target = list.find((g) => g.slug === preferSlug) ?? list.find((g) => g.status === "active") ?? list[0];
@@ -139,12 +141,25 @@ export function App() {
     load().catch(() => setLoadError(true));
   }, []);
 
+  // A new page starts at the top (and shows any banner), not where the last one was scrolled to.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view, goal?.goal.id]);
+
   const weeklyHours = (profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
   const onboarded = !!setup?.configured && !!profile && goals.length > 0;
 
   const errors = (
     <>
       {loadError && <p className="alert error">Can't reach the OpenMente gateway. Quit the app and open it again.</p>}
+      {budget && (budget.state === "warning" || budget.state === "reached") && view !== "usage" && (
+        <p className={`alert ${budget.state === "reached" ? "error" : "muted-alert"} budget-alert`} role="status">
+          {budget.state === "reached"
+            ? `Monthly budget reached (${api.formatUsd(budget.spentUsd)} of $${budget.budgetUsd}). Sessions are no longer prepared ahead of time; anything you start still works.`
+            : `You've used ${Math.round((budget.fraction ?? 0) * 100)}% of your $${budget.budgetUsd} monthly budget.`}{" "}
+          <button type="button" className="link" onClick={() => setView("usage")}>See usage</button>
+        </p>
+      )}
       {setup?.configError && (
         <p className="alert error" role="alert">
           Your settings file has a problem, so OpenMente is using defaults: {setup.configError}
@@ -226,7 +241,7 @@ export function App() {
       case "practice":
         return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
       case "usage":
-        return <Usage onDone={() => void load(goal?.goal.slug)} />;
+        return <Usage onDone={() => void load(goal?.goal.slug)} onBudgetChanged={setBudget} />;
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "goal":

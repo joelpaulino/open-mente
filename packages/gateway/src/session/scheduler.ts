@@ -19,10 +19,17 @@ export class SessionScheduler {
   readonly #now: () => Date;
   #cron: Cron | null = null;
 
-  constructor(store: Store, preparer: SessionPreparer, now: () => Date = () => new Date()) {
+  readonly #allowed: () => boolean | Promise<boolean>;
+
+  /**
+   * `allowed` is asked before each background preparation: false when the learner turned
+   * prepare-ahead off or the monthly budget is reached (DESIGN §13, D21).
+   */
+  constructor(store: Store, preparer: SessionPreparer, now: () => Date = () => new Date(), allowed: () => boolean | Promise<boolean> = () => true) {
     this.#store = store;
     this.#preparer = preparer;
     this.#now = now;
+    this.#allowed = allowed;
   }
 
   start(): void {
@@ -56,6 +63,8 @@ export class SessionScheduler {
   async tick(): Promise<void> {
     for (const goalId of this.due()) {
       try {
+        // Checked per goal: an earlier preparation in this tick may have used up the budget.
+        if (!(await this.#allowed())) return;
         // Background preparation: the ledger marks these calls as not started by the learner.
         await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
       } catch (err) {
@@ -66,10 +75,13 @@ export class SessionScheduler {
 
   /** Prepare the next session for a goal soon (after a session ends). */
   kick(goalId: string): void {
-    setTimeout(() => {
-      void withUsage({ background: true }, () => this.#preparer.prepare(goalId)).catch((err: Error) => {
-        if (!(err instanceof CancelledError)) console.error(`[scheduler] ${err.message}`);
-      });
+    setTimeout(async () => {
+      try {
+        if (!(await this.#allowed())) return;
+        await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
+      } catch (err) {
+        if (!(err instanceof CancelledError)) console.error(`[scheduler] ${(err as Error).message}`);
+      }
     }, 1000).unref();
   }
 }

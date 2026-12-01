@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
+import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 
 const PACK_LABEL: Record<string, string> = {
@@ -198,6 +199,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
   const [cancelled, setCancelled] = useState(false);
+  const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}`);
   const [feedback, setFeedback] = useState("");
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -288,7 +290,10 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
             )}
             {anchored && hasSource && <p className="hint" style={{ marginTop: 8 }}>✓ Using your {goal.kind === "exam" ? "exam outline" : "syllabus"}.</p>}
           </div>
-          <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
+          <div className="cta">
+            <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
+            {estimate && <span className="hint" title={`With ${estimate.plan.models.planner ?? "your model"}`}>{costText(estimate.plan)}</span>}
+          </div>
         </div>
       )}
 
@@ -319,6 +324,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
                 {plan.plan.draft.concepts.length} concepts in {plan.plan.draft.milestones.length} milestones, planned by{" "}
                 <code>{plan.plan.model}</code>. Approve it, or ask for changes.
               </p>
+              <RoadmapCost estimate={estimate} />
             </div>
             <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
               {approving ? "Approving…" : "Approve roadmap"}

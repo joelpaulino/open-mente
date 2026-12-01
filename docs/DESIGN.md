@@ -320,6 +320,17 @@ work starts — planner, lesson, practice, grading, tutor, scheduler — so deep
 Goal and session ids are plain text, not foreign keys: spending history outlives a deleted goal. A price
 override is stored in config (`usage.prices`, USD per million tokens) and applies to new calls only.
 
+**Implementation (C1b):** an estimate is jobs × calls × tokens per call, priced with the model each job's
+role uses (`ROLE_FOR`: plan → planner, lesson/tutor → tutor, practice → drill, grading → grader).
+Tokens per call start from defaults measured in e2e runs and switch to the learner's 90-day average for
+that job (this model's calls first, else any model's) after 3 finished calls; calls per session switch
+to the last 20 finished sessions once there are 2. Ranges: ×0.6–1.8 on defaults, ×0.8–1.3 once
+calibrated. One session spans its fewest to most calls per job; a whole roadmap uses the expected count
+per session (extremes even out) over sessions = remaining hours ÷ average study-time length (×0.9–1.25).
+Remaining hours = the plan's total hours × the share of concept hours not yet mastered. The budget month
+starts at local midnight on the 1st; the scheduler asks before every background preparation
+(`usage.prepareAhead` and the budget), so a learner clicking *Start session* is never blocked.
+
 **Decided (2026-12-01):**
 - **Budget reached:** pause background session preparation; everything the learner starts themselves keeps working, with a visible warning.
 - **Where cost shows:** inline but small next to actions ("≈ $0.04"), plus the estimates and the Usage page.

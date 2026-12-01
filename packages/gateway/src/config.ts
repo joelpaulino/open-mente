@@ -71,6 +71,10 @@ export const ConfigSchema = z.strictObject({
           }),
         )
         .prefault({}),
+      /** Monthly spending limit in USD. At the limit, sessions stop being prepared ahead (D21). */
+      monthlyBudgetUsd: z.number().min(0).max(100_000).optional(),
+      /** Prepare the next session before a study time (spends tokens without the learner asking). */
+      prepareAhead: z.boolean().prefault(true),
     })
     .prefault({}),
 });

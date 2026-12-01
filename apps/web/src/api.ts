@@ -564,6 +564,47 @@ export const getGoalUsage = (slug: string) => call<{ totals: UsageTotals }>(`/ap
 export const getPrices = () => call<{ builtinAsOf: string; models: ModelPrice[] }>("/api/usage/prices");
 export const setPrice = (ref: string, price: { input: number; output: number } | null) => send<{ ok: true }>("PUT", "/api/usage/prices", { ref, price });
 
+export interface Estimate {
+  tokens: [number, number];
+  /** null when a model in the estimate has no known price. */
+  costUsd: [number, number] | null;
+  unpriced: string[];
+  calibrated: boolean;
+  models: Partial<Record<Role, string>>;
+}
+
+export interface GoalEstimate {
+  plan: Estimate;
+  session: Estimate;
+  /** Finishing the current roadmap (draft or approved); null without one. */
+  roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: "draft" | "approved" }) | null;
+  spent: UsageTotals;
+}
+
+export interface BudgetStatus {
+  budgetUsd: number | null;
+  spentUsd: number;
+  unpricedCalls: number;
+  fraction: number | null;
+  state: "none" | "ok" | "warning" | "reached";
+  monthStart: string;
+  prepareAhead: boolean;
+  backgroundAllowed: boolean;
+}
+
+export const getEstimate = (slug: string) => call<GoalEstimate>(`/api/goals/${encodeURIComponent(slug)}/estimate`);
+export const previewEstimate = (roles: Partial<Record<Role, string | null>>) => call<{ plan: Estimate; session: Estimate }>("/api/usage/estimate", { roles });
+export const getBudget = () => call<BudgetStatus>("/api/usage/budget");
+export const saveUsageSettings = (s: { monthlyBudgetUsd?: number | null; prepareAhead?: boolean }) => send<BudgetStatus>("PUT", "/api/usage/settings", s);
+
+/** "$0.03–0.09", "$4–7", or one figure when both ends round the same. */
+export function formatUsdRange([lo, hi]: [number, number]): string {
+  const a = formatUsd(lo);
+  const b = formatUsd(hi);
+  if (a === b) return a;
+  return `${a}–${b.replace("$", "")}`;
+}
+
 /** "$0.04", "$0.004", "$12.30". Exact zero (local models) shows as "$0"; cheap models cost fractions of a cent. */
 export function formatUsd(n: number): string {
   if (n === 0) return "$0";
