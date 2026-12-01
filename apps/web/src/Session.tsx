@@ -87,9 +87,10 @@ function LessonView({ lesson }: { lesson: NonNullable<SessionView["lesson"]> }) 
             <div key={i} className="panel example">
               <div className="head-row">
                 <span className="badge muted">Example {i + 1}</span>
-                {ex.verified && <span className="badge ok" title="The answer was checked with SymPy">✓ Answer checked</span>}
+                {ex.verified && (ex.code ? <span className="badge ok" title="The example code was run and passed its checks">✓ Code ran</span> : <span className="badge ok" title="The answer was checked with SymPy">✓ Answer checked</span>)}
               </div>
               <MathText text={ex.problem} />
+              {ex.code && <pre className="code-example"><code>{ex.code}</code></pre>}
               <details>
                 <summary>Work through it{ex.answer ? <> · answer <code>{ex.answer}</code></> : null}</summary>
                 <MathText text={ex.steps} />
