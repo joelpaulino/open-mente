@@ -818,6 +818,11 @@ export interface StandingSubfield {
   rungs: StandingRung[] | null;
   standing: StandingOf | null;
 }
+export interface StandingDiversity {
+  kinds: { kind: string; label: string; count: number }[];
+  /** Studied from one kind only. */
+  single: boolean;
+}
 export interface StandingGap {
   rung: number;
   rungName: string;
@@ -847,6 +852,8 @@ export interface StandingState {
   text: StandingText[];
   /** Per subfield: what separates you from the next rung (absent at the top of a ladder). */
   gaps: Record<string, StandingGap>;
+  /** Per subfield: the kinds of source you've studied it from (absent until you've studied something). */
+  diversity: Record<string, StandingDiversity>;
   exams: {
     ready: Record<string, ExamReady>;
     latest: Record<string, Omit<StandingExamView, "items">>;
