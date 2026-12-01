@@ -80,6 +80,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D35 | 2026-12-01 | The library (N1) | Learning sources live in their own tables (`library_sources`, `source_concepts`, migration 16), not in `sources`: that table holds one pasted syllabus / exam spec / notes per goal, which the planner reads whole, and its kinds and one-per-kind rule don't fit a library. Both are §7's `Source`; the split is storage. A source is attached only to concepts of its own goal, with a locator and at most one assigned reading per concept. Only confirmed sources reach a lesson: the prompt lists them (title, kind, locator, the learner's note), tells the model to say only what it knows about a source, and, when one is assigned, to write a reading guide instead of a full explanation. Up to two pasted passages (6,000 characters each) are quoted as material, never instruction. A session records the sources it was told about and the reading it assigned (for N3), and the prepared-session hash includes them, so attaching a source rebuilds a stale lesson. Suggestions come from the tutor model, without links or uncertain locators, and are stored as `suggested` until kept. Links must be http(s). Checking facts against sources is split out as N1b. |
 | D36 | 2026-12-01 | Connection questions (N2) | Link evidence lives in its own table (`connections`, migration 17) and never in `evidence`: one score can't say which concept failed, and a weak link must not lower two concepts each proven on its own. Pairs come from code: concepts standing counts as mastered (graded evidence, not placement), ranked different subfields of one field, then different fields, then different goals in one subfield; a pair that is proven, open, or set aside is not offered; one answered below 80% is offered again after the fresh ones. One open question at a time. The tutor model writes question, rubric and reference, or returns `none` when there is no genuine connection (the pair is then set aside; up to three pairs are tried per request). The learner may skip a pair, which sets it aside too. Grading uses the open-answer grader without the tutor's brief (D33), billed to the first concept's goal; one second opinion replaces the grade, as for practice (D23). |
 | D37 | 2026-12-01 | Source checks (N1b) | Packs whose questions state facts a source can contradict opt in (`checkedAgainstSources`; history only for now: math, science and programming answers are proven by code, and writing, art and skill tasks state no facts). After a pack's own checks, the surviving questions and their answer keys go to the grader model with up to two pasted passages (12,000 characters each) from confirmed sources attached to the concept. Only "contradicted" rejects; "not covered", an unreadable reply, a model failure or a passage under 40 characters keep the question, since a passage is an excerpt and the check must never block practice. Passages are delimited, stripped of the delimiters, and declared not to be instructions. Applies wherever questions are generated: sessions, on-demand practice, starting-point checks and checkpoints, standing exams. |
+| D38 | 2026-12-01 | Network diversity (N3) | Built at Joel's direction ("build all five now"). Counted per subfield from records of what was studied: each finished session with a lesson counts once, as the kind of the reading it assigned (text, paper, video, site, person, tool) or as a tutor-written lesson; each proven link (≥ 80%) between two subfields counts once for each. Review-only, unfinished and unreadable sessions count for nothing; a link within one subfield doesn't widen it. A subfield with exactly one kind is flagged, with a suggestion; one with nothing studied isn't shown. Display only: no effect on mastery, standing or scheduling. |
 
 ## 4. Architecture
 
@@ -475,7 +476,7 @@ here you mastered in Linear Algebra").
 ladders above; the Researcher rung is offered (confirmed only by original work); K1–K3 are built
 now and K4–K5 after M7's dogfooding notes.
 
-## 13b. Connected learning (N1–N5; N1, N1b and N2 built, N3–N5 proposed)
+## 13b. Connected learning (N1–N5)
 
 **Request (2026-12-01):** incorporate connectivism (Siemens and Downes; WGU's summary:
 <https://www.wgu.edu/blog/connectivism-learning-theory2105.html>) into the framework.
@@ -566,7 +567,7 @@ Display only.
 
 **Decided (Joel, 2026-12-01):** don't wait for M7; build N1 and N2 now, N3–N5 later. The tutor may
 suggest sources and the learner confirms each. A connection answer is evidence for the link only.
-**Pending:** when to build N3–N5.
+N3–N5 followed the same day ("build all five now").
 
 ## 14. Open questions
 

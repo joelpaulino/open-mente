@@ -14,6 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
+| [#46](https://github.com/joelpaulino/open-mente/pull/46) | `feat/n3-diversity` | N3: network diversity per subfield on the Standing page | 🔍 |
 
 ## MVP roadmap
 
@@ -50,9 +51,9 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | N1 | **Sources as nodes** (DESIGN §13b, D35): a library per goal (texts, papers, videos, sites, people, tools) on the goal page; each source is attached to the concepts it covers, with where to look ("ch. 3") and an optional pasted passage. Lessons are told about a concept's sources and cite them; a source you assign for a concept turns that session's lesson into a guide to the reading ("Read first"), with the usual questions. "Suggest sources": the tutor model proposes well-known ones (no links, no invented chapters); nothing is used until you keep it. Pasted text is material, never instruction. Usage job "Suggesting sources" | "Read first: My course textbook, chapter 1" at the top of a lesson | ✅ | [#40](https://github.com/joelpaulino/open-mente/pull/40) |
 | N1b | **Check facts against your sources** (DESIGN §13b, D37): when a concept has a confirmed source with a pasted passage, history questions written for it (sessions, practice, checkpoints, standing exams) are checked against the passage by the grader model; a question the passage contradicts is rejected with what the passage says; one it doesn't cover passes. The check never blocks practice, and the passage is evidence, never instruction | A question claiming "Robespierre was crowned in 1804" rejected: your source says otherwise | ✅ | [#44](https://github.com/joelpaulino/open-mente/pull/44) |
 | N2 | **Connection questions** (DESIGN §13b, D36): on the Standing page, "Ask me a connection question" pairs two concepts you've mastered by graded evidence — different subfields of a field first, then different fields, then different goals in one subfield; never two concepts of one goal in one subfield. A model writes the question, a rubric and a model answer (or says there is no real connection, and the pair is set aside); your answer is graded by rubric, with one second opinion on request. 80% proves the link. The result is stored on its own and never changes either concept's mastery or standing; a weak pair can be asked again later | "Chain rule ↔ Gradients: link proven, 85%" | ✅ | [#42](https://github.com/joelpaulino/open-mente/pull/42) |
-| N3 | **Network diversity**: per subfield, which kinds of node you studied from (model-written lessons, your own sources by kind, proven links to other subfields), computed by code and shown on the Standing page; never changes standing | "Topology: learned from model-written lessons only" | 📋 (later, at Joel's choice) | |
-| N4 | **Vetting sources**: the tutor asks you to assess a source before relying on it; upper-rung syllabi include reading and assessing literature | A source assessment graded by rubric | 📋 (later, at Joel's choice) | |
-| N5 | **The map**: concepts, syllabus entries, sources and proven links as one graph (display only) | A map page | 📋 (later, at Joel's choice) | |
+| N3 | **Network diversity** (DESIGN §13b, D38): per subfield, the Standing page shows which kinds of node you've studied from — finished sessions with a tutor-written lesson, finished sessions that assigned one of your sources (by kind), and proven links to other subfields — and flags a subfield studied from one kind only, with what to try. Computed by code; never changes standing | "Studied from: books and texts (1). One kind of source so far." | 🔍 | [#46](https://github.com/joelpaulino/open-mente/pull/46) |
+| N4 | **Vetting sources**: the tutor asks you to assess a source before relying on it; upper-rung syllabi include reading and assessing literature | A source assessment graded by rubric | 🚧 | |
+| N5 | **The map**: concepts, syllabus entries, sources and proven links as one graph (display only) | A map page | 🚧 | |
 
 ## Done in landed/open work (highlights)
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { TranscriptFact } from "./api.ts";
-import type { StandingGap } from "./api.ts";
+import type { StandingDiversity, StandingGap } from "./api.ts";
 import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import { Connections } from "./Connections.tsx";
@@ -122,7 +122,28 @@ function NextRung({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap | 
   );
 }
 
-function Subfield({ s, ready, latest, gap, onExam, onGoal }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; gap: StandingGap | undefined; onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
+/** What you've studied this subfield from (N3). A network of one kind of source is a weak one. */
+function StudiedFrom({ d }: { d: StandingDiversity | undefined }) {
+  if (!d || d.kinds.length === 0) return null;
+  return (
+    <p className={`studied-from${d.single ? " single" : ""}`}>
+      <span className="muted">Studied from: {d.kinds.map((k) => `${k.label} (${k.count})`).join(", ")}.</span>
+      {d.single && (
+        <span>
+          {" "}
+          One kind of source so far.{" "}
+          {d.kinds[0]!.kind === "lesson"
+            ? "Add a book, paper or video to this goal's library and assign it as a reading, or answer a connection question."
+            : d.kinds[0]!.kind === "link"
+              ? "Study it directly too: a session on one of its concepts, or a source from your library."
+              : "Try a different kind too: another source in your library, or a connection question."}
+        </span>
+      )}
+    </p>
+  );
+}
+
+function Subfield({ s, ready, latest, gap, diversity, onExam, onGoal }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; gap: StandingGap | undefined; diversity: StandingDiversity | undefined; onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
   // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
   const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
   return (
@@ -135,6 +156,7 @@ function Subfield({ s, ready, latest, gap, onExam, onGoal }: { s: StandingSubfie
       </div>
       <ExamRow s={s} ready={ready} latest={latest} onExam={onExam} />
       <NextRung s={s} gap={gap} onGoal={onGoal} />
+      <StudiedFrom d={diversity} />
       {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
     </div>
   );
@@ -265,7 +287,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
       {state?.fields.map((f) => (
         <div key={f.field} className="section">
           <h2>{f.field}</h2>
-          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} onExam={onExam} onGoal={onGoal} />)}
+          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} onExam={onExam} onGoal={onGoal} />)}
           <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}

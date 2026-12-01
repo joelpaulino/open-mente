@@ -7,6 +7,7 @@ import { StandingExams, type ExamRow } from "../standing/exams.ts";
 import { Fields } from "../standing/fields.ts";
 import { fieldText } from "../standing/text.ts";
 import { createNextRungGoal, gap } from "../standing/next.ts";
+import { diversity } from "../standing/diversity.ts";
 import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -74,6 +75,8 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
       text: view.map(fieldText).filter(Boolean),
       pending: fields.pending(),
       prepare: fields.state,
+      /** Per subfield: which kinds of node it was studied from (N3). Absent until something was studied. */
+      diversity: Object.fromEntries(diversity(store)),
       /** Per subfield: what separates the learner from the next rung (K5). */
       gaps: Object.fromEntries(view.flatMap((f) => f.subfields).flatMap((s) => {
         const g = gap(s);
