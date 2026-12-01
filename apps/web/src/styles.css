@@ -335,3 +335,4 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .option.right .dot { border-color: var(--ok); }
 .option.wrong { background: var(--err-soft); }
 .option .option-label .math-text { font-size: 14.5px; font-weight: 500; }
+.alert.muted-alert { background: var(--surface-2); color: var(--muted); }

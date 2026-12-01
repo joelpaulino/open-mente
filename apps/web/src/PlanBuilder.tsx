@@ -197,6 +197,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   const [progress, setProgress] = useState<PlanProgress | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
+  const [cancelled, setCancelled] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -211,6 +212,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setGenerating(true);
+    setCancelled(false);
     setError(null);
     setProgress(null);
     try {
@@ -232,7 +234,9 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
         ctrl.signal,
       );
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError({ message: (e as Error).message });
+      // Cancel closes the request; the gateway aborts the model call and saves nothing.
+      if ((e as Error).name === "AbortError") setCancelled(true);
+      else setError({ message: (e as Error).message });
     } finally {
       setGenerating(false);
     }
@@ -259,7 +263,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
           <p className="muted thinking">{progressText(progress)}</p>
           <p className="hint">This takes a minute or two with a hosted model, longer with a local one.</p>
         </div>
-        <button type="button" className="btn ghost" onClick={() => abortRef.current?.abort()}>Cancel</button>
+        <button type="button" className="btn secondary" onClick={() => abortRef.current?.abort()}>Cancel</button>
       </div>
     );
   }
@@ -286,6 +290,12 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
           </div>
           <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
         </div>
+      )}
+
+      {cancelled && (
+        <p className="alert muted-alert" role="status">
+          Roadmap {plan ? "redo" : "building"} cancelled. Nothing was saved{plan ? "; your previous draft is still here" : ""}.
+        </p>
       )}
 
       {error && (
