@@ -294,7 +294,7 @@ practice.
 
 The milestone roadmap and the status of each effort are tracked in [`PLAN.md`](../PLAN.md).
 
-## 13. Cost and token tracking (planned: C1)
+## 13. Cost and token tracking (C1, shipped in #14)
 
 Learners bring their own models, so they should see what learning costs **before** committing to a plan
 and what it **actually** cost afterwards. Cost applies to hosted models; tokens are tracked for every
