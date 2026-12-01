@@ -156,6 +156,9 @@ describe("temperatures and significant figures (S4)", { timeout: 180_000 }, () =
     expect(await check("fahrenheit(212)", "100 °C")).toMatchObject({ ok: true });
     expect((await check("celsius(90)", "100 °C")).ok).toBe(false);
     expect((await check("celsius(30)", "301 K")).ok).toBe(false); // compared in degrees, like grading
+    expect((await check("7*kelvin", "5 K")).ok).toBe(false); // a temperature change in K stays strict
+    expect((await check("6*kelvin", "4.2 K")).ok).toBe(false);
+    expect((await check("5*kelvin", "5 K")).ok).toBe(true);
     expect((await check("celsius(90)", "100 °C")).reason).toMatch(/computed 90 °C/);
   });
 

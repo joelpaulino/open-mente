@@ -170,7 +170,10 @@ def _same_quantity(a, b, rel, temperature=False, kelvin_side=False):
         ka, kb = _kelvin_value(a), _kelvin_value(b)
         if ka is None or kb is None:
             return False, "units"
-        return abs(ka - kb) <= max(rel * abs(kb - 273.15), 0.5 if kelvin_side else 0.2), "value"
+        # A kelvin side may be a small value or a temperature change (5 K), so the reading is the
+        # smaller of kelvin and degrees: 7 K must not pass for 5 K.
+        reading = min(abs(kb), abs(kb - 273.15)) if kelvin_side else abs(kb - 273.15)
+        return abs(ka - kb) <= max(rel * reading, 0.5 if kelvin_side else 0.2), "value"
     ratio = sp.simplify(_base(a) / _base(b))
     if ratio.atoms(_Quantity) or ratio.free_symbols:
         return False, "units"
