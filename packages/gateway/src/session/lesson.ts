@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ConceptView, Goal } from "../state/store.ts";
-import type { Verifier } from "../verify/verifier.ts";
+import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 
 export const LessonSchema = z.object({
@@ -16,6 +16,10 @@ export const LessonSchema = z.object({
         /** Independent SymPy computation of the answer (math only). */
         check: z.string().trim().max(2000).nullish(),
         variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
+        /** Programming: the complete example program (Python), run against `tests` before it's shown. */
+        code: z.string().max(6000).nullish(),
+        /** Programming: assert statements, one per line, that the example's code must pass. */
+        tests: z.string().max(4000).nullish(),
       }),
     )
     .max(4)
@@ -45,7 +49,9 @@ Return ONLY a JSON object in a \`\`\`json code block:
 
 Rules:
 - Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.
-- For math, every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Matrix(...).det(), Rational, ...); never restate the number. For non-math concepts, set "answer" and "check" to null.
+- For math, every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Matrix(...).det(), Rational, ...); never restate the number.
+- For programming (Python), every worked example also has "code": the complete example program (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.
+- For other concepts, set "answer", "check", "code" and "tests" to null.
 - If misconceptions are listed, address each one directly in the lesson and in commonMistakes.
 - 3–6 flashcards; 1–2 check questions with a short rubric each.
 - Write everything in the learner's language. Keep the whole lesson readable in about the time given.`;
@@ -74,10 +80,28 @@ export async function generateLesson(
     .join("\n");
   const { value, model } = await jsonCall(deps, "tutor", "lesson", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
 
-  // Prove math worked examples; drop any whose stated answer is wrong.
+  // Prove worked examples: math answers with SymPy, programming examples by running their tests.
+  // An example that fails is dropped; one that couldn't be checked is shown unmarked.
   const workedExamples: WorkedExample[] = [];
   for (const ex of value.workedExamples) {
-    if (concept.pack === "math" && ex.answer && ex.check && deps.verifier) {
+    if (concept.pack === "programming" && (ex.code || ex.tests)) {
+      // Programming examples are run; one that can't show it works (no tests, failing, too slow) isn't shown.
+      if (!ex.code || !ex.tests) continue;
+      if (!deps.verifier) {
+        workedExamples.push({ ...ex, verified: false });
+        continue;
+      }
+      try {
+        const r = await deps.verifier.call<{ passed: number; total: number; error?: string }>("om_run_code", [ex.code, ex.tests], 5_000);
+        if (r.error || r.total < 1 || r.passed !== r.total) continue;
+        workedExamples.push({ ...ex, verified: true });
+      } catch (err) {
+        // The example's own fault (an endless loop, broken tests, sys.exit): drop it. The checker
+        // being unavailable or crashing isn't: show it, unmarked.
+        if (err instanceof VerifierError && (err.kind === "timeout" || err.kind === "python")) continue;
+        workedExamples.push({ ...ex, verified: false });
+      }
+    } else if (concept.pack === "math" && ex.answer && ex.check && deps.verifier) {
       try {
         const r = await deps.verifier.call<{ ok: boolean }>("om_check", ["expression", ex.check, ex.answer, ex.variables, 1e-9, 1e-9]);
         if (!r.ok) continue;
