@@ -44,6 +44,7 @@ setUsageRecorder(ledger.recorder);
 const verifier = new Verifier();
 // Museum public-domain artworks and the learner's own images (visual-art pack).
 const art = new ArtLibrary(store.db, home);
+Assessments.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>

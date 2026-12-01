@@ -158,6 +158,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     try {
       const { reason } = AppealSchema.parse(await readJsonBody(req));
       const row = store.item(itemAction[1]!);
+      if (row.examOpen) throw new HttpError(409, "exam", "Second opinions are available after the assessment is finished.");
       const pack = practicePack(row.pack);
       const item = pack?.schema.parse(row.body);
       if (!pack || !item || !pack.appealable?.(item)) throw new HttpError(409, "not_appealable", "This answer was graded by code, so there's no second opinion to ask for.");

@@ -81,7 +81,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   }, [goal.slug, summary, concepts.length]);
   const openOf = (kind: "diagnostic" | "checkpoint", milestoneId: string | null = null) =>
     assess?.assessments.find((a) => a.kind === kind && a.status === "open" && (a.milestoneId ?? null) === milestoneId);
-  const diagnosticDone = assess?.assessments.some((a) => a.kind === "diagnostic" && a.status === "done");
+  // A check finished without answering anything can be taken again.
+  const diagnosticDone = assess?.assessments.some((a) => a.kind === "diagnostic" && a.status === "done" && (a.result?.concepts.some((c) => c.answered > 0) ?? false));
   const testable = concepts.some((c) => c.practice && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
   const mastered = concepts.filter((c) => c.status === "mastered").length;
