@@ -134,6 +134,7 @@ export const historyPack: Pack<HistoryItem> = {
   schema: HistoryItemSchema,
   system: SYSTEM,
   needsVerifier: false,
+  checkedAgainstSources: true,
   userPrompt: ({ goal, concept, count, difficulty, types, avoid }) =>
     [
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
@@ -198,6 +199,12 @@ export const historyPack: Pack<HistoryItem> = {
     if (item.type === "choice") return { correctIndex: item.correct };
     if (item.type === "chronology") return { timeline: [...item.events].sort((a, b) => a.year - b.year).map((e) => ({ text: e.text, year: formatYear(e.year) })) };
     return { rubric: item.rubric };
+  },
+
+  // A chronology's years are part of its key (the learner sees them after answering): check them too.
+  factsText(item) {
+    if (item.type === "chronology") return [...item.events].sort((a, b) => a.year - b.year).map((e) => `${e.text} (${formatYear(e.year)})`).join(" → ");
+    return item.type === "choice" ? `${item.options[item.correct] ?? ""}. ${item.solution}` : item.solution;
   },
 
   expectedText(item) {

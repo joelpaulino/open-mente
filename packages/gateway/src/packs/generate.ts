@@ -1,3 +1,4 @@
+import { checkAgainstSources } from "./sourcecheck.ts";
 import { chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { extractJson } from "../planner/draft.ts";
 import type { ConceptView } from "../state/store.ts";
@@ -138,6 +139,18 @@ async function generate<I extends BaseItem>(
       } catch (err) {
         batchReasons = proven.map(() => `batch check failed: ${(err as Error).message}`);
       }
+    }
+    // The learner's own source outranks a second model's agreement (N1b): what it contradicts goes.
+    if (pack.checkedAgainstSources && ctx.sourceTexts?.length) {
+      const standing = proven.map((_, i) => i).filter((i) => !batchReasons[i]);
+      const sourceReasons = await checkAgainstSources(
+        ctx,
+        standing.map((i) => ({ prompt: proven[i]!.prompt, expected: pack.factsText?.(proven[i]!) ?? pack.expectedText(proven[i]!) })),
+        ctx.sourceTexts,
+      );
+      standing.forEach((i, k) => {
+        if (sourceReasons[k]) batchReasons[i] = sourceReasons[k]!;
+      });
     }
     proven.forEach((item, i) => {
       const reason = batchReasons[i];

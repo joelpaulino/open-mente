@@ -1,3 +1,4 @@
+import { sourceTextsFor } from "../library/library.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
@@ -124,7 +125,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     try {
-      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, signal: abort.signal };
+      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, ctx.concept.id) };
       const existing = store.items(ctx.concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
       const result = await generateItems(pack, packCtx, {
         concept: ctx.concept,
