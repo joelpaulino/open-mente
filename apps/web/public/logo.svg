@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- OpenMente: "mente" = mind. Top-down brain, two hemispheres, on amber. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBB33A"/>
+      <stop offset="1" stop-color="#E8890C"/>
+    </linearGradient>
+    <g id="hemi" fill="none" stroke="#FFF8EC" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+      <!-- outline: bumpy lobes from top of midline around to bottom of midline -->
+      <path d="M474 244
+               C 434 196, 372 196, 338 246
+               C 276 236, 222 284, 230 346
+               C 182 376, 170 444, 204 492
+               C 170 540, 180 612, 232 642
+               C 226 704, 274 760, 338 760
+               C 366 812, 430 826, 474 784"/>
+      <!-- gyri -->
+      <path d="M474 244 L 474 784"/>
+      <path d="M404 300 C 366 318, 378 368, 332 380"/>
+      <path d="M262 452 C 312 430, 352 470, 410 452"/>
+      <path d="M424 384 C 396 418, 426 450, 404 500"/>
+      <path d="M268 584 C 320 562, 344 610, 400 588"/>
+      <path d="M420 560 C 392 606, 426 650, 396 690"/>
+    </g>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+  <use href="#hemi"/>
+  <use href="#hemi" transform="translate(1024 0) scale(-1 1)"/>
+</svg>

@@ -27,6 +27,10 @@ export function App() {
   return (
     <main className="shell">
       <header>
+        <div className="brand">
+          <img src="/logo.svg" alt="" />
+          <span>OpenMente</span>
+        </div>
         <p className="eyebrow">Welcome to OpenMente</p>
         <h1>Your personal tutor for learning that takes months, not minutes.</h1>
         <p className="lede">Setup takes about five minutes. Nothing leaves this computer except what you send to the model you choose.</p>
