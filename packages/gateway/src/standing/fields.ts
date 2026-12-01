@@ -22,6 +22,8 @@ export interface FieldsDeps {
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   /** Where a failed run is reported (the gateway log). */
   log?: (message: string) => void;
+  /** After each run, finished or not: rewrite STANDING.md. */
+  onDone?: () => Promise<void>;
 }
 
 interface ConceptRow {
@@ -162,7 +164,9 @@ export class Fields {
       })
       .finally(() => {
         this.#running = null;
-      });
+      })
+      .then(() => this.#deps.onDone?.())
+      .catch((err: unknown) => this.#deps.log?.(`standing: ${(err as Error).message}`));
     return this.#running;
   }
 

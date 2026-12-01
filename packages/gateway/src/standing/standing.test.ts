@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,9 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Fields } from "./fields.ts";
 import { LADDERS, ladderFor } from "./ladders.ts";
-import { entryMastered, standingView } from "./view.ts";
+import { entriesToMeet, entryMastered, provisionalRung, standingView } from "./view.ts";
+import { fieldText, renderStanding } from "./text.ts";
+import { writeStandingFile } from "../workspace/write.ts";
 
 let home: string;
 let store: Store;
@@ -247,5 +249,96 @@ describe("/api/standing", () => {
     const after = await (await fetch(`${base}/api/standing`)).json();
     expect(after.pending).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
     expect(after.fields[0].subfields[0].rungs).toHaveLength(6);
+  });
+});
+
+describe("standing (K2)", () => {
+  /** A Topology subfield with 2 entries per rung; concept i fully covers entry i (rung = floor(i/2)). */
+  async function topology(n: number) {
+    const titles = Array.from({ length: n }, (_, i) => `Concept ${i + 1}`);
+    const { goal, ids } = goalWith("Learn topology", titles);
+    const { streamer } = fakeModel((system) => {
+      if (system.includes("sort a learner's study concepts")) return { concepts: titles.map((_, i) => ({ i: i + 1, field: "Mathematics", subfield: "Topology" })) };
+      if (system.includes("rung syllabi")) return academicRungs("Topology");
+      return { matches: titles.map((_, i) => ({ concept: i + 1, full: [i + 1] })) };
+    });
+    await new Fields({ store, streamer, config: async () => config, resolve }).prepare();
+    return { goal, ids };
+  }
+  const master = (id: string) => {
+    for (let k = 0; k < 3; k++) store.recordEvidence(id, { kind: "practice", score: 1, grader: "deterministic" });
+  };
+
+  it("counts the entries still needed at 80% per rung, not every unmastered one", () => {
+    expect(entriesToMeet({ entries: Array(10), masteredCount: 0 })).toBe(8);
+    expect(entriesToMeet({ entries: Array(10), masteredCount: 9 })).toBe(0);
+    expect(entriesToMeet({ entries: Array(5), masteredCount: 3 })).toBe(1);
+    expect(entriesToMeet({ entries: Array(6), masteredCount: 0 })).toBe(5);
+  });
+
+  it("computes the provisional rung from the syllabus: every rung up to it met", () => {
+    expect(provisionalRung([{ met: true }, { met: true }, { met: false }, { met: true }])).toBe(1);
+    expect(provisionalRung([{ met: false }, { met: true }])).toBe(-1);
+    expect(provisionalRung([])).toBe(-1);
+  });
+
+  it("holds the highest rung reached and shows it as rusty once mastery decays", async () => {
+    const { ids } = await topology(4);
+    let topo = standingView(store)[0]!.subfields[0]!;
+    expect(topo.standing).toMatchObject({ provisional: -1, held: -1, rusty: false, next: { name: "High-school student", entriesLeft: 2 } });
+
+    ids.slice(0, 4).forEach(master);
+    topo = standingView(store)[0]!.subfields[0]!;
+    expect(topo.rungs!.slice(0, 3).map((r) => r.met)).toEqual([true, true, false]);
+    expect(topo.standing).toMatchObject({ provisional: 1, held: 1, rusty: false, next: { name: "Undergraduate", entriesLeft: 2 } });
+
+    // 90 days without practice: confidence fades below the mastered line; the rung is kept, rusty.
+    const later = new Date(Date.now() + 90 * 86_400_000);
+    topo = standingView(store, later)[0]!.subfields[0]!;
+    expect(topo.standing).toMatchObject({ provisional: -1, held: 1, rusty: true });
+    const t = fieldText(standingView(store, later)[0]!)!;
+    expect(t.rusty).toMatch(/^Rusty: Topology/);
+  });
+
+  it("writes the text from facts only", async () => {
+    const { ids } = await topology(2);
+    ids.forEach(master);
+    const t = fieldText(standingView(store)[0]!)!;
+    expect(t.headline).toBe("Mathematician — high-school student level (Topology).");
+    expect(t.summary).toBe("High-school student level in Topology (provisional).");
+    expect(t.details[0]).toMatch(/^At High-school student in Topology: At High-school student level in Topology, could do things To reach Talented high-school student: 2 syllabus entries to master\.$/);
+    const md = renderStanding(standingView(store));
+    expect(md).toContain("## Mathematician — high-school student level (Topology).");
+    expect(md).toContain("| High-school student | 2 of 2 | ✓ |");
+  });
+
+  it("puts the headline at the highest rung held in at least two subfields", () => {
+    const sub = (name: string, held: number) =>
+      ({
+        id: name,
+        name,
+        field: "Mathematics",
+        ladder: { id: "academic", name: "Academic" },
+        conceptCount: 1,
+        rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i, name: r.name, capability: "c", entries: [], masteredCount: 0, met: false })),
+        standing: { provisional: held, held, examined: null, rusty: false, next: null },
+      }) as never;
+    const t = fieldText({ field: "Mathematics", subfields: [sub("Linear algebra", 3), sub("Calculus", 2), sub("Topology", 0)] })!;
+    expect(t.headline).toBe("Mathematician — undergraduate level (Linear algebra, Calculus).");
+    expect(t.summary).toBe(
+      "Undergraduate major level in Linear algebra (provisional), undergraduate level in Calculus (provisional) and high-school student level in Topology (provisional).",
+    );
+    expect(fieldText({ field: "Mathematics", subfields: [sub("Topology", -1)] })!.headline).toBe("Mathematician — starting out: no rung reached yet.");
+    // Only one subfield has a rung: the headline names it instead of saying "starting out".
+    expect(fieldText({ field: "Mathematics", subfields: [sub("Calculus", 1), sub("Topology", -1)] })!.headline).toBe(
+      "Mathematician — talented high-school student level (Calculus).",
+    );
+  });
+
+  it("writes STANDING.md", async () => {
+    const { ids } = await topology(2);
+    ids.forEach(master);
+    await writeStandingFile(store, home);
+    expect(await readFile(join(home, "workspace", "STANDING.md"), "utf8")).toContain("Mathematician — high-school student level");
   });
 });

@@ -355,4 +355,15 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX syllabus_matches_by_concept ON syllabus_matches (concept_id);
   `,
+  // 12 — standing held per subfield (K2): the highest rung reached, kept when mastery decays below
+  // it (shown as rusty, never silently lowered). examined_* is filled by standing exams (K3).
+  `
+  CREATE TABLE standing (
+    subfield_id    TEXT PRIMARY KEY REFERENCES subfields(id) ON DELETE CASCADE,
+    held_rung      INTEGER NOT NULL,
+    reached_at     TEXT NOT NULL,
+    examined_rung  INTEGER,
+    examined_at    TEXT
+  );
+  `,
 ];

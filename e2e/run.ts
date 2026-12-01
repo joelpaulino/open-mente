@@ -383,6 +383,8 @@ try {
   await page.getByText(/Sorting your concepts/).waitFor({ state: "hidden", timeout: 240_000 }).catch(() => {});
   if (!(await page.locator(".rung").count())) throw new Error("Standing page never showed a rung syllabus");
   log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
+  await page.locator(".standing-text h2").first().waitFor({ timeout: 10_000 });
+  log(`standing text: ${await page.locator(".standing-text h2").first().innerText()}`);
   await shot(page, "08c-standing", true);
 
   await page.getByRole("button", { name: "Usage & cost" }).click();

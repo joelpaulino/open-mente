@@ -6,11 +6,12 @@ const entryMastered = (e: StandingEntry) => e.mastered;
 
 function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
   const covered = rung.entries.filter((e) => e.concepts.length > 0).length;
-  const mastered = rung.entries.filter(entryMastered).length;
+  const mastered = rung.masteredCount;
   return (
     <details className="rung" open={open}>
       <summary>
         <strong>{rung.name}</strong>
+        {rung.met && <span className="badge ok">met</span>}
         <span className="muted">
           {mastered} of {rung.entries.length} mastered{covered > mastered ? ` · ${covered - mastered} in your goals` : ""}
         </span>
@@ -42,6 +43,21 @@ function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
   );
 }
 
+function StandingBadge({ s }: { s: StandingSubfield }) {
+  const st = s.standing!;
+  const top = Math.max(st.held, st.examined ?? -1);
+  if (top < 0) return <span className="badge muted">no rung yet</span>;
+  const examined = st.examined !== null && st.examined >= st.held;
+  return (
+    <>
+      <span className={`badge ${examined ? "ok" : "soft"}`}>
+        {s.rungs![top]!.name} · {examined ? "examined" : "provisional"}
+      </span>
+      {st.rusty && <span className="badge muted" title="Your practice has faded below this rung. Reviews bring it back.">rusty</span>}
+    </>
+  );
+}
+
 function Subfield({ s }: { s: StandingSubfield }) {
   // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
   const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
@@ -50,6 +66,7 @@ function Subfield({ s }: { s: StandingSubfield }) {
       <div className="subfield-head">
         <h3>{s.name}</h3>
         <span className="badge muted">{s.ladder.name} ladder</span>
+        {s.standing && s.rungs && <StandingBadge s={s} />}
         <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
       </div>
       {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
@@ -91,17 +108,11 @@ export function Standing() {
       <div className="page-head">
         <h1>Standing</h1>
         <p className="lede">
-          Your fields, and the ladder for each: from high-school student to researcher, or the scale a field already uses (CEFR for languages, graded exams for music).
-          Each rung lists what it means, taken from real curricula, and which of it your goals cover.
+          Your level in each field, on a ladder people recognise: from high-school student to researcher, or the scale a field already uses (CEFR for languages, graded
+          exams for music). Each rung's syllabus comes from real curricula; your standing comes from what you've mastered.
         </p>
       </div>
 
-      {state && state.fields.length > 0 && (
-        <p className="muted">
-          ✓ mastered · ◐ in your goals · “(part)”: the concept covers part of the entry. An entry counts as mastered when a concept covering all of it is mastered, or when two or more
-          concepts covering parts of it are.
-        </p>
-      )}
       {error && <p className="alert error" role="alert">{error}</p>}
       {state?.prepare.error && !state.prepare.running && (
         <p className="alert error" role="alert">Sorting stopped: {state.prepare.error}</p>
@@ -124,6 +135,31 @@ export function Standing() {
       )}
 
       {state && state.fields.length === 0 && pending === 0 && <p className="muted">Approve a roadmap and its concepts will appear here, sorted into fields.</p>}
+
+      {state && state.text.length > 0 && (
+        <div className="panel standing-text">
+          {state.text.map((t) => (
+            <div key={t.field}>
+              <h2>{t.headline}</h2>
+              <p>{t.summary}</p>
+              {t.rusty && <p className="muted">{t.rusty}</p>}
+              <ul>
+                {t.details.map((d) => <li key={d}>{d}</li>)}
+              </ul>
+            </div>
+          ))}
+          <p className="muted">
+            Computed from your mastery, never by a model. Provisional: from your practice. A rung is met when 80% of its syllabus is mastered and every rung below it is met.
+          </p>
+        </div>
+      )}
+
+      {state && state.fields.length > 0 && (
+        <p className="muted">
+          ✓ mastered · ◐ in your goals · “(part)”: the concept covers part of the entry. An entry counts as mastered when a concept covering all of it is mastered, or when two or more
+          concepts covering parts of it are.
+        </p>
+      )}
 
       {state?.fields.map((f) => (
         <div key={f.field} className="section">

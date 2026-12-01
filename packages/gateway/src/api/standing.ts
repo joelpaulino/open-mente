@@ -3,6 +3,8 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import type { Streamer } from "../models/runtime.ts";
 import { Fields } from "../standing/fields.ts";
 import { standingView } from "../standing/view.ts";
+import { fieldText } from "../standing/text.ts";
+import { writeStandingFile } from "../workspace/write.ts";
 import type { Store } from "../state/store.ts";
 import { HttpError, sendJson } from "./http.ts";
 
@@ -20,10 +22,15 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
   if (!store || !deps.fields) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
   const fields = deps.fields;
   const method = req.method ?? "GET";
-  const body = () => ({ fields: standingView(store), pending: fields.pending(), prepare: fields.state });
+  const body = () => {
+    const view = standingView(store);
+    return { fields: view, text: view.map(fieldText).filter(Boolean), pending: fields.pending(), prepare: fields.state };
+  };
 
   if (path === "/api/standing" && method === "GET") {
     sendJson(res, 200, body());
+    // Best effort, after answering: a read shouldn't fail because the file couldn't be written.
+    writeStandingFile(store, deps.home ?? openmenteHome()).catch((err: unknown) => console.error(`standing: STANDING.md not written: ${(err as Error).message}`));
     return true;
   }
   if (path === "/api/standing/prepare" && method === "POST") {
@@ -38,5 +45,5 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
 
 /** Fields wired to the gateway's store and model settings. */
 export function createFields(store: Store, streamer: Streamer, home: string): Fields {
-  return new Fields({ store, streamer, config: () => loadConfig(home), log: (m) => console.error(m) });
+  return new Fields({ store, streamer, config: () => loadConfig(home), log: (m) => console.error(m), onDone: () => writeStandingFile(store, home) });
 }
