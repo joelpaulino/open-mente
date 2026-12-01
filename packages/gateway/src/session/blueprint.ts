@@ -1,3 +1,4 @@
+import { sourcesFor } from "../library/library.ts";
 import { createHash } from "node:crypto";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
@@ -120,6 +121,7 @@ export function buildBlueprint(store: Store, goalId: string, now: Date): Bluepri
  */
 export function inputsHash(store: Store, bp: Blueprint): string {
   const focus = bp.focus ? store.concepts(bp.goalId).find((c) => c.id === bp.focus!.conceptId) : undefined;
+  const own = bp.focus ? sourcesFor(store, bp.focus.conceptId) : { sources: [], reading: null };
   const key = {
     focus: bp.focus?.conceptId ?? null,
     estimate: focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : Math.round(focus.mastery.estimate * 5) / 5,
@@ -127,6 +129,9 @@ export function inputsHash(store: Store, bp: Blueprint): string {
     refresh: bp.refresh ?? false,
     practiceCount: bp.practiceCount,
     mode: bp.mode,
+    // The learner's sources for the focus (N1): attaching one, or assigning a reading, makes a prepared
+    // lesson stale. Left out when there are none, so sessions prepared before N1 keep their hash.
+    ...(own.sources.length ? { sources: own.sources.map((x) => `${x.id}:${x.locator ?? ""}`), reading: own.reading?.id ?? null } : {}),
   };
   return createHash("sha256").update(JSON.stringify(key)).digest("hex").slice(0, 16);
 }

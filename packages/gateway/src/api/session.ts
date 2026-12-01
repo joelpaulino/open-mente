@@ -87,6 +87,9 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
       }
     }),
     reviewConcept: assets.reviewConcept ?? null,
+    // The learner's own sources for this concept, and the reading this session assigned (N1).
+    sources: assets.sources ?? [],
+    reading: assets.reading ?? null,
     progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
     messages: store.tutorMessages(s.id),
     summary: s.summary,

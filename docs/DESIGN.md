@@ -77,6 +77,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D32 | 2026-12-01 | Original work (K3b) | `standing_exams.kind = 'original_work'` (migration 14) for the Researcher rung: one item, a skill-pack task (submit: work) written by the planner model from the subfield and the entries the learner has mastered, attached to a mastered concept of the rung; a week instead of minutes. Graded on submission by the grader model, and again at finish by the second-opinion chain; the lower of the two grades stands, and a second opinion that fails leaves the work open rather than scored. Holding the Researcher rung is enough to start it: lower rungs need not be examined first. |
 | D33 | 2026-12-01 | Field tutor and transcript (K4) | Built before M7 at Joel's direction ("continue until the backlog is exhausted"). The transcript has two parts: what is proven (standing, examined rungs, mastered entries), read live from the database and never stored twice; and noted facts (`transcript_facts`, migration 15) written by one grader-model call after a session that had a lesson and something to learn from (explanations, questions asked, a reflection, new misconceptions) — none otherwise. Facts are deletable but not editable (an edited note would no longer be what the session showed). `tutorBrief` composes both into the lesson prompt and the tutor's system prompt. Graders never see it (a grade becomes evidence and standing, and notes come from the learner's own words, so the brief must not be able to move a score); the extractor treats learner text as data and drops anything addressed to a tutor or grader; notes are framed in prompts as observations, not instructions. No brief until the concept is sorted into a field. The practical ladder now applies to skill goals and to skills in General only. |
 | D34 | 2026-12-01 | Next rung (K5) | The gap is computed (unmastered entries of unmet rungs up to the next one; needed = what 80% per rung requires). A next-rung goal is an ordinary goal created by code from the gap: kind skill on the practical ladder, else competence; target level from how far up the ladder the rung is; weekly hours from the profile's study times; the notes (≤ 500 chars) carry the standing and the entries still to cover, uncovered ones first. Nothing is planned without the learner: they build and approve the roadmap as usual. The planner prompt gains a computed "already proven" block (per field: standing summary and up to 25 proven entries). Overlaps are settled by code after matching: a newly matched concept with no evidence, all of whose matches are full and whose entries are mastered by graded evidence through concepts of other goals, gets `placed_at` (as the starting-point check does), milestones fully placed or mastered are passed, and the goal's journal names the overlap. Part matches never place a concept, a goal's own concepts never prove each other, and placement is never proof (standing counts evidence only), so it can't chain or outlive decay. Asking for the same next-rung goal again before its roadmap exists returns that goal. The planner's block leaves out what the goal being planned itself proved. |
+| D35 | 2026-12-01 | The library (N1) | Learning sources live in their own tables (`library_sources`, `source_concepts`, migration 16), not in `sources`: that table holds one pasted syllabus / exam spec / notes per goal, which the planner reads whole, and its kinds and one-per-kind rule don't fit a library. Both are §7's `Source`; the split is storage. A source is attached only to concepts of its own goal, with a locator and at most one assigned reading per concept. Only confirmed sources reach a lesson: the prompt lists them (title, kind, locator, the learner's note), tells the model to say only what it knows about a source, and, when one is assigned, to write a reading guide instead of a full explanation. Up to two pasted passages (6,000 characters each) are quoted as material, never instruction. A session records the sources it was told about and the reading it assigned (for N3), and the prepared-session hash includes them, so attaching a source rebuilds a stale lesson. Suggestions come from the tutor model, without links or uncertain locators, and are stored as `suggested` until kept. Links must be http(s). Checking facts against sources is split out as N1b. |
 
 ## 4. Architecture
 
@@ -472,7 +473,7 @@ here you mastered in Linear Algebra").
 ladders above; the Researcher rung is offered (confirmed only by original work); K1–K3 are built
 now and K4–K5 after M7's dogfooding notes.
 
-## 13b. Connected learning (proposed — N1–N5, decisions pending)
+## 13b. Connected learning (N1–N5; N1–N2 being built, N3–N5 proposed)
 
 **Request (2026-12-01):** incorporate connectivism (Siemens and Downes; WGU's summary:
 <https://www.wgu.edu/blog/connectivism-learning-theory2105.html>) into the framework.
@@ -524,12 +525,11 @@ not add a second source model.
 - The pair is chosen by code: two such concepts from different subfields, or from different goals
   in one subfield. The question is written by a model and graded by rubric, with a second opinion
   on request.
-- **Recommended evidence rule (pending):** a connection answer is evidence for the *link*, stored
+- **Evidence rule (decided):** a connection answer is evidence for the *link*, stored
   on its own (a pair of concept ids and a score), and never for either concept. `Evidence` has one
   `concept_id`, one score can't say which side failed, and a missing link must not lower the
   mastery or standing of two concepts the learner has each proven. Links are shown on the map (N5)
-  and counted in network diversity (N3). The alternative, counting it for both concepts, is the
-  open decision.
+  and counted in network diversity (N3).
 
 ### Network diversity (N3)
 - Computed by code, per subfield, from what was *studied*, not from evidence (evidence records
@@ -562,9 +562,9 @@ Display only.
   lower means the links are missing, which is the point of asking).
 - Subfields resting on one kind of node: fewer over time.
 
-**Pending decisions:** whether to build this at all before M7's notes; which of N1–N5 (recommended:
-N1 and N2 first); whether the tutor may suggest sources or only the learner adds them; whether a
-connection answer is evidence for the link only (recommended) or for both concepts.
+**Decided (Joel, 2026-12-01):** don't wait for M7; build N1 and N2 now, N3–N5 later. The tutor may
+suggest sources and the learner confirms each. A connection answer is evidence for the link only.
+**Pending:** when to build N3–N5.
 
 ## 14. Open questions
 

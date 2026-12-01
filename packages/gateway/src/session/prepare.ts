@@ -1,3 +1,4 @@
+import { sourcesFor, sourcesPrompt, type LessonSource } from "../library/library.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
@@ -26,7 +27,15 @@ export interface SessionAssets {
   reviewConcept?: { id: string; title: string } | null;
   models: { lesson?: string | null; practice?: string | null };
   rejectedPractice: number;
+  /** The learner's own sources for the focus concept (N1), as the lesson was told about them. */
+  sources?: SessionSource[];
+  /** The source this session assigned as its reading, in place of a model-written lesson (N1). */
+  reading?: SessionSource | null;
 }
+
+/** A library source as a session shows it (the pasted text stays in the library). */
+export type SessionSource = Omit<LessonSource, "excerpt">;
+const forSession = ({ excerpt: _excerpt, ...s }: LessonSource): SessionSource => s;
 
 export interface PreparerDeps {
   store: Store;
@@ -171,12 +180,16 @@ export class SessionPreparer {
         const concept = concepts.find((c) => c.id === blueprint.focus!.conceptId)!;
         stopIfCancelled();
         emit({ stage: "lesson" });
+        const own = sourcesFor(store, concept.id);
+        assets.sources = own.sources.map(forSession);
+        assets.reading = own.reading ? forSession(own.reading) : null;
         const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
           refresh: blueprint.refresh ?? false,
           prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
           brief: tutorBrief(store, goal, concept.id),
+          sources: sourcesPrompt(own),
         });
         stopIfCancelled();
         assets.lesson = lesson;
