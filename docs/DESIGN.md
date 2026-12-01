@@ -364,46 +364,106 @@ starts at local midnight on the 1st; the scheduler asks before every background 
 - **Where cost shows:** inline but small next to actions ("≈ $0.04"), plus the estimates and the Usage page.
 - **Currency:** USD only for now.
 
-## 13a. Skill profile and field tutors (proposed — K1–K5, decisions pending)
+## 13a. Standing and field tutors (proposed — K1–K5)
 
-**Request (2026-12-01):** as the learner studies, they get a text picture of their skill in each field
-(learning topology raises their overall "mathematician" standing), and each field has an expert tutor
-with memory across every goal in that field, used inline and when planning new goals.
+**Request (2026-12-01, refined the same day):** as the learner studies, they get a text picture of
+their level in each field, on a scale anyone understands: "a talented high-school student" vs "a PhD".
+Learning topology raises their standing as a mathematician. Each field has a tutor who is an expert in
+that field and knows everything the learner has learned in it. The tutor has no personality to choose
+or configure: what matters is that it is an expert and knows the learner.
 
-**Foundation: fields.** A fixed top level (~12: Mathematics, Physics, Chemistry, Biology, Programming,
-History, Art, Writing, Languages, Music, Economics, General) with subfields proposed by the planner and
-reused once created (Mathematics → Topology). Every concept gets a field and subfield at approval; a
-concept shared by two goals counts once (matched by the model, confirmed by the learner).
+**The idea in one line:** *standing* that has been examined, on a ladder people already know, and a
+tutor who holds the learner's transcript.
 
-**Skill profile (K1–K2).** Computed by code from mastery, like everything else (§2):
-- *Breadth* = share of the subfield's **core** concepts mastered. "Core" is new: a short reference list
-  per subfield, proposed by the planner when the subfield is created (until then, all concepts tagged
-  with it). *Depth* = highest proven target level (familiar → expert). *Confidence* = evidence weight.
-- Combined score = depth ceiling × breadth, shown with its confidence (low confidence → "early estimate").
-- Tiers per subfield: Novice → Beginner → Competent → Proficient → Expert (cut-offs 0.2 / 0.4 / 0.6 /
-  0.8 on the combined score); a field rolls up its subfields. The tier uses the **highest** score reached
-  (not today's decayed mastery); when decayed mastery falls below it, the subfield is labelled "rusty"
-  until reviews restore it.
-- The text persona ("Mathematician: proficient in linear algebra, beginning in topology") is written by a
-  model **from the computed facts only** — it may phrase, never invent or inflate. Shown on a Profile page
-  and in `PROFILE.md`.
+### Fields
+A fixed top level (~12: Mathematics, Physics, Chemistry, Biology, Programming, History, Art, Writing,
+Languages, Music, Economics, General). Subfields are proposed by the planner and reused once created
+(Mathematics → Topology). Every concept gets a field and subfield when it is approved. A concept
+shared by two goals counts once: the model matches it and the learner confirms.
 
-**Field tutors (K3–K5).**
-- Memory = short facts with a source (session or goal): "prefers geometric intuition", "confuses
-  compactness with closedness". ~40 per field plus ~20 general learner facts; extracted after each
-  session; the learner can see, edit and delete every fact (Memory page).
-- A tutor per field, neutral by default; the learner can name it and pick a style (Socratic / direct /
-  encouraging). Memory and profile go into lessons, tutor replies and feedback (≈ +10–15% tokens a
-  session, tracked in Usage), and into planning and the starting-point check: skip proven material,
-  name overlaps ("3 concepts here you mastered in Linear Algebra").
+### Ladders (K1)
+Standing is a rung on a ladder people already recognise, not a score or a tier. Mathematics, Physics, Chemistry, Biology, Economics, History,
+Art, Writing and General use the academic ladder; Languages, Music and Programming use their own. Each rung has a
+*capability statement* ("could follow a first graduate course in topology").
 
-**Success measures:** a second goal in a studied field needs ≥ 30% fewer starting-point questions and
-plans fewer known concepts; ≥ 80% of memory facts kept when reviewed; the learner agrees with their
-persona text (thumbs up/down).
+| Field kind | Ladder |
+|---|---|
+| Academic (default) | High-school student → Talented high-school student (AP / olympiad track) → Undergraduate (has taken the university course) → Undergraduate major (graduating) → Graduate student (past qualifying exams) → Researcher (PhD level) |
+| Languages | CEFR A1 → C2 (an existing standard) |
+| Music (an instrument) | Graded exams 1 → 8 → Diploma |
+| Programming | Learner → Intern → Junior → Mid-level → Senior engineer |
+| Practical skills (goals of the skill pack, in any field) | Beginner → Practitioner → Professional → Master |
 
-**Pending decisions:** taxonomy shape; tutor personality (character vs neutral + style); whether memory
-is visible and editable (recommended: yes); whether K3–K5 wait for M7's dogfooding notes (recommended:
-build K1–K2 now, K3–K5 after M7).
+**Rung syllabi.** Each (subfield, rung) has a syllabus: the concepts and capabilities that rung
+means, anchored to real curricula ("undergraduate major in topology ≈ point-set topology through
+compactness, connectedness and quotients; the fundamental group"). The planner writes it once, the
+first time the learner studies that subfield. It is stored and can be viewed. Concepts from the
+learner's goals map onto syllabus entries. An entry no learner concept maps to counts as not mastered;
+it appears in the gap list (K5).
+
+### Standing (K2, K3)
+- **Provisional standing** is computed by code from mastery, like everything else (§2). It is the
+  highest rung whose syllabus is ≥ 80% mastered, and the rungs below it must be met too. Placed-out
+  concepts (D25) count as mastered, as they do everywhere else. No model
+  decides a level.
+- **Examined standing (the novel part).** A rung is *confirmed* only by passing a standing exam, like
+  a qualifying exam. It is mixed, closed-book and timed, and drawn from the whole rung syllabus
+  rather than one goal. It reuses the assessment machinery (D25 exam rules, verifiers). *Exception to
+  D25/D23:* because a standing exam confirms a level, its open answers get an automatic second opinion
+  after the exam closes, never during it.
+  The Researcher rung is confirmed only by original work: a problem not in the material,
+  rubric-graded with a mandatory second opinion. Standing exams are opt-in, and their cost is
+  estimated before starting.
+- **Rusty.** Standing keeps the highest rung reached. When decayed mastery falls below the rung's
+  syllabus line, it is shown as "rusty" until reviews restore it. Standing is never silently lowered.
+- **Text.** The text is a template filled from computed facts, so it needs no model and cannot
+  inflate a level:
+  > *Mathematics — undergraduate-major level in linear algebra (examined), talented high-school level
+  > in topology (provisional). Group theory: rusty.*
+  >
+  > *You could follow a first graduate course in linear algebra; in topology, 3 concepts and the
+  > standing exam separate you from undergraduate level.*
+
+  The field headline is the highest rung held, at that rung or above, in at least two subfields (or in
+  the only one studied), with the subfields named. Provisional rungs count; it says "examined" only
+  when those subfields are examined. Example: *Mathematician — undergraduate level (linear algebra,
+  calculus).* The text is shown on a Standing page and written to `STANDING.md`.
+
+### Field tutor (K4)
+- **An expert, not a character.** Each field has one expert tutor. It has no name, persona or style to
+  configure. It is the existing tutor with two additions: field expertise in its instructions, and
+  the learner's transcript.
+- **The transcript** is what the tutor knows about the learner, kept per field. It lists proven
+  concepts with their evidence, standing and exam results, recurring mistakes, and which explanations
+  worked. Every line cites its source session. The facts are extracted after each session (≈ 40 per
+  field, plus ≈ 20 general learner facts), and the learner can view and delete them.
+- **What the tutor does with it:**
+  - It speaks at the learner's rung and teaches one rung up. A talented high-school student and a
+    graduate student get different explanations of the same theorem.
+  - It bridges from the learner's strongest subfields, for example explaining a topology idea through
+    the linear algebra they are examined in.
+  - It never re-teaches proven material.
+- **Cost.** About +10–15% tokens per session, tracked in Usage.
+
+### Next rung (K5)
+The tutor plans with the transcript and syllabi. A gap list ("to reach undergraduate major in
+topology: quotient spaces, the fundamental group, and the standing exam") becomes a new goal in one
+click. The planner and the starting-point check skip proven material and name overlaps ("3 concepts
+here you mastered in Linear Algebra").
+
+### Success measures
+- **Calibration.** Of the provisional standings that are then examined, ≥ 70% pass. A lower rate
+  means mastery is inflated and the ≥ 80% line is tightened. Standing is self-correcting.
+- **Transfer.** A second goal in a studied field needs ≥ 30% fewer starting-point questions and plans
+  fewer known concepts.
+- **Agreement.** The learner agrees with their standing text (thumbs up/down), and keeps ≥ 80% of
+  transcript facts when reviewing them.
+
+**Decided:** the tutor is a neutral expert with no personality settings (2026-12-01).
+**Pending:**
+- the ladders above;
+- whether the Researcher rung is offered at all;
+- the build order. Recommended: K1–K3 now, and K4–K5 after M7's dogfooding notes.
 
 ## 14. Open questions
 
