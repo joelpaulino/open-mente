@@ -14,7 +14,6 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#29](https://github.com/joelpaulino/open-mente/pull/29) | `docs/standing-and-field-tutors` | K1–K5 refined: examined standing on recognisable ladders; field tutors with a transcript (proposal) | 🔍 |
 
 ## MVP roadmap
 
