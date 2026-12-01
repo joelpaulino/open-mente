@@ -370,7 +370,7 @@ starts at local midnight on the 1st; the scheduler asks before every background 
 - **Where cost shows:** inline but small next to actions ("≈ $0.04"), plus the estimates and the Usage page.
 - **Currency:** USD only for now.
 
-## 13a. Standing and field tutors (proposed — K1–K5)
+## 13a. Standing and field tutors (K1–K5, built; decisions D29–D34)
 
 **Request (2026-12-01, refined the same day):** as the learner studies, they get a text picture of
 their level in each field, on a scale anyone understands: "a talented high-school student" vs "a PhD".
