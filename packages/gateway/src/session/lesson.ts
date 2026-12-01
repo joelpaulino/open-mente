@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ConceptView, Goal } from "../state/store.ts";
-import type { Verifier } from "../verify/verifier.ts";
+import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 
 export const LessonSchema = z.object({
@@ -84,12 +84,21 @@ export async function generateLesson(
   // An example that fails is dropped; one that couldn't be checked is shown unmarked.
   const workedExamples: WorkedExample[] = [];
   for (const ex of value.workedExamples) {
-    if (ex.code && ex.tests && deps.verifier) {
+    if (concept.pack === "programming" && (ex.code || ex.tests)) {
+      // Programming examples are run; one that can't show it works (no tests, failing, too slow) isn't shown.
+      if (!ex.code || !ex.tests) continue;
+      if (!deps.verifier) {
+        workedExamples.push({ ...ex, verified: false });
+        continue;
+      }
       try {
-        const r = await deps.verifier.call<{ passed: number; total: number; error?: string }>("om_run_code", [ex.code, ex.tests]);
+        const r = await deps.verifier.call<{ passed: number; total: number; error?: string }>("om_run_code", [ex.code, ex.tests], 5_000);
         if (r.error || r.total < 1 || r.passed !== r.total) continue;
         workedExamples.push({ ...ex, verified: true });
-      } catch {
+      } catch (err) {
+        // The example's own fault (an endless loop, broken tests, sys.exit): drop it. The checker
+        // being unavailable or crashing isn't: show it, unmarked.
+        if (err instanceof VerifierError && (err.kind === "timeout" || err.kind === "python")) continue;
         workedExamples.push({ ...ex, verified: false });
       }
     } else if (concept.pack === "math" && ex.answer && ex.check && deps.verifier) {
