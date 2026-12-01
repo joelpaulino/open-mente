@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| — | | None open. | |
+| [#28](https://github.com/joelpaulino/open-mente/pull/28) | `feat/s4-science-temps-sigfigs` | S4: °C/°F temperatures and significant figures in science answers | 🔍 |
 
 ## MVP roadmap
 
@@ -42,6 +42,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | S1 | **Sessions, from the known gaps.** **Interleaving**: sessions with practice add 2 problems on the earlier concept practiced longest ago ("From earlier: X"). **Misconceptions** resolve by code once the concept's last 3 graded results since they were noted are all ≥ 80% (journaled). **Second opinions** on the session's "explain in your own words" checks (replaces the score and the counted evidence) | "From earlier: Derivative basics"; "No longer an issue: …" in the journal | ✅ | [#23](https://github.com/joelpaulino/open-mente/pull/23) |
 | S2 | **Run lesson code.** Programming lessons' worked examples carry their code and 2–4 assert tests; each runs in the bundled Python checker before the lesson is shown (failing examples are dropped, passing ones marked "✓ Code ran"), as math examples are checked with SymPy | A Python lesson's examples marked "✓ Code ran" | ✅ | [#24](https://github.com/joelpaulino/open-mente/pull/24) |
 | S3 | **OpenAI and Google prices.** Built-in list prices for current OpenAI (GPT-6.x/5.x/4.x, o3) and Gemini (4, 3.x) text models, read from the providers' pricing pages on 2026-12-01, each provider with its own check date; OpenAI dated snapshot ids match their base model | Usage and estimates show costs for OpenAI and Gemini models instead of "no price yet" | ✅ | [#25](https://github.com/joelpaulino/open-mente/pull/25) |
+| S4 | **Science: temperatures and significant figures.** "25 °C", "77 °F" (or degC / celsius) are read as temperatures — a bare "C" stays coulombs — and compared in degrees, so 298.15 K also counts; checks can use celsius() / fahrenheit(). Problems can set `sigFigs`: the right value with the wrong number of significant figures scores 75% with a note | "Right value, but give it to 3 significant figures" | 🔍 | [#28](https://github.com/joelpaulino/open-mente/pull/28) |
 | K1 | **Fields and skill profile** (proposed, DESIGN §13a): field/subfield on every concept (planner + backfill), cross-goal levels computed by code (depth ceiling × breadth, with confidence → Novice…Expert), Profile page, `PROFILE.md` | "Mathematics: Proficient in Linear algebra, Beginner in Topology" | 📋 (awaiting decisions) | |
 | K2 | **Persona text** written by a model from the computed profile only (no invented levels), refreshed after sessions | A short "mathematician" summary that matches the numbers | 📋 | |
 | K3 | **Learner and field memory**: facts with sources, extracted after sessions, visible / editable / deletable | Memory page; "prefers geometric intuition" | 📋 (after M7 recommended) | |
@@ -73,7 +74,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | New visual-art practice needs internet (museum APIs); images already downloaded work offline. Museum search quality varies by concept | No new art practice offline; occasional thin results | Learner uploads fill gaps |
 | No background spot-checks of model grades (appeals cover practice answers and session checks) | A wrong grade nobody questions stays | After M7 |
 | History facts in model-written questions are cross-checked by a second model, not against sources | Two models can share a mistake | Source-backed checks with a source library (DESIGN §9) |
-| Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
+| Science: no diagrams or graphs in practice | Lab-style plots and diagram questions | Later science pack work |
 | Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning after M7 |
 | Planner assumed a background when the starting point was empty (quant goal: "undergraduate engineering math") | Roadmap starts too far ahead | Prompt fixed in R1 and the starting-point check shipped in M6a; still to verify on the quant goal with a strong planner |
