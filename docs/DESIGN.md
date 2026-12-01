@@ -375,11 +375,14 @@ reused once created (Mathematics → Topology). Every concept gets a field and s
 concept shared by two goals counts once (matched by the model, confirmed by the learner).
 
 **Skill profile (K1–K2).** Computed by code from mastery, like everything else (§2):
-- *Breadth* = share of the subfield's core concepts mastered; *depth* = highest proven target level
-  (familiar → expert); *confidence* = evidence weight.
+- *Breadth* = share of the subfield's **core** concepts mastered. "Core" is new: a short reference list
+  per subfield, proposed by the planner when the subfield is created (until then, all concepts tagged
+  with it). *Depth* = highest proven target level (familiar → expert). *Confidence* = evidence weight.
+- Combined score = depth ceiling × breadth, shown with its confidence (low confidence → "early estimate").
 - Tiers per subfield: Novice → Beginner → Competent → Proficient → Expert (cut-offs 0.2 / 0.4 / 0.6 /
-  0.8 on the combined score); a field rolls up its subfields. Decay follows mastery (45-day half-life),
-  shown as "rusty" rather than a lower tier while a review would restore it.
+  0.8 on the combined score); a field rolls up its subfields. The tier uses the **highest** score reached
+  (not today's decayed mastery); when decayed mastery falls below it, the subfield is labelled "rusty"
+  until reviews restore it.
 - The text persona ("Mathematician: proficient in linear algebra, beginning in topology") is written by a
   model **from the computed facts only** — it may phrase, never invent or inflate. Shown on a Profile page
   and in `PROFILE.md`.
