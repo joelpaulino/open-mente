@@ -363,6 +363,47 @@ starts at local midnight on the 1st; the scheduler asks before every background 
 - **Where cost shows:** inline but small next to actions ("≈ $0.04"), plus the estimates and the Usage page.
 - **Currency:** USD only for now.
 
+## 13a. Skill profile and field tutors (proposed — K1–K5, decisions pending)
+
+**Request (2026-12-01):** as the learner studies, they get a text picture of their skill in each field
+(learning topology raises their overall "mathematician" standing), and each field has an expert tutor
+with memory across every goal in that field, used inline and when planning new goals.
+
+**Foundation: fields.** A fixed top level (~12: Mathematics, Physics, Chemistry, Biology, Programming,
+History, Art, Writing, Languages, Music, Economics, General) with subfields proposed by the planner and
+reused once created (Mathematics → Topology). Every concept gets a field and subfield at approval; a
+concept shared by two goals counts once (matched by the model, confirmed by the learner).
+
+**Skill profile (K1–K2).** Computed by code from mastery, like everything else (§2):
+- *Breadth* = share of the subfield's **core** concepts mastered. "Core" is new: a short reference list
+  per subfield, proposed by the planner when the subfield is created (until then, all concepts tagged
+  with it). *Depth* = highest proven target level (familiar → expert). *Confidence* = evidence weight.
+- Combined score = depth ceiling × breadth, shown with its confidence (low confidence → "early estimate").
+- Tiers per subfield: Novice → Beginner → Competent → Proficient → Expert (cut-offs 0.2 / 0.4 / 0.6 /
+  0.8 on the combined score); a field rolls up its subfields. The tier uses the **highest** score reached
+  (not today's decayed mastery); when decayed mastery falls below it, the subfield is labelled "rusty"
+  until reviews restore it.
+- The text persona ("Mathematician: proficient in linear algebra, beginning in topology") is written by a
+  model **from the computed facts only** — it may phrase, never invent or inflate. Shown on a Profile page
+  and in `PROFILE.md`.
+
+**Field tutors (K3–K5).**
+- Memory = short facts with a source (session or goal): "prefers geometric intuition", "confuses
+  compactness with closedness". ~40 per field plus ~20 general learner facts; extracted after each
+  session; the learner can see, edit and delete every fact (Memory page).
+- A tutor per field, neutral by default; the learner can name it and pick a style (Socratic / direct /
+  encouraging). Memory and profile go into lessons, tutor replies and feedback (≈ +10–15% tokens a
+  session, tracked in Usage), and into planning and the starting-point check: skip proven material,
+  name overlaps ("3 concepts here you mastered in Linear Algebra").
+
+**Success measures:** a second goal in a studied field needs ≥ 30% fewer starting-point questions and
+plans fewer known concepts; ≥ 80% of memory facts kept when reviewed; the learner agrees with their
+persona text (thumbs up/down).
+
+**Pending decisions:** taxonomy shape; tutor personality (character vs neutral + style); whether memory
+is visible and editable (recommended: yes); whether K3–K5 wait for M7's dogfooding notes (recommended:
+build K1–K2 now, K3–K5 after M7).
+
 ## 14. Open questions
 
 - Math-input UX: typing LaTeX vs MathLive visual editor (likely both).
