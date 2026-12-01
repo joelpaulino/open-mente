@@ -258,7 +258,7 @@ export class StandingExams {
             { maxTokens: 8000 },
           ),
         );
-        const itemId = store.addItem(concept.id, skillPack.id, "task", { ...value.item, submit: "work", difficulty: 3 }, 3, model);
+        const itemId = store.addItem(concept.id, skillPack.id, "task", { ...value.item, submit: "work", difficulty: 3, hints: [], original: true }, 3, model);
         store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", id, itemId);
       }
       for (const [i, { concept, goal }] of original ? [] : picks.entries()) {
@@ -329,7 +329,10 @@ export class StandingExams {
         const pack = practicePack(row.pack);
         if (!pack) continue;
         const second = secondOpinionConfig(config, first.model);
-        if (!second.model) continue;
+        if (!second.model) {
+          if (exam.kind === "original_work") throw new StateError("conflict", "The second opinion couldn't be given (no model is connected), so the work isn't scored yet.");
+          continue;
+        }
         const { goal } = store.conceptWithGoal(row.conceptId);
         try {
           const g = await withUsage({ goalId: goal.id }, () =>
@@ -391,8 +394,9 @@ export class StandingExams {
       const passed = score >= EXAM_PASS;
       const now = this.#now().toISOString();
       // On-time answers become evidence now (they were held back while the exam was open).
-      for (const { it, score: sc } of scores) {
-        if (sc !== null) store.recordEvidence(it.conceptId, { kind: exam.kind === "original_work" ? "original_work" : "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}` });
+      // Original work proves the rung, not the one concept it hangs on: no evidence either way.
+      for (const { it, score: sc } of exam.kind === "original_work" ? [] : scores) {
+        if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}` });
       }
       if (passed) {
         store.db.run(

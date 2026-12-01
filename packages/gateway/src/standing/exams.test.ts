@@ -204,7 +204,7 @@ describe("the Researcher rung: original work (K3b)", () => {
     expect(exam).toMatchObject({ kind: "original_work", status: "open", minutes: 7 * 24 * 60, rungName: "Researcher" });
     const [itemId] = t.exams.itemIds(exam.id);
     expect(t.exams.itemIds(exam.id)).toHaveLength(1);
-    expect(store.item(itemId!)).toMatchObject({ pack: "skill", type: "task", examOpen: true, body: { submit: "work", difficulty: 3 } });
+    expect(store.item(itemId!)).toMatchObject({ pack: "skill", type: "task", examOpen: true, body: { submit: "work", difficulty: 3, original: true, hints: [] } });
   });
 
   it("is confirmed only when both graders are convinced: the lower grade stands", async () => {

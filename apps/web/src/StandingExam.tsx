@@ -96,7 +96,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
           {exam?.status === "open" && (
             <span className="row-end">
               {exam.deadline && <Countdown deadline={exam.deadline} onExpired={() => void finish()} />}
-              <span className="badge muted">{answered} of {items.length} answered</span>
+              {!original && <span className="badge muted">{answered} of {items.length} answered</span>}
               <button type="button" className="btn ghost small" onClick={() => void api.abandonStandingExam(exam.id).then(onExit, (e: Error) => setError(e.message))} title="Your answers won't count">
                 Leave without finishing
               </button>
@@ -107,7 +107,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
         {exam?.status !== "done" && (
           <p className="lede">
             {original
-              ? `The ${rung} rung is confirmed only by original work: one open problem in ${subfield} that can't be looked up. You have a week; hand in your own work once. Two graders read it independently, and both must be convinced (80%).`
+              ? `The ${rung} rung is confirmed only by original work: one open problem in ${subfield} that can't be looked up. You have a week; hand in your own work once. It is read twice (by a second model when you have one connected), and the lower grade stands: 80% confirms the rung.`
               : `Questions from across your goals in ${subfield}, mostly at this rung. Timed and closed-book: one answer each, no hints. Pass with 80% and the rung is examined. Answers graded by a model get a second opinion when you finish.`}
           </p>
         )}
@@ -131,7 +131,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
       {go && !exam && !error && (
         <div className="panel" aria-live="polite">
           <p className="muted thinking">{original ? "Writing an open problem" : progress ? `Writing a question on ${progress.concept} (${progress.done + 1} of ${progress.total})` : "Choosing what to ask"}</p>
-          <p className="hint">Every question is checked before you see it.</p>
+          {!original && <p className="hint">Every question is checked before you see it.</p>}
         </div>
       )}
 
@@ -150,13 +150,13 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
           <p className="muted">
             {exam.result.secondOpinions > 0 && `${exam.result.secondOpinions} answer${exam.result.secondOpinions === 1 ? "" : "s"} got a second opinion. `}
             {exam.result.late > 0 && `${exam.result.late} answer${exam.result.late === 1 ? " was" : "s were"} after the time limit and didn't count. `}
-            {exam.result.passed ? "Your standing now says “examined” for this rung." : "Review what you missed, then take it again."}
+            {exam.result.passed ? "Your standing now says “examined” for this rung." : original ? "The readers' notes are below. You can start a new problem when you're ready." : "Review what you missed, then take it again."}
           </p>
           <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to Standing</button></div>
         </div>
       )}
 
-      {exam?.status === "done" && items.length > 0 && <h2 className="section-title">Your answers</h2>}
+      {exam?.status === "done" && items.length > 0 && <h2 className="section-title">{original ? "Your work" : "Your answers"}</h2>}
       {exam?.status !== "grading" && !busy && items.map((item: PracticeItem, i) => (
         <ItemCard key={`${item.id}-${exam?.status}`} item={item} n={i + 1} onUpdate={(u) => setExam((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} />
       ))}
@@ -169,13 +169,13 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
               {original
                 ? answered
                   ? "Finish to have it read a second time and scored."
-                  : "Submit your work above first. Finishing without it counts as not passed."
+                  : "Submit your work above first; then you can finish."
                 : answered === items.length
                   ? "Finish to see your result."
                   : "Unanswered questions count as wrong."}
             </p>
           </div>
-          <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Scoring…" : "Finish"}</button>
+          <button type="button" className="btn" disabled={busy || (original && answered === 0)} onClick={() => void finish()}>{busy ? "Scoring…" : "Finish"}</button>
         </div>
       )}
       {exam?.status === "grading" && <p className="muted thinking">Scoring, with second opinions</p>}
