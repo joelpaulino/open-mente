@@ -76,6 +76,8 @@ export interface Pack<I extends BaseItem = BaseItem> {
   minutesPerItem?: number;
   /** Its questions state facts a source can contradict (history): check them against the learner's pasted sources (N1b). */
   checkedAgainstSources?: boolean;
+  /** Every fact the item's key asserts, for the source check: more than `expectedText` when the key holds facts the answer doesn't show (a chronology's years). */
+  factsText?(item: I): string;
   /** Graded by a model, so the learner may ask for a second opinion (P2). Absent: never. */
   appealable?(item: I): boolean;
 }

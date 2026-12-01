@@ -145,7 +145,7 @@ async function generate<I extends BaseItem>(
       const standing = proven.map((_, i) => i).filter((i) => !batchReasons[i]);
       const sourceReasons = await checkAgainstSources(
         ctx,
-        standing.map((i) => ({ prompt: proven[i]!.prompt, expected: pack.expectedText(proven[i]!) })),
+        standing.map((i) => ({ prompt: proven[i]!.prompt, expected: pack.factsText?.(proven[i]!) ?? pack.expectedText(proven[i]!) })),
         ctx.sourceTexts,
       );
       standing.forEach((i, k) => {

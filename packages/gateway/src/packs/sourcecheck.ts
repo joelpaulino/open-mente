@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CancelledError } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import type { PackContext } from "./types.ts";
 
@@ -20,7 +21,11 @@ const VerdictSchema = z.object({
       z.object({
         i: z.coerce.number().int().min(1),
         verdict: z.enum(["supported", "contradicted", "not_covered"]).catch("not_covered"),
-        reason: z.string().trim().max(300).nullish(),
+        // Cut, don't fail: one long quotation mustn't lose the whole reply.
+        reason: z
+          .string()
+          .nullish()
+          .transform((r) => (r ? r.trim().slice(0, 300) : null)),
       }),
     )
     .default([]),
@@ -69,8 +74,11 @@ export async function checkAgainstSources(ctx: PackContext, items: { prompt: str
           reasons[v.i - 1] = `your source "${source.title.replace(/\s+/g, " ")}" says otherwise${v.reason ? `: ${v.reason}` : ""}`;
         }
       }
-    } catch {
-      // The check couldn't run for this source: keep what it would have checked.
+    } catch (err) {
+      // Cancelled (the learner left): stop, so unchecked questions aren't stored as if they had passed.
+      if (ctx.signal?.aborted || err instanceof CancelledError) throw err instanceof Error ? err : new CancelledError();
+      // Otherwise the check couldn't run for this source: keep what it would have checked, and say so in the log.
+      console.error(`source check skipped for "${source.title.replace(/\s+/g, " ").slice(0, 80)}": ${(err as Error).message}`);
     }
   }
   return reasons;

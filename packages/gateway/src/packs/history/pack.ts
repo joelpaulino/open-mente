@@ -201,6 +201,12 @@ export const historyPack: Pack<HistoryItem> = {
     return { rubric: item.rubric };
   },
 
+  // A chronology's years are part of its key (the learner sees them after answering): check them too.
+  factsText(item) {
+    if (item.type === "chronology") return [...item.events].sort((a, b) => a.year - b.year).map((e) => `${e.text} (${formatYear(e.year)})`).join(" → ");
+    return item.type === "choice" ? `${item.options[item.correct] ?? ""}. ${item.solution}` : item.solution;
+  },
+
   expectedText(item) {
     if (item.type === "choice") return item.options[item.correct] ?? "";
     if (item.type === "chronology") return [...item.events].sort((a, b) => a.year - b.year).map((e) => e.text).join(" → ");

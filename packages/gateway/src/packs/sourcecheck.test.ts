@@ -72,7 +72,7 @@ describe("checking questions against the learner's source (N1b)", () => {
     expect(r.items.map((i) => (i as { prompt: string }).prompt)).toEqual(["In which year did the Bastille fall?"]);
     expect(r.rejected.map((x) => x.reason)).toContain('your source "Doyle, Oxford History" says otherwise: the passage says Napoleon crowned himself in 1804');
     expect(m.calls.source[0]).toContain("<<<passage\nThe Bastille fell");
-    expect(m.calls.source[0]).toContain("Answer key:");
+    expect(m.calls.source[0]).toContain("Answer key: 1789. It fell on 14 July 1789."); // the key and its explanation
   });
 
   it("doesn't run without a pasted passage, or for packs whose answers are proven by code", async () => {
@@ -97,6 +97,21 @@ describe("checking questions against the learner's source (N1b)", () => {
     expect(await checkAgainstSources(ctx("broken"), items, sources)).toEqual([null, null]);
     expect(await checkAgainstSources(ctx({ verdicts: [{ i: 1, verdict: "not_covered" }, { i: 2, verdict: "whatever" }, { i: 9, verdict: "contradicted" }] }), items, sources)).toEqual([null, null]);
     expect(await checkAgainstSources(ctx({ verdicts: [{ i: 1, verdict: "contradicted" }] }), items, [{ title: "Short", excerpt: "too short" }])).toEqual([null, null]);
+  });
+
+  it("checks a chronology's years, which only its key holds", () => {
+    const chron = { type: "chronology", prompt: "Put these in order.", events: [{ text: "Napoleon crowned", year: 1804 }, { text: "Bastille falls", year: 1798 }], solution: "Cause and effect.", hints: [], difficulty: 2 } as never;
+    expect(historyPack.factsText!(chron)).toBe("Bastille falls (1798) → Napoleon crowned (1804)");
+    expect(historyPack.expectedText(chron)).toBe("Bastille falls → Napoleon crowned"); // what the learner sees has no years
+  });
+
+  it("stops, rather than keeping unchecked questions, when the learner has left", async () => {
+    const { goal } = setup();
+    const abort = new AbortController();
+    abort.abort();
+    await expect(
+      checkAgainstSources({ streamer: model("broken").streamer, config, goal, resolve, signal: abort.signal }, [{ prompt: "Q", expected: "A" }], [{ title: "Book", excerpt: PASSAGE }]),
+    ).rejects.toThrow();
   });
 
   it("can't be steered by text inside the passage closing its block", async () => {
