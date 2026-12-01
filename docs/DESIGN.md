@@ -472,6 +472,77 @@ here you mastered in Linear Algebra").
 ladders above; the Researcher rung is offered (confirmed only by original work); K1–K3 are built
 now and K4–K5 after M7's dogfooding notes.
 
+## 13b. Connected learning (proposed — N1–N5, decisions pending)
+
+**Request (2026-12-01):** incorporate connectivism (Siemens and Downes; WGU's summary:
+<https://www.wgu.edu/blog/connectivism-learning-theory2105.html>) into the framework.
+
+**The theory in three lines.** Knowledge is distributed across a network of *nodes* (people, books,
+sites, databases, tools) joined by *links*. Learning is making and maintaining links. A network of
+diverse, good nodes is strong; one of similar sources is weak.
+
+**What already fits.** Inside the app the learner's knowledge is a network already: concepts and
+prerequisites per goal, syllabus entries linking concepts across goals (K1), and a tutor that
+explains through the learner's stronger subfields (K4).
+
+**What is missing.** Everything outside the app. A goal can carry a syllabus, but the sources,
+people and tools the learner actually learns from are not in the model. The app treats itself as
+the only node.
+
+**What we do not adopt.**
+- *"The pipe matters more than the content."* Standing comes only from graded evidence (§2,
+  §13a). Knowing where to find something is not proof of being able to do it. Sources and links
+  feed practice; they never replace it.
+- *Social features* (forums, following experts). The app is single-user and local. People are
+  nodes the learner names; the app builds no network of users.
+
+The article's main criticism of connectivism is lack of structure. Roadmaps, checkpoints and
+standing exams are that structure, and they stay.
+
+### Sources as nodes (N1)
+- Each goal has a small library: textbooks, papers, videos, sites, people ("my study group").
+  Each source has a kind, a title, an optional link or pasted text, and a one-line note.
+- A source is attached to the concepts it covers. The learner adds sources; the tutor may
+  suggest well-known ones, which the learner confirms.
+- Lessons cite the attached sources. A session may assign "read section 3, then explain it" in
+  place of a model-written lesson; the check questions stay.
+- Facts in model-written questions can be checked against a pasted source, not only by a second
+  model (a known gap for history).
+
+### Links as graded work (N2)
+- A new practice type, the *connection question*: link two things the learner has proven, within
+  a goal or across goals. Example: "How does compactness in topology relate to the extreme value
+  theorem you mastered in calculus?"
+- The pair is chosen by code (two mastered concepts in different subfields or goals); the question
+  is written by a model and graded by rubric, with a second opinion on request.
+- It counts as evidence for both concepts, at the weight of any model-graded answer.
+
+### Network diversity (N3)
+- Computed by code, per subfield: which kinds of node the learner's evidence rests on (model-written
+  lessons, their own sources, problems checked by code, a person, a simulation or tool).
+- The Standing page shows it and flags a subfield learned from one kind only. It never changes
+  standing.
+
+### Vetting sources (N4)
+- Before a source is relied on, the tutor may ask the learner to assess it: who wrote it, how it
+  supports its claims, what it leaves out.
+- Syllabi for graduate-level rungs and above include reading and assessing current literature
+  as entries, so it is practised and examined like anything else.
+
+### The map (N5)
+One page showing concepts, the syllabus entries they cover, and their sources as a single graph.
+Display only.
+
+### Success measures
+- Sessions that use a learner's own source: at least one in three, for goals that have sources.
+- Connection questions: scores within 10 points of the same concepts' ordinary questions (much
+  lower means the links are missing, which is the point of asking).
+- Subfields resting on one kind of node: fewer over time.
+
+**Pending decisions:** whether to build this at all before M7's notes; which of N1–N5 (recommended:
+N1 and N2 first); whether the tutor may suggest sources or only the learner adds them; whether
+connection questions count as evidence for both concepts or only as practice.
+
 ## 14. Open questions
 
 - Math-input UX: typing LaTeX vs MathLive visual editor (likely both).
