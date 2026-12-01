@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#24](https://github.com/joelpaulino/open-mente/pull/24) | `feat/s2-run-lesson-code` | S2: programming lessons' code examples are run before they're shown | 🔍 |
+| [#25](https://github.com/joelpaulino/open-mente/pull/25) | `feat/s3-openai-google-prices` | S3: built-in OpenAI and Google prices | 🔍 |
 
 ## MVP roadmap
 
@@ -40,7 +40,8 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | M6b | **Integrity and strict-mode habits.** *This is for graded work* on tutor questions: in a "no outside help" course the tutor declines without calling a model; otherwise the reply follows the graded-work rules, a second model checks it for ghost-writing (rewritten once, else a safe reply) before it's shown, and the help is journaled. Assessments in strict goals or "no outside help" courses start with a pledge. Strict goals get a nudge after 2+ missed study times in two weeks (change study times / hours) | A graded question answered only after its integrity check; the journal notes it | ✅ | [#21](https://github.com/joelpaulino/open-mente/pull/21) |
 | M7 | Dogfood linear algebra for 2+ weeks: setup and a daily notes template in [`docs/dogfood/`](docs/dogfood/README.md). **Needs Joel** — it can only be done by using the app | Usage notes in `docs/dogfood/`; a summary with the next PLAN items | ⏭️ (ready to start) | |
 | S1 | **Sessions, from the known gaps.** **Interleaving**: sessions with practice add 2 problems on the earlier concept practiced longest ago ("From earlier: X"). **Misconceptions** resolve by code once the concept's last 3 graded results since they were noted are all ≥ 80% (journaled). **Second opinions** on the session's "explain in your own words" checks (replaces the score and the counted evidence) | "From earlier: Derivative basics"; "No longer an issue: …" in the journal | ✅ | [#23](https://github.com/joelpaulino/open-mente/pull/23) |
-| S2 | **Run lesson code.** Programming lessons' worked examples carry their code and 2–4 assert tests; each runs in the bundled Python checker before the lesson is shown (failing examples are dropped, passing ones marked "✓ Code ran"), as math examples are checked with SymPy | A Python lesson's examples marked "✓ Code ran" | 🔍 | [#24](https://github.com/joelpaulino/open-mente/pull/24) |
+| S2 | **Run lesson code.** Programming lessons' worked examples carry their code and 2–4 assert tests; each runs in the bundled Python checker before the lesson is shown (failing examples are dropped, passing ones marked "✓ Code ran"), as math examples are checked with SymPy | A Python lesson's examples marked "✓ Code ran" | ✅ | [#24](https://github.com/joelpaulino/open-mente/pull/24) |
+| S3 | **OpenAI and Google prices.** Built-in list prices for current OpenAI (GPT-6.x/5.x/4.x, o3) and Gemini (4, 3.x) text models, read from the providers' pricing pages on 2026-12-01, each provider with its own check date; OpenAI dated snapshot ids match their base model | Usage and estimates show costs for OpenAI and Gemini models instead of "no price yet" | 🔍 | [#25](https://github.com/joelpaulino/open-mente/pull/25) |
 
 ## Done in landed/open work (highlights)
 
@@ -69,7 +70,6 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | History facts in model-written questions are cross-checked by a second model, not against sources | Two models can share a mistake | Source-backed checks with a source library (DESIGN §9) |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
 | Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
-| Built-in prices cover Anthropic only; OpenAI and Google models show "no price yet" until the learner sets one | Cost reads as unknown for those providers | When those providers are tested live |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning after M7 |
 | Planner assumed a background when the starting point was empty (quant goal: "undergraduate engineering math") | Roadmap starts too far ahead | Prompt fixed in R1 and the starting-point check shipped in M6a; still to verify on the quant goal with a strong planner |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
