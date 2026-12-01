@@ -813,10 +813,11 @@ export interface StandingSubfield {
   rungs: StandingRung[] | null;
   standing: StandingOf | null;
 }
-export type ExamReady = { rung: number; name: string } | { rung: null; reason: string };
+export type ExamReady = { rung: number; name: string; originalWork: boolean } | { rung: null; reason: string };
 export interface StandingExamView {
   id: string;
   subfieldId: string;
+  kind: "exam" | "original_work";
   rung: number;
   rungName: string;
   subfieldName: string;

@@ -387,4 +387,8 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX standing_exams_by_subfield ON standing_exams (subfield_id, created_at);
   `,
+  // 14 — the Researcher rung is confirmed by original work (K3b): one open problem, not an exam.
+  `
+  ALTER TABLE standing_exams ADD COLUMN kind TEXT NOT NULL DEFAULT 'exam' CHECK (kind IN ('exam','original_work'));
+  `,
 ];
