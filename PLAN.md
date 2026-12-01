@@ -15,7 +15,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | PR | Branch | What | Status |
 |---|---|---|---|
 | [#6](https://github.com/joelpaulino/open-mente/pull/6) | `feat/m3-planner` | M3: planner, roadmap review, syllabus anchor, planner evals | 🔍 |
-| (this) | `feat/m3.1-goal-settings` | M3.1: edit/delete goals, apply fit suggestions, model roles (includes #6's commits until it merges) | 🔍 |
+| [#7](https://github.com/joelpaulino/open-mente/pull/7) | `feat/m3.1-goal-settings` | M3.1: edit/delete goals, apply fit suggestions, model roles (includes #6's commits until it merges) | 🔍 |
 
 ## MVP roadmap
 
@@ -27,7 +27,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M1.1 | **Anthropic landed:** SDK model listing, Opus 5.5 recommended, thinking-aware test, plain-language errors, subscription tokens rejected | Live Claude Opus 5.5 reply in onboarding (verified 2026-11-30) | ✅ | #3 |
 | M2 | State: SQLite + migrations, evidence → mastery, FSRS reviews, workspace markdown; learner profile + goal intake screens | Onboard in the app → `GOAL.md` / `PLAN.md` / `LEARNER.md` / journal render; `pnpm seed:demo` shows mastery + reviews | ✅ | #4 |
 | M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | 🔍 | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
-| M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | 🔍 | this PR |
+| M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | 🔍 | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
 | M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Problems that fail verification never reach the learner | 📋 | |
 | M5 | JIT scheduler + session runner; session UI with KaTeX + MathLive | A full session; failing a problem rebuilds the next one | 📋 | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
