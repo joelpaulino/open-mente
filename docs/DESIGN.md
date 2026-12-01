@@ -1,0 +1,312 @@
+# OpenMente — Design
+
+> Status: **draft, not committed**. Living document; update the Decisions log when something is settled.
+
+## 1. What OpenMente is
+
+A self-hosted, bring-your-own-model **personal tutor for long-form learning** (months, not minutes).
+The learner states a goal, an optional estimate of their current level, and the mastery they want.
+OpenMente diagnoses where they actually are, builds a prerequisite-aware plan, runs structured
+study sessions, tests them, tracks evidence of mastery, and holds them accountable on a schedule.
+
+Model: what would a real PhD-level personal tutor do and need?
+
+1. **Intake** — make the goal concrete, define mastery as capstone tasks, diagnose actual level.
+2. **Map** — a prerequisite graph of concepts; the plan is a path from the learner's frontier to the target.
+3. **Teach** — a fixed session ritual: retrieval warm-up → new material → active practice → Socratic check → feedback → reflection.
+4. **Model the learner** — evidence-backed mastery per concept, misconceptions, pace, preferences.
+5. **Curate & assess** — real sources, varied assessment, checkpoint exams.
+6. **Adapt & hold accountable** — re-plan on evidence; scheduled sessions and check-ins.
+
+OpenMente is **goal-agnostic**. Nothing in the core knows about any subject; subjects arrive through
+*packs* (§9) and the *planner* (§8). Reference goals we design against:
+
+| Goal | Kind | What makes it different |
+|---|---|---|
+| "Become a competent quant analyst" | Open-ended competence | Long (12–20 months), multi-domain, learner-chosen pace, tutor proposes the scope |
+| "College student: become competent at linear algebra" | Bounded subject | Well-known canonical curriculum, fully machine-checkable, weeks not months |
+| "Take and pass a college art history course" | Course / exam | Scope and deadlines set **externally** (syllabus, exam dates); visual material; essay + slide-ID assessments; success = the grade |
+
+What the learner commits to (made explicit at onboarding): a weekly time budget and schedule,
+doing effortful work (retrieval, problems — not rereading), accepting tests, honest signals, producing artifacts.
+
+## 2. Principles
+
+- **The LLM teaches and judges; code keeps the books.** Mastery, schedules, plan structure and spaced-repetition
+  state live in SQLite and are computed deterministically. The model reads them and proposes changes; it never writes a mastery number directly.
+- **Readable surface.** Every important piece of state is also rendered as markdown in the workspace (like OpenClaw's workspace), so the learner can read it.
+- **Verify before showing.** Generated problems are checked (SymPy/execution) before the learner sees them. Grading confidence is shown honestly, weighted by how verifiable it is.
+- **No developer required.** Installer + wizard. Config files exist but are never required reading.
+- **Just-in-time, not up-front.** Plan coarse and early; generate concrete assets late, from the learner's current state.
+
+## 3. Decisions log
+
+| # | Date | Decision | Notes |
+|---|------|----------|-------|
+| D1 | 2026-11-30 | Own harness (TypeScript), not an OpenClaw plugin | Setup/onboarding UX should match OpenClaw; internal style need not. |
+| D2 | 2026-11-30 | Use `@openclaw/ai` (MIT) for provider adapters | It supplies adapters + streaming. Credentials, catalogs, retries, failover are ours. Use public entry points only; `internal/*` has no semver guarantee. |
+| D3 | 2026-11-30 | Subjects: STEM, History, Writing | English primary; STEM must work in any language. |
+| D4 | 2026-11-30 | Non-developers must be able to install and set up | Desktop installer + web wizard; CLI for devs. |
+| D5 | 2026-11-30 | Per-goal **relaxed / strict** mode | Tracking identical; only enforcement differs. |
+| D6 | 2026-11-30 | First pack built: **math**. Core stays goal-agnostic | Quant was an example, not the product. Planner is evaluated on all three reference goals from day one (§8.5). |
+| D7 | 2026-11-30 | Assets generated just-in-time by a scheduler | See §8. |
+| D8 | 2026-11-30 | Goal kinds: competence, course, exam, skill practice, maintenance | Differ in scope source, time direction and unit of progress (§8.1). Finished goals can graduate into maintenance. |
+| D9 | 2026-11-30 | Pack is chosen **per concept**, not per goal | A quant goal needs math + writing; art history needs history + visual. |
+| D10 | 2026-11-30 | Web UI: **React** | Ecosystem for MathLive (math input) and KaTeX. |
+| D11 | 2026-11-30 | Graded work: teach + feedback by default; per-course "no outside help" switch; never ghost-write | See §11. |
+| D12 | 2026-11-30 | Desktop: **Tauri v2 shell + Bun-compiled gateway sidecar**; desktop app lands first (M1) | Same approach as OpenClaw's Tauri app (it embeds a private Bun runtime). Gateway code must run on Node (dev) **and** Bun (shipped): no native Node addons. v0 keeps the gateway alive via tray + launch-at-login; a real background service (launchd/systemd) comes later. |
+
+## 4. Architecture
+
+```
+ ┌───────────── Desktop shell (Tauri v2: macOS, Windows, Linux) ─────────────┐
+ │  tray · launch-at-login · opens the web UI · spawns the gateway sidecar   │
+ └──────────────────────────────┬─────────────────────────────────────────────┘
+                                │ http/ws 127.0.0.1:<port>
+ ┌──────────────────────────────▼─────────────────────────────────────────────┐
+ │ Gateway (TypeScript; Node in dev, Bun-compiled binary when shipped)         │
+ │  ├─ Web UI server (onboarding wizard, study UI, settings forms)              │
+ │  ├─ Typed WS API (req/res/event)  ← web UI, CLI, later: chat channels       │
+ │  ├─ Tutor runtime (agent loop, skills, tools)                               │
+ │  ├─ Model layer: @openclaw/ai + our auth/profiles/fallbacks                  │
+ │  ├─ Scheduler (croner): session prep, review-due, check-ins                 │
+ │  ├─ Verifier: Pyodide (Python + SymPy + NumPy) sandbox                       │
+ │  └─ State: SQLite (kysely)  +  workspace markdown renderer                  │
+ └─────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Why this shape:** it mirrors OpenClaw (one Gateway owns state; every surface is a client), and OpenClaw's own
+  Linux/Windows desktop app is a Tauri v2 shell over the Gateway's web UI — proof the pattern ships to non-developers.
+- **Sidecar handshake:** the shell starts the gateway on a free port; the gateway prints one ready line
+  (`OPENMENTE_READY {"port":…}`) on stdout; the shell then points its window at `http://127.0.0.1:<port>`.
+  Quitting from the tray stops the gateway. Closing the window only hides it.
+- **Pyodide** gives us Python/SymPy/NumPy/pandas without asking the learner to install Python — essential for STEM
+  and quant work, and for verifying generated problems.
+- **Channels** (Telegram etc.) are post-MVP; first used for reminders and quick reviews.
+
+## 5. Onboarding (mirrors `openclaw onboard`)
+
+1. **Detect existing AI access:** API keys in env, running Ollama / LM Studio, logged-in Claude/Codex CLIs.
+2. **Connect:** paste an API key, sign in with a subscription (only where the provider's terms allow third-party use — verify per provider before shipping), or choose a local model.
+3. **Verify with a real completion**, plus a short **language-capability probe** if the learner's language isn't English. Report honestly if a small local model will tutor poorly.
+4. **Pick a primary model and a fallback;** optionally assign roles (see §6).
+5. **Learner profile:** language, timezone, weekly availability.
+6. **First goal:** goal → why → deadline → weekly hours → self-estimate (optional) → target mastery → mode → diagnostic.
+
+## 6. Model configuration
+
+`~/.openmente/openmente.json5` (JSON5, schema-validated, hot reload, last-known-good backup, `openmente doctor --fix`).
+The UI edits it through forms.
+
+```json5
+{
+  models: {
+    primary: "anthropic/<model>",          // provider/model, split on first '/'
+    fallbacks: ["openrouter/<vendor>/<model>", "ollama/<model>"],
+    roles: {                                 // optional; default to primary
+      planner: "anthropic/<model>",          // plans, diagnostics, re-planning
+      tutor:   "anthropic/<model>",          // live sessions
+      grader:  "anthropic/<model>",          // rubric grading (strong model)
+      drill:   "ollama/<model>",             // cards, simple drills (cheap/local OK)
+    },
+    providers: {                             // custom / OpenAI-compatible endpoints
+      "my-vllm": { api: "openai-completions", baseUrl: "http://localhost:8000/v1" },
+    },
+  },
+  auth: {
+    anthropic: { apiKey: { source: "env", id: "ANTHROPIC_API_KEY" } },
+  },
+}
+```
+
+Failover: primary → fallbacks in order → auth-profile rotation. A model the user pins for a session does not fall back.
+
+## 7. Learner model (SQLite)
+
+```
+Goal(id, kind: competence|course|exam|skill|maintenance, statement, why, deadline, weekly_hours,
+     target_level, success_criterion, mode, integrity: feedback|no_outside_help, language)
+  Capstone(goal_id, description, rubric)
+Anchor(id, goal_id, kind: syllabus|textbook|exam_spec|tutor_proposed, source_id, authority)
+ExternalEvent(id, goal_id, kind: exam|due|lecture, graded, title, at, scope_concept_ids)  -- from a syllabus
+Concept(id, goal_id, kind: knowledge|skill, title, pack, mastery_criteria, est_hours, anchor_ref)
+Prereq(from_concept, to_concept)                         -- DAG, validated acyclic
+Milestone(id, goal_id, title, concept_ids, checkpoint_exam_id)
+Evidence(id, concept_id, kind, score, grader: deterministic|llm|self, rubric_ref, ts, artifact_ref)
+Mastery(concept_id, estimate, confidence, updated_at)    -- derived from Evidence by code
+Misconception(id, concept_id, description, status, evidence_ids)
+Card(id, concept_id, front, back, fsrs_state, due)       -- FSRS spaced repetition
+Slot(id, goal_id, weekday, start, minutes)                -- learner's availability
+Session(id, goal_id, slot_id, planned_at, status, blueprint_json, summary)
+Asset(id, session_id, kind, status, inputs_hash, content_ref, verified)
+Source(id, goal_id, kind, citation, chunks)
+```
+
+Evidence weight: deterministic > LLM-graded > self-report.
+
+Workspace rendering: `~/.openmente/workspace/goals/<slug>/{GOAL.md, PLAN.md, LEARNER.md, journal/YYYY-MM-DD.md, sessions/<id>/}`.
+
+## 8. Planning and the just-in-time scheduler
+
+### 8.1 Where scope and time come from
+
+The planner is one generic pipeline. Goal kinds only change its inputs:
+
+| Kind | Scope anchor | Time | Success | Unit of progress |
+|---|---|---|---|---|
+| **Competence** | Tutor proposes; learner approves | Forward from weekly hours → estimated finish | Capstone rubric | Concepts mastered |
+| **Course** | The syllabus (uploaded/pasted) is authoritative | **Backward** from real exam/due dates | The course grade; practice mirrors its assessment formats | Concepts mastered, weighted by exam scope |
+| **Exam** | Official exam spec / past papers | Backward from exam date | Pass mark on realistic mocks | Concepts mastered, weighted by exam weight |
+| **Skill practice** | A rubric of sub-skills (e.g. essays: thesis, structure, evidence, style) — no fixed body of content | Open-ended cadence | Target rubric level, sustained over N recent performances | **Rubric score trend** per sub-skill |
+| **Maintenance** | An existing body of mastered concepts (often a graduated goal) | Low fixed dose (e.g. 30 min/week) | Retention stays above threshold | Retention (FSRS) + periodic audit exams |
+
+**Skill practice** runs deliberate-practice cycles: perform → rubric feedback → targeted drill on the weakest
+sub-skill → perform again. Sub-skills are stored as `Concept`s with `kind: skill`; mastery is a rubric-score trend, not a test pass.
+
+**Maintenance** generates almost no new material: it schedules FSRS reviews and a periodic audit exam. When an audit
+finds decay, it opens a short refresher block, then goes back to maintenance. A finished goal can **graduate** into
+maintenance automatically.
+
+### 8.2 Roadmap pipeline (generic)
+
+1. **Intake** → goal, kind, why, deadline, hours, self-estimate, target, mode.
+2. **Anchor** → ingest syllabus / textbook TOC / exam spec if one exists; otherwise the planner proposes a scope.
+3. **Concept graph** → the planner model emits concepts + prerequisites + a pack per concept; code validates (acyclic, every concept has mastery criteria and an assessment type its pack supports).
+4. **Diagnostic** → adaptive placement over the graph's lower layers; marks the learner's frontier.
+5. **Time fit** → schedule concepts into the learner's slots. Backward-planned goals do a **feasibility check**: if the hours don't fit the deadline, say so plainly and offer options (more hours, a narrower target, or triage by exam weight).
+6. **Milestones & checkpoints** → grouped concepts with gating exams; for course goals they line up with the real exam dates.
+7. **Learner approves** the roadmap (rendered as `PLAN.md`). Re-planning re-enters at step 3 or 5.
+
+### 8.3 Three levels, each made at a different time
+
+| Level | What | When created | Changes when |
+|-------|------|--------------|--------------|
+| Roadmap | Phases, milestones, capstones, concept graph | Onboarding (after diagnostic) | Checkpoint results, learner changes goal/hours |
+| Session blueprint | Which concepts, reviews, mix, time split for one session | ~24h before the slot | Any new evidence since it was made |
+| Assets | Lesson notes, worked examples, problem sets, quizzes, cards, project specs | T-12h (prefetch) or on session open | Blueprint invalidated |
+
+### 8.4 JIT pipeline (per upcoming slot)
+
+1. *Tick* (croner, plus on every session completion) → find next slots within the horizon (next 2 sessions).
+2. *Blueprint* (deterministic): due FSRS reviews + frontier concepts (all prereqs mastered, self not mastered)
+   + open misconceptions + interleaving of 1–2 older concepts, fitted to slot minutes.
+3. *Generate* assets via the right model role. Problems are generated **with** machine-checkable answers.
+4. *Verify*: SymPy/Pyodide checks answers and code; failed items are regenerated (max N) or dropped.
+5. *Mark ready*, store `inputs_hash` = hash(blueprint + relevant mastery snapshot).
+6. *Invalidate*: when new evidence changes the hash (e.g. failed quiz), discard unstarted assets and re-run 2–5.
+
+**Cold start / laptop was asleep:** a session always opens with due reviews (need no generation) while
+new material generates in the background, so the learner never waits on a spinner.
+
+**Cost control:** weekly generation budget; cheap role for cards/drills; concept-level explanations cached and
+reused, with only the personalized parts regenerated.
+
+Course goals add one rule: the blueprint gives extra weight to concepts in scope for the next `ExternalEvent`, and the
+final sessions before an exam become mock exams in that exam's format.
+
+### 8.5 Planner evals
+
+The planner is the riskiest LLM component, so it gets a fixture suite from day one, one per reference goal
+(`docs/examples/`). Each fixture records the intake and the properties a good roadmap must have (e.g. "Art history:
+every syllabus unit is covered; mock exams line up with the real exam dates; slide-ID practice exists"). We run it
+against each model role configuration, since users bring their own models.
+
+## 9. Packs
+
+A **pack** is a bundle of item types + generators + graders/verifiers + renderers + skills. The core only knows
+the pack interface:
+
+```ts
+interface Pack {
+  id: string;                         // "math", "history", "writing", "visual-art", ...
+  itemTypes: ItemType[];              // e.g. numeric, symbolic, proof, code, slide-id, essay, source-analysis
+  generate(item: ItemSpec, ctx): Promise<Item>;
+  verify?(item: Item): Promise<Verdict>;          // deterministic check of generated content
+  grade(item: Item, response: Response): Promise<Evidence>;  // sets grader kind + confidence
+  render: Record<ItemType, ComponentRef>;         // web UI components
+}
+```
+
+| | Math / STEM | History | Writing | Visual art (extends History) |
+|---|---|---|---|---|
+| Item types | Numeric, symbolic, proof, code | Source analysis, argument, chronology, short answer | Draft, revision, outline | Slide ID (artist/title/date/period/medium), formal analysis, compare & contrast |
+| Grading | Deterministic where possible | Rubric + citation/fact checks | Rubric + revision diffs | ID: deterministic against metadata; analysis: rubric |
+| Tools | KaTeX, Pyodide, SymPy, plotting | Source library, citation verifier, timeline/map | Draft history, inline comments | Image library: the course's own slides first; open-access museum collections as candidates (licensing to verify) |
+| Language | Any | English | English | English |
+
+Example mapping: *linear algebra* → math only; *quant* → math + writing (research write-ups); *art history course*
+→ visual art + history + writing (exam essays).
+
+## 10. Relaxed vs strict mode (per goal)
+
+| | Relaxed | Strict |
+|---|---|---|
+| Checkpoints | Advisory | Gate later milestones |
+| Reviews | Suggested | Due reviews first, every session |
+| Missed sessions | Quiet | Nudge → re-planning conversation |
+| Skipping ahead | Allowed | Only by passing a placement test |
+
+## 11. Academic integrity (graded work)
+
+**Default policy: teach + give feedback (writing-center style).** For work that counts toward a grade, the tutor:
+
+- **Does:** give rubric-based feedback on the learner's own drafts, ask Socratic questions, point to *where* and *why*
+  something is weak, teach the skill on a parallel example (a different painting, a similar but different problem),
+  and check the learner's reasoning step by step.
+- **Never:** write sentences, paragraphs, theses or outlines for a graded deliverable, or give the final answer or full
+  solution to a graded problem. There is no setting that enables this.
+
+**Per-course switch — "no outside help":** when a course or exam forbids assistance, the learner turns this on and the
+tutor refuses to engage with graded work at all for that course. It still teaches the skill through ungraded parallel
+practice.
+
+**Knowing what's graded:**
+- Graded deliverables come from the syllabus as `ExternalEvent(kind: due|exam, graded: true)`.
+- If the learner pastes something that looks like a graded deliverable without saying so, the tutor asks before helping.
+
+**Enforcement:**
+- The policy is part of the tutor's standing instructions.
+- When the active item is graded, a cheap utility-model check reviews each reply before it is shown, looking for
+  ghost-written content or full solutions; flagged replies are regenerated.
+- Graded-work help is noted in the journal, so the learner has an honest record of the help they got.
+
+## 12. MVP scope (generic core + math pack)
+
+- Desktop app (Tauri shell + gateway sidecar) + web UI
+- Onboarding: API key + Ollama + detection + verification
+- Generic planner (all goal kinds, syllabus ingest) + planner evals on all three reference goals
+- Goal intake → diagnostic → roadmap (concept graph) → PLAN.md
+- Pack interface + **math pack** only. Linear algebra is the end-to-end dogfood goal: it's bounded and fully checkable
+- JIT scheduler + session runner + Pyodide verifier
+- FSRS reviews, evidence → mastery, checkpoint exams, relaxed/strict
+- Journal + LEARNER.md rendering
+
+### Build order
+
+Each milestone ends with something we can demo.
+
+| # | Milestone | Demo |
+|---|---|---|
+| M0 | pnpm TypeScript monorepo, Vitest, CI; packages added as milestones need them | `pnpm dev` serves a React page from the gateway |
+| M0.5 | **Desktop v0:** Tauri shell, Bun-compiled gateway sidecar, tray, launch-at-login, single instance, unsigned `.dmg` via `pnpm dist` | Double-click the app on macOS → onboarding placeholder served by the bundled gateway |
+| M1 | Model layer on `@openclaw/ai`: JSON5 config + schema, credential store, fallbacks, roles; web onboarding wizard (detect → connect → verify) | Connect an API key or Ollama in the browser; a test completion streams back |
+| M2 | State: SQLite schema + migrations, evidence → mastery, FSRS (`ts-fsrs`), workspace markdown rendering | Seed a goal; `PLAN.md` / `LEARNER.md` render |
+| M3 | Planner: intake → anchor → concept graph (validated) → time fit + feasibility check; eval harness on the reference fixtures | `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history |
+| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Generated problems that fail verification never reach the learner |
+| M5 | JIT scheduler + session runner: blueprints, asset prefetch, invalidation; session UI with KaTeX + MathLive | A full study session; failing a problem rebuilds the next session |
+| M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra goal from onboarding through the first checkpoint |
+| M7 | Dogfood linear algebra for 2+ weeks; fix what hurts | Real usage notes in `docs/dogfood/` |
+
+Next after desktop v0: code signing + notarization, auto-update, Windows/Linux builds in CI.
+
+Post-MVP: background gateway service, history/writing/visual-art packs, skill-practice and maintenance flows, chat-app channels.
+
+## 13. Open questions
+
+- Math-input UX: typing LaTeX vs MathLive visual editor (likely both).
+- Subscription OAuth: which providers' terms permit it.
+- How does the learner upload/own sources (textbook PDFs) and how do we cite them in-session?
+- Sync across devices (post-MVP; workspace-in-git like OpenClaw recommends?).
+- Calibrating LLM graders: periodic re-grading by a second model? Learner appeal flow?
+- Course goals: how do we ingest a syllabus non-developers have (PDF, LMS page, photo)? Do we ever connect to an LMS (Canvas etc.)?
+- Image rights for the visual-art pack.
