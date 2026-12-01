@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| — | | None open. | |
+| [#16](https://github.com/joelpaulino/open-mente/pull/16) | `feat/roadmap-fixes` | R1: conservative planning without a starting point, Rebuild roadmap, Ready / Up next / After: X labels, programming pack | 🔍 |
 
 ## MVP roadmap
 
@@ -32,7 +32,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | P1 | **Science pack** (product track): quantities with units, balancing equations, molar mass, multiple choice (independently cross-checked), short answers | Science goals get verified practice | ✅ | [#10](https://github.com/joelpaulino/open-mente/pull/10) |
 | C1a | **Cost & token tracking: ledger + Usage page.** Every model call recorded (job, role, model, tokens incl. cache and local, duration, ok/failed/cancelled, fallback, prepared-ahead, goal/session) and priced at call time; price table (built-in Anthropic, dated 2026-11-03; OpenRouter live; editable per model; local $0); Settings → Usage (week/month/30 days/all; by goal, job, model, role, day; recent calls; prices); cost on the session summary and goal page. USD only. Design: DESIGN §13, D21 | After a study session: "Model use for this session: 11k tokens · $0.004"; Settings → Usage by goal, job, model, role | ✅ | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
 | C1b | **Cost estimates + budget.** Estimates next to *Build my roadmap*, on the draft ("Completing this plan"), on the goal page (per session, rest of the plan) and in Settings → Models as you change models; low–high ranges by role, from measured defaults, calibrated from the ledger after 3 calls per job / 2 finished sessions. Monthly budget (Settings → Usage) with a banner at 80% / 100%; at the limit background preparation stops, learner actions keep working. *Prepare sessions ahead* setting | "Completing this plan: ~677k–2.8M tokens over about 45–63 sessions, ≈ $0.24–1.03 with your models" (Haiku) | ✅ | [#14](https://github.com/joelpaulino/open-mente/pull/14) |
-| R1 | Roadmap fixes from testing: planner plans conservatively when the starting point is unknown (no promises of a diagnostic that doesn't exist); **Rebuild roadmap** while a goal has no progress; labels **Ready** / **Up next** (one) / **After: X** ("Not yet" in relaxed mode); programming concepts get code practice | Fix the quant goal's assumed-calculus roadmap | ⏭️ | |
+| R1 | Roadmap fixes from testing: planner plans conservatively when the starting point is unknown (short review concepts first; no promises of a diagnostic that doesn't exist); **Rebuild roadmap** while a goal has no progress (back to the draft review); labels **Ready** / **Up next** (one) / **After: X** ("Not yet" in relaxed mode); **programming pack**: Python exercises proven by running a reference solution against tests; model JSON with code inside is read reliably | A Python goal with no starting point opens with "Refresh the basics"; rebuild → re-approve; code practice graded by tests | 🔍 | [#16](https://github.com/joelpaulino/open-mente/pull/16) |
 | P2 | History and writing packs; visual-art pack (museum public-domain images + your own) | Practice for every subject | 📋 | |
 | P3 | Skill-practice and maintenance goal flows; desktop reminders before study times | Rubric-trend practice; audits; "session in 15 min" notifications | 📋 | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
@@ -58,13 +58,14 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | E2E runs in headless Chrome (Chromium); the app's macOS webview is WebKit, Windows WebView2 | Rendering can differ | Before Windows/Linux builds |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
-| Practice exists for math and science only; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | P2; MathLive later |
+| Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
+| Practice exists for math, science and programming (Python) only; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | P2; MathLive later |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
 | Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
 | Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
 | Built-in prices cover Anthropic only; OpenAI and Google models show "no price yet" until the learner sets one | Cost reads as unknown for those providers | When those providers are tested live |
-| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | R1 (no-progress rebuild), M6 (history-preserving) |
-| Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | R1, then M6 diagnostic |
+| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning in M6 |
+| Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | Prompt fixed in R1 (verify on the quant goal with a strong planner); M6 diagnostic |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
 | Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (R1/M6) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |

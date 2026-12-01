@@ -383,3 +383,9 @@ details.panel > summary { cursor: pointer; font-weight: 600; }
 .budget-meter.reached .bar span { background: var(--err); }
 .budget-alert .link { margin-left: 4px; }
 button.link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-text); text-decoration: underline; cursor: pointer; }
+
+/* --- roadmap labels & rebuild --- */
+.concept-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 20px; }
+.panel.rebuild { padding: 14px 20px; gap: 10px; }
+.panel.rebuild .head-row { align-items: center; gap: 12px; }
+.panel.rebuild p { margin: 0; }

@@ -208,7 +208,7 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
       <div className="section">
         <h2>Level</h2>
         <fieldset className="field">
-          <legend>Where you're starting <em>— the diagnostic checks this either way</em></legend>
+          <legend>Where you're starting <em>— optional; if you skip it, the plan starts with a short review of the basics</em></legend>
           <div className="pills" role="radiogroup">
             {STARTS.map((s) => (
               <label key={s.label} className={`pill ${start === s.value ? "selected" : ""}`}>

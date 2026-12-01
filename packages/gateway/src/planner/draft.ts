@@ -4,7 +4,7 @@ import { z } from "zod";
  * The roadmap a planner model proposes. Parsed leniently (models add stray fields), then
  * checked structurally by `validateDraft` — the model proposes, code decides (DESIGN §8.2).
  */
-export const PACKS = ["math", "science", "history", "writing", "visual-art", "general"] as const;
+export const PACKS = ["math", "science", "programming", "history", "writing", "visual-art", "general"] as const;
 
 const key = z
   .string()
@@ -138,12 +138,52 @@ export function orderedConcepts(draft: Draft): ConceptDraft[] {
 /** Pull a JSON object out of model output: fenced ```json block, or the outermost {…}. */
 export function extractJson(text: string): unknown {
   const cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
-  const candidate = fence?.[1] ?? cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1);
-  if (!candidate.trim()) throw new Error("The reply contained no JSON object.");
-  try {
-    return JSON.parse(candidate);
-  } catch (err) {
-    throw new Error(`The reply's JSON doesn't parse: ${(err as Error).message}`);
+  // Where the JSON might be. The first fenced block is usual, but a JSON string that itself holds a
+  // Markdown code fence (a Python example in a lesson) ends that block early, so also try up to the
+  // last fence, and the outermost braces.
+  const firstFence = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned)?.[1];
+  const lastFence = /```(?:json)?\s*([\s\S]*)```/i.exec(cleaned)?.[1];
+  const braces = cleaned.indexOf("{") >= 0 ? cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1) : "";
+  const candidates = [...new Set([firstFence, lastFence, braces].filter((c): c is string => !!c?.trim()))];
+  if (candidates.length === 0) throw new Error("The reply contained no JSON object.");
+  let firstError: Error | null = null;
+  for (const candidate of candidates) {
+    for (const attempt of [candidate, escapeControlCharsInStrings(candidate)]) {
+      try {
+        return JSON.parse(attempt);
+      } catch (err) {
+        firstError ??= err as Error;
+      }
+    }
   }
+  throw new Error(`The reply's JSON doesn't parse: ${firstError!.message}`);
+}
+
+/**
+ * Models writing code inside JSON strings often leave real line breaks and tabs in them, which JSON
+ * forbids. Escape control characters that appear inside string literals; leave everything else.
+ */
+export function escapeControlCharsInStrings(json: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of json) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      else if (ch === "\n") {
+        out += "\\n";
+        continue;
+      } else if (ch === "\r") {
+        out += "\\r";
+        continue;
+      } else if (ch === "\t") {
+        out += "\\t";
+        continue;
+      }
+    } else if (ch === '"') inString = true;
+    out += ch;
+  }
+  return out;
 }

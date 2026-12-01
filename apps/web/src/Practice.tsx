@@ -243,7 +243,7 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
       </div>
 
       {!state.supported ? (
-        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math and science concepts have it now.</p></div>
+        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math, science and programming concepts have it now.</p></div>
       ) : (
         <>
           {state.items.map((item, i) => (

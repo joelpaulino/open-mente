@@ -703,6 +703,48 @@ export class Store {
     });
   }
 
+  /**
+   * Has the learner done anything on this goal's roadmap: graded work, a practice attempt, a
+   * flashcard review, or a started session? Until then, the roadmap can be rebuilt freely.
+   */
+  hasProgress(goalId: string): boolean {
+    const concepts = "SELECT id FROM concepts WHERE goal_id = ?";
+    return !!this.db.get(
+      `SELECT 1 WHERE EXISTS (SELECT 1 FROM evidence WHERE concept_id IN (${concepts}))
+         OR EXISTS (SELECT 1 FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${concepts}))
+         OR EXISTS (SELECT 1 FROM review_log r JOIN cards c ON c.id = r.card_id WHERE c.concept_id IN (${concepts}))
+         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND status IN ('active','done'))`,
+      goalId,
+      goalId,
+      goalId,
+      goalId,
+    );
+  }
+
+  /**
+   * Rebuild a roadmap that hasn't been used yet: the approved plan goes back to being a draft (so the
+   * learner can ask for changes or approve it again), and the concept graph, milestones and unstarted
+   * sessions it produced are removed. Refused once there's progress: that history must be kept (M6).
+   */
+  reopenPlan(goalId: string): PlanView {
+    return this.db.tx(() => {
+      if (this.hasProgress(goalId)) {
+        throw new StateError("conflict", "You've already made progress on this roadmap, so it can't be rebuilt yet.");
+      }
+      const approved = this.db.get<{ id: number }>("SELECT id FROM plans WHERE goal_id = ? AND status = 'approved'", goalId);
+      if (!approved) throw new StateError("not_found", "This goal has no approved roadmap.");
+      // Any newer draft is superseded by the reopened one.
+      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
+      this.db.run("UPDATE plans SET status = 'draft', approved_at = NULL WHERE id = ?", approved.id);
+      this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
+      this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
+      this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
+      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
+      this.addJournal(goalId, "plan", "Roadmap reopened for changes before any study.");
+      return this.plan(approved.id)!;
+    });
+  }
+
   milestones(goalId: string): MilestoneView[] {
     const rows = this.db.all<{ id: string; title: string; checkpoint: string }>(
       "SELECT id, title, checkpoint FROM milestones WHERE goal_id = ? ORDER BY position",

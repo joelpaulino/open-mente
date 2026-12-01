@@ -66,9 +66,17 @@ Rules:
 - prereqs lists only concepts that genuinely must be mastered first. No cycles.
 - Every concept belongs to exactly one milestone. Milestones are in learning order, so a concept's prerequisites are in the same or an earlier milestone.
 - masteryCriteria must be checkable: what the learner can do, not what they have read.
-- pack is the kind of teaching material the concept needs: math (pure math: calculation or proof), science (physics, chemistry, biology, earth science, including their calculations with units), history, writing, visual-art (images and visual analysis), or general.
+- pack is the kind of teaching material the concept needs: math (pure math: calculation or proof), science (physics, chemistry, biology, earth science, including their calculations with units), programming (writing Python code: its exercises run in Python, so use it only when the goal is Python or language-neutral programming; other languages → general), history, writing, visual-art (images and visual analysis), or general.
 - estHours are honest estimates for this learner at their starting level. Do not shrink the plan to fit their time; the app checks feasibility itself.
+- Describe only the plan. Don't promise app features such as placement tests, diagnostics or reminders.
 - Write titles, criteria, summary, capstone and assumptions in the learner's language.`;
+
+/**
+ * Without a stated starting point the planner used to assume one ("undergraduate engineering math")
+ * and start too far ahead. Plan from the goal itself and put the foundations up front, short.
+ */
+export const UNKNOWN_START =
+  "The learner didn't say where they're starting. Don't assume any background the goal statement doesn't state. Open with short review concepts (1–3 hours each) for the foundations this goal depends on, so a prepared learner gets through them quickly and an unprepared one isn't lost. Say what you assumed in assumptions.";
 
 export function plannerUserPrompt(opts: {
   goal: Goal;
@@ -81,12 +89,13 @@ export function plannerUserPrompt(opts: {
     `Goal: ${goal.statement}`,
     `Kind: ${goal.kind}`,
     goal.why ? `Why it matters: ${goal.why}` : null,
-    `Starting point: ${goal.selfEstimate ? START[goal.selfEstimate] : "not given (a diagnostic will check)"}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}`,
+    `Starting point: ${goal.selfEstimate ? START[goal.selfEstimate] : "not given"}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}`,
     `Target level: ${TARGET[goal.targetLevel]}${goal.targetNote ? ` — ${goal.targetNote}` : ""}`,
     `Time: ${goal.weeklyHours} hours per week${goal.deadline ? `, deadline ${goal.deadline}` : ", no deadline"}`,
     `Learner's language: ${goal.language}${profile?.timezone ? ` (time zone ${profile.timezone})` : ""}`,
     "",
     KIND_RULES[goal.kind],
+    goal.selfEstimate ? null : UNKNOWN_START,
   ];
   for (const s of sources) {
     lines.push("", `--- ${s.title} (${s.kind}) ---`, s.text.trim(), `--- end of ${s.title} ---`);

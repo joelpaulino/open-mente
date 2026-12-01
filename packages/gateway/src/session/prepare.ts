@@ -89,6 +89,11 @@ export class SessionPreparer {
     return true;
   }
 
+  /** Resolves once any in-flight preparation for the goal has finished (or been cancelled). */
+  async settled(goalId: string): Promise<void> {
+    await this.#inflight.get(goalId)?.promise.catch(() => {});
+  }
+
   prepare(goalId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
     const running = this.#inflight.get(goalId);
     if (running) {

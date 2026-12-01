@@ -115,6 +115,8 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     workspaceDisplay: displayPath(workspace),
     milestones: store.milestones(goal.id),
     plan: store.currentPlan(goal.id) ?? null,
+    /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
+    canRebuild: concepts.length > 0 && !store.hasProgress(goal.id),
     sources: store.sources(goal.id).map(({ id, kind, title, text }) => ({ id, kind, title, chars: text.length })),
   };
 }

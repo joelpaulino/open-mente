@@ -160,6 +160,8 @@ export interface ConceptView {
   id: string;
   title: string;
   pack?: string;
+  /** Ids of concepts that must be mastered first. */
+  prereqs: string[];
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
 }
@@ -173,6 +175,8 @@ export interface GoalSummary {
   workspaceDisplay: string;
   milestones: MilestoneView[];
   plan: PlanView | null;
+  /** The roadmap is approved but nothing has been studied, so it can still be rebuilt. */
+  canRebuild: boolean;
   sources: { id: number; kind: "syllabus" | "exam_spec" | "notes"; title: string; chars: number }[];
 }
 
@@ -258,6 +262,8 @@ export const setSource = (slug: string, kind: "syllabus" | "exam_spec", text: st
 
 export const approvePlan = (slug: string, planId: number) =>
   send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/approve`, {});
+/** Back to draft review: only while nothing has been studied (summary.canRebuild). */
+export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});
 
 /** Generate a roadmap draft; progress, the finished draft, or an error arrive through onEvent. */
 export async function generatePlan(slug: string, feedback: string | null, onEvent: (e: PlanEvent) => void, signal?: AbortSignal): Promise<void> {

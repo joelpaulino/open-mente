@@ -17,7 +17,7 @@ const STEPS = ["Connect a model", "About you", "First goal"];
 const WELCOME_STEPS = [
   { title: "Connect a model", body: "Use an API key, or a model running on this computer." },
   { title: "Tell us about you", body: "Your language, time zone, and when you can study each week." },
-  { title: "Set your first goal", body: "What you want to learn, why, and how good you want to get. A short diagnostic finds where to start." },
+  { title: "Set your first goal", body: "What you want to learn, why, and how good you want to get. You review the plan before anything starts." },
 ];
 
 function Brand() {

@@ -64,6 +64,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D19 | 2026-12-01 | Study sessions (M5) | Code decides each session's blueprint: focus = earliest in-progress concept, else the frontier; time split from the next study slot (reviews ≤15%, then lesson / check / practice); practice difficulty follows mastery; open misconceptions become remediation. An inputs hash (focus, mastery bucket, misconceptions, mode) marks prepared sessions stale; stale unstarted sessions are discarded and rebuilt. A croner tick every 15 min prepares sessions within 24 h of the next slot; finishing a session prepares the next. Models: tutor role writes the lesson (math worked examples verified with SymPy) and answers questions; grader role grades "explain why" answers (LLM evidence, misconceptions) and diagnoses wrong practice answers at wrap-up. Lesson flashcards join FSRS reviews at wrap-up. Due reviews run while a session is still preparing. |
 | D20 | 2026-12-01 | Packs are pluggable; science pack | A pack supplies its item schema, generation prompt, per-item proof, optional batch check, grader, and what the browser sees before/after an attempt; one generic generator handles write → parse → de-duplicate → prove → retry. Science items: quantities with units (SymPy units, 1% default tolerance, half credit for the right number without a unit), chemical equations (balanced by code from the element matrix, never by the model), molar mass via a built-in periodic table, multiple choice (an independent grader-model pass must pick the keyed answer, else dropped), short answers (rubric, LLM-graded evidence). |
 | D21 | 2026-12-01 | Cost & token tracking decisions (C1, §13) | Budget reached → pause background preparation, learner-initiated actions keep working (with a warning). Cost shown inline but small next to actions, plus estimates and the Usage page. USD only for now. |
+| D22 | 2026-12-01 | Roadmap fixes (R1) | Without a stated starting point the planner assumes no background beyond the goal statement and opens with short review concepts; prompts never promise features that don't exist (diagnostic). A roadmap can be rebuilt until there is progress (evidence, attempts, reviews or a started session): the approved plan becomes a draft again and its concepts, milestones and unstarted sessions are removed. Roadmap labels: one **Up next**, other unlocked concepts **Ready**, locked ones **After: X** (strict) or **Not yet** (relaxed). |
 
 ## 4. Architecture
 
@@ -242,6 +243,11 @@ interface Pack {
 | Grading | Deterministic where possible | Rubric + citation/fact checks | Rubric + revision diffs | ID: deterministic against metadata; analysis: rubric |
 | Tools | KaTeX, Pyodide, SymPy, plotting | Source library, citation verifier, timeline/map | Draft history, inline comments | Image library: the course's own slides first; open-access museum collections as candidates (licensing to verify) |
 | Language | Any | English | English | English |
+
+**Programming pack (R1).** Programming concepts use the math pack's `code` item: a starter, a reference
+solution and assert tests, proven in Pyodide (the reference passes every test, the starter fails one)
+before the learner sees it, and graded by running the learner's code against the same tests. Python only,
+standard library only; the planner tags a concept `programming` only for Python or language-neutral goals.
 
 Example mapping: *linear algebra* → math only; *quant* → math + writing (research write-ups); *art history course*
 → visual art + history + writing (exam essays).
