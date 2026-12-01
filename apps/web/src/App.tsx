@@ -203,7 +203,7 @@ export function App() {
           />
         );
       case "goal":
-        return goal ? <GoalHome summary={goal} /> : null;
+        return goal ? <GoalHome summary={goal} onChanged={() => void load(goal.goal.slug)} /> : null;
       default:
         return null;
     }

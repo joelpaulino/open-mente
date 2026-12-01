@@ -78,6 +78,7 @@ export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
   const [targetNote, setTargetNote] = useState("");
   const [mode, setMode] = useState<GoalInput["mode"]>("relaxed");
   const [noOutsideHelp, setNoOutsideHelp] = useState(false);
+  const [sourceText, setSourceText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,7 +102,7 @@ export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
           targetLevel: target,
           targetNote: targetNote.trim() || null,
           mode,
-          ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
+          ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback", sourceText: sourceText.trim() || null } : {}),
         }),
       );
     } catch (err) {
@@ -133,6 +134,18 @@ export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
           <textarea rows={2} value={why} maxLength={1000} placeholder="e.g. I start ML coursework next term" onChange={(e) => setWhy(e.target.value)} />
         </label>
       </div>
+
+      {dated && (
+        <div className="section">
+          <h2>{kind === "exam" ? "Exam outline" : "Syllabus"}</h2>
+          <label className="field">
+            <span>
+              Paste {kind === "exam" ? "the exam outline or spec" : "your course syllabus"} <em>optional, but your roadmap follows it exactly</em>
+            </span>
+            <textarea rows={5} value={sourceText} maxLength={60000} placeholder="Weeks, units, readings, exam and due dates…" onChange={(e) => setSourceText(e.target.value)} />
+          </label>
+        </div>
+      )}
 
       <div className="section">
         <h2>Time</h2>

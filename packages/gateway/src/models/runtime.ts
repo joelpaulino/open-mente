@@ -134,6 +134,7 @@ export async function streamWithFallback(
   context: Context,
   onDelta: (text: string) => void,
   resolve: (ref: string, config: Config) => Promise<ModelTarget> = resolveTarget,
+  options: { maxTokens?: number; signal?: AbortSignal; onThinking?: () => void } = {},
 ): Promise<StreamResult & { failures: ModelCallError[] }> {
   if (chain.length === 0) throw new ModelCallError("", "No model is configured yet.");
   const failures: ModelCallError[] = [];
@@ -141,10 +142,16 @@ export async function streamWithFallback(
     let emitted = false;
     try {
       const target = await resolve(ref, config);
-      const result = await streamText(streamer, target, context, (d) => {
-        emitted = true;
-        onDelta(d);
-      });
+      const result = await streamText(
+        streamer,
+        target,
+        context,
+        (d) => {
+          emitted = true;
+          onDelta(d);
+        },
+        options,
+      );
       return { ...result, failures };
     } catch (err) {
       const failure = err instanceof ModelCallError ? err : new ModelCallError(ref, String(err));

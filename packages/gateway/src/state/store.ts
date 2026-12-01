@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createEmptyCard, fsrs, Rating, type Card, type Grade } from "ts-fsrs";
+import { orderedConcepts, type Draft } from "../planner/draft.ts";
+import { StoredPlanSchema, type StoredPlan } from "../planner/planner.ts";
 import { Db } from "./db.ts";
 import { computeMastery, conceptStatus, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
@@ -73,6 +75,29 @@ export interface CardView {
   due: string;
   reps: number;
   lapses: number;
+}
+
+export interface SourceView {
+  id: number;
+  kind: "syllabus" | "exam_spec" | "notes";
+  title: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface PlanView {
+  id: number;
+  status: "draft" | "approved" | "discarded";
+  plan: StoredPlan;
+  createdAt: string;
+  approvedAt: string | null;
+}
+
+export interface MilestoneView {
+  id: string;
+  title: string;
+  checkpoint: string;
+  conceptIds: string[];
 }
 
 export interface JournalEntry {
@@ -466,6 +491,129 @@ export class Store {
       const mastery = this.recordEvidence(row.concept_id, { kind: "review", score: RATING_SCORE[rating], grader: "self" });
       return { due: card.due.toISOString(), mastery };
     });
+  }
+
+  // ---------- sources (syllabus, exam spec) ----------
+
+  /** Set the goal's single source of a kind (replaces any previous one). */
+  setSource(goalId: string, kind: SourceView["kind"], title: string, text: string): SourceView {
+    this.getGoal(goalId);
+    return this.db.tx(() => {
+      this.db.run("DELETE FROM sources WHERE goal_id = ? AND kind = ?", goalId, kind);
+      const id = this.db.run(
+        "INSERT INTO sources (goal_id, kind, title, text, created_at) VALUES (?, ?, ?, ?, ?)",
+        goalId,
+        kind,
+        title,
+        text,
+        this.iso(),
+      ).lastInsertRowid;
+      return this.sources(goalId).find((s) => s.id === id)!;
+    });
+  }
+
+  sources(goalId: string): SourceView[] {
+    return this.db.all<SourceView>(
+      "SELECT id, kind, title, text, created_at AS createdAt FROM sources WHERE goal_id = ? ORDER BY id",
+      goalId,
+    );
+  }
+
+  // ---------- plans ----------
+
+  saveDraftPlan(goalId: string, plan: StoredPlan): PlanView {
+    return this.db.tx(() => {
+      // Only the newest draft matters; older unapproved drafts are discarded.
+      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
+      const id = this.db.run(
+        "INSERT INTO plans (goal_id, status, body, created_at) VALUES (?, 'draft', ?, ?)",
+        goalId,
+        JSON.stringify(plan),
+        this.iso(),
+      ).lastInsertRowid;
+      return this.plan(id)!;
+    });
+  }
+
+  plan(id: number): PlanView | undefined {
+    const row = this.db.get<{ id: number; status: PlanView["status"]; body: string; created_at: string; approved_at: string | null }>(
+      "SELECT * FROM plans WHERE id = ?",
+      id,
+    );
+    if (!row) return undefined;
+    return { id: row.id, status: row.status, plan: StoredPlanSchema.parse(JSON.parse(row.body)), createdAt: row.created_at, approvedAt: row.approved_at };
+  }
+
+  /** The approved plan if there is one, else the newest draft. */
+  currentPlan(goalId: string): PlanView | undefined {
+    const row = this.db.get<{ id: number }>(
+      `SELECT id FROM plans WHERE goal_id = ? AND status IN ('approved','draft')
+       ORDER BY (status = 'approved') DESC, id DESC LIMIT 1`,
+      goalId,
+    );
+    return row ? this.plan(row.id) : undefined;
+  }
+
+  /**
+   * Turn an approved draft into the goal's concept graph and milestones. Only for a goal with no
+   * concepts yet: re-planning a goal that has evidence is a later milestone (it must keep history).
+   */
+  approvePlan(goalId: string, planId: number): PlanView {
+    return this.db.tx(() => {
+      const view = this.plan(planId);
+      if (!view || this.db.get<{ goal_id: string }>("SELECT goal_id FROM plans WHERE id = ?", planId)?.goal_id !== goalId) {
+        throw new StateError("not_found", "Plan not found.");
+      }
+      if (view.status !== "draft") throw new StateError("conflict", "Only a draft plan can be approved.");
+      if (this.db.get("SELECT 1 FROM concepts WHERE goal_id = ?", goalId)) {
+        throw new StateError("conflict", "This goal already has a roadmap.");
+      }
+      const draft: Draft = view.plan.draft;
+      const idOf = new Map<string, string>();
+      for (const c of orderedConcepts(draft)) {
+        const id = this.addConcept(goalId, {
+          title: c.title,
+          pack: c.pack,
+          kind: c.kind,
+          masteryCriteria: c.masteryCriteria,
+          estHours: c.estHours,
+        });
+        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, id);
+        idOf.set(c.key, id);
+      }
+      for (const c of draft.concepts) for (const p of c.prereqs) this.addPrereq(idOf.get(p)!, idOf.get(c.key)!);
+      draft.milestones.forEach((m, i) => {
+        const mid = randomUUID();
+        this.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES (?, ?, ?, ?, ?)", mid, goalId, m.title, m.checkpoint, i);
+        for (const k of m.conceptKeys) this.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES (?, ?)", mid, idOf.get(k)!);
+      });
+      this.db.run("UPDATE plans SET status = 'approved', approved_at = ? WHERE id = ?", this.iso(), planId);
+      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
+      const tf = view.plan.timeFit;
+      this.addJournal(
+        goalId,
+        "plan",
+        `Roadmap approved: ${draft.concepts.length} concepts in ${draft.milestones.length} milestones, about ${tf.totalHours} hours (finish around ${tf.projectedFinish}).`,
+      );
+      return this.plan(planId)!;
+    });
+  }
+
+  milestones(goalId: string): MilestoneView[] {
+    const rows = this.db.all<{ id: string; title: string; checkpoint: string }>(
+      "SELECT id, title, checkpoint FROM milestones WHERE goal_id = ? ORDER BY position",
+      goalId,
+    );
+    return rows.map((m) => ({
+      ...m,
+      conceptIds: this.db
+        .all<{ concept_id: string }>(
+          `SELECT mc.concept_id FROM milestone_concepts mc JOIN concepts c ON c.id = mc.concept_id
+           WHERE mc.milestone_id = ? ORDER BY c.position`,
+          m.id,
+        )
+        .map((r) => r.concept_id),
+    }));
   }
 
   // ---------- journal ----------

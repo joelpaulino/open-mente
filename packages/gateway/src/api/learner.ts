@@ -77,6 +77,8 @@ const GoalSchema = z
     mode: z.enum(["relaxed", "strict"]),
     integrity: z.enum(["feedback", "no_outside_help"]).optional(),
     language: z.string().refine(isLanguageTag, "Unknown language code.").optional(),
+    /** Course syllabus or exam spec, pasted as text. */
+    sourceText: z.string().trim().max(60_000).optional().nullable(),
   })
   .refine((g) => !(g.kind === "course" || g.kind === "exam") || !!g.deadline, {
     message: "Courses and exams need a date.",
@@ -105,6 +107,9 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     totalCards: store.allCards(goal.id).length,
     workspace,
     workspaceDisplay: displayPath(workspace),
+    milestones: store.milestones(goal.id),
+    plan: store.currentPlan(goal.id) ?? null,
+    sources: store.sources(goal.id).map(({ id, kind, title, text }) => ({ id, kind, title, chars: text.length })),
   };
 }
 
@@ -139,7 +144,12 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
       const body = GoalSchema.parse(await readJsonBody(req));
       const profile = store.getProfile();
       if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
-      const goal = store.createGoal({ ...body, language: body.language ?? profile.language });
+      const { sourceText, ...goalInput } = body;
+      const goal = store.createGoal({ ...goalInput, language: body.language ?? profile.language });
+      if (sourceText && sourceText.length >= 20) {
+        const kind = goal.kind === "exam" ? "exam_spec" : "syllabus";
+        store.setSource(goal.id, kind, kind === "exam_spec" ? "Exam specification" : "Course syllabus", sourceText);
+      }
       const workspace = await writeGoalWorkspace(store, home, goal.id);
       sendJson(res, 201, goalSummary(store, goal.id, workspace));
       return true;

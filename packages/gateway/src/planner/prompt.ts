@@ -1,0 +1,111 @@
+import type { Goal, Profile } from "../state/store.ts";
+import { PACKS } from "./draft.ts";
+
+export interface Source {
+  kind: string;
+  title: string;
+  text: string;
+}
+
+const TARGET: Record<Goal["targetLevel"], string> = {
+  familiar: "Familiar: can follow explanations and recognize the key ideas",
+  working: "Working: can handle standard questions and tasks",
+  proficient: "Proficient: can apply it to situations not seen before",
+  expert: "Expert: can teach it and go beyond the standard material",
+};
+
+const START: Record<NonNullable<Goal["selfEstimate"]>, string> = {
+  new: "new to it",
+  some: "some exposure",
+  rusty: "learned it before, but rusty",
+  comfortable: "comfortable with the basics",
+};
+
+const KIND_RULES: Record<Goal["kind"], string> = {
+  competence:
+    "This is an open-ended competence goal. You choose the scope: cover what the target level genuinely requires, no more.",
+  course:
+    "This is a course the learner must pass. If a syllabus is given it is authoritative: every syllabus unit must be covered by at least one concept whose anchorRef names that unit; anything beyond the syllabus must have enrichment: true. Align milestones with the course's exams and due dates. If no syllabus is given, plan a typical version of this course and say in assumptions that adding the real syllabus will sharpen the plan.",
+  exam:
+    "This is an exam the learner must pass. If an exam spec or syllabus is given it is authoritative: every listed area must be covered (anchorRef names the area). Weight time toward heavily tested areas. End with mock-exam practice in the final milestone.",
+  skill:
+    'This is a skill-practice goal with no fixed body of content. Concepts are sub-skills (kind: "skill"), and masteryCriteria read like rubric lines describing performance. Plan cycles of practice and feedback rather than topics to read.',
+  maintenance:
+    "This is a maintenance goal: keep existing knowledge from fading. Concepts are the areas to keep fresh; estimate small refresher hours, and make checkpoints periodic audits.",
+};
+
+const SCHEMA = `{
+  "summary": "2–4 sentences: the shape of the plan and why it is ordered this way",
+  "capstone": { "description": "a concrete task that proves the target level", "rubric": ["criterion", "..."] },
+  "concepts": [
+    {
+      "key": "short-kebab-key",
+      "title": "Concept title",
+      "masteryCriteria": "What the learner can do once this is mastered (observable, testable)",
+      "estHours": 4,
+      "pack": "${PACKS.join(" | ")}",
+      "kind": "knowledge | skill",
+      "prereqs": ["other-concept-key"],
+      "anchorRef": "syllabus unit or exam area this covers (courses/exams only, else null)",
+      "enrichment": false
+    }
+  ],
+  "milestones": [
+    { "title": "Milestone title", "conceptKeys": ["key", "..."], "checkpoint": "What the checkpoint exam asks the learner to do" }
+  ],
+  "assumptions": ["anything you assumed that the learner should check"]
+}`;
+
+export const PLANNER_SYSTEM = `You are OpenMente's curriculum planner: an expert teacher designing a long-term learning roadmap for one learner.
+
+Return ONLY one JSON object, in a \`\`\`json code block, matching this shape:
+${SCHEMA}
+
+Rules:
+- Break the subject into concepts of roughly 1–10 hours of study each (including practice). Typically 8–40 concepts.
+- prereqs lists only concepts that genuinely must be mastered first. No cycles.
+- Every concept belongs to exactly one milestone. Milestones are in learning order, so a concept's prerequisites are in the same or an earlier milestone.
+- masteryCriteria must be checkable: what the learner can do, not what they have read.
+- pack is the kind of teaching material the concept needs: math (anything with calculation or proof), history, writing, visual-art (images and visual analysis), or general.
+- estHours are honest estimates for this learner at their starting level. Do not shrink the plan to fit their time; the app checks feasibility itself.
+- Write titles, criteria, summary, capstone and assumptions in the learner's language.`;
+
+export function plannerUserPrompt(opts: {
+  goal: Goal;
+  profile: Profile | null;
+  sources: Source[];
+  feedback?: string | null;
+}): string {
+  const { goal, profile, sources } = opts;
+  const lines = [
+    `Goal: ${goal.statement}`,
+    `Kind: ${goal.kind}`,
+    goal.why ? `Why it matters: ${goal.why}` : null,
+    `Starting point: ${goal.selfEstimate ? START[goal.selfEstimate] : "not given (a diagnostic will check)"}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}`,
+    `Target level: ${TARGET[goal.targetLevel]}${goal.targetNote ? ` — ${goal.targetNote}` : ""}`,
+    `Time: ${goal.weeklyHours} hours per week${goal.deadline ? `, deadline ${goal.deadline}` : ", no deadline"}`,
+    `Learner's language: ${goal.language}${profile?.timezone ? ` (time zone ${profile.timezone})` : ""}`,
+    "",
+    KIND_RULES[goal.kind],
+  ];
+  for (const s of sources) {
+    lines.push("", `--- ${s.title} (${s.kind}) ---`, s.text.trim(), `--- end of ${s.title} ---`);
+  }
+  if (opts.feedback?.trim()) {
+    lines.push("", `The learner reviewed an earlier draft and asked for these changes: ${opts.feedback.trim()}`);
+  }
+  lines.push("", "Design the roadmap now. Reply with the JSON only.");
+  return lines.filter((l) => l !== null).join("\n");
+}
+
+export function repairPrompt(previous: string, problems: string[]): string {
+  return [
+    "Your previous roadmap had problems that must be fixed:",
+    ...problems.map((p) => `- ${p}`),
+    "",
+    "Here is what you returned:",
+    previous.length > 30_000 ? previous.slice(0, 30_000) + "\n…(truncated)" : previous,
+    "",
+    "Return the complete corrected JSON object only, in a ```json code block.",
+  ].join("\n");
+}

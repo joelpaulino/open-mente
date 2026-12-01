@@ -4,6 +4,7 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { ZodError, z } from "zod";
 import { checkLocalRequest, HttpError } from "./api/http.ts";
 import { handleLearner, type LearnerDeps } from "./api/learner.ts";
+import { handlePlan } from "./api/plan.ts";
 import { handleSetup, type SetupDeps } from "./api/setup.ts";
 
 export const VERSION = "0.1.0";
@@ -88,6 +89,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     const blocked = checkLocalRequest(req);
     if (blocked) throw blocked;
     if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
+    if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;

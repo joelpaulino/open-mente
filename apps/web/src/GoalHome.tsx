@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as api from "./api.ts";
 import type { ConceptView, GoalSummary } from "./api.ts";
+import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 
 const STATUS: Record<ConceptView["status"], { label: string; badge: string }> = {
   mastered: { label: "Mastered", badge: "ok" },
@@ -21,8 +22,13 @@ const KIND: Record<GoalSummary["goal"]["kind"], string> = {
 const formatDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 /** A goal's home: where things stand, what's next, and where the readable files live. */
-export function GoalHome({ summary }: { summary: GoalSummary }) {
-  const { goal, concepts, dueCards, totalCards, workspaceDisplay } = summary;
+export function GoalHome({ summary, onChanged }: { summary: GoalSummary; onChanged: () => void }) {
+  const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
+  const byId = new Map(concepts.map((c) => [c.id, c]));
+  const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
+  const groups = milestones.length
+    ? milestones.map((m) => ({ title: m.title, checkpoint: m.checkpoint, items: m.conceptIds.map((id) => byId.get(id)!).filter(Boolean) }))
+    : [{ title: "", checkpoint: "", items: concepts }];
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
   const mastered = concepts.filter((c) => c.status === "mastered").length;
@@ -52,19 +58,8 @@ export function GoalHome({ summary }: { summary: GoalSummary }) {
       </div>
 
       {concepts.length === 0 ? (
-        <div className="panel next">
-          <div>
-            <h2>Next: find where you're starting</h2>
-            <p className="muted">
-              A short diagnostic checks what you already know. Then your tutor builds a step-by-step roadmap from there.
-            </p>
-          </div>
-          <div className="cta">
-            <button type="button" className="btn" disabled>Start diagnostic</button>
-            <span className="hint">Coming soon</span>
-          </div>
-        </div>
-      ) : (
+        <PlanBuilder summary={summary} onApproved={onChanged} />
+) : (
         <>
           <div className="stats">
             <div className="stat">
@@ -95,15 +90,28 @@ export function GoalHome({ summary }: { summary: GoalSummary }) {
             </div>
           )}
 
-          <ol className="concepts">
-            {concepts.map((c, i) => (
-              <li key={c.id} className={c.status}>
-                <span className="idx">{i + 1}</span>
-                <span className="title">{c.title}</span>
-                <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
-              </li>
-            ))}
-          </ol>
+          {plan?.status === "approved" && <FitBanner tf={plan.plan.timeFit} approved />}
+
+          {groups.map((g, gi) => (
+            <section key={g.title || gi} className="milestone">
+              {g.title && (
+                <div className="milestone-head">
+                  <span className="badge soft">Milestone {gi + 1}</span>
+                  <h2>{g.title}</h2>
+                </div>
+              )}
+              <ol className="concepts">
+                {g.items.map((c) => (
+                  <li key={c.id} className={c.status}>
+                    <span className="idx">{order.get(c.id)}</span>
+                    <span className="title">{c.title}</span>
+                    <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
+                  </li>
+                ))}
+              </ol>
+              {g.checkpoint && <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>}
+            </section>
+          ))}
         </>
       )}
 
