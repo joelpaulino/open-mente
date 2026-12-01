@@ -4,6 +4,7 @@ import type { TranscriptFact } from "./api.ts";
 import type { StandingGap } from "./api.ts";
 import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
+import { Connections } from "./Connections.tsx";
 
 const entryMastered = (e: StandingEntry) => e.mastered;
 
@@ -268,6 +269,8 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
           <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}
+      <Connections />
+
       {/* Notes for a field with no goals left stay visible (and deletable): they'd be used again if you came back to it. */}
       {[...new Set(facts.map((x) => x.field).filter((f): f is string => f !== null && !(state?.fields ?? []).some((v) => v.field === f)))].map((f) => (
         <TranscriptPanel key={f} title={`What your ${f} tutor has noted about you`} facts={facts.filter((x) => x.field === f)} onDelete={removeFact} />

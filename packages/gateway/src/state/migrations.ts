@@ -431,4 +431,30 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX source_concepts_by_concept ON source_concepts (concept_id);
   `,
+  // 17 — connection questions (N2, DESIGN §13b): a question linking two concepts the learner has
+  // mastered. Its answer is evidence for the LINK only: it lives here, never in `evidence`, so a weak
+  // link can't lower either concept's mastery or standing. status 'none': the model found no
+  // genuine connection (or the learner skipped the pair), so the pair isn't asked again.
+  `
+  CREATE TABLE connections (
+    id              INTEGER PRIMARY KEY,
+    concept_a       TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    concept_b       TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    status          TEXT NOT NULL CHECK (status IN ('open','answered','none')),
+    question        TEXT,
+    rubric          TEXT,            -- JSON array
+    reference       TEXT,            -- a model answer, shown after answering
+    model           TEXT,
+    created_at      TEXT NOT NULL,
+    response        TEXT,
+    score           REAL CHECK (score BETWEEN 0 AND 1),
+    feedback        TEXT,
+    grader_model    TEXT,
+    answered_at     TEXT,
+    original_score  REAL,            -- before a second opinion
+    appeal_model    TEXT,
+    appealed_at     TEXT
+  );
+  CREATE INDEX connections_by_pair ON connections (concept_a, concept_b);
+  `,
 ];

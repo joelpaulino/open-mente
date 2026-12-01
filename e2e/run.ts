@@ -14,6 +14,7 @@
  *   pnpm e2e --skill                                  # a skill goal: rubric-graded practice tasks
  *   pnpm e2e --assess                                 # also run the starting-point check (M6)
  *   pnpm e2e --standing-exam                          # also take a standing exam (K3); rung 1 is seeded in the test database
+ *   pnpm e2e --connections                            # also answer a connection question (N2); mastery is seeded in the test database
  *
  * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
  * progress are never touched. The API key is read from your OpenMente key store (or
@@ -40,6 +41,7 @@ const artGoal = args.includes("--art");
 const skill = args.includes("--skill");
 const assess = args.includes("--assess");
 const standingExam = args.includes("--standing-exam");
+const connections = args.includes("--connections");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -446,6 +448,50 @@ try {
     log(`standing exam: ${await page.getByRole("heading", { name: /not passed yet|Passed with/ }).innerText()}`);
     await shot(page, "08e-standing-exam-result", true);
     await page.getByRole("button", { name: "Back to Standing" }).click();
+  }
+
+  if (connections) {
+    // A connection question needs concepts mastered in two subfields, which takes weeks: the test
+    // seeds three perfect results for every sorted concept. The question and its grading are real.
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
+    const ids = (db.prepare("SELECT DISTINCT c.id FROM concepts c JOIN syllabus_matches m ON m.concept_id = c.id").all() as { id: string }[]).map((c) => c.id);
+    for (const c of ids) for (let k = 0; k < 3; k++) db.prepare("INSERT INTO evidence (concept_id, kind, score, grader, ts) VALUES (?, 'seeded', 1, 'deterministic', ?)").run(c, new Date().toISOString());
+    // A pair needs two subfields. When the roadmap sorted into one, the test moves its last matched
+    // concept into a second, seeded subfield with a one-entry syllabus.
+    if ((db.prepare("SELECT COUNT(DISTINCT subfield_id) AS n FROM concepts WHERE subfield_id IS NOT NULL").get() as { n: number }).n < 2 && ids.length >= 2) {
+      const first = db.prepare("SELECT field, ladder FROM subfields LIMIT 1").get() as { field: string; ladder: string };
+      db.prepare("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('e2e-second', ?, 'Applied calculus', ?, ?)").run(first.field, first.ladder, new Date().toISOString());
+      db.prepare("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('e2e-second', 0, 'Can apply the basics (seeded for the test).')").run();
+      const entry = db.prepare("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('e2e-second', 0, 0, 'Applying derivatives (seeded for the test)')").run().lastInsertRowid;
+      const moved = ids.at(-1)!;
+      db.prepare("DELETE FROM syllabus_matches WHERE concept_id = ?").run(moved);
+      db.prepare("UPDATE concepts SET subfield_id = 'e2e-second' WHERE id = ?").run(moved);
+      db.prepare("INSERT INTO syllabus_matches (entry_id, concept_id, coverage) VALUES (?, ?, 'full')").run(entry, moved);
+    }
+    db.close();
+    await page.getByRole("button", { name: "Usage & cost" }).click();
+    await page.getByRole("button", { name: "Standing", exact: true }).click();
+    await page.locator(".rung").first().waitFor({ timeout: 30_000 });
+    const ask = page.getByRole("button", { name: "Ask me a connection question" });
+    await ask.waitFor({ timeout: 15_000 }).catch(() => {});
+    log(`connections available: ${await page.evaluate(() => fetch("/api/connections").then((r) => r.text()).then((t) => t.slice(0, 300)))}`);
+    if (await ask.isVisible().catch(() => false)) {
+      await ask.click();
+      const box = page.locator(".connections textarea");
+      await box.waitFor({ timeout: 120_000 });
+      log(`connection question: ${(await page.locator(".connections .pair").first().innerText()).replace(/\s+/g, " ")}`);
+      await box.fill("Both rest on the same idea: a derivative measures how a small change in the input changes the output, and with several inputs the partial derivatives collect that into the gradient, so the single-variable rule is the special case of one direction.");
+      await page.locator(".connections").scrollIntoViewIfNeeded();
+      await shot(page, "08g-connection-question");
+      await page.locator(".connections").getByRole("button", { name: "Submit" }).click();
+      await page.locator(".connections .result .badge").waitFor({ timeout: 120_000 });
+      log(`connection graded: ${await page.locator(".connections .result .badge").innerText()}`);
+      await page.locator(".connections").scrollIntoViewIfNeeded();
+      await shot(page, "08h-connection-result");
+    } else {
+      log("connections: this roadmap sorted into one subfield, so there is no pair to ask about");
+    }
   }
 
   // Next rung (K5): the gap becomes a goal in one click; its roadmap is reviewed like any other.

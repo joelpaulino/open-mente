@@ -470,3 +470,9 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .source-form .source-concept .locator { width: 220px; height: 32px; font-size: 13px; }
 .lesson .reading h3 { font-size: 15px; }
 .lesson .lesson-sources { font-size: 13.5px; }
+
+/* Connections (N2) */
+.connections .connection { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.connections .question { font-size: 15.5px; line-height: 1.55; }
+.connections .proven-links ul { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.connections .actions { align-items: center; }
