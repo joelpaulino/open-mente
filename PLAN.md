@@ -14,9 +14,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#10](https://github.com/joelpaulino/open-mente/pull/10) | `feat/science-pack` | Science pack: units, chemistry, multiple choice, short answers; pluggable packs | 🔍 |
-| [#12](https://github.com/joelpaulino/open-mente/pull/12) | `feat/e2e-harness` | `pnpm e2e` with real Claude models + PR screenshots; `.env.local`; fix false "Couldn't prepare" flash (includes #10, #11 until they merge) | 🔍 |
-| [#11](https://github.com/joelpaulino/open-mente/pull/11) | `feat/session-cancel` | Cancel session preparation; try again; regenerate a session (includes #10 until it merges) | 🔍 |
+| [#13](https://github.com/joelpaulino/open-mente/pull/13) | `docs/plan-cost-tracking` | Plan: cost & token tracking next; roadmap fixes; updated order | 🔍 |
 
 ## MVP roadmap
 
@@ -31,7 +29,9 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | ✅ | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
 | M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading; Practice view | Problems that fail verification never reach the learner (`pnpm eval:math`) | ✅ | [#8](https://github.com/joelpaulino/open-mente/pull/8) |
 | M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | ✅ | [#9](https://github.com/joelpaulino/open-mente/pull/9) |
-| P1 | **Science pack** (product track): quantities with units, balancing equations, molar mass, multiple choice (independently cross-checked), short answers | Science goals get verified practice | 🔍 | [#10](https://github.com/joelpaulino/open-mente/pull/10) |
+| P1 | **Science pack** (product track): quantities with units, balancing equations, molar mass, multiple choice (independently cross-checked), short answers | Science goals get verified practice | ✅ | [#10](https://github.com/joelpaulino/open-mente/pull/10) |
+| C1 | **Cost & token tracking — next to land.** Record every model call (role, model, tokens incl. local, duration, goal/session); price table (built-in, dated; OpenRouter live; editable); estimates before actions and for a whole roadmap (by role, low–high range, calibrated from history); Usage page; per-session/goal cost; monthly budget (at the limit: pause background preparation; learner actions keep working). USD only. Design: DESIGN §13, decisions D21 | "Completing this plan: ~2.4M tokens, ≈ $4–7 with your models"; Settings → Usage | ⏭️ | |
+| R1 | Roadmap fixes from testing: planner plans conservatively when the starting point is unknown (no promises of a diagnostic that doesn't exist); **Rebuild roadmap** while a goal has no progress; labels **Ready** / **Up next** (one) / **After: X** ("Not yet" in relaxed mode); programming concepts get code practice | Fix the quant goal's assumed-calculus roadmap | 📋 | |
 | P2 | History and writing packs; visual-art pack (museum public-domain images + your own) | Practice for every subject | 📋 | |
 | P3 | Skill-practice and maintenance goal flows; desktop reminders before study times | Rubric-trend practice; audits; "session in 15 min" notifications | 📋 | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
@@ -45,6 +45,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
 | Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
 | Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
+| Testing | `pnpm e2e` (real Claude models, headless Chrome) + `pnpm pr:screenshots`; `.env.local` for keys | `e2e/` |
 | Math | Pyodide + SymPy verifier (offline), verified practice items, deterministic grading | `packages/gateway/src/verify`, `src/packs/math` |
 | State | SQLite learner model, mastery from evidence, FSRS reviews, readable workspace files | `packages/gateway/src/state`, `src/workspace` |
 
@@ -58,8 +59,9 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | Practice exists for math and science only; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | P2; MathLive later |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
 | Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
-| Background preparation spends model tokens without asking (within 24 h of a study time) | Cost surprise on hosted models | Show cost/"prepare ahead" toggle in settings (M6) |
-| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | M5/M6 (with diagnostic + sessions) |
+| Background preparation spends model tokens without asking (within 24 h of a study time) | Cost surprise on hosted models | C1 (budget + prepare-ahead setting) |
+| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | R1 (no-progress rebuild), M6 (history-preserving) |
+| Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | R1, then M6 diagnostic |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
 | Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (M5/M6) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |

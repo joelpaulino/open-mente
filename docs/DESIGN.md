@@ -63,6 +63,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D18 | 2026-12-01 | Math checker: Pyodide + SymPy in a worker thread | One Pyodide instance in a \`node:worker_threads\` worker, one job at a time, hard per-job timeout (terminate + respawn). Runs under Node (dev) and inside the Bun-compiled sidecar (worker is a second compile entrypoint). Pyodide core + SymPy/mpmath wheels ship as app resources (checksum-verified at build) so it works offline. Sandbox: worker gets an empty env; Python imports of \`js\`/\`pyodide_js\`/\`pyodide.ffi\`/\`micropip\`/\`ctypes\` are blocked. Every generated item carries an independent SymPy \`check\` (or a reference solution + tests); items that fail are dropped before a learner sees them. Only the first attempt per item is mastery evidence. |
 | D19 | 2026-12-01 | Study sessions (M5) | Code decides each session's blueprint: focus = earliest in-progress concept, else the frontier; time split from the next study slot (reviews ≤15%, then lesson / check / practice); practice difficulty follows mastery; open misconceptions become remediation. An inputs hash (focus, mastery bucket, misconceptions, mode) marks prepared sessions stale; stale unstarted sessions are discarded and rebuilt. A croner tick every 15 min prepares sessions within 24 h of the next slot; finishing a session prepares the next. Models: tutor role writes the lesson (math worked examples verified with SymPy) and answers questions; grader role grades "explain why" answers (LLM evidence, misconceptions) and diagnoses wrong practice answers at wrap-up. Lesson flashcards join FSRS reviews at wrap-up. Due reviews run while a session is still preparing. |
 | D20 | 2026-12-01 | Packs are pluggable; science pack | A pack supplies its item schema, generation prompt, per-item proof, optional batch check, grader, and what the browser sees before/after an attempt; one generic generator handles write → parse → de-duplicate → prove → retry. Science items: quantities with units (SymPy units, 1% default tolerance, half credit for the right number without a unit), chemical equations (balanced by code from the element matrix, never by the model), molar mass via a built-in periodic table, multiple choice (an independent grader-model pass must pick the keyed answer, else dropped), short answers (rubric, LLM-graded evidence). |
+| D21 | 2026-12-01 | Cost & token tracking decisions (C1, §13) | Budget reached → pause background preparation, learner-initiated actions keep working (with a warning). Cost shown inline but small next to actions, plus estimates and the Usage page. USD only for now. |
 
 ## 4. Architecture
 
@@ -293,7 +294,31 @@ practice.
 
 The milestone roadmap and the status of each effort are tracked in [`PLAN.md`](../PLAN.md).
 
-## 13. Open questions
+## 13. Cost and token tracking (planned: C1)
+
+Learners bring their own models, so they should see what learning costs **before** committing to a plan
+and what it **actually** cost afterwards. Cost applies to hosted models; tokens are tracked for every
+model, local ones included.
+
+1. **Ledger.** Every model call is recorded: purpose (planner, lesson, practice generation, grading,
+   tutor, diagnosis, answer-key check), role, provider/model, input/output/cache tokens (hosted APIs and
+   Ollama both report usage), duration, attempt/fallback, goal and session. Retries and fallbacks count.
+2. **Prices.** Built-in, dated price table (Anthropic, OpenAI, Google); OpenRouter prices read live from
+   its models API; every price editable in Settings. Local models: $0, tokens still shown. Cost is
+   computed with the price at call time, so history stays right when prices change.
+3. **Estimates.** Before an action ("Build roadmap ≈ 25k tokens ≈ $0.20 with Opus"); for a whole roadmap on
+   the review screen (sessions needed × per-session token profile by role, priced per assigned model,
+   shown as a low–high range); next to model choices in Settings → Models. Starts from defaults measured
+   in e2e runs, then calibrates to the learner's own history.
+4. **Usage & budget.** Settings → Usage (week/month, by goal/role/model; tokens chart); cost on session
+   summaries and per goal vs. its estimate; a monthly budget with warnings at 80% / 100%.
+
+**Decided (2026-12-01):**
+- **Budget reached:** pause background session preparation; everything the learner starts themselves keeps working, with a visible warning.
+- **Where cost shows:** inline but small next to actions ("≈ $0.04"), plus the estimates and the Usage page.
+- **Currency:** USD only for now.
+
+## 14. Open questions
 
 - Math-input UX: typing LaTeX vs MathLive visual editor (likely both).
 - Subscription OAuth: which providers' terms permit it.
