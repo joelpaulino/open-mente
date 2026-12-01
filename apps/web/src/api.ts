@@ -361,3 +361,111 @@ export async function generatePractice(
     else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
   });
 }
+
+// ---------- study sessions (M5) ----------
+
+export interface WorkedExample {
+  problem: string;
+  steps: string;
+  answer?: string | null;
+  verified: boolean;
+}
+
+export interface Lesson {
+  title: string;
+  intro: string;
+  sections: { heading: string; body: string }[];
+  workedExamples: WorkedExample[];
+  keyIdeas: string[];
+  commonMistakes: string[];
+  cards: { front: string; back: string }[];
+  checkQuestions: { question: string; rubric?: string[] }[];
+}
+
+export interface CheckResult {
+  index: number;
+  answer: string;
+  score: number;
+  feedback: string;
+  misconception: string | null;
+}
+
+export type SessionStep = "warmup" | "learn" | "check" | "practice" | "wrapup";
+
+export interface SessionView {
+  id: string;
+  status: "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
+  fresh: boolean;
+  error: string | null;
+  blueprint: {
+    focus: { conceptId: string; title: string; pack: string; masteryCriteria: string } | null;
+    remediation: string[];
+    minutes: number;
+    plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
+    practiceCount: number;
+    nextSlot: { start: string; minutes: number } | null;
+  };
+  lesson: Lesson | null;
+  items: PracticeItem[];
+  progress: { step: SessionStep | null; checks: CheckResult[]; reviews: number };
+  messages: { role: "user" | "assistant"; text: string; ts: string }[];
+  summary: SessionSummary | null;
+  preparedAt: string | null;
+  startedAt: string | null;
+}
+
+export interface SessionSummary {
+  concept: string | null;
+  practice: { answered: number; correct: number; total: number };
+  check: number | null;
+  reviews: number;
+  newMisconceptions: string[];
+  cardsAdded: number;
+  reflection: string | null;
+  minutes: number | null;
+}
+
+export interface DueCard {
+  id: string;
+  conceptId: string;
+  front: string;
+  back: string;
+  due: string;
+}
+
+export interface SessionState {
+  session: SessionView | null;
+  preparing: boolean;
+  dueCards: DueCard[];
+  hasRoadmap: boolean;
+}
+
+export type PrepareProgress = { stage: "planning" } | { stage: "lesson" } | { stage: "practice"; detail?: string } | { stage: "ready" };
+
+export const getSession = (slug: string) => call<SessionState>(`/api/goals/${encodeURIComponent(slug)}/session`);
+export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
+export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
+export const checkAnswer = (id: string, index: number, answer: string) =>
+  send<{ result: CheckResult; counted: boolean; rubric: string[] }>("POST", `/api/sessions/${id}/check`, { index, answer });
+export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary }>("POST", `/api/sessions/${id}/complete`, { reflection });
+export const reviewCard = (slug: string, cardId: string, rating: 1 | 2 | 3 | 4) =>
+  send<{ due: string; dueCards: DueCard[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/reviews`, { cardId, rating });
+
+export async function prepareSession(slug: string, onEvent: (e: { type: "progress"; progress: PrepareProgress } | { type: "done"; session: SessionView } | { type: "error"; message: string }) => void, signal?: AbortSignal) {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", ...(signal ? { signal } : {}) });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as PrepareProgress });
+    else if (name === "done") onEvent({ type: "done", session: (data as { session: SessionView }).session });
+    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
+  });
+}
+
+export async function askTutor(sessionId: string, question: string, onDelta: (t: string) => void, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }), ...(signal ? { signal } : {}) });
+  let error: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "delta") onDelta((data as { text: string }).text);
+    else if (name === "error") error = (data as { message: string }).message;
+  });
+  if (error) throw new ApiError(error);
+}

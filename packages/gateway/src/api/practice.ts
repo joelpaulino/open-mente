@@ -27,7 +27,7 @@ const GenerateSchema = z.strictObject({
 const AttemptSchema = z.strictObject({ response: z.string().max(20_000) });
 
 /** What the browser sees: the problem, and the solution only once it's been attempted or revealed. */
-function publicItem(row: ItemRow) {
+export function publicItem(row: ItemRow) {
   const item = MathItemSchema.parse(row.body);
   const done = row.attempts.length > 0;
   const first = row.attempts[0];

@@ -1,0 +1,136 @@
+import type { Config } from "../config.ts";
+import { loadConfig } from "../config.ts";
+import type { ModelTarget, Streamer } from "../models/runtime.ts";
+import { generateMathItems } from "../packs/math/pack.ts";
+import type { SessionRow, Store } from "../state/store.ts";
+import type { Verifier } from "../verify/verifier.ts";
+import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
+import { generateLesson, type VerifiedLesson } from "./lesson.ts";
+
+export type PrepareProgress =
+  | { stage: "planning" }
+  | { stage: "lesson" }
+  | { stage: "practice"; detail?: string }
+  | { stage: "ready" };
+
+export interface SessionAssets {
+  lesson: VerifiedLesson | null;
+  itemIds: string[];
+  models: { lesson?: string | null; practice?: string | null };
+  rejectedPractice: number;
+}
+
+export interface PreparerDeps {
+  store: Store;
+  streamer: Streamer;
+  verifier?: Verifier | undefined;
+  home: string;
+  now?: () => Date;
+  resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+}
+
+/** Difficulty follows mastery: routine until it's half there, challenging near mastery. */
+function difficultyFor(estimate: number | null): number {
+  if (estimate === null || estimate < 0.5) return 1;
+  return estimate < 0.8 ? 2 : 3;
+}
+
+/**
+ * Builds study sessions ahead of time (DESIGN §8.4). One preparation per goal at a time: a
+ * background tick and a learner clicking "Start session" share the same in-flight work.
+ */
+export class SessionPreparer {
+  readonly #deps: PreparerDeps;
+  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void> }>();
+
+  constructor(deps: PreparerDeps) {
+    this.#deps = deps;
+  }
+
+  #now(): Date {
+    return this.#deps.now?.() ?? new Date();
+  }
+
+  isPreparing(goalId: string): boolean {
+    return this.#inflight.has(goalId);
+  }
+
+  /** Is this prepared session still right for the learner's current state? */
+  isFresh(session: SessionRow): boolean {
+    const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now());
+    return inputsHash(this.#deps.store, bp) === session.inputsHash;
+  }
+
+  /** Return a fresh ready/active session, preparing (or re-preparing a stale one) if needed. */
+  async ensure(goalId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
+    const current = this.#deps.store.currentSession(goalId);
+    if (current?.status === "active") return current;
+    if (current?.status === "ready" && this.isFresh(current)) return current;
+    return this.prepare(goalId, onProgress);
+  }
+
+  prepare(goalId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
+    const running = this.#inflight.get(goalId);
+    if (running) {
+      if (onProgress) running.listeners.add(onProgress);
+      return running.promise;
+    }
+    const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
+    const emit = (p: PrepareProgress) => listeners.forEach((l) => l(p));
+    const promise = this.#run(goalId, emit).finally(() => this.#inflight.delete(goalId));
+    this.#inflight.set(goalId, { promise, listeners });
+    return promise;
+  }
+
+  async #run(goalId: string, emit: (p: PrepareProgress) => void): Promise<SessionRow> {
+    const { store, home } = this.#deps;
+    emit({ stage: "planning" });
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new Error("Connect a model first.");
+    const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now());
+    const hash = inputsHash(store, blueprint);
+    store.discardUnstartedSessions(goalId);
+    const id = store.createSession(goalId, hash, blueprint);
+    const llm = { streamer: this.#deps.streamer, config, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+
+    try {
+      const assets: SessionAssets = { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 };
+      if (blueprint.focus) {
+        const goal = store.getGoal(goalId);
+        const concepts = store.concepts(goalId);
+        const concept = concepts.find((c) => c.id === blueprint.focus!.conceptId)!;
+        emit({ stage: "lesson" });
+        const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
+          minutes: blueprint.plan.learnMin,
+          remediation: blueprint.remediation,
+          prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
+        });
+        assets.lesson = lesson;
+        assets.models.lesson = model;
+
+        if (blueprint.practiceCount > 0 && this.#deps.verifier) {
+          emit({ stage: "practice" });
+          const r = await generateMathItems({
+            ...llm,
+            verifier: this.#deps.verifier,
+            goal,
+            concept,
+            count: blueprint.practiceCount,
+            difficulty: difficultyFor(concept.mastery.estimate),
+            avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
+            onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
+          });
+          assets.itemIds = r.items.map((item) => store.addItem(concept.id, "math", item.type, item, item.difficulty, r.model));
+          assets.models.practice = r.model;
+          assets.rejectedPractice = r.rejected.length;
+        }
+      }
+      const done = store.updateSession(id, { status: "ready", assets, preparedAt: true });
+      emit({ stage: "ready" });
+      return done;
+    } catch (err) {
+      store.updateSession(id, { status: "failed", error: (err as Error).message });
+      throw err;
+    }
+  }
+}

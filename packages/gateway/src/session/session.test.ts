@@ -1,0 +1,215 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Context, Model } from "@openclaw/ai";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store } from "../state/store.ts";
+import { Verifier } from "../verify/verifier.ts";
+import { buildBlueprint, inputsHash, nextSlot } from "./blueprint.ts";
+import { SessionPreparer } from "./prepare.ts";
+import { SessionScheduler } from "./scheduler.ts";
+
+const LESSON = {
+  title: "The chain rule",
+  intro: "Composite functions are everywhere; the chain rule differentiates them.",
+  sections: [{ heading: "Idea", body: "If $y = f(g(x))$ then $y' = f'(g(x))\\,g'(x)$." }],
+  workedExamples: [
+    { problem: "Differentiate $\\sin(x^2)$.", steps: "Outer cos, inner 2x.", answer: "2*x*cos(x^2)", check: "diff(sin(x**2), x)", variables: ["x"] },
+    // Wrong stated answer: must be dropped by the verifier.
+    { problem: "Differentiate $e^{3x}$.", steps: "Outer exp, inner 3x (but the stated answer forgets the 3).", answer: "e^(3x)", check: "diff(exp(3*x), x)", variables: ["x"] },
+  ],
+  keyIdeas: ["Multiply by the inner derivative"],
+  commonMistakes: ["Forgetting the inner derivative"],
+  cards: [
+    { front: "Chain rule for f(g(x))?", back: "f'(g(x))·g'(x)" },
+    { front: "d/dx sin(3x)?", back: "3cos(3x)" },
+  ],
+  checkQuestions: [{ question: "Why do we multiply by the inner derivative?", rubric: ["Mentions rate of change of the inner function", "Links to composition"] }],
+};
+
+const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
+  type: "expression",
+  prompt: `Differentiate $\\sin(${k}x)$ (variant ${k}).`,
+  answer: `${k}*cos(${k}*x)`,
+  variables: ["x"],
+  check: `diff(sin(${k}*x), x)`,
+  solution: `Chain rule: $${k}\\cos(${k}x)$.`,
+  hints: [],
+  difficulty: 1,
+}));
+
+const calls: string[] = [];
+function reply(ctx: Context): string {
+  const sys = ctx.systemPrompt ?? "";
+  if (sys.includes("writing one lesson")) return "```json\n" + JSON.stringify(LESSON) + "\n```";
+  if (sys.includes("You write practice problems")) return "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```";
+  if (sys.includes("grade a learner's short written answer")) {
+    return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
+  }
+  if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"] });
+  return "Think of it as rates multiplying: if $g$ changes 3× as fast, so does $f(g)$.";
+}
+const streamer: Streamer = {
+  streamSimple: (_m: Model, ctx: Context) =>
+    (async function* (): AsyncGenerator<StreamEvent> {
+      calls.push((ctx.systemPrompt ?? "").slice(0, 40));
+      yield { type: "text_delta", delta: reply(ctx) };
+      yield { type: "done", reason: "stop" };
+    })(),
+};
+
+let home: string;
+let store: Store;
+let verifier: Verifier;
+let preparer: SessionPreparer;
+let server: Server;
+let base: string;
+let goalSlug: string;
+let chain: string;
+const kicked: string[] = [];
+// Tuesday 2026-12-01 17:00 in Los Angeles; study slot Tuesdays 19:00 for 60 min.
+const NOW = new Date("2026-12-02T01:00:00Z");
+
+beforeAll(async () => {
+  home = await mkdtemp(join(tmpdir(), "om-session-"));
+  await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+  store = new Store(statePath(home));
+  store.saveProfile({ name: null, language: "en", timezone: "America/Los_Angeles", slots: [{ weekday: 2, start: "19:00", minutes: 60 }] });
+  const goal = store.createGoal({ kind: "competence", statement: "Calculus refresh", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
+  goalSlug = goal.slug;
+  const basics = store.addConcept(goal.id, { title: "Derivative basics", pack: "math", masteryCriteria: "Differentiate polynomials" });
+  chain = store.addConcept(goal.id, { title: "The chain rule", pack: "math", masteryCriteria: "Differentiate compositions" });
+  store.addPrereq(basics, chain);
+  for (let i = 0; i < 4; i++) store.recordEvidence(basics, { kind: "problem", score: 1, grader: "deterministic" });
+  verifier = new Verifier();
+  preparer = new SessionPreparer({ store, streamer, verifier, home, now: () => NOW });
+  const scheduler = { kick: (id: string) => kicked.push(id) } as unknown as SessionScheduler;
+  server = createGateway({ home, store, streamer, verifier, preparer, scheduler });
+  base = `http://127.0.0.1:${await listen(server, 0)}`;
+}, 180_000);
+afterAll(async () => {
+  await new Promise((r) => server.close(r));
+  await verifier.close();
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const sseDone = (text: string) => JSON.parse(/event: done\ndata: (.*)\n/.exec(text)![1]!);
+
+describe("blueprint", () => {
+  it("finds the next study time in the learner's time zone", () => {
+    const slot = nextSlot(store.getProfile(), NOW)!;
+    expect(slot).toEqual({ start: "2026-12-02T03:00:00.000Z", minutes: 60 }); // 19:00 PST today
+    // A slot that started 20 minutes ago still counts; one that started an hour ago rolls to next week.
+    expect(nextSlot(store.getProfile(), new Date("2026-12-02T03:20:00Z"))!.start).toBe("2026-12-02T03:00:00.000Z");
+    expect(nextSlot(store.getProfile(), new Date("2026-12-02T04:00:00Z"))!.start).toBe("2026-12-09T03:00:00.000Z");
+  });
+
+  it("focuses on the frontier and budgets the session", () => {
+    const bp = buildBlueprint(store, store.getGoal(goalSlug).id, NOW);
+    expect(bp.focus?.title).toBe("The chain rule");
+    expect(bp.plan.reviewsMin + bp.plan.learnMin + bp.plan.checkMin + bp.plan.practiceMin).toBe(60);
+    expect(bp.practiceCount).toBeGreaterThanOrEqual(3);
+    expect(inputsHash(store, bp)).toBe(inputsHash(store, buildBlueprint(store, bp.goalId, NOW)));
+  });
+});
+
+describe("a study session", { timeout: 180_000 }, () => {
+  let sessionId: string;
+
+  it("prepares a lesson with checked worked examples and verified practice", async () => {
+    const sse = await (await post(`/api/goals/${goalSlug}/session/prepare`)).text();
+    expect(sse).toContain('"stage":"lesson"');
+    expect(sse).toContain('"stage":"practice"');
+    const { session } = sseDone(sse);
+    sessionId = session.id;
+    expect(session.status).toBe("ready");
+    expect(session.lesson.workedExamples).toHaveLength(1); // the wrong one was dropped
+    expect(session.lesson.workedExamples[0].verified).toBe(true);
+    expect(session.lesson.checkQuestions[0].rubric).toBeUndefined(); // hidden until answered
+    expect(session.items.length).toBe(session.blueprint.practiceCount);
+    expect(JSON.stringify(session.items)).not.toContain('"check"');
+  });
+
+  it("is idempotent: asking again returns the same fresh session", async () => {
+    const { session } = sseDone(await (await post(`/api/goals/${goalSlug}/session/prepare`)).text());
+    expect(session.id).toBe(sessionId);
+  });
+
+  it("runs: start, check understanding, practice, ask the tutor", async () => {
+    expect((await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "x" })).status).toBe(409); // not started
+    const started = await (await post(`/api/sessions/${sessionId}/start`)).json();
+    expect(started.session.status).toBe("active");
+
+    const check = await (await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "Because the inner function scales things." })).json();
+    expect(check).toMatchObject({ counted: true, result: { score: 0.5 } });
+    expect(check.rubric).toHaveLength(2);
+
+    const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
+    const [first, second] = state.session.items;
+    await post(`/api/items/${first.id}/attempt`, { response: "cos(x) + 1" }); // wrong for every variant
+    await post(`/api/items/${second.id}/attempt`, { response: "nonsense+" });
+
+    const ask = await (await post(`/api/sessions/${sessionId}/ask`, { question: "Why multiply?" })).text();
+    expect(ask).toContain("event: delta");
+    expect(store.tutorMessages(sessionId).map((m) => m.role)).toEqual(["user", "assistant"]);
+
+    const evidence = store.db.all<{ kind: string; grader: string }>("SELECT kind, grader FROM evidence WHERE concept_id = ? ORDER BY id", chain);
+    expect(evidence[0]).toEqual({ kind: "explain", grader: "llm" });
+  });
+
+  it("completes: diagnoses mistakes, adds flashcards, journals, and queues the next session", async () => {
+    const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
+    expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 50 });
+    expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
+    const open = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!.openMisconceptions;
+    expect(open).toContain("forgets to multiply by the inner derivative");
+    expect(open).toContain("thinks the inner function's rate doesn't matter");
+    expect(store.allCards(store.getGoal(goalSlug).id)).toHaveLength(2);
+    expect(kicked).toEqual([store.getGoal(goalSlug).id]);
+    const journal = await readFile(join(home, "workspace", "goals", goalSlug, "journal", "2026-12-01.md"), "utf8").catch(async () =>
+      readFile(join(home, "workspace", "goals", goalSlug, "journal", new Date().toISOString().slice(0, 10) + ".md"), "utf8"),
+    );
+    expect(journal).toMatch(/Session on The chain rule/);
+  });
+
+  it("rebuilds a prepared session when the learner's state changes", async () => {
+    const { session: a } = sseDone(await (await post(`/api/goals/${goalSlug}/session/prepare`)).text());
+    expect(a.status).toBe("ready");
+    store.addMisconception(chain, "mixes up sine and cosine derivatives");
+    const view = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
+    expect(view.session.fresh).toBe(false);
+    expect((await post(`/api/sessions/${a.id}/start`)).status).toBe(409);
+    const { session: b } = sseDone(await (await post(`/api/goals/${goalSlug}/session/prepare`)).text());
+    expect(b.id).not.toBe(a.id);
+    expect(store.session(a.id).status).toBe("discarded");
+    expect(b.blueprint.remediation).toContain("mixes up sine and cosine derivatives");
+  });
+
+  it("rates due flashcards at the goal level", async () => {
+    const goal = store.getGoal(goalSlug);
+    const due = store.dueCards(goal.id);
+    expect(due.length).toBeGreaterThan(0);
+    const r = await (await post(`/api/goals/${goalSlug}/reviews`, { cardId: due[0]!.id, rating: 3 })).json();
+    expect(r.dueCards.length).toBe(due.length - 1);
+  });
+});
+
+describe("scheduler", () => {
+  it("prepares only before an upcoming study time, and not when a fresh session exists", () => {
+    const goalId = store.getGoal(goalSlug).id;
+    const sched = new SessionScheduler(store, preparer, () => NOW);
+    expect(sched.due()).toEqual([]); // the fresh session from the previous test is ready
+    store.discardUnstartedSessions(goalId);
+    expect(sched.due()).toEqual([goalId]);
+    // Two days before the next slot: too early.
+    const early = new SessionScheduler(store, preparer, () => new Date("2026-12-07T03:00:00Z"));
+    expect(early.due()).toEqual([]);
+  });
+});

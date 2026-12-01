@@ -3,6 +3,8 @@ import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
 import { Store } from "./state/store.ts";
 import { Verifier } from "./verify/verifier.ts";
+import { SessionPreparer } from "./session/prepare.ts";
+import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 
 /**
@@ -29,15 +31,19 @@ const store = new Store(statePath(home));
 const streamer = createStreamer();
 // Started lazily on first use: Pyodide + SymPy take a second or two to load.
 const verifier = new Verifier();
-const server = createGateway({ streamer, store, home, verifier, ...(webDir ? { webDir } : {}) });
+const preparer = new SessionPreparer({ store, streamer, verifier, home });
+const scheduler = new SessionScheduler(store, preparer);
+const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
+scheduler.start();
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
 console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web: ${webDir})` : ""}`);
 
 function shutdown(reason: string): void {
   console.error(`[gateway] shutting down (${reason})`);
   server.close(() => {
+    scheduler.stop();
     void verifier.close();
     store.close();
     process.exit(0);

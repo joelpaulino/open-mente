@@ -1,0 +1,96 @@
+import { createHash } from "node:crypto";
+import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
+
+/**
+ * What the next study session covers — decided by code from the learner's state (DESIGN §8.4),
+ * before any model writes material for it.
+ */
+export interface Blueprint {
+  goalId: string;
+  focus: { conceptId: string; title: string; pack: string; status: ConceptView["status"]; masteryCriteria: string } | null;
+  /** Misconceptions on the focus concept the lesson must address. */
+  remediation: string[];
+  minutes: number;
+  plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
+  practiceCount: number;
+  mode: Goal["mode"];
+  nextSlot: { start: string; minutes: number } | null;
+}
+
+const DEFAULT_MINUTES = 45;
+
+/** The learner's next study time at or after `now` (a slot that started ≤30 min ago still counts). */
+export function nextSlot(profile: Profile | null, now: Date): { start: string; minutes: number } | null {
+  if (!profile?.slots.length) return null;
+  const tz = profile.timezone;
+  // Local wall-clock parts for "now" in the learner's time zone.
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(now)
+      .map((p) => [p.type, p.value]),
+  );
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday ?? "Sun");
+  const nowMin = weekday * 1440 + Number(parts.hour) * 60 + Number(parts.minute);
+  let best: { delta: number; minutes: number } | null = null;
+  for (const s of profile.slots) {
+    const [h, m] = s.start.split(":").map(Number);
+    let delta = s.weekday * 1440 + h! * 60 + m! - nowMin;
+    if (delta < -30) delta += 7 * 1440;
+    if (!best || delta < best.delta) best = { delta, minutes: s.minutes };
+  }
+  return best ? { start: new Date(now.getTime() + best.delta * 60_000).toISOString(), minutes: best.minutes } : null;
+}
+
+/**
+ * Focus: the earliest concept in progress, else the earliest ready one (the frontier). Relaxed
+ * goals may continue past unmastered prerequisites only when nothing is ready.
+ */
+function pickFocus(concepts: ConceptView[], mode: Goal["mode"]): ConceptView | null {
+  return (
+    concepts.find((c) => c.status === "in_progress") ??
+    concepts.find((c) => c.status === "ready") ??
+    (mode === "relaxed" ? (concepts.find((c) => c.status === "locked") ?? null) : null)
+  );
+}
+
+export function buildBlueprint(store: Store, goalId: string, now: Date): Blueprint {
+  const goal = store.getGoal(goalId);
+  const profile = store.getProfile();
+  const concepts = store.concepts(goal.id);
+  const focus = pickFocus(concepts, goal.mode);
+  const slot = nextSlot(profile, now);
+  const minutes = slot?.minutes ?? DEFAULT_MINUTES;
+  // Reviews first (capped), then the new material; practice gets the largest share for math.
+  const reviewsMin = Math.min(10, Math.round(minutes * 0.15));
+  const rest = minutes - reviewsMin;
+  const math = focus?.pack === "math";
+  const plan = math
+    ? { reviewsMin, learnMin: Math.round(rest * 0.4), checkMin: Math.round(rest * 0.15), practiceMin: rest - Math.round(rest * 0.4) - Math.round(rest * 0.15) }
+    : { reviewsMin, learnMin: Math.round(rest * 0.6), checkMin: rest - Math.round(rest * 0.6), practiceMin: 0 };
+  return {
+    goalId: goal.id,
+    focus: focus ? { conceptId: focus.id, title: focus.title, pack: focus.pack, status: focus.status, masteryCriteria: focus.masteryCriteria } : null,
+    remediation: focus ? [...focus.openMisconceptions].sort() : [],
+    minutes,
+    plan,
+    practiceCount: math ? Math.max(3, Math.min(6, Math.round(plan.practiceMin / 5))) : 0,
+    mode: goal.mode,
+    nextSlot: slot,
+  };
+}
+
+/**
+ * What prepared material depends on. If it changes (focus moves on, a new misconception, mastery
+ * shifts noticeably), prepared assets are stale and get rebuilt (DESIGN §8.4 step 6).
+ */
+export function inputsHash(store: Store, bp: Blueprint): string {
+  const focus = bp.focus ? store.concepts(bp.goalId).find((c) => c.id === bp.focus!.conceptId) : undefined;
+  const key = {
+    focus: bp.focus?.conceptId ?? null,
+    estimate: focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : Math.round(focus.mastery.estimate * 5) / 5,
+    remediation: bp.remediation,
+    practiceCount: bp.practiceCount,
+    mode: bp.mode,
+  };
+  return createHash("sha256").update(JSON.stringify(key)).digest("hex").slice(0, 16);
+}

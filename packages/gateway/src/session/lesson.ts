@@ -1,0 +1,90 @@
+import { z } from "zod";
+import type { ConceptView, Goal } from "../state/store.ts";
+import type { Verifier } from "../verify/verifier.ts";
+import { jsonCall, type LlmDeps } from "./llm.ts";
+
+export const LessonSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  intro: z.string().trim().min(10).max(2000),
+  sections: z.array(z.object({ heading: z.string().trim().min(2).max(120), body: z.string().trim().min(10).max(6000) })).min(1).max(6),
+  workedExamples: z
+    .array(
+      z.object({
+        problem: z.string().trim().min(5).max(2000),
+        steps: z.string().trim().min(5).max(6000),
+        answer: z.coerce.string().trim().max(500).nullish(),
+        /** Independent SymPy computation of the answer (math only). */
+        check: z.string().trim().max(2000).nullish(),
+        variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
+      }),
+    )
+    .max(4)
+    .default([]),
+  keyIdeas: z.array(z.string().trim().min(3).max(400)).min(1).max(6),
+  commonMistakes: z.array(z.string().trim().min(3).max(400)).max(5).default([]),
+  cards: z.array(z.object({ front: z.string().trim().min(3).max(400), back: z.string().trim().min(1).max(800) })).min(1).max(8),
+  checkQuestions: z.array(z.object({ question: z.string().trim().min(5).max(800), rubric: z.array(z.string().trim().min(3).max(300)).min(1).max(5) })).min(1).max(3),
+});
+export type Lesson = z.infer<typeof LessonSchema>;
+export type WorkedExample = Lesson["workedExamples"][number] & { verified: boolean };
+export type VerifiedLesson = Omit<Lesson, "workedExamples"> & { workedExamples: WorkedExample[] };
+
+const SYSTEM = `You are OpenMente's tutor writing one lesson for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
+
+Return ONLY a JSON object in a \`\`\`json code block:
+{
+  "title": "...",
+  "intro": "Why this matters and how it connects to what the learner already knows (2–4 sentences)",
+  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$" } ],
+  "workedExamples": [ { "problem": "...", "steps": "Markdown, step by step", "answer": "plain math like 2*x*cos(x^2) or 3/4", "check": "SymPy expression that computes the answer, e.g. diff(sin(x**2), x)", "variables": ["x"] } ],
+  "keyIdeas": ["the 3–5 things to remember"],
+  "commonMistakes": ["mistakes learners make here, and how to avoid them"],
+  "cards": [ { "front": "a recall question", "back": "the answer" } ],
+  "checkQuestions": [ { "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"] } ]
+}
+
+Rules:
+- Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.
+- For math, every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Matrix(...).det(), Rational, ...); never restate the number. For non-math concepts, set "answer" and "check" to null.
+- If misconceptions are listed, address each one directly in the lesson and in commonMistakes.
+- 3–6 flashcards; 1–2 check questions with a short rubric each.
+- Write everything in the learner's language. Keep the whole lesson readable in about the time given.`;
+
+export async function generateLesson(
+  deps: LlmDeps & { verifier?: Verifier },
+  goal: Goal,
+  concept: ConceptView,
+  opts: { minutes: number; remediation: string[]; prereqTitles: string[] },
+): Promise<{ lesson: VerifiedLesson; model: string }> {
+  const user = [
+    `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
+    goal.selfEstimate ? `Starting point: ${goal.selfEstimate}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}` : null,
+    `Learner's language: ${goal.language}`,
+    `Concept: ${concept.title}`,
+    `Mastery means: ${concept.masteryCriteria}`,
+    opts.prereqTitles.length ? `Already covered before this: ${opts.prereqTitles.join(", ")}` : null,
+    opts.remediation.length ? `Misconceptions this learner has shown (address them): ${opts.remediation.join("; ")}` : null,
+    `Time for the lesson: about ${opts.minutes} minutes of reading and thinking.`,
+    "Write the lesson now. JSON only.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { value, model } = await jsonCall(deps, "tutor", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
+
+  // Prove math worked examples; drop any whose stated answer is wrong.
+  const workedExamples: WorkedExample[] = [];
+  for (const ex of value.workedExamples) {
+    if (concept.pack === "math" && ex.answer && ex.check && deps.verifier) {
+      try {
+        const r = await deps.verifier.call<{ ok: boolean }>("om_check", ["expression", ex.check, ex.answer, ex.variables, 1e-9, 1e-9]);
+        if (!r.ok) continue;
+        workedExamples.push({ ...ex, verified: true });
+      } catch {
+        workedExamples.push({ ...ex, verified: false });
+      }
+    } else {
+      workedExamples.push({ ...ex, verified: false });
+    }
+  }
+  return { lesson: { ...value, workedExamples }, model };
+}

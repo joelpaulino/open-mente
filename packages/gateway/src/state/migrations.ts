@@ -187,4 +187,32 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX attempts_by_item ON attempts (item_id, ts);
   `,
+
+  // 4 — study sessions and tutor conversations (DESIGN §8.3–8.4)
+  `
+  CREATE TABLE sessions (
+    id           TEXT PRIMARY KEY,
+    goal_id      TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    status       TEXT NOT NULL CHECK (status IN ('preparing','ready','active','done','discarded','failed')),
+    inputs_hash  TEXT NOT NULL,   -- what the session was built from; a mismatch means it's stale
+    blueprint    TEXT NOT NULL,   -- JSON, decided by code
+    assets       TEXT,            -- JSON: lesson, practice item ids
+    progress     TEXT,            -- JSON: step, check results, review count
+    error        TEXT,
+    summary      TEXT,
+    created_at   TEXT NOT NULL,
+    prepared_at  TEXT,
+    started_at   TEXT,
+    ended_at     TEXT
+  );
+  CREATE INDEX sessions_by_goal ON sessions (goal_id, created_at);
+
+  CREATE TABLE tutor_messages (
+    id          INTEGER PRIMARY KEY,
+    session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    role        TEXT NOT NULL CHECK (role IN ('user','assistant')),
+    text        TEXT NOT NULL,
+    ts          TEXT NOT NULL
+  );
+  `,
 ];

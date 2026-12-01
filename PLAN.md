@@ -15,6 +15,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | PR | Branch | What | Status |
 |---|---|---|---|
 | [#8](https://github.com/joelpaulino/open-mente/pull/8) | `feat/m4-math-pack` | M4: math pack — verified practice, deterministic grading | 🔍 |
+| (this) | `feat/m5-sessions` | M5: study sessions — warm-up, lesson, check, practice, wrap-up; ask the tutor; JIT preparation (includes #8 until it merges) | 🔍 |
 
 ## MVP roadmap
 
@@ -28,7 +29,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | ✅ | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
 | M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | ✅ | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
 | M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading; Practice view | Problems that fail verification never reach the learner (`pnpm eval:math`) | 🔍 | [#8](https://github.com/joelpaulino/open-mente/pull/8) |
-| M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | ⏭️ | |
+| M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | 🔍 | this PR |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
 | M7 | Dogfood linear algebra for 2+ weeks | Usage notes in `docs/dogfood/` | 📋 | |
 
@@ -50,7 +51,9 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | UI checked by headless-browser screenshots only (light/dark, 1100px); not yet on Windows/Linux webviews | WebKit/WebView2 rendering can differ | Before Windows/Linux builds |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
-| Practice exists only for math; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | Packs post-MVP; MathLive with M5 if parsing holds up |
+| Practice exists only for math; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | Packs post-MVP; MathLive later |
+| Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
+| Background preparation spends model tokens without asking (within 24 h of a study time) | Cost surprise on hosted models | Show cost/"prepare ahead" toggle in settings (M6) |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | M5/M6 (with diagnostic + sessions) |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
 | Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (M5/M6) |

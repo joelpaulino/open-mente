@@ -1,0 +1,293 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { loadConfig, openmenteHome } from "../config.ts";
+import { ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { MathItemSchema } from "../packs/math/items.ts";
+import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
+import type { VerifiedLesson } from "../session/lesson.ts";
+import type { PrepareProgress, SessionAssets, SessionPreparer } from "../session/prepare.ts";
+import type { SessionScheduler } from "../session/scheduler.ts";
+import type { Blueprint } from "../session/blueprint.ts";
+import { StateError, type SessionRow, type Store } from "../state/store.ts";
+import { writeGoalWorkspace } from "../workspace/write.ts";
+import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { publicItem, type PracticeDeps } from "./practice.ts";
+import { friendlyModelError } from "./setup.ts";
+
+export interface SessionDeps extends PracticeDeps {
+  preparer?: SessionPreparer;
+  scheduler?: SessionScheduler;
+}
+
+const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
+const StepSchema = z.strictObject({ step: z.enum(["warmup", "learn", "check", "practice", "wrapup"]) });
+const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(5), answer: z.string().trim().min(1).max(6000) });
+const AskSchema = z.strictObject({ question: z.string().trim().min(1).max(4000) });
+const CompleteSchema = z.strictObject({ reflection: z.string().trim().max(2000).optional().nullable() });
+
+interface CheckResult {
+  index: number;
+  answer: string;
+  score: number;
+  feedback: string;
+  misconception: string | null;
+}
+
+const assetsOf = (s: SessionRow) => (s.assets ?? { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 }) as SessionAssets;
+const checksOf = (s: SessionRow) => ((s.progress.checks as CheckResult[] | undefined) ?? []);
+
+/** What the browser sees. Check-question rubrics stay hidden until that question is answered. */
+function sessionView(store: Store, s: SessionRow, fresh: boolean) {
+  const assets = assetsOf(s);
+  const checks = checksOf(s);
+  const lesson: (Omit<VerifiedLesson, "checkQuestions"> & { checkQuestions: { question: string; rubric?: string[] }[] }) | null = assets.lesson
+    ? {
+        ...assets.lesson,
+        checkQuestions: assets.lesson.checkQuestions.map((q, i) => (checks.some((c) => c.index === i) ? q : { question: q.question })),
+      }
+    : null;
+  return {
+    id: s.id,
+    status: s.status,
+    fresh,
+    error: s.error,
+    blueprint: s.blueprint as Blueprint,
+    lesson,
+    items: assets.itemIds.flatMap((id) => {
+      try {
+        return [publicItem(store.item(id))];
+      } catch {
+        return [];
+      }
+    }),
+    progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
+    messages: store.tutorMessages(s.id),
+    summary: s.summary,
+    preparedAt: s.preparedAt,
+    startedAt: s.startedAt,
+  };
+}
+
+function toHttp(err: unknown): never {
+  if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
+  throw err;
+}
+
+/** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
+export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|reviews)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|ask|complete)$/.exec(path);
+  if (!goalRoute && !sessionRoute) return false;
+  const store = deps.store;
+  const preparer = deps.preparer;
+  if (!store || !preparer) throw new HttpError(503, "state_unavailable", "Sessions aren't available.");
+  const home = deps.home ?? openmenteHome();
+  const method = req.method ?? "GET";
+
+  if (goalRoute) {
+    let goal;
+    try {
+      goal = store.getGoal(goalRoute[1]!);
+    } catch (err) {
+      toHttp(err);
+    }
+
+    // GET /api/goals/:id/session — current session (if any), due reviews, and whether it's stale.
+    if (goalRoute[2] === "session" && method === "GET") {
+      const s = store.currentSession(goal.id);
+      const fresh = s ? s.status === "active" || (s.status === "ready" && preparer.isFresh(s)) : false;
+      sendJson(res, 200, {
+        session: s ? sessionView(store, s, fresh) : null,
+        preparing: preparer.isPreparing(goal.id),
+        dueCards: store.dueCards(goal.id, 30),
+        hasRoadmap: store.concepts(goal.id).length > 0,
+      });
+      return true;
+    }
+
+    // POST /api/goals/:id/session/prepare — make sure a fresh session exists; progress over SSE.
+    if (goalRoute[2] === "session/prepare" && method === "POST") {
+      await readJsonBody(req);
+      if (store.concepts(goal.id).length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+      const send = (event: string, data: unknown) => {
+        if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      try {
+        const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p));
+        send("done", { session: sessionView(store, s, true) });
+      } catch (err) {
+        const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
+        send("error", { message: msg });
+      }
+      res.end();
+      return true;
+    }
+
+    // POST /api/goals/:id/reviews — rate a due flashcard (works while a session is still preparing).
+    if (goalRoute[2] === "reviews" && method === "POST") {
+      const body = ReviewSchema.parse(await readJsonBody(req));
+      if (!store.allCards(goal.id).some((c) => c.id === body.cardId)) throw new HttpError(404, "not_found", "Card not found.");
+      const r = store.reviewCard(body.cardId, body.rating);
+      const active = store.currentSession(goal.id);
+      if (active && (active.status === "active" || active.status === "ready")) {
+        store.updateSession(active.id, { progress: { ...active.progress, reviews: ((active.progress.reviews as number) ?? 0) + 1 } });
+      }
+      sendJson(res, 200, { due: r.due, dueCards: store.dueCards(goal.id, 30) });
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- /api/sessions/:id/* ----------
+  let s: SessionRow;
+  try {
+    s = store.session(sessionRoute![1]!);
+  } catch (err) {
+    toHttp(err);
+  }
+  const goal = store.getGoal(s.goalId);
+  const action = sessionRoute![2];
+  if (method !== "POST") return false;
+
+  if (action === "start") {
+    await readJsonBody(req);
+    if (s.status === "ready" && !preparer.isFresh(s)) throw new HttpError(409, "stale", "This session is out of date; preparing a new one.");
+    if (s.status !== "ready" && s.status !== "active") throw new HttpError(409, "not_ready", "This session isn't ready.");
+    if (s.status === "ready") s = store.updateSession(s.id, { status: "active", startedAt: true });
+    sendJson(res, 200, { session: sessionView(store, s, true) });
+    return true;
+  }
+
+  if (s.status !== "active") throw new HttpError(409, "not_active", "Start the session first.");
+
+  if (action === "step") {
+    const { step } = StepSchema.parse(await readJsonBody(req));
+    s = store.updateSession(s.id, { progress: { ...s.progress, step } });
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  const config = await loadConfig(home);
+  const llm = { streamer: deps.streamer, config };
+  const assets = assetsOf(s);
+  const bp = s.blueprint as Blueprint;
+
+  // POST /check — grade an "explain why" answer against its rubric (grader model → LLM evidence).
+  if (action === "check") {
+    const body = CheckSchema.parse(await readJsonBody(req));
+    const q = assets.lesson?.checkQuestions[body.index];
+    if (!q || !bp.focus) throw new HttpError(404, "not_found", "Question not found.");
+    let grade;
+    try {
+      grade = await gradeOpenAnswer(llm, goal, q, body.answer, assets.lesson!.keyIdeas);
+    } catch (err) {
+      const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
+      throw new HttpError(502, "grader", msg);
+    }
+    const first = !checksOf(s).some((c) => c.index === body.index);
+    if (first) {
+      store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200) });
+      if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
+    }
+    const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null };
+    s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
+    await writeGoalWorkspace(store, home, goal.id);
+    sendJson(res, 200, { result, counted: first, rubric: q.rubric });
+    return true;
+  }
+
+  // POST /ask — the tutor answers a question in context, streamed.
+  if (action === "ask") {
+    const { question } = AskSchema.parse(await readJsonBody(req));
+    const history = store.tutorMessages(s.id).slice(-10);
+    store.addTutorMessage(s.id, "user", question);
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const abort = new AbortController();
+    res.on("close", () => abort.abort());
+    try {
+      const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
+      const r = await streamWithFallback(
+        deps.streamer,
+        chainFor(config, "tutor"),
+        config,
+        {
+          systemPrompt: tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null),
+          messages: [{ role: "user", content: transcript ? `Conversation so far:\n${transcript}\n\nLearner: ${question}` : question, timestamp: Date.now() }],
+        },
+        (d) => send("delta", { text: d }),
+        resolveTarget,
+        { maxTokens: 4000, signal: abort.signal },
+      );
+      store.addTutorMessage(s.id, "assistant", r.text.trim());
+      send("done", {});
+    } catch (err) {
+      const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The tutor couldn't answer.";
+      if (!abort.signal.aborted) send("error", { message: msg });
+    }
+    res.end();
+    return true;
+  }
+
+  // POST /complete — diagnose mistakes, add flashcards, journal, and prepare the next session.
+  if (action === "complete") {
+    const { reflection } = CompleteSchema.parse(await readJsonBody(req));
+    const items = assets.itemIds.flatMap((id) => {
+      try {
+        return [store.item(id)];
+      } catch {
+        return [];
+      }
+    });
+    const firsts = items.filter((i) => i.attempts.length > 0).map((i) => ({ item: i, first: i.attempts[0]! }));
+    const wrong = firsts
+      .filter((f) => f.first.kind === "answer" && !f.first.correct)
+      .map((f) => {
+        const body = MathItemSchema.parse(f.item.body);
+        return { prompt: body.prompt, expected: body.type === "code" ? "(see tests)" : body.answer, response: f.first.response ?? "" };
+      });
+    let newMisconceptions: string[] = [];
+    if (bp.focus && wrong.length) {
+      const known = store.concepts(goal.id).find((c) => c.id === bp.focus!.conceptId)?.openMisconceptions ?? [];
+      try {
+        newMisconceptions = await diagnoseMistakes(llm, goal, bp.focus.title, wrong, known);
+        for (const m of newMisconceptions) store.addMisconception(bp.focus.conceptId, m);
+      } catch (err) {
+        console.error(`[session] diagnosis failed: ${(err as Error).message}`);
+      }
+    }
+    let cardsAdded = 0;
+    if (bp.focus && assets.lesson && !s.progress.cardsAdded) {
+      for (const c of assets.lesson.cards) {
+        store.addCard(bp.focus.conceptId, c.front, c.back);
+        cardsAdded++;
+      }
+    }
+    const checks = checksOf(s);
+    const summary = {
+      concept: bp.focus?.title ?? null,
+      practice: { answered: firsts.length, correct: firsts.filter((f) => f.first.correct).length, total: items.length },
+      check: checks.length ? Math.round((checks.reduce((a, c) => a + c.score, 0) / checks.length) * 100) : null,
+      reviews: (s.progress.reviews as number | undefined) ?? 0,
+      newMisconceptions,
+      cardsAdded,
+      reflection: reflection ?? null,
+      minutes: s.startedAt ? Math.max(1, Math.round((Date.now() - new Date(s.startedAt).getTime()) / 60_000)) : null,
+    };
+    store.updateSession(s.id, { status: "done", endedAt: true, summary, progress: { ...s.progress, cardsAdded: true } });
+    const parts = [
+      summary.practice.answered ? `practice ${summary.practice.correct}/${summary.practice.answered} right first try` : null,
+      summary.check !== null ? `explanations ${summary.check}%` : null,
+      summary.reviews ? `${summary.reviews} reviews` : null,
+      newMisconceptions.length ? `to work on: ${newMisconceptions.join("; ")}` : null,
+    ].filter(Boolean);
+    store.addJournal(goal.id, "session", `Session on ${summary.concept ?? "reviews"}: ${parts.join(", ") || "done"}.${reflection ? ` Reflection: ${reflection}` : ""}`);
+    await writeGoalWorkspace(store, home, goal.id);
+    deps.scheduler?.kick(goal.id);
+    sendJson(res, 200, { summary });
+    return true;
+  }
+
+  return false;
+}

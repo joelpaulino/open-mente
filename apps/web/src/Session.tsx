@@ -1,0 +1,467 @@
+import { useEffect, useRef, useState } from "react";
+import * as api from "./api.ts";
+import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
+import { MathText } from "./MathText.tsx";
+import { ItemCard } from "./Practice.tsx";
+
+const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Learn", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
+
+function prepText(p: PrepareProgress | null): string {
+  if (!p || p.stage === "planning") return "Choosing what to cover…";
+  if (p.stage === "lesson") return "Writing your lesson…";
+  if (p.stage === "practice") return `Making practice problems${p.detail ? ` (${p.detail})` : ""}…`;
+  return "Ready.";
+}
+
+// ---------- warm-up: flashcard reviews ----------
+
+function Reviews({ slug, cards, onDone }: { slug: string; cards: DueCard[]; onDone: () => void }) {
+  const [queue, setQueue] = useState(cards);
+  const [flipped, setFlipped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(0);
+  const card = queue[0];
+
+  async function rate(rating: 1 | 2 | 3 | 4) {
+    if (!card) return;
+    setBusy(true);
+    try {
+      await api.reviewCard(slug, card.id, rating);
+      setQueue(queue.slice(1));
+      setDone(done + 1);
+      setFlipped(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!card) {
+    return (
+      <div className="panel">
+        <h2>Warm-up done</h2>
+        <p className="muted">{done} card{done === 1 ? "" : "s"} reviewed. Spacing these out is what makes them stick.</p>
+        <div className="actions"><button type="button" className="btn" onClick={onDone}>Continue</button></div>
+      </div>
+    );
+  }
+  return (
+    <div className="panel flashcard">
+      <div className="head-row">
+        <span className="badge muted">Review {done + 1} of {done + queue.length}</span>
+        <button type="button" className="btn ghost small" onClick={onDone}>Skip the rest</button>
+      </div>
+      <MathText text={card.front} className="card-face" />
+      {flipped ? (
+        <>
+          <div className="card-back"><MathText text={card.back} /></div>
+          <p className="hint">How well did you remember it?</p>
+          <div className="actions ratings">
+            {([[1, "Forgot"], [2, "Hard"], [3, "Good"], [4, "Easy"]] as const).map(([r, label]) => (
+              <button key={r} type="button" className={`btn ${r === 3 ? "" : "secondary"}`} disabled={busy} onClick={() => void rate(r)}>{label}</button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="actions"><button type="button" className="btn" onClick={() => setFlipped(true)}>Show answer</button></div>
+      )}
+    </div>
+  );
+}
+
+// ---------- learn ----------
+
+function LessonView({ lesson }: { lesson: NonNullable<SessionView["lesson"]> }) {
+  return (
+    <div className="page lesson">
+      <MathText text={lesson.intro} className="lede" />
+      {lesson.sections.map((s) => (
+        <section key={s.heading} className="lesson-section">
+          <h2>{s.heading}</h2>
+          <MathText text={s.body} />
+        </section>
+      ))}
+      {lesson.workedExamples.length > 0 && (
+        <section className="lesson-section">
+          <h2>Worked examples</h2>
+          {lesson.workedExamples.map((ex, i) => (
+            <div key={i} className="panel example">
+              <div className="head-row">
+                <span className="badge muted">Example {i + 1}</span>
+                {ex.verified && <span className="badge ok" title="The answer was checked with SymPy">✓ Answer checked</span>}
+              </div>
+              <MathText text={ex.problem} />
+              <details>
+                <summary>Work through it{ex.answer ? <> · answer <code>{ex.answer}</code></> : null}</summary>
+                <MathText text={ex.steps} />
+              </details>
+            </div>
+          ))}
+        </section>
+      )}
+      <div className="grid-2">
+        <div className="panel">
+          <h2>Key ideas</h2>
+          <ul className="rubric">{lesson.keyIdeas.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
+        </div>
+        {lesson.commonMistakes.length > 0 && (
+          <div className="panel">
+            <h2>Common mistakes</h2>
+            <ul className="rubric">{lesson.commonMistakes.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- check understanding ----------
+
+function CheckQuestion({ sessionId, index, question, initial }: { sessionId: string; index: number; question: string; initial: CheckResult | undefined }) {
+  const [answer, setAnswer] = useState(initial?.answer ?? "");
+  const [result, setResult] = useState<CheckResult | null>(initial ?? null);
+  const [rubric, setRubric] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.checkAnswer(sessionId, index, answer);
+      setResult(r.result);
+      setRubric(r.rubric);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <MathText text={question} />
+      <textarea rows={4} value={answer} maxLength={6000} placeholder="Explain in your own words…" onChange={(e) => setAnswer(e.target.value)} />
+      <div className="actions">
+        <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
+          {busy ? "Reading your answer…" : result ? "Submit again" : "Submit"}
+        </button>
+        <span className="hint">Graded by your grader model against a rubric.</span>
+      </div>
+      {result && (
+        <div className={`fit ${result.score >= 0.8 ? "ok" : result.score >= 0.5 ? "warn" : "error"}`}>
+          <strong>{Math.round(result.score * 100)}%</strong>
+          <MathText text={result.feedback} />
+          {rubric && (
+            <details>
+              <summary>What a full answer covers</summary>
+              <ul className="rubric">{rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+            </details>
+          )}
+        </div>
+      )}
+      {error && <p className="alert error">{error}</p>}
+    </div>
+  );
+}
+
+// ---------- ask the tutor ----------
+
+function TutorDrawer({ session, open, onClose }: { session: SessionView; open: boolean; onClose: () => void }) {
+  const [messages, setMessages] = useState(session.messages);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [messages, open]);
+
+  async function ask() {
+    const q = question.trim();
+    if (!q) return;
+    setQuestion("");
+    setBusy(true);
+    setError(null);
+    const base = [...messages, { role: "user" as const, text: q, ts: "" }];
+    setMessages([...base, { role: "assistant", text: "", ts: "" }]);
+    let text = "";
+    try {
+      await api.askTutor(session.id, q, (d) => {
+        text += d;
+        setMessages([...base, { role: "assistant", text, ts: "" }]);
+      });
+    } catch (e) {
+      setError((e as Error).message);
+      setMessages(base);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return null;
+  return (
+    <aside className="tutor" aria-label="Ask the tutor">
+      <div className="head-row">
+        <h2>Ask the tutor</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <div className="tutor-log">
+        {messages.length === 0 && <p className="hint">Stuck on something in the lesson? Ask. For practice problems, the tutor gives hints, not answers.</p>}
+        {messages.map((m, i) => (
+          <div key={i} className={`bubble ${m.role}`}>{m.text ? <MathText text={m.text} /> : <span className="muted thinking">Thinking</span>}</div>
+        ))}
+        <div ref={endRef} />
+      </div>
+      {error && <p className="error-text">{error}</p>}
+      <div className="tutor-input">
+        <textarea
+          rows={2}
+          value={question}
+          placeholder="Ask a question…"
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !busy) {
+              e.preventDefault();
+              void ask();
+            }
+          }}
+        />
+        <button type="button" className="btn small" disabled={busy || !question.trim()} onClick={() => void ask()}>Send</button>
+      </div>
+    </aside>
+  );
+}
+
+// ---------- the session ----------
+
+interface Props {
+  slug: string;
+  goalStatement: string;
+  onExit: () => void;
+}
+
+/** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
+export function Session({ slug, goalStatement, onExit }: Props) {
+  const [session, setSession] = useState<SessionView | null>(null);
+  const [dueCards, setDueCards] = useState<DueCard[]>([]);
+  const [preparing, setPreparing] = useState(false);
+  const [prep, setPrep] = useState<PrepareProgress | null>(null);
+  const [step, setStepState] = useState<SessionStep | null>(null);
+  const [items, setItems] = useState<PracticeItem[]>([]);
+  const [reflection, setReflection] = useState("");
+  const [summary, setSummary] = useState<SessionSummary | null>(null);
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const usable = (s: SessionView | null) => !!s && (s.status === "active" || (s.status === "ready" && s.fresh));
+
+  function adopt(s: SessionView) {
+    setSession(s);
+    setItems(s.items);
+    if (s.status === "active") setStepState(s.progress.step ?? "learn");
+  }
+
+  async function prepare() {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setPreparing(true);
+    setError(null);
+    try {
+      await api.prepareSession(slug, (e) => {
+        if (e.type === "progress") setPrep(e.progress);
+        else if (e.type === "done") adopt(e.session);
+        else setError(e.message);
+      }, ctrl.signal);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+    } finally {
+      setPreparing(false);
+    }
+  }
+
+  useEffect(() => {
+    api
+      .getSession(slug)
+      .then((st) => {
+        setDueCards(st.dueCards);
+        if (usable(st.session)) adopt(st.session!);
+        else void prepare();
+        // While new material is prepared, the warm-up reviews keep the learner busy.
+        if (st.dueCards.length && st.session?.status !== "active") setStepState("warmup");
+      })
+      .catch((e: Error) => setError(e.message));
+    return () => abortRef.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
+
+  const steps: SessionStep[] = [
+    ...(dueCards.length ? (["warmup"] as const) : []),
+    ...(session?.lesson ? (["learn"] as const) : []),
+    ...(session?.lesson?.checkQuestions.length ? (["check"] as const) : []),
+    ...(items.length ? (["practice"] as const) : []),
+    "wrapup",
+  ];
+
+  async function go(next: SessionStep) {
+    setStepState(next);
+    window.scrollTo({ top: 0 });
+    if (session?.status === "active") void api.setStep(session.id, next).catch(() => {});
+  }
+
+  async function start(first: SessionStep) {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.startSession(session.id);
+      adopt(r.session);
+      await go(first);
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (/out of date/.test(msg)) void prepare();
+      else setError(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function nextAfter(s: SessionStep): SessionStep {
+    const i = steps.indexOf(s);
+    return steps[Math.min(steps.length - 1, i + 1)]!;
+  }
+
+  async function finish() {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.completeSession(session.id, reflection.trim() || null);
+      setSummary(r.summary);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const bp = session?.blueprint;
+  const active = session?.status === "active";
+
+  return (
+    <section className={`page session ${tutorOpen ? "with-tutor" : ""}`}>
+      <div className="page-head">
+        <div className="head-row">
+          <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
+          {active && !summary && <button type="button" className="btn secondary small" onClick={() => setTutorOpen(!tutorOpen)}>Ask the tutor</button>}
+        </div>
+        <h1>{bp?.focus ? bp.focus.title : summary ? "Session complete" : "Study session"}</h1>
+        {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
+        {!summary && step && (
+          <ol className="stepper session-steps">
+            {steps.map((s) => (
+              <li key={s} className={s === step ? "current" : steps.indexOf(s) < steps.indexOf(step) ? "done" : ""}>
+                <span className="n">{steps.indexOf(s) < steps.indexOf(step) ? "✓" : steps.indexOf(s) + 1}</span>
+                <span>{STEP_LABEL[s]}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {error && <p className="alert error" role="alert">{error}</p>}
+
+      {summary ? (
+        <div className="panel">
+          <h2>Nice work.</h2>
+          <ul className="rubric">
+            {summary.practice.answered > 0 && <li>Practice: {summary.practice.correct} of {summary.practice.answered} right on the first try</li>}
+            {summary.check !== null && <li>Explanations: {summary.check}%</li>}
+            {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
+            {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
+            {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {m}</li>)}
+          </ul>
+          <p className="muted">Your next session is being prepared around what happened today.</p>
+          <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to goal</button></div>
+        </div>
+      ) : step === "warmup" && dueCards.length > 0 ? (
+        <>
+          <Reviews
+            slug={slug}
+            cards={dueCards}
+            onDone={() => {
+              const after = nextAfter("warmup");
+              setDueCards([]);
+              if (!usable(session)) setStepState(null);
+              else if (active) void go(after);
+              else void start(after);
+            }}
+          />
+          {preparing && <p className="hint thinking">{prepText(prep)} (in the background)</p>}
+        </>
+      ) : !usable(session) ? (
+        <div className="panel next working" aria-live="polite">
+          <div>
+            <h2>{preparing ? "Preparing your session" : "Couldn't prepare a session"}</h2>
+            <p className="muted thinking">{preparing ? prepText(prep) : session?.error ?? "Something went wrong."}</p>
+            {preparing && <p className="hint">Sessions are usually prepared ahead of your study times. This one is being made now.</p>}
+          </div>
+          {!preparing && <button type="button" className="btn" onClick={() => void prepare()}>Try again</button>}
+        </div>
+      ) : !active ? (
+        <div className="panel next">
+          <div>
+            <h2>Today's session · about {bp!.minutes} minutes</h2>
+            <ul className="rubric">
+              {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"}</li>}
+              {session!.lesson && <li>Learn: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
+              {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"} in your own words</li> : null}
+              {items.length > 0 && <li>Practice: {items.length} computer-checked problems</li>}
+              {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
+              {!bp!.focus && <li>Everything on your roadmap is mastered. This session is reviews only.</li>}
+            </ul>
+          </div>
+          <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
+            {busy ? "Starting…" : "Start"}
+          </button>
+        </div>
+      ) : step === "learn" && session!.lesson ? (
+        <>
+          <LessonView lesson={session!.lesson} />
+          <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button></div>
+        </>
+      ) : step === "check" && session!.lesson ? (
+        <>
+          {session!.lesson.checkQuestions.map((q, i) => (
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
+          ))}
+          <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>
+        </>
+      ) : step === "practice" ? (
+        <>
+          {items.map((item, i) => (
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} />
+          ))}
+          <div className="actions"><button type="button" className="btn" onClick={() => void go("wrapup")}>Finish practice</button></div>
+        </>
+      ) : (
+        <div className="panel">
+          <h2>Wrap-up</h2>
+          <p className="muted">
+            {items.length > 0 && `Practice: ${items.filter((i) => i.firstScore !== null && i.firstScore >= 1).length} of ${items.filter((i) => i.firstScore !== null).length} right first try. `}
+            Your mistakes are turned into things to work on, and today's key ideas become flashcards for future warm-ups.
+          </p>
+          <label className="field">
+            <span>One thing you learned or still find confusing <em>optional</em></span>
+            <textarea rows={2} value={reflection} maxLength={2000} onChange={(e) => setReflection(e.target.value)} />
+          </label>
+          <div className="actions">
+            <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Wrapping up…" : "Finish session"}</button>
+          </div>
+        </div>
+      )}
+
+      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} />}
+    </section>
+  );
+}

@@ -16,7 +16,7 @@ function progressText(p: PracticeProgress | null): string {
   return "Dropped a problem that failed its check…";
 }
 
-function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
+export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : "");
   const [result, setResult] = useState<api.AttemptResult | null>(null);
   const [busy, setBusy] = useState(false);
