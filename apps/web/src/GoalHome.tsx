@@ -1,11 +1,12 @@
 import { useState } from "react";
+import * as api from "./api.ts";
 import type { ConceptView, GoalSummary } from "./api.ts";
 
-const STATUS: Record<ConceptView["status"], string> = {
-  mastered: "Mastered",
-  in_progress: "In progress",
-  ready: "Ready to learn",
-  locked: "Needs prerequisites",
+const STATUS: Record<ConceptView["status"], { label: string; badge: string }> = {
+  mastered: { label: "Mastered", badge: "ok" },
+  in_progress: { label: "In progress", badge: "soft" },
+  ready: { label: "Up next", badge: "accent" },
+  locked: { label: "Locked", badge: "muted" },
 };
 
 const KIND: Record<GoalSummary["goal"]["kind"], string> = {
@@ -16,75 +17,113 @@ const KIND: Record<GoalSummary["goal"]["kind"], string> = {
   maintenance: "Maintenance",
 };
 
-interface Props {
-  summary: GoalSummary;
-  primaryModel: string | null;
-  onNewGoal: () => void;
-  onChangeModel: () => void;
-}
+/** "2027-05-14" → "May 14, 2027" (date-only, so format in UTC to avoid day shifts). */
+const formatDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
-/** A goal's home: what's set, where things stand, and where the readable files live. */
-export function GoalHome({ summary, primaryModel, onNewGoal, onChangeModel }: Props) {
-  const { goal, concepts, dueCards, totalCards, workspace } = summary;
+/** A goal's home: where things stand, what's next, and where the readable files live. */
+export function GoalHome({ summary }: { summary: GoalSummary }) {
+  const { goal, concepts, dueCards, totalCards, workspaceDisplay } = summary;
   const [copied, setCopied] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
   const mastered = concepts.filter((c) => c.status === "mastered").length;
+  const pct = concepts.length ? Math.round((mastered / concepts.length) * 100) : 0;
+  const next = concepts.find((c) => c.status === "in_progress") ?? concepts.find((c) => c.status === "ready");
+
+  async function reveal() {
+    setRevealError(null);
+    try {
+      await api.revealGoal(goal.slug);
+    } catch (e) {
+      setRevealError((e as Error).message);
+    }
+  }
 
   return (
-    <section className="stack">
-      <header>
-        <p className="eyebrow">
-          {KIND[goal.kind]} · {goal.mode === "strict" ? "Strict" : "Relaxed"} · {goal.weeklyHours} h/week
-          {goal.deadline ? ` · by ${goal.deadline}` : ""}
-        </p>
+    <section className="page">
+      <div className="page-head">
+        <div className="meta">
+          <span className="badge soft">{KIND[goal.kind]}</span>
+          <span className="badge muted">{goal.mode === "strict" ? "Strict" : "Relaxed"}</span>
+          <span className="badge muted">{goal.weeklyHours} h/week</span>
+          {goal.deadline && <span className="badge muted">By {formatDate(goal.deadline)}</span>}
+        </div>
         <h1>{goal.statement}</h1>
         {goal.why && <p className="lede">{goal.why}</p>}
-      </header>
-
-      <div className="stats">
-        <div><strong>{concepts.length ? `${mastered}/${concepts.length}` : "—"}</strong><span>concepts mastered</span></div>
-        <div><strong>{dueCards}</strong><span>reviews due</span></div>
-        <div><strong>{totalCards}</strong><span>review cards</span></div>
       </div>
 
       {concepts.length === 0 ? (
-        <div className="panel">
-          <h2>Your roadmap comes next</h2>
-          <p className="muted">
-            A short diagnostic will find where you're starting, then your tutor builds a step-by-step plan from there. That arrives in
-            the next update.
-          </p>
+        <div className="panel next">
+          <div>
+            <h2>Next: find where you're starting</h2>
+            <p className="muted">
+              A short diagnostic checks what you already know. Then your tutor builds a step-by-step roadmap from there.
+            </p>
+          </div>
+          <div className="cta">
+            <button type="button" className="btn" disabled>Start diagnostic</button>
+            <span className="hint">Coming soon</span>
+          </div>
         </div>
       ) : (
-        <ol className="concepts">
-          {concepts.map((c) => (
-            <li key={c.id} className={c.status}>
-              <span>{c.title}</span>
-              <span className="muted">{STATUS[c.status]}</span>
-            </li>
-          ))}
-        </ol>
+        <>
+          <div className="stats">
+            <div className="stat">
+              <strong>{pct}%</strong>
+              <span>{mastered} of {concepts.length} concepts mastered</span>
+              <div className="bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+            </div>
+            <div className="stat">
+              <strong>{dueCards}</strong>
+              <span>{dueCards === 1 ? "review due" : "reviews due"}</span>
+            </div>
+            <div className="stat">
+              <strong>{totalCards}</strong>
+              <span>review cards</span>
+            </div>
+          </div>
+
+          {next && (
+            <div className="panel next">
+              <div>
+                <h2>Up next: {next.title}</h2>
+                <p className="muted">{next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."}</p>
+              </div>
+              <div className="cta">
+                <button type="button" className="btn" disabled>Start session</button>
+                <span className="hint">Coming soon</span>
+              </div>
+            </div>
+          )}
+
+          <ol className="concepts">
+            {concepts.map((c, i) => (
+              <li key={c.id} className={c.status}>
+                <span className="idx">{i + 1}</span>
+                <span className="title">{c.title}</span>
+                <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
 
       <div className="panel">
-        <h2>Your files</h2>
-        <p className="muted">
-          Everything about this goal is also kept as plain text you can read: the goal, the plan, your progress, and a daily journal.
-        </p>
+        <div>
+          <h2>Your files</h2>
+          <p className="muted">The goal, your plan, your progress and a daily journal, kept as plain text you can read anytime.</p>
+        </div>
         <div className="path">
-          <code>{workspace}</code>
+          <code title={workspaceDisplay}>{workspaceDisplay}</code>
+          <button type="button" className="btn secondary small" onClick={() => void reveal()}>Show folder</button>
           <button
             type="button"
-            className="secondary"
-            onClick={() => void navigator.clipboard.writeText(workspace).then(() => setCopied(true))}
+            className="btn ghost small"
+            onClick={() => void navigator.clipboard.writeText(summary.workspace).then(() => setCopied(true))}
           >
             {copied ? "Copied" : "Copy path"}
           </button>
         </div>
-      </div>
-
-      <div className="actions">
-        <button type="button" className="secondary" onClick={onNewGoal}>New goal</button>
-        <button type="button" className="link" onClick={onChangeModel}>Model: {primaryModel ?? "not set"} · Change</button>
+        {revealError && <p className="error-text">{revealError}</p>}
       </div>
     </section>
   );

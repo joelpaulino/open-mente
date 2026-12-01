@@ -40,10 +40,11 @@ const LANGUAGES = [
 interface Props {
   initial: Profile | null;
   onSaved: (p: Profile) => void;
+  onCancel?: () => void;
 }
 
-/** Onboarding step 2: language, time zone, and when you can study. */
-export function ProfileForm({ initial, onSaved }: Props) {
+/** Onboarding step 2 (and later, settings): language, time zone, and when you can study. */
+export function ProfileForm({ initial, onSaved, onCancel }: Props) {
   const browserLang = navigator.language.split("-")[0] ?? "en";
   const [name, setName] = useState(initial?.name ?? "");
   const [language, setLanguage] = useState(initial?.language ?? (LANGUAGES.some(([c]) => c === browserLang) ? browserLang : "en"));
@@ -71,39 +72,40 @@ export function ProfileForm({ initial, onSaved }: Props) {
   }
 
   return (
-    <form className="stack" onSubmit={(e) => void submit(e)}>
-      <header>
-        <p className="eyebrow">Step 2 of 3</p>
-        <h1>Tell us about you</h1>
+    <form className="page" onSubmit={(e) => void submit(e)}>
+      <div className="page-head">
+        <h1>{initial ? "Study times & language" : "Tell us about you"}</h1>
         <p className="lede">Your tutor plans sessions around the times you can actually study.</p>
-      </header>
+      </div>
 
-      <div className="grid-2">
+      <div className="section">
+        <h2>You</h2>
+        <div className="grid-2">
+          <label className="field">
+            <span>What should we call you? <em>optional</em></span>
+            <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
+          </label>
+          <label className="field">
+            <span>Language for teaching</span>
+            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+              {LANGUAGES.map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
         <label className="field">
-          <span>What should we call you? <em>(optional)</em></span>
-          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
-        </label>
-        <label className="field">
-          <span>Language for teaching</span>
-          <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-            {LANGUAGES.map(([code, label]) => (
-              <option key={code} value={code}>{label}</option>
+          <span>Time zone</span>
+          <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+            {zones.map((z) => (
+              <option key={z} value={z}>{z.replace(/_/g, " ")}</option>
             ))}
           </select>
         </label>
       </div>
 
-      <label className="field">
-        <span>Time zone</span>
-        <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
-          {zones.map((z) => (
-            <option key={z} value={z}>{z.replace(/_/g, " ")}</option>
-          ))}
-        </select>
-      </label>
-
-      <fieldset className="field">
-        <legend>When can you study each week?</legend>
+      <div className="section">
+        <h2>When you can study</h2>
         <ul className="slots" role="list">
           {slots.map((s, i) => (
             <li key={i}>
@@ -118,23 +120,26 @@ export function ProfileForm({ initial, onSaved }: Props) {
                   <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
                 ))}
               </select>
-              <button type="button" className="link" aria-label="Remove this time" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
-                Remove
+              <button type="button" className="icon-btn" aria-label="Remove this study time" title="Remove" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
+                ×
               </button>
             </li>
           ))}
         </ul>
         <div className="actions">
-          <button type="button" className="secondary" onClick={() => setSlots([...slots, { weekday: 6, start: "10:00", minutes: 60 }])}>
-            Add a study time
+          <button type="button" className="btn secondary small" onClick={() => setSlots([...slots, { weekday: 6, start: "10:00", minutes: 60 }])}>
+            + Add a time
           </button>
-          <span className="muted">{weeklyHours ? `${weeklyHours.toFixed(1)} hours a week` : "Add at least one time"}</span>
+          <span className="hint">{weeklyHours ? `${weeklyHours.toFixed(1)} hours a week` : "Add at least one time"}</span>
         </div>
-      </fieldset>
+      </div>
 
-      {error && <p className="error-text" role="alert">{error}</p>}
+      {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
-        <button type="submit" disabled={busy || slots.length === 0}>{busy ? "Saving…" : "Save and continue"}</button>
+        <button type="submit" className="btn" disabled={busy || slots.length === 0}>
+          {busy ? "Saving…" : initial ? "Save" : "Save and continue"}
+        </button>
+        {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
     </form>
   );

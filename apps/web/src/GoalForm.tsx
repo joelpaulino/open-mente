@@ -3,26 +3,27 @@ import * as api from "./api.ts";
 import type { GoalInput, GoalKind, GoalSummary } from "./api.ts";
 
 const KINDS: { value: GoalKind; label: string; hint: string }[] = [
-  { value: "competence", label: "Get good at something", hint: "e.g. become competent at linear algebra" },
-  { value: "course", label: "Pass a course", hint: "a class with a syllabus and exam dates" },
-  { value: "exam", label: "Pass an exam", hint: "a certification, entrance or AP exam" },
-  { value: "skill", label: "Practice a skill", hint: "e.g. write better essays" },
-  { value: "maintenance", label: "Keep a skill fresh", hint: "stop something you know from fading" },
+  { value: "competence", label: "Get good at something", hint: "Build real competence, at your own pace" },
+  { value: "course", label: "Pass a course", hint: "A class with a syllabus and exam dates" },
+  { value: "exam", label: "Pass an exam", hint: "A certification, entrance or AP exam" },
+  { value: "skill", label: "Practice a skill", hint: "Get better with feedback, like writing essays" },
+  { value: "maintenance", label: "Keep a skill fresh", hint: "Stop something you know from fading" },
 ];
 
-const STARTS = [
+const STARTS: { value: NonNullable<GoalInput["selfEstimate"]> | null; label: string }[] = [
+  { value: null, label: "Not sure" },
   { value: "new", label: "New to it" },
   { value: "some", label: "Some exposure" },
-  { value: "rusty", label: "Learned it before, but rusty" },
-  { value: "comfortable", label: "Comfortable with the basics" },
-] as const;
+  { value: "rusty", label: "Rusty" },
+  { value: "comfortable", label: "Comfortable with basics" },
+];
 
-const TARGETS = [
-  { value: "familiar", label: "Familiar", hint: "follow explanations and recognize the key ideas" },
-  { value: "working", label: "Working", hint: "handle standard questions and tasks" },
-  { value: "proficient", label: "Proficient", hint: "apply it to situations you haven't seen" },
-  { value: "expert", label: "Expert", hint: "teach it and go beyond the standard material" },
-] as const;
+const TARGETS: { value: GoalInput["targetLevel"]; label: string; hint: string }[] = [
+  { value: "familiar", label: "Familiar", hint: "Follow explanations and recognize the key ideas" },
+  { value: "working", label: "Working", hint: "Handle standard questions and tasks" },
+  { value: "proficient", label: "Proficient", hint: "Apply it to situations you haven't seen" },
+  { value: "expert", label: "Expert", hint: "Teach it and go beyond the standard material" },
+];
 
 const PLACEHOLDER: Record<GoalKind, string> = {
   competence: "Become competent at linear algebra",
@@ -32,14 +33,40 @@ const PLACEHOLDER: Record<GoalKind, string> = {
   maintenance: "Keep my statistics sharp",
 };
 
+function Options<T extends string>({
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  name: string;
+  value: T;
+  options: { value: T; label: string; hint: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="options" role="radiogroup">
+      {options.map((o) => (
+        <label key={o.value} className={`option ${value === o.value ? "selected" : ""}`}>
+          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
+          <span className="dot" aria-hidden="true" />
+          <span className="option-label">{o.label}</span>
+          <span className="option-hint">{o.hint}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 interface Props {
+  first: boolean;
   weeklyHours: number;
   onCreated: (g: GoalSummary) => void;
   onCancel?: () => void;
 }
 
-/** Onboarding step 3: what you want to learn, why, and how far. */
-export function GoalForm({ weeklyHours, onCreated, onCancel }: Props) {
+/** Onboarding step 3 (and "New goal" later): what you want to learn, why, and how far. */
+export function GoalForm({ first, weeklyHours, onCreated, onCancel }: Props) {
   const [kind, setKind] = useState<GoalKind>("competence");
   const [statement, setStatement] = useState("");
   const [why, setWhy] = useState("");
@@ -85,99 +112,94 @@ export function GoalForm({ weeklyHours, onCreated, onCancel }: Props) {
   }
 
   return (
-    <form className="stack" onSubmit={(e) => void submit(e)}>
-      <header>
-        <p className="eyebrow">Step 3 of 3</p>
-        <h1>Set your first goal</h1>
+    <form className="page" onSubmit={(e) => void submit(e)}>
+      <div className="page-head">
+        <h1>{first ? "Set your first goal" : "New goal"}</h1>
         <p className="lede">Be specific. "Pass ARTH 101 with a B" gives your tutor more to work with than "learn art".</p>
-      </header>
+      </div>
 
-      <fieldset className="field">
-        <legend>What kind of goal is it?</legend>
-        <div className="choices">
-          {KINDS.map((k) => (
-            <label key={k.value} className={`choice ${kind === k.value ? "selected" : ""}`}>
-              <input type="radio" name="kind" value={k.value} checked={kind === k.value} onChange={() => setKind(k.value)} />
-              <span className="choice-label">{k.label}</span>
-              <span className="choice-hint">{k.hint}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <label className="field">
-        <span>Your goal</span>
-        <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
-      </label>
-
-      <label className="field">
-        <span>Why does it matter to you? <em>(optional, but it helps your tutor)</em></span>
-        <textarea rows={2} value={why} maxLength={1000} onChange={(e) => setWhy(e.target.value)} />
-      </label>
-
-      <div className="grid-2">
+      <div className="section">
+        <h2>What you want</h2>
+        <fieldset>
+          <legend>Kind of goal</legend>
+          <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
+        </fieldset>
         <label className="field">
-          <span>{dated ? (kind === "exam" ? "Exam date" : "Final exam or course end date") : "Deadline"} {!dated && <em>(optional)</em>}</span>
-          <input type="date" value={deadline} min={today} required={dated} onChange={(e) => setDeadline(e.target.value)} />
+          <span>Your goal</span>
+          <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
         </label>
         <label className="field">
-          <span>Hours per week for this goal</span>
-          <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
+          <span>Why it matters to you <em>optional, but it helps your tutor</em></span>
+          <textarea rows={2} value={why} maxLength={1000} placeholder="e.g. I start ML coursework next term" onChange={(e) => setWhy(e.target.value)} />
         </label>
       </div>
 
-      <div className="grid-2">
-        <label className="field">
-          <span>Where are you starting? <em>(optional)</em></span>
-          <select value={start ?? ""} onChange={(e) => setStart((e.target.value || null) as GoalInput["selfEstimate"])}>
-            <option value="">I'm not sure; let the diagnostic find out</option>
+      <div className="section">
+        <h2>Time</h2>
+        <div className="grid-2">
+          <label className="field">
+            <span>{dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"} {!dated && <em>optional</em>}</span>
+            <input type="date" value={deadline} min={today} required={dated} onChange={(e) => setDeadline(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Hours per week</span>
+            <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
+          </label>
+        </div>
+      </div>
+
+      <div className="section">
+        <h2>Level</h2>
+        <fieldset className="field">
+          <legend>Where you're starting <em>— the diagnostic checks this either way</em></legend>
+          <div className="pills" role="radiogroup">
             {STARTS.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
+              <label key={s.label} className={`pill ${start === s.value ? "selected" : ""}`}>
+                <input type="radio" name="start" checked={start === s.value} onChange={() => setStart(s.value)} />
+                {s.label}
+              </label>
             ))}
-          </select>
-          {start && <input value={startNote} maxLength={500} placeholder="Anything specific? e.g. took Calc II five years ago" onChange={(e) => setStartNote(e.target.value)} />}
-        </label>
-        <label className="field">
-          <span>How good do you want to get?</span>
-          <select value={target} onChange={(e) => setTarget(e.target.value as GoalInput["targetLevel"])}>
-            {TARGETS.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}: {t.hint}</option>
-            ))}
-          </select>
+          </div>
+          {start && (
+            <input value={startNote} maxLength={500} placeholder="Anything specific? e.g. took Calc II five years ago" onChange={(e) => setStartNote(e.target.value)} />
+          )}
+        </fieldset>
+        <fieldset className="field">
+          <legend>How good you want to get</legend>
+          <Options name="target" value={target} options={TARGETS} onChange={setTarget} />
           <input value={targetNote} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setTargetNote(e.target.value)} />
-        </label>
+        </fieldset>
       </div>
 
-      <fieldset className="field">
-        <legend>How strict should your tutor be?</legend>
-        <div className="choices two">
-          <label className={`choice ${mode === "relaxed" ? "selected" : ""}`}>
+      <div className="section">
+        <h2>How your tutor works</h2>
+        <div className="cards" role="radiogroup">
+          <label className={`card-choice ${mode === "relaxed" ? "selected" : ""}`}>
             <input type="radio" name="mode" checked={mode === "relaxed"} onChange={() => setMode("relaxed")} />
-            <span className="choice-label">Relaxed</span>
-            <span className="choice-hint">Checkpoints and reviews are advice. You can skip ahead.</span>
+            <span className="option-label">Relaxed</span>
+            <span className="option-hint">Checkpoints and reviews are advice. You can skip ahead.</span>
           </label>
-          <label className={`choice ${mode === "strict" ? "selected" : ""}`}>
+          <label className={`card-choice ${mode === "strict" ? "selected" : ""}`}>
             <input type="radio" name="mode" checked={mode === "strict"} onChange={() => setMode("strict")} />
-            <span className="choice-label">Strict</span>
-            <span className="choice-hint">Pass a checkpoint to unlock what's next. Due reviews come first.</span>
+            <span className="option-label">Strict</span>
+            <span className="option-hint">Pass a checkpoint to unlock what's next. Due reviews come first.</span>
           </label>
         </div>
-      </fieldset>
+        {dated && (
+          <label className="check">
+            <input type="checkbox" checked={noOutsideHelp} onChange={(e) => setNoOutsideHelp(e.target.checked)} />
+            <span>
+              My {kind} doesn't allow outside help on graded work.
+              <em> Your tutor never writes graded work for you either way. With this on, it won't look at graded work at all.</em>
+            </span>
+          </label>
+        )}
+      </div>
 
-      {dated && (
-        <label className="check">
-          <input type="checkbox" checked={noOutsideHelp} onChange={(e) => setNoOutsideHelp(e.target.checked)} />
-          <span>
-            My {kind} doesn't allow outside help on graded work.
-            <em> Your tutor never writes graded work for you either way. With this on, it won't look at graded work at all.</em>
-          </span>
-        </label>
-      )}
-
-      {error && <p className="error-text" role="alert">{error}</p>}
+      {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
-        <button type="submit" disabled={busy || !statement.trim()}>{busy ? "Saving…" : "Create goal"}</button>
-        {onCancel && <button type="button" className="link" onClick={onCancel}>Cancel</button>}
+        <button type="submit" className="btn" disabled={busy || !statement.trim()}>{busy ? "Saving…" : "Create goal"}</button>
+        {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
     </form>
   );

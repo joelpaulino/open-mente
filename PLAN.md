@@ -18,6 +18,7 @@ main
      └─ #2  docs/plan     This file                             🔍
          └─ #3  feat/anthropic  Anthropic as first hosted provider  🔍
              └─ #4  feat/m2-state  Learner state, profile + goal intake  🔍
+                 └─ #5  feat/ui-polish  UI polish: app shell, design system  🔍
 ```
 
 ## MVP roadmap
@@ -50,7 +51,7 @@ main
 | Gap | Why it matters | Target |
 |---|---|---|
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
-| Onboarding UI (wizard, profile, goal intake, goal home) not visually reviewed | Layout bugs would hit first-run users | Next review pass |
+| UI checked by headless-browser screenshots only (light/dark, 1100px); not yet on Windows/Linux webviews | WebKit/WebView2 rendering can differ | Before Windows/Linux builds |
 | No way to edit or delete a goal or profile after creation (beyond re-saving the profile) | Typos stick | M3 |
 | Syllabus upload for course goals | Course scope must come from the real syllabus | M3 (planner anchor) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |

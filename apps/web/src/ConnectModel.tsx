@@ -114,15 +114,14 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
   const ordered = [...state.providers].sort((a, b) => Number(!!detectedFor(b.id)) - Number(!!detectedFor(a.id)));
 
   return (
-    <section className="connect">
-      <header>
-        <p className="eyebrow">Step 1 of 3</p>
-        <h1>Connect a model</h1>
+    <section className="page">
+      <div className="page-head">
+        <h1>{state.configured ? "Change model" : "Connect a model"}</h1>
         <p className="lede">
-          OpenMente works with the AI you choose. Use an API key, or a model running on this computer.
+          OpenMente works with the AI you choose: an API key, or a model running on this computer.
           {detected === null && " Looking for what you already have…"}
         </p>
-      </header>
+      </div>
 
       <ul className="providers" role="list">
         {ordered.map((p) => {
@@ -137,8 +136,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
               >
                 <span className="provider-name">
                   {p.label}
-                  {found && <span className="badge">Found</span>}
-                  {p.kind === "local" && <span className="tag">On this computer</span>}
+                  {found && <span className="badge accent">Found</span>}
                 </span>
                 <span className="provider-blurb">{found ? found.found : p.blurb}</span>
               </button>
@@ -149,44 +147,41 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
 
       {provider && (
         <div className="panel">
+          <h2>{provider.label}</h2>
+
           {provider.kind === "api-key" && (
             <label className="field">
-              <span>API key {provider.hasKey && <em>(saved key found; enter a new one to replace it)</em>}</span>
-              <input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={apiKey}
-                placeholder={provider.hasKey ? "••••••••" : "Paste your key"}
-                onChange={(e) => setApiKey(e.target.value)}
-              />
+              <span>API key {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}</span>
+              <div className="path">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={apiKey}
+                  placeholder={provider.hasKey ? "••••••••••••" : "Paste your key"}
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+                <button type="button" className="btn secondary" disabled={busy !== null || (needsKey && !apiKey.trim())} onClick={() => void findModels()}>
+                  {busy === "models" ? "Checking…" : models ? "Check again" : "Connect"}
+                </button>
+              </div>
               {provider.keyUrl && (
-                <a href={provider.keyUrl} target="_blank" rel="noreferrer">
-                  Get a {provider.label} API key ↗
-                </a>
+                <span className="hint">
+                  No key yet?{" "}
+                  <a href={provider.keyUrl} target="_blank" rel="noreferrer">
+                    Get one from {provider.label} ↗
+                  </a>
+                </span>
               )}
             </label>
           )}
 
-          <details className="advanced">
-            <summary>Advanced</summary>
-            <label className="field">
-              <span>Server address</span>
-              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
-            </label>
-          </details>
-
-          {provider.kind === "api-key" && (
-            <button type="button" className="secondary" disabled={busy !== null || (needsKey && !apiKey.trim())} onClick={() => void findModels()}>
-              {busy === "models" ? "Checking…" : models ? "Check again" : "Connect"}
-            </button>
-          )}
+          {provider.kind === "local" && busy === "models" && <p className="muted">Looking for models…</p>}
           {provider.kind === "local" && !models && busy !== "models" && (
-            <button type="button" className="secondary" onClick={() => void findModels()}>
-              Try again
-            </button>
+            <div className="actions">
+              <button type="button" className="btn secondary" onClick={() => void findModels()}>Try again</button>
+            </div>
           )}
-          {busy === "models" && provider.kind === "local" && <p className="muted">Looking for models…</p>}
 
           {models && models.length > 0 && (
             <>
@@ -202,42 +197,50 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
-                      {m.recommended ? " (recommended)" : ""}
+                      {m.recommended ? " — recommended" : ""}
                     </option>
                   ))}
                 </select>
               </label>
 
-              <div className="test">
-                <button type="button" className="secondary" disabled={!model || test.kind === "running"} onClick={() => void runTest()}>
-                  {test.kind === "running" ? "Testing…" : test.kind === "idle" ? "Send a test message" : "Test again"}
-                </button>
+              <div className="field">
+                <div className="actions">
+                  <button type="button" className="btn secondary" disabled={!model || test.kind === "running"} onClick={() => void runTest()}>
+                    {test.kind === "running" ? "Testing…" : test.kind === "idle" ? "Send a test message" : "Test again"}
+                  </button>
+                  {test.kind === "idle" && <span className="hint">Checks that the model answers before you save it.</span>}
+                </div>
                 {test.kind !== "idle" && (
                   <div className={`reply ${test.kind}`} aria-live="polite">
-                    {test.text ||
-                      (test.kind === "running" ? (test.thinking ? "The model is thinking…" : "Waiting for the model…") : "")}
-                    {test.kind === "ok" && <p className="muted">Replied in {(test.ms / 1000).toFixed(1)}s. This model works.</p>}
-                    {test.kind === "error" && <p className="error-text">{test.message}</p>}
+                    {test.text || (test.kind === "running" ? <span className="muted thinking">{test.thinking ? "Thinking" : "Waiting for the model"}</span> : null)}
+                    {test.kind === "ok" && <div className="reply-meta ok">Replied in {(test.ms / 1000).toFixed(1)}s. This model works.</div>}
+                    {test.kind === "error" && <div className="reply-meta error-text">{test.message}</div>}
                   </div>
                 )}
               </div>
             </>
           )}
 
-          {error && <p className="error-text" role="alert">{error}</p>}
+          {error && <p className="alert error" role="alert">{error}</p>}
+
+          <details className="advanced">
+            <summary>Advanced</summary>
+            <label className="field">
+              <span>Server address</span>
+              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
+            </label>
+          </details>
         </div>
       )}
 
       <div className="actions">
-        <button type="button" disabled={test.kind !== "ok" || busy !== null} onClick={() => void saveAndContinue()}>
-          {busy === "save" ? "Saving…" : "Save and continue"}
+        <button type="button" className="btn" disabled={test.kind !== "ok" || busy !== null} onClick={() => void saveAndContinue()}>
+          {busy === "save" ? "Saving…" : state.configured ? "Save" : "Save and continue"}
         </button>
         {onCancel && (
-          <button type="button" className="link" onClick={onCancel}>
-            Cancel
-          </button>
+          <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
         )}
-        {test.kind !== "ok" && provider && models && <span className="muted">Send a test message first.</span>}
+        {test.kind !== "ok" && provider && models && <span className="hint">Send a test message first.</span>}
       </div>
     </section>
   );
