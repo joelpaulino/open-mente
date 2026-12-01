@@ -184,7 +184,7 @@ export interface GoalSummary {
   /** The roadmap is approved but nothing has been studied, so it can still be rebuilt. */
   canRebuild: boolean;
   /** Study times missed in the last two weeks (strict goals get a nudge). */
-  missed?: { missed: number; scheduled: number };
+  missed?: { missed: number; scheduled: number; nudge: boolean };
   sources: { id: number; kind: "syllabus" | "exam_spec" | "notes"; title: string; chars: number }[];
 }
 

@@ -23,7 +23,7 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
   const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
   const [pledge, setPledge] = useState(false);
   useEffect(() => {
-    if (!("id" in start)) api.listAssessments(slug).then((r) => setPledgeRequired(r.pledgeRequired)).catch(() => setPledgeRequired(false));
+    if (!("id" in start)) api.listAssessments(slug).then((r) => setPledgeRequired(r.pledgeRequired)).catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
   }, [slug, start]);
 
   useEffect(() => {

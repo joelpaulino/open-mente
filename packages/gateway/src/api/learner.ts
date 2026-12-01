@@ -121,7 +121,7 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
     canRebuild: concepts.length > 0 && !store.hasProgress(goal.id),
     /** Study times missed in the last two weeks (strict goals get a nudge, DESIGN §10). */
-    missed: concepts.length > 0 ? missedStudyTimes(store, goal.id, new Date()) : { missed: 0, scheduled: 0 },
+    missed: concepts.length > 0 ? missedStudyTimes(store, goal.id, new Date()) : { missed: 0, scheduled: 0, nudge: false },
     sources: store.sources(goal.id).map(({ id, kind, title, text }) => ({ id, kind, title, chars: text.length })),
   };
 }

@@ -92,6 +92,27 @@ describe("graded work", () => {
     expect(await ask(id, "Solve problem 3 of the homework.", true)).toBe(SAFE_FALLBACK);
   });
 
+  it("a reviewer reply without a verdict blocks the draft instead of passing it", async () => {
+    const { id } = activeSession("feedback");
+    drafts = ["Here's your thesis: ..."];
+    const broken: Streamer = {
+      streamSimple: (m, c) =>
+        (c.systemPrompt ?? "").includes("You review a tutor's reply")
+          ? (async function* (): AsyncGenerator<StreamEvent> {
+              calls.push("check");
+              yield { type: "text_delta", delta: JSON.stringify({ reason: "It writes the thesis." }) };
+              yield { type: "done", reason: "stop" };
+            })()
+          : streamer.streamSimple(m, c),
+    };
+    await new Promise((r) => server.close(r));
+    server = createGateway({ home, store, streamer: broken, preparer: new SessionPreparer({ store, streamer: broken, home }) });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const reply = await ask(id, "Write my thesis for the graded essay.", true);
+    expect(reply).not.toContain("Here's your thesis");
+    expect(store.tutorMessages(id).map((m) => m.text).join(" ")).not.toContain("Here's your thesis");
+  });
+
   it("ordinary questions stream as before, unchecked", async () => {
     const { id } = activeSession("feedback");
     expect(await ask(id, "What's a thesis?")).toBe("An explanation.");
@@ -119,6 +140,18 @@ describe("missed study times", () => {
     const id = store.createSession(goal.id, "h", {});
     store.db.run("UPDATE sessions SET started_at = '2026-11-23T23:05:00Z' WHERE id = ?", id);
     const r = missedStudyTimes(store, goal.id, new Date("2026-12-02T12:00:00Z"));
-    expect(r).toEqual({ missed: 1, scheduled: 2 });
+    expect(r).toEqual({ missed: 1, scheduled: 2, nudge: false });
+  });
+
+  it("counts any goal's session, waits out the grace period, and doesn't double-count across DST", () => {
+    store.saveProfile({ name: null, language: "en", timezone: "America/New_York", slots: [{ weekday: 0, start: "18:00", minutes: 60 }] });
+    const a = store.createGoal({ kind: "competence", statement: "A", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
+    const b = store.createGoal({ kind: "competence", statement: "B", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
+    store.db.run("UPDATE goals SET created_at = '2026-10-01T00:00:00Z'");
+    // Sundays 18:00 New York around the Nov 1 fall-back: Oct 25 (22:00 UTC), Nov 1 and Nov 8 (23:00 UTC).
+    const id = store.createSession(b.id, "h", {});
+    store.db.run("UPDATE sessions SET started_at = '2026-11-01T23:10:00Z' WHERE id = ?", id); // studied goal B in the Nov 1 slot
+    const r = missedStudyTimes(store, a.id, new Date("2026-11-09T04:30:00Z")); // Nov 8, 23:30 local
+    expect(r).toEqual({ missed: 1, scheduled: 2, nudge: false }); // Oct 25 is outside the window; Nov 1 kept (any goal); Nov 8 missed, counted once
   });
 });

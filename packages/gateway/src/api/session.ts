@@ -257,12 +257,14 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         // Graded work: write the whole reply, have a second model check it, and only then show it.
         send("checking", {});
         let draft = (await ask(GRADED_RULES, () => {})).text.trim();
-        let verdict = await withUsage({ goalId: goal.id, sessionId: s.id }, () => checkGradedReply(llm, goal, question, draft));
+        // The check stops too if the learner closes the drawer.
+        const checker = { ...llm, signal: abort.signal };
+        let verdict = await withUsage({ goalId: goal.id, sessionId: s.id }, () => checkGradedReply(checker, goal, question, draft));
         let rewritten = false;
         if (verdict.ghostwritten) {
           rewritten = true;
           draft = (await ask(`${GRADED_RULES}\n\nA reviewer rejected your previous reply because: ${verdict.reason} Answer again without doing the graded work.`, () => {})).text.trim();
-          verdict = await withUsage({ goalId: goal.id, sessionId: s.id }, () => checkGradedReply(llm, goal, question, draft));
+          verdict = await withUsage({ goalId: goal.id, sessionId: s.id }, () => checkGradedReply(checker, goal, question, draft));
         }
         reply = verdict.ghostwritten ? SAFE_FALLBACK : draft;
         send("delta", { text: reply });
