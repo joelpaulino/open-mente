@@ -1,7 +1,7 @@
 # OpenMente
 
 A self-hosted, bring-your-own-model personal tutor for long-form learning.
-See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and decisions log.
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and decisions log, and [`PLAN.md`](PLAN.md) for the roadmap and status.
 
 ## Layout
 
@@ -23,7 +23,13 @@ pnpm test
 pnpm typecheck
 pnpm desktop:dev    # run the desktop app
 pnpm dist           # build OpenMente.app + .dmg (unsigned)
+
+# Seed a demo goal (concepts, evidence, review cards) into a scratch home and render its files
+OPENMENTE_HOME=/tmp/om-demo pnpm --filter @openmente/gateway seed:demo
 ```
+
+Learner state lives in `~/.openmente/state/openmente.sqlite`; readable files are rendered to
+`~/.openmente/workspace/goals/<slug>/` (`GOAL.md`, `PLAN.md`, `LEARNER.md`, `journal/`).
 
 The gateway can run on Node (dev) and Bun (shipped), so avoid native Node addons in it.
 

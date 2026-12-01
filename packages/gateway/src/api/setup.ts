@@ -28,6 +28,20 @@ const SaveSchema = TestSchema.extend({
   fallbacks: z.array(z.string().refine((s) => parseModelRef(s) !== null)).max(5).optional(),
 });
 
+/** Turn raw provider errors into something a non-developer can act on. */
+export function friendlyModelError(message: string, providerLabel: string): string {
+  if (/\b401\b|authentication_error|invalid (x-)?api[- ]key|incorrect api key/i.test(message)) return `${providerLabel} rejected that API key.`;
+  if (/\b403\b|permission_error/i.test(message)) return `That API key isn't allowed to use this model.`;
+  if (/\b404\b|not_found_error|model.*not found/i.test(message)) return `${providerLabel} doesn't recognize that model.`;
+  if (/credit balance|billing|insufficient_quota/i.test(message)) return `Your ${providerLabel} account is out of credits. Add credits in its billing settings.`;
+  if (/\b429\b|rate_limit/i.test(message)) return `${providerLabel} is rate-limiting this key. Wait a minute and try again.`;
+  if (/\b529\b|overloaded/i.test(message)) return `${providerLabel} is busy right now. Try again in a moment.`;
+  return message;
+}
+
+/** Claude subscription tokens: subscription sign-in is deferred until provider terms are reviewed (D13). */
+const SUBSCRIPTION_TOKEN = /^sk-ant-oat/;
+
 const TEST_PROMPT = {
   systemPrompt: "You are OpenMente, a patient personal tutor. Reply in one or two short sentences.",
   question: "Introduce yourself to a new learner and say you're ready to start.",
@@ -54,6 +68,13 @@ function providerFor(conn: Connection, config: Config): ProviderInfo {
 }
 
 async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<string> {
+  if (conn.apiKey && SUBSCRIPTION_TOKEN.test(conn.apiKey)) {
+    throw new HttpError(
+      400,
+      "subscription_token",
+      "That's a Claude subscription token, not an API key. Create an API key in the Claude Console and paste that instead.",
+    );
+  }
   const key = conn.apiKey ?? (await resolveApiKey(provider, config, home));
   if (!key) throw new HttpError(400, "missing_key", `Enter an API key for ${provider.label}.`);
   return key;
@@ -142,15 +163,21 @@ export async function handleSetup(
           { provider, modelId: body.model, apiKey },
           { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
           (delta) => send("delta", { text: delta }),
-          { maxTokens: 400, signal: abort.signal },
+          // Room for thinking: current Claude models always reason before the visible reply.
+          { maxTokens: 4096, signal: abort.signal, onThinking: () => send("thinking", {}) },
         );
         if (!result.text.trim()) {
-          send("error", { message: "The model answered with no text. Try a different model." });
+          send("error", {
+            message:
+              result.stopReason === "length"
+                ? "The model used its whole budget thinking and never answered. Try again, or pick a different model."
+                : "The model answered with no text. Try a different model.",
+          });
         } else {
           send("done", { ms: Date.now() - started, usage: result.usage ?? null });
         }
       } catch (err) {
-        send("error", { message: err instanceof Error ? err.message : String(err) });
+        send("error", { message: friendlyModelError(err instanceof Error ? err.message : String(err), provider.label) });
       }
       res.end();
       return true;
@@ -164,6 +191,7 @@ export async function handleSetup(
       const provider = providerFor(body, config);
 
       if (body.apiKey) {
+        await keyFor(body, provider, config, home); // rejects subscription tokens
         await storeApiKey(provider.id, body.apiKey, home);
         config.auth[provider.id] = { apiKey: { source: "store" } };
       }

@@ -1,0 +1,141 @@
+import { useMemo, useState } from "react";
+import * as api from "./api.ts";
+import type { Profile, Slot } from "./api.ts";
+
+// Monday-first for display; values are JS weekdays (0 = Sunday).
+const DAYS = [
+  { value: 1, label: "Monday" },
+  { value: 2, label: "Tuesday" },
+  { value: 3, label: "Wednesday" },
+  { value: 4, label: "Thursday" },
+  { value: 5, label: "Friday" },
+  { value: 6, label: "Saturday" },
+  { value: 0, label: "Sunday" },
+];
+const LENGTHS = [15, 30, 45, 60, 90, 120, 180];
+
+const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zones: string[] = (() => {
+  try {
+    return Intl.supportedValuesOf("timeZone");
+  } catch {
+    return [browserZone];
+  }
+})();
+
+const LANGUAGES = [
+  ["en", "English"],
+  ["es", "Español"],
+  ["pt", "Português"],
+  ["fr", "Français"],
+  ["de", "Deutsch"],
+  ["it", "Italiano"],
+  ["zh", "中文"],
+  ["ja", "日本語"],
+  ["ko", "한국어"],
+  ["hi", "हिन्दी"],
+  ["ar", "العربية"],
+] as const;
+
+interface Props {
+  initial: Profile | null;
+  onSaved: (p: Profile) => void;
+}
+
+/** Onboarding step 2: language, time zone, and when you can study. */
+export function ProfileForm({ initial, onSaved }: Props) {
+  const browserLang = navigator.language.split("-")[0] ?? "en";
+  const [name, setName] = useState(initial?.name ?? "");
+  const [language, setLanguage] = useState(initial?.language ?? (LANGUAGES.some(([c]) => c === browserLang) ? browserLang : "en"));
+  const [timezone, setTimezone] = useState(initial?.timezone ?? browserZone);
+  const [slots, setSlots] = useState<Slot[]>(
+    initial?.slots.length ? initial.slots : [{ weekday: 2, start: "19:00", minutes: 60 }, { weekday: 4, start: "19:00", minutes: 60 }],
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const weeklyHours = useMemo(() => slots.reduce((s, x) => s + x.minutes, 0) / 60, [slots]);
+  const update = (i: number, patch: Partial<Slot>) => setSlots(slots.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api.saveProfile({ name: name.trim() || null, language, timezone, slots }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={(e) => void submit(e)}>
+      <header>
+        <p className="eyebrow">Step 2 of 3</p>
+        <h1>Tell us about you</h1>
+        <p className="lede">Your tutor plans sessions around the times you can actually study.</p>
+      </header>
+
+      <div className="grid-2">
+        <label className="field">
+          <span>What should we call you? <em>(optional)</em></span>
+          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
+        </label>
+        <label className="field">
+          <span>Language for teaching</span>
+          <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+            {LANGUAGES.map(([code, label]) => (
+              <option key={code} value={code}>{label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <label className="field">
+        <span>Time zone</span>
+        <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+          {zones.map((z) => (
+            <option key={z} value={z}>{z.replace(/_/g, " ")}</option>
+          ))}
+        </select>
+      </label>
+
+      <fieldset className="field">
+        <legend>When can you study each week?</legend>
+        <ul className="slots" role="list">
+          {slots.map((s, i) => (
+            <li key={i}>
+              <select aria-label="Day" value={s.weekday} onChange={(e) => update(i, { weekday: Number(e.target.value) })}>
+                {DAYS.map((d) => (
+                  <option key={d.value} value={d.value}>{d.label}</option>
+                ))}
+              </select>
+              <input aria-label="Start time" type="time" value={s.start} required onChange={(e) => update(i, { start: e.target.value })} />
+              <select aria-label="Length" value={s.minutes} onChange={(e) => update(i, { minutes: Number(e.target.value) })}>
+                {LENGTHS.map((m) => (
+                  <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
+                ))}
+              </select>
+              <button type="button" className="link" aria-label="Remove this time" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="actions">
+          <button type="button" className="secondary" onClick={() => setSlots([...slots, { weekday: 6, start: "10:00", minutes: 60 }])}>
+            Add a study time
+          </button>
+          <span className="muted">{weeklyHours ? `${weeklyHours.toFixed(1)} hours a week` : "Add at least one time"}</span>
+        </div>
+      </fieldset>
+
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="submit" disabled={busy || slots.length === 0}>{busy ? "Saving…" : "Save and continue"}</button>
+      </div>
+    </form>
+  );
+}

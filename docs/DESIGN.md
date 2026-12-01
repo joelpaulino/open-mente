@@ -57,6 +57,8 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D12 | 2026-11-30 | Desktop: **Tauri v2 shell + Bun-compiled gateway sidecar**; desktop app lands first (M1) | Same approach as OpenClaw's Tauri app (it embeds a private Bun runtime). Gateway code must run on Node (dev) **and** Bun (shipped): no native Node addons. v0 keeps the gateway alive via tray + launch-at-login; a real background service (launchd/systemd) comes later. |
 | D13 | 2026-11-30 | M1 model layer details | Setup API is HTTP + server-sent events (the typed WS API arrives with sessions). API keys live in `~/.openmente/credentials.json` (0600) referenced as `{source:"store"}`; OS keychain later. Models are listed live from each provider rather than from a hard-coded catalog. Subscription sign-in (Claude/Codex/Copilot) is deferred until each provider's terms are checked. |
 | D14 | 2026-11-30 | Gateway API only answers loopback callers | Host must be a loopback name (blocks DNS rebinding); a browser Origin must be loopback; writes must be JSON (forces a CORS preflight we never approve). |
+| D15 | 2026-11-30 | State: `node:sqlite` with plain SQL, no query builder | Bun implements `node:sqlite`, so dev (Node) and the shipped sidecar (Bun) share one code path with no native add-on. Forward-only migrations tracked in `PRAGMA user_version`; DB at `~/.openmente/state/openmente.sqlite` (0600). Replaces the earlier kysely plan. |
+| D16 | 2026-11-30 | Mastery formula | Estimate = recency- and grader-weighted mean of evidence scores; weights deterministic 1, LLM 0.6, self 0.25; 45-day half-life. Confidence = 1 − e^(−W/3). Mastered at estimate ≥ 0.8 and confidence ≥ 0.6. Spaced-repetition recall counts as self-graded evidence. Code: `state/mastery.ts`. |
 
 ## 4. Architecture
 
@@ -285,23 +287,7 @@ practice.
 
 ### Build order
 
-Each milestone ends with something we can demo.
-
-| # | Milestone | Demo |
-|---|---|---|
-| M0 | pnpm TypeScript monorepo, Vitest, CI; packages added as milestones need them | `pnpm dev` serves a React page from the gateway |
-| M0.5 | **Desktop v0:** Tauri shell, Bun-compiled gateway sidecar, tray, launch-at-login, single instance, unsigned `.dmg` via `pnpm dist` | Double-click the app on macOS → onboarding placeholder served by the bundled gateway |
-| M1 | Model layer on `@openclaw/ai`: JSON5 config + schema, credential store, fallbacks, roles; web onboarding wizard (detect → connect → verify) | Connect an API key or Ollama in the browser; a test completion streams back |
-| M2 | State: SQLite schema + migrations, evidence → mastery, FSRS (`ts-fsrs`), workspace markdown rendering | Seed a goal; `PLAN.md` / `LEARNER.md` render |
-| M3 | Planner: intake → anchor → concept graph (validated) → time fit + feasibility check; eval harness on the reference fixtures | `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history |
-| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Generated problems that fail verification never reach the learner |
-| M5 | JIT scheduler + session runner: blueprints, asset prefetch, invalidation; session UI with KaTeX + MathLive | A full study session; failing a problem rebuilds the next session |
-| M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra goal from onboarding through the first checkpoint |
-| M7 | Dogfood linear algebra for 2+ weeks; fix what hurts | Real usage notes in `docs/dogfood/` |
-
-Next after desktop v0: code signing + notarization, auto-update, Windows/Linux builds in CI.
-
-Post-MVP: background gateway service, history/writing/visual-art packs, skill-practice and maintenance flows, chat-app channels.
+The milestone roadmap and the status of each effort are tracked in [`PLAN.md`](../PLAN.md).
 
 ## 13. Open questions
 

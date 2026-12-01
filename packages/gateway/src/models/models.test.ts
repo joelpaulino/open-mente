@@ -96,7 +96,7 @@ function fakeFetch(routes: Record<string, { status?: number; body: unknown } | "
     const key = Object.keys(routes).find((k) => url.startsWith(k));
     const route = key ? routes[key] : undefined;
     if (!route || route === "down") throw new TypeError("fetch failed");
-    return new Response(JSON.stringify(route.body), { status: route.status ?? 200 });
+    return new Response(JSON.stringify(route.body), { status: route.status ?? 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
 }
 
@@ -111,6 +111,17 @@ describe("listModels", () => {
       "http://127.0.0.1:11434/api/tags": { body: { models: [{ name: "qwen3:8b" }] } },
     });
     expect(await listModels(resolveProvider("anthropic")!, "k", f)).toEqual([{ id: "claude-b", label: "Claude B" }]);
+    // Anthropic keeps API order (newest first) and puts the recommended model first.
+    const ordered = fakeFetch({
+      "https://api.anthropic.com/v1/models": {
+        body: { data: [{ id: "claude-new", display_name: "New" }, { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }, { id: "claude-a", display_name: "A" }], has_more: false },
+      },
+    });
+    expect(await listModels(resolveProvider("anthropic")!, "k", ordered)).toEqual([
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5", recommended: true },
+      { id: "claude-new", label: "New" },
+      { id: "claude-a", label: "A" },
+    ]);
     expect((await listModels(resolveProvider("openai")!, "k", f)).map((m) => m.id)).toEqual(["gpt-x"]);
     expect(await listModels(resolveProvider("google")!, "k", f)).toEqual([{ id: "gemini-x", label: "Gemini X" }]);
     expect(await listModels(resolveProvider("ollama")!, undefined, f)).toEqual([{ id: "qwen3:8b", label: "qwen3:8b" }]);

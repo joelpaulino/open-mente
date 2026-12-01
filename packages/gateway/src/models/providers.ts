@@ -20,6 +20,8 @@ export interface ProviderInfo {
   /** Where a non-developer gets a key. */
   keyUrl?: string;
   listing: ModelListing;
+  /** Preselected in onboarding when the provider lists it. */
+  recommendedModel?: string;
   /** Shown in onboarding under the provider name. */
   blurb: string;
 }
@@ -34,6 +36,7 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     envKey: "ANTHROPIC_API_KEY",
     keyUrl: "https://console.anthropic.com/settings/keys",
     listing: "anthropic",
+    recommendedModel: "claude-opus-5-5",
     blurb: "Claude models. Strong at planning, tutoring and grading.",
   },
   {
