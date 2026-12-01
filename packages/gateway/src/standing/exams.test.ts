@@ -134,6 +134,21 @@ describe("standing exams (K3)", () => {
     expect(t.exams.calibration()).toEqual({ examined: 1, passed: 0 });
   });
 
+  it("doesn't count answers given after finishing, even across a crash retry", async () => {
+    const t = await setup();
+    const exam = await openExam(t);
+    const items = t.exams.itemIds(exam.id);
+    answer(items[0]!);
+    // Finish closes it; a crash during scoring reopens it, and a later answer must not count.
+    store.db.run("UPDATE standing_exams SET status = 'grading', closed_at = ? WHERE id = ?", clock.toISOString(), exam.id);
+    StandingExams.recoverInterrupted(store);
+    clock = new Date(clock.getTime() + 60_000);
+    answer(items[1]!);
+    const done = await t.exams.finish(exam.id, config);
+    expect(done.result).toMatchObject({ late: 1, secondOpinions: 1 });
+    expect(done.result!.concepts.filter((c) => c.answered)).toHaveLength(1);
+  });
+
   it("replaces an open exam with a new one, and recovers from a crash", async () => {
     const t = await setup();
     const first = await openExam(t);

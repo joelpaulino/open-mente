@@ -159,6 +159,7 @@ export class StandingExams {
     if (st.held < 0) return { rung: null, reason: "Reach a rung first: a standing exam confirms one you hold." };
     if (st.examined !== null && st.examined >= st.held) return { rung: null, reason: "Your rung is examined. Reach the next one to take its exam." };
     if (st.rusty) return { rung: null, reason: "This rung is rusty: review first, then take its exam." };
+    if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading'", s.id)) return { rung: null, reason: "An exam in this subfield is being scored." };
     if (originalWorkOnly(s.ladder.id, st.held)) return { rung: null, reason: "The Researcher rung is confirmed only by original work (coming next)." };
     if (this.#pick(s, st.held).length < MIN_CONCEPTS) return { rung: null, reason: "Not enough testable concepts on this rung yet." };
     return { rung: st.held, name: s.rungs[st.held]!.name };
@@ -177,7 +178,12 @@ export class StandingExams {
     const covering = (r: number) => [
       ...new Set(s.rungs![r]!.entries.flatMap((e) => e.concepts.filter((c) => c.mastered).map((c) => c.id))),
     ];
-    const testable = (ids: string[]) => ids.map(lookup).filter((x): x is { concept: ConceptView; goal: Goal } => !!x && !!packFor(x.concept));
+    // Only what can be tested here: a pack, and the checker when the pack needs it.
+    const testable = (ids: string[]) =>
+      ids.map(lookup).filter((x): x is { concept: ConceptView; goal: Goal } => {
+        const pack = x ? packFor(x.concept) : undefined;
+        return !!pack && (!pack.needsVerifier || !!this.#d.verifier);
+      });
     const atRung = testable(covering(rung));
     const below = testable([...new Set(Array.from({ length: rung }, (_, r) => covering(r)).flat())].filter((id) => !atRung.some((x) => x.concept.id === id)));
     return [...spread(atRung, FROM_RUNG), ...spread(below, FROM_BELOW)];
@@ -259,11 +265,13 @@ export class StandingExams {
     const { store } = this.#d;
     const exam = this.get(id);
     // Only one finish at a time: open → grading is the lock.
-    if (store.db.run("UPDATE standing_exams SET status = 'grading' WHERE id = ? AND status = 'open'", id).changes === 0) {
+    // The close time is kept across a crash retry: answers after it never count.
+    if (store.db.run("UPDATE standing_exams SET status = 'grading', closed_at = COALESCE(closed_at, ?) WHERE id = ? AND status = 'open'", this.#now().toISOString(), id).changes === 0) {
       throw new StateError("conflict", exam.status === "grading" ? "This exam is being scored." : "This exam isn't open.");
     }
     try {
-      const deadline = exam.deadline ? new Date(exam.deadline).getTime() : Infinity;
+      const closedAt = store.db.get<{ closed_at: string }>("SELECT closed_at FROM standing_exams WHERE id = ?", id)!.closed_at;
+      const deadline = Math.min(exam.deadline ? new Date(exam.deadline).getTime() : Infinity, new Date(closedAt).getTime());
       const onTime = (ts: string) => new Date(ts).getTime() <= deadline;
       let secondOpinions = 0;
       for (const itemId of this.itemIds(id)) {
@@ -331,7 +339,9 @@ export class StandingExams {
       if (passed) {
         store.db.run(
           `INSERT INTO standing (subfield_id, held_rung, reached_at, examined_rung, examined_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (subfield_id) DO UPDATE SET examined_rung = MAX(COALESCE(examined_rung, -1), excluded.examined_rung), examined_at = excluded.examined_at`,
+           ON CONFLICT (subfield_id) DO UPDATE SET
+             examined_at = CASE WHEN excluded.examined_rung > COALESCE(examined_rung, -1) THEN excluded.examined_at ELSE examined_at END,
+             examined_rung = MAX(COALESCE(examined_rung, -1), excluded.examined_rung)`,
           exam.subfieldId,
           exam.rung,
           now,

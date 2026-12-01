@@ -58,6 +58,14 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
     return () => ctrl.abort();
   }, [start, go]);
 
+  // Being scored (after a reload or a crash retry): check back until it's done.
+  const grading = exam?.status === "grading";
+  useEffect(() => {
+    if (!grading || !exam) return;
+    const t = setInterval(() => void api.getStandingExam(exam.id).then(setExam).catch(() => {}), 2000);
+    return () => clearInterval(t);
+  }, [grading, exam?.id]);
+
   const items = exam?.items ?? [];
   const answered = items.filter((i) => i.attempts.some((t) => t.kind === "answer")).length;
   const subfield = exam?.subfieldName ?? ("subfieldName" in start ? start.subfieldName : "");
@@ -145,7 +153,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
       )}
 
       {exam?.status === "done" && items.length > 0 && <h2 className="section-title">Your answers</h2>}
-      {items.map((item: PracticeItem, i) => (
+      {exam?.status !== "grading" && !busy && items.map((item: PracticeItem, i) => (
         <ItemCard key={`${item.id}-${exam?.status}`} item={item} n={i + 1} onUpdate={(u) => setExam((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} />
       ))}
 

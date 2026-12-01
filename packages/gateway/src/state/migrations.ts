@@ -378,6 +378,7 @@ export const MIGRATIONS: readonly string[] = [
     minutes      INTEGER NOT NULL,
     opened_at    TEXT,
     deadline     TEXT,            -- answers after this count as unanswered
+    closed_at    TEXT,            -- when the learner finished: answers after this don't count either
     result       TEXT,            -- JSON
     score        REAL,
     pledged_at   TEXT NOT NULL,
