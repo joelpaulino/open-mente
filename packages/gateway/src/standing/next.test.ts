@@ -86,6 +86,9 @@ describe("next rung (K5)", () => {
       targetLevel: "working",
       targetNote: "Talented high-school student. Syllabus still to cover: Entry 4; Entry 3",
     });
+    // Asked again before its roadmap is built: the same goal, not a second one.
+    expect(createNextRungGoal(store, topo().id).id).toBe(goal.id);
+    expect(store.listGoals().filter((x) => x.statement === goal.statement)).toHaveLength(1);
     expect(() => createNextRungGoal(store, "nope")).toThrow(/not found/);
   });
 
@@ -99,6 +102,8 @@ describe("next rung (K5)", () => {
     expect(known).toContain("Mathematics — High-school student level in Topology (provisional).");
     expect(known).toContain("  - Topology: Entry 1");
     expect(known).toMatch(/Don't plan concepts that only re-teach these/);
+    // Rebuilding the goal that proved it: nothing to skip.
+    expect(plannerKnown(store, goal)).toBeNull();
     const prompt = plannerUserPrompt({ goal, profile: store.getProfile(), sources: [], known });
     expect(prompt).toContain("already proven in the app");
     expect(plannerUserPrompt({ goal, profile: store.getProfile(), sources: [] })).not.toContain("already proven");
@@ -120,7 +125,18 @@ describe("next rung (K5)", () => {
       ["New #3", false], // nobody has proven entry 3
       ["Started #2", false], // has its own (poor) evidence: leave it to that
     ]);
-    expect(concepts[0]!.status).toBe("mastered");
+    expect(concepts[0]!.status).toBe("mastered"); // for its goal: skipped
+
+    // Placement isn't proof: it doesn't add to standing, a goal's own concepts never prove each other
+    // (another concept of the first goal on entry 1 stays unplaced), and it can't chain to a third goal.
+    const own = store.addConcept(first.goal.id, { title: "A deeper #1", pack: "math", masteryCriteria: "Can do it" });
+    await fields().prepare();
+    expect(store.concepts(first.goal.id).find((c) => c.id === own)!.placed).toBe(false);
+    const before = topo().rungs![0]!.entries[0]!.concepts.filter((c) => c.mastered).map((c) => c.title);
+    expect(before).toEqual(["A #1"]); // "A again #1" is placed, not proven
+    // When the real proof fades, the placed concept doesn't hold the entry up.
+    const later = new Date(Date.now() + 120 * 86_400_000);
+    expect(standingView(store, later)[0]!.subfields[0]!.rungs![0]!.entries[0]!.mastered).toBe(false);
     expect(store.journal(second.goal.id).some((j) => /Starting past what you've proven: 1 concept here is already covered by your work in Topology \(A again #1\)/.test(j.text))).toBe(true);
     // The first goal's own concepts are never placed by themselves.
     expect(store.concepts(first.goal.id).every((c) => !c.placed)).toBe(true);

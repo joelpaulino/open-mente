@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
-import { StateError, type Store } from "../state/store.ts";
+import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { friendlyModelError } from "./setup.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -13,9 +13,9 @@ import type { Fields } from "../standing/fields.ts";
 import { plannerKnown } from "../standing/next.ts";
 
 /** What the learner has proven, for the planner; a failure here never blocks planning. */
-function knownFor(store: Store): string | null {
+function knownFor(store: Store, goal: Goal): string | null {
   try {
-    return plannerKnown(store);
+    return plannerKnown(store, goal);
   } catch (err) {
     console.error(`standing: planner context skipped: ${(err as Error).message}`);
     return null;
@@ -93,7 +93,7 @@ export async function handlePlan(
         profile: store.getProfile(),
         sources: store.sources(goal.id),
         feedback: body.feedback ?? null,
-        known: knownFor(store),
+        known: knownFor(store, goal),
         signal: abort.signal,
         onProgress: (p: PlanProgress) => {
           // Throttle "writing" updates to roughly every 400 characters.

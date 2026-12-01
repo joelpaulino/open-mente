@@ -51,17 +51,30 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
   const profile = store.getProfile();
   const weekly = (profile?.slots ?? []).reduce((m, x) => m + x.minutes, 0) / 60;
   const t = top(s);
-  // Entries no goal covers yet come first: they are what this goal is for.
+  const statement = `Reach ${level(s, g.rung)} in ${s.name}`;
+  // Asked twice (a double click, or coming back before building its roadmap): the same goal, not a copy.
+  const existing = store.listGoals().find((x) => x.statement === statement && !store.db.get("SELECT 1 FROM concepts WHERE goal_id = ?", x.id));
+  if (existing) return existing;
+  // Entries no goal covers yet come first: they are what this goal is for. Whole entries only.
   const todo = [...g.entries].sort((a, b) => Number(a.inGoals) - Number(b.inGoals)).map((e) => e.text);
+  let note = `${g.rungName}. Syllabus still to cover: `;
+  for (const [i, e] of todo.entries()) {
+    const next = `${i ? "; " : ""}${e}`;
+    if (note.length + next.length > 480) {
+      note += `${i ? "; " : ""}and ${todo.length - i} more`;
+      break;
+    }
+    note += next;
+  }
   return store.createGoal({
     kind: s.ladder.id === "practical" ? "skill" : "competence",
-    statement: `Reach ${level(s, g.rung)} in ${s.name}`,
+    statement,
     why: `The next rung on my ${s.ladder.name.toLowerCase()} ladder in ${s.name}.`,
-    weeklyHours: weekly > 0 ? Math.min(40, Math.round(weekly * 2) / 2) : 3,
-    selfEstimate: t >= 0 ? "comfortable" : "some",
+    weeklyHours: weekly > 0 ? Math.min(40, Math.max(0.5, Math.round(weekly * 2) / 2)) : 3,
+    selfEstimate: t < 0 ? "some" : s.standing!.rusty ? "rusty" : "comfortable",
     selfEstimateNote: clip(t >= 0 ? `Standing: ${level(s, t)} in ${s.name}.` : `Not on the ladder in ${s.name} yet.`, 500),
     targetLevel: targetFor(s, g.rung),
-    targetNote: clip(`${g.rungName}. Syllabus still to cover: ${todo.join("; ")}`, 500),
+    targetNote: clip(note, 500),
     mode: "relaxed",
     language: profile?.language ?? "en",
   });
@@ -71,14 +84,20 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
  * What the planner is told about this learner (computed, not self-reported): standing per field and
  * the syllabus entries already proven, so a roadmap starts from them. Null when there's nothing yet.
  */
-export function plannerKnown(store: Store, now: Date = new Date()): string | null {
+export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date()): string | null {
   const view = standingView(store, now);
   const lines: string[] = [];
   for (const f of view) {
-    const proven = f.subfields.flatMap((s) => (s.rungs ?? []).flatMap((r) => r.entries.filter((e) => e.mastered).map((e) => `${s.name}: ${e.text}`)));
+    // Proven through other goals: rebuilding a roadmap mustn't be told to skip what that same goal taught.
+    // The most advanced entries of each subfield (up to 8), so no subfield crowds out another.
+    const proven = f.subfields.flatMap((s) =>
+      (s.rungs ?? [])
+        .flatMap((r) => r.entries.filter((e) => entryMastered(e.concepts.filter((c) => c.goalSlug !== forGoal?.slug))).map((e) => `${s.name}: ${e.text}`))
+        .slice(-8),
+    );
     if (!proven.length) continue;
     const t = fieldText(f);
-    lines.push(`${f.field} — ${t ? t.summary : ""}`.trim(), ...proven.slice(-25).map((p) => `  - ${p}`));
+    lines.push(`${f.field} — ${t ? t.summary : ""}`.trim(), ...proven.map((p) => `  - ${p}`));
   }
   if (!lines.length) return null;
   return [
@@ -89,26 +108,32 @@ export function plannerKnown(store: Store, now: Date = new Date()): string | nul
 }
 
 /**
- * After a roadmap's concepts are matched to the syllabus: a concept with no work yet, whose every
- * syllabus entry is one it covers in full and that other concepts have already proven, is placed
- * out — the new goal starts past what the learner knows. Returns the placed concepts per goal.
+ * After a roadmap's concepts are matched to the syllabus: a newly matched concept with no work yet,
+ * whose every syllabus entry is one it covers in full and that concepts of OTHER goals have proven by
+ * graded evidence, is placed out — the new goal starts past what the learner knows. Placement is a
+ * convenience for the goal: it is never itself proof (standing ignores it), so it can't chain.
+ * Returns the placed concepts per goal.
  */
-export function placeProven(store: Store, subfieldId: string, now: Date = new Date()): Map<string, string[]> {
+export function placeProven(store: Store, subfieldId: string, conceptIds: readonly string[], now: Date = new Date()): Map<string, string[]> {
   const db = store.db;
-  const s = standingView(store, now).flatMap((f) => f.subfields).find((x) => x.id === subfieldId);
   const placed = new Map<string, string[]>();
+  if (!conceptIds.length) return placed;
+  const s = standingView(store, now).flatMap((f) => f.subfields).find((x) => x.id === subfieldId);
   if (!s?.rungs) return placed;
   const entries = s.rungs.flatMap((r) => r.entries);
-  const candidates = db.all<{ id: string; goal_id: string; title: string }>(
-    `SELECT c.id, c.goal_id, c.title FROM concepts c WHERE c.subfield_id = ? AND c.placed_at IS NULL
-     AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.concept_id = c.id)`,
-    subfieldId,
-  );
+  const candidates = db
+    .all<{ id: string; goal_id: string; title: string; slug: string }>(
+      `SELECT c.id, c.goal_id, c.title, g.slug FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id = ? AND c.placed_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.concept_id = c.id)`,
+      subfieldId,
+    )
+    .filter((c) => conceptIds.includes(c.id));
   db.tx(() => {
     for (const c of candidates) {
       const mine = entries.filter((e) => e.concepts.some((x) => x.id === c.id));
       if (!mine.length) continue;
-      const proven = mine.every((e) => e.concepts.find((x) => x.id === c.id)!.coverage === "full" && entryMastered(e.concepts.filter((x) => x.id !== c.id)));
+      // Provers: concepts of other goals (a goal's own concepts never prove each other), mastered by evidence.
+      const proven = mine.every((e) => e.concepts.find((x) => x.id === c.id)!.coverage === "full" && entryMastered(e.concepts.filter((x) => x.goalSlug !== c.slug)));
       if (!proven) continue;
       db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", now.toISOString(), c.id);
       placed.set(c.goal_id, [...(placed.get(c.goal_id) ?? []), c.title]);

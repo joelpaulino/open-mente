@@ -96,8 +96,8 @@ function NextRung({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap | 
   return (
     <div className="exam-row next-rung">
       <span>
-        <strong>Next: {gap.rungName}.</strong> {gap.needed} more syllabus {gap.needed === 1 ? "entry" : "entries"} to master
-        {uncovered > 0 ? `; ${uncovered} ${uncovered === 1 ? "isn't" : "aren't"} in any of your goals yet.` : ", all in your goals already."}
+        <strong>Next: {gap.rungName}.</strong> {gap.needed} more syllabus {gap.needed === 1 ? "entry" : "entries"} to master, out of {gap.entries.length} still open
+        {uncovered > 0 ? ` (${uncovered} of those ${uncovered === 1 ? "isn't" : "aren't"} in any of your goals yet).` : " (all in your goals already)."}
         {error && <span className="error-text"> {error}</span>}
       </span>
       {uncovered > 0 && (
