@@ -21,6 +21,8 @@ interface Placed {
 }
 interface Header {
   label: string;
+  /** Kept whole after the clipped label: "(+12 more)". */
+  suffix?: string;
   y: number;
   col: keyof typeof COL;
 }
@@ -29,11 +31,11 @@ interface Header {
 function layout(m: MapData) {
   const nodes: Placed[] = [];
   const headers: Header[] = [];
-  const place = <T,>(col: keyof typeof COL, groups: { label: string; items: T[] }[], toNode: (x: T) => Omit<Placed, "y" | "col">) => {
+  const place = <T,>(col: keyof typeof COL, groups: { label: string; suffix?: string; items: T[] }[], toNode: (x: T) => Omit<Placed, "y" | "col">) => {
     let y = 0;
     for (const g of groups) {
       if (!g.items.length) continue;
-      headers.push({ label: g.label, y, col });
+      headers.push({ label: g.label, ...(g.suffix ? { suffix: g.suffix } : {}), y, col });
       y += HEAD;
       for (const it of g.items) {
         nodes.push({ ...toNode(it), y, col });
@@ -43,12 +45,13 @@ function layout(m: MapData) {
     }
     return y;
   };
-  const goals = [...new Map(m.concepts.map((c) => [c.goalSlug, c.goalStatement])).entries()];
+  // Goals in the order their concepts come, then any goal that only has sources so far.
+  const goals = [...new Map([...m.concepts, ...m.sources].map((x) => [x.goalSlug, x.goalStatement])).entries()];
   const hc = place("concept", goals.map(([slug, statement]) => ({ label: statement, items: m.concepts.filter((c) => c.goalSlug === slug) })), (c) => ({ id: `c:${c.id}`, label: c.title, title: c.title, mastered: c.mastered }));
   const hs = place("source", goals.map(([slug, statement]) => ({ label: statement, items: m.sources.filter((s) => s.goalSlug === slug) })), (s) => ({ id: `s:${s.id}`, label: s.title, title: `${SOURCE_KIND[s.kind] ?? s.kind}: ${s.title}` }));
   const he = place(
     "entry",
-    m.subfields.map((sf) => ({ label: `${sf.name}${sf.uncovered ? ` (+${sf.uncovered} more)` : ""}`, items: m.entries.filter((e) => e.subfieldId === sf.id) })),
+    m.subfields.map((sf) => ({ label: sf.name, ...(sf.uncovered ? { suffix: ` (+${sf.uncovered} more)` } : {}), items: m.entries.filter((e) => e.subfieldId === sf.id) })),
     (e) => ({ id: `e:${e.id}`, label: e.text, title: `${e.rungName}: ${e.text}`, mastered: e.mastered }),
   );
   return { nodes, headers, height: Math.max(hc, hs, he, 60) };
@@ -108,12 +111,12 @@ export function LearningMap() {
             {map.links.length === 0 && " Answer a connection question on the Standing page to draw your first link."}
           </p>
           <div className="map-scroll">
-            <svg viewBox={`0 0 ${W} ${g.height}`} width="100%" role="img" aria-label="Your learning map" onMouseLeave={() => setHover(null)}>
+            <svg viewBox={`0 0 ${W} ${g.height}`} width="100%" role="group" aria-label="Your learning map: sources, concepts and syllabus entries" onMouseLeave={() => setHover(null)}>
               {edges.map((e, i) => {
                 const a = pos.get(e.a);
                 const b = pos.get(e.b);
                 if (!a || !b) return null;
-                const dim = near && !(near.has(e.a) && near.has(e.b) && (e.a === hover || e.b === hover));
+                const dim = hover !== null && e.a !== hover && e.b !== hover;
                 const y1 = a.y + ROW / 2;
                 const y2 = b.y + ROW / 2;
                 let d: string;
@@ -132,7 +135,8 @@ export function LearningMap() {
               })}
               {g.headers.map((h) => (
                 <text key={`${h.col}:${h.y}`} className="group" x={COL[h.col].x} y={h.y + 18}>
-                  {clip(h.label, h.col === "entry" ? 34 : h.col === "concept" ? 40 : 30)}
+                  {clip(h.label, (h.col === "entry" ? 30 : h.col === "concept" ? 36 : 26) - (h.suffix?.length ?? 0))}
+                  {h.suffix}
                 </text>
               ))}
               {g.nodes.map((n) => (
@@ -144,6 +148,8 @@ export function LearningMap() {
                   onFocus={() => setHover(n.id)}
                   onBlur={() => setHover(null)}
                   tabIndex={0}
+                  role="img"
+                  aria-label={`${n.col === "source" ? "Source" : n.col === "concept" ? "Concept" : "Syllabus entry"}: ${n.title}${n.col !== "source" ? (n.mastered ? ", mastered" : ", not yet mastered") : ""}`}
                 >
                   <title>{n.title}</title>
                   <rect width={COL[n.col].w - 8} height={ROW - 6} rx={6} />

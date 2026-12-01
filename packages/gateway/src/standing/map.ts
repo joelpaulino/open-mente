@@ -1,3 +1,4 @@
+import { computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
 import type { Store } from "../state/store.ts";
 import { LINK_PROVEN } from "./connections.ts";
 import { standingView } from "./view.ts";
@@ -13,6 +14,7 @@ export interface MapSource {
   title: string;
   kind: string;
   goalSlug: string;
+  goalStatement: string;
 }
 export interface MapConcept {
   id: string;
@@ -52,7 +54,15 @@ export interface LearningMap {
 export function learningMap(store: Store, now: Date = new Date()): LearningMap {
   const db = store.db;
   const view = standingView(store, now);
-  const masteredIds = new Set<string>();
+  // Mastery by graded evidence as of now (standing's rule), for every concept — also ones not yet
+  // sorted into a subfield or matched to a syllabus entry, so the map agrees with what was proven.
+  const evidence = new Map<string, { score: number; grader: Grader; ts: string }[]>();
+  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string }>("SELECT concept_id, score, grader, ts FROM evidence")) {
+    const list = evidence.get(e.concept_id) ?? [];
+    list.push(e);
+    evidence.set(e.concept_id, list);
+  }
+  const isMastered = (id: string) => conceptStatus(computeMastery(evidence.get(id) ?? [], now), true, false) === "mastered";
   const entries: MapEntry[] = [];
   const subfields: MapSubfield[] = [];
   const conceptEntry: LearningMap["conceptEntry"] = [];
@@ -66,10 +76,7 @@ export function learningMap(store: Store, now: Date = new Date()): LearningMap {
             continue;
           }
           entries.push({ id: e.id, text: e.text, subfieldId: s.id, rungName: r.name, mastered: e.mastered });
-          for (const c of e.concepts) {
-            conceptEntry.push([c.id, e.id, c.coverage]);
-            if (c.mastered) masteredIds.add(c.id);
-          }
+          for (const c of e.concepts) conceptEntry.push([c.id, e.id, c.coverage]);
         }
       }
       subfields.push({ id: s.id, name: s.name, field: f.field, uncovered });
@@ -79,10 +86,10 @@ export function learningMap(store: Store, now: Date = new Date()): LearningMap {
     .all<{ id: string; title: string; slug: string; statement: string }>(
       "SELECT c.id, c.title, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.goal_id ORDER BY g.created_at, g.id, c.position",
     )
-    .map((c) => ({ id: c.id, title: c.title, goalSlug: c.slug, goalStatement: c.statement, mastered: masteredIds.has(c.id) }));
+    .map((c) => ({ id: c.id, title: c.title, goalSlug: c.slug, goalStatement: c.statement, mastered: isMastered(c.id) }));
   const known = new Set(concepts.map((c) => c.id));
-  const sources = db.all<{ id: number; title: string; kind: string; slug: string }>(
-    "SELECT s.id, s.title, s.kind, g.slug FROM library_sources s JOIN goals g ON g.id = s.goal_id WHERE s.status = 'active' ORDER BY g.created_at, g.id, s.created_at, s.id",
+  const sources = db.all<{ id: number; title: string; kind: string; slug: string; statement: string }>(
+    "SELECT s.id, s.title, s.kind, g.slug, g.statement FROM library_sources s JOIN goals g ON g.id = s.goal_id WHERE s.status = 'active' ORDER BY g.created_at, g.id, s.created_at, s.id",
   );
   const sourceConcept = db
     .all<{ source_id: number; concept_id: string }>(
@@ -98,7 +105,7 @@ export function learningMap(store: Store, now: Date = new Date()): LearningMap {
     if (!best.has(key) || best.get(key)![2] < l.score) best.set(key, [a, b, l.score]);
   }
   return {
-    sources: sources.map((s) => ({ id: s.id, title: s.title, kind: s.kind, goalSlug: s.slug })),
+    sources: sources.map((s) => ({ id: s.id, title: s.title, kind: s.kind, goalSlug: s.slug, goalStatement: s.statement })),
     concepts,
     entries,
     subfields,

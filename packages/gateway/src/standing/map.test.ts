@@ -55,13 +55,22 @@ describe("the map (N5)", () => {
     link(t.a, t.c, 0.4); // not proven
 
     const m = learningMap(store);
-    expect(m.sources).toEqual([{ id: kept.id, title: "Munkres", kind: "text", goalSlug: t.goal.slug }]);
+    expect(m.sources).toEqual([{ id: kept.id, title: "Munkres", kind: "text", goalSlug: t.goal.slug, goalStatement: "Topology" }]);
     expect(m.sourceConcept).toEqual([[kept.id, t.a], [kept.id, t.b]]);
     expect(m.concepts.map((c) => [c.title, c.mastered])).toEqual([["Open sets", true], ["Compact spaces", false], ["Unsorted yet", false]]);
     expect(m.entries.map((e) => [e.text, e.mastered, e.rungName])).toEqual([["Open and closed sets", true, "High-school student"], ["Compactness", false, "High-school student"]]);
     expect(m.subfields).toEqual([{ id: "topo", name: "Topology", field: "Mathematics", uncovered: 1 }]);
     expect(m.conceptEntry).toEqual([[t.a, t.e1, "full"], [t.b, t.e2, "part"]]);
     expect(m.links).toEqual([[...[t.a, t.b].sort(), 0.9]]);
+  });
+
+  it("marks a concept mastered from its evidence even when it's matched to no syllabus entry", () => {
+    const t = setup();
+    for (let k = 0; k < 3; k++) store.recordEvidence(t.c, { kind: "practice", score: 1, grader: "deterministic" }); // "Unsorted yet"
+    expect(learningMap(store).concepts.find((c) => c.id === t.c)!.mastered).toBe(true);
+    // …and by evidence only: being placed out isn't proof.
+    store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", new Date().toISOString(), t.b);
+    expect(learningMap(store).concepts.find((c) => c.id === t.b)!.mastered).toBe(false);
   });
 
   it("is empty for a new learner", () => {
