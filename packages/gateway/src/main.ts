@@ -1,0 +1,41 @@
+import { createGateway, listen, VERSION } from "./server.ts";
+
+/**
+ * Gateway entry point.
+ *
+ * Env:
+ *   OPENMENTE_PORT                  port to bind on 127.0.0.1 (default 18790; 0 = pick a free port)
+ *   OPENMENTE_WEB_DIR               directory with the built web UI
+ *   OPENMENTE_EXIT_ON_STDIN_CLOSE   "1" = exit when stdin closes (desktop sidecar: dies with its parent)
+ *
+ * Prints exactly one line `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once listening.
+ * The desktop shell waits for that line before showing the UI.
+ */
+const port = Number(process.env.OPENMENTE_PORT ?? 18790);
+const webDir = process.env.OPENMENTE_WEB_DIR || undefined;
+
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error(`[gateway] invalid OPENMENTE_PORT: ${process.env.OPENMENTE_PORT}`);
+  process.exit(2);
+}
+
+const server = createGateway(webDir ? { webDir } : {});
+const bound = await listen(server, port);
+
+process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
+console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web: ${webDir})` : ""}`);
+
+function shutdown(reason: string): void {
+  console.error(`[gateway] shutting down (${reason})`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 2000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+
+if (process.env.OPENMENTE_EXIT_ON_STDIN_CLOSE === "1") {
+  process.stdin.on("end", () => shutdown("stdin closed"));
+  process.stdin.on("error", () => shutdown("stdin error"));
+  process.stdin.resume();
+}

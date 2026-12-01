@@ -1,0 +1,21 @@
+{
+  "name": "openmente",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @openmente/gateway --filter @openmente/web dev",
+    "desktop:dev": "pnpm --filter @openmente/desktop dev",
+    "dist": "pnpm --filter @openmente/desktop dist",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.11.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

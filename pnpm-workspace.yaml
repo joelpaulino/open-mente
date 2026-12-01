@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - apps/*
+
+# bun's postinstall links the platform binary used to compile the gateway sidecar.
+allowBuilds:
+  bun: true
