@@ -369,6 +369,22 @@ try {
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  // Standing (K1): approving the roadmap sorted its concepts into fields and wrote the syllabi.
+  await page.getByRole("button", { name: "Standing", exact: true }).click();
+  await page.getByRole("heading", { name: "Standing", exact: true }).waitFor({ timeout: 30_000 });
+  // Either it's already sorted, still sorting (the page polls), or waiting for "Sort them now".
+  const sortNow = page.getByRole("button", { name: /Sort them now|Try again/ });
+  await page.locator(".rung").or(sortNow).or(page.getByText(/Sorting your concepts/)).first().waitFor({ timeout: 30_000 });
+  if (await sortNow.isVisible()) {
+    log(`standing: not sorted yet (${(await page.locator(".standing .alert, .standing .panel p").first().innerText()).slice(0, 200)}); sorting now`);
+    await sortNow.click();
+  }
+  await page.locator(".rung").first().waitFor({ timeout: 240_000 }).catch(() => {});
+  await page.getByText(/Sorting your concepts/).waitFor({ state: "hidden", timeout: 240_000 }).catch(() => {});
+  if (!(await page.locator(".rung").count())) throw new Error("Standing page never showed a rung syllabus");
+  log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
+  await shot(page, "08c-standing", true);
+
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
   for (const job of ["Building roadmaps", "Writing lessons"]) {

@@ -22,6 +22,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   diagnose: "grader",
   answer_check: "grader",
   integrity: "grader",
+  standing: "planner",
   test: null,
 };
 
@@ -38,6 +39,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   answer_check: { input: 900, output: 500, cacheRead: 0 },
   integrity: { input: 1200, output: 300, cacheRead: 0 },
   tutor: { input: 1500, output: 700, cacheRead: 0 },
+  /** Sorting concepts into fields, a subfield's rung syllabi, matching concepts to them (K1). Estimated, not yet measured. */
+  standing: { input: 1500, output: 2500, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */

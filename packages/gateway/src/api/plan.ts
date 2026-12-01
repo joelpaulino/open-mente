@@ -9,6 +9,7 @@ import { friendlyModelError } from "./setup.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { LearnerDeps } from "./learner.ts";
 import type { SetupDeps } from "./setup.ts";
+import type { Fields } from "../standing/fields.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 
 const SourceSchema = z.strictObject({
@@ -25,7 +26,7 @@ const SOURCE_TITLE = { syllabus: "Course syllabus", exam_spec: "Exam specificati
 
 /** Handles `/api/goals/:id/plan*` and `/api/goals/:id/sources`. */
 export async function handlePlan(
-  deps: SetupDeps & LearnerDeps & { preparer?: SessionPreparer },
+  deps: SetupDeps & LearnerDeps & { preparer?: SessionPreparer; fields?: Fields },
   req: IncomingMessage,
   res: ServerResponse,
   path: string,
@@ -117,6 +118,8 @@ export async function handlePlan(
     try {
       const plan = store.reopenPlan(goal.id);
       await writeGoalWorkspace(store, home, goal.id);
+      // Sort the new concepts into fields and write any new subfield's syllabus (K1), in the background.
+      void deps.fields?.prepare();
       sendJson(res, 200, { plan });
     } catch (err) {
       if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
@@ -130,6 +133,8 @@ export async function handlePlan(
     try {
       const plan = store.approvePlan(goal.id, Number(m[3]));
       await writeGoalWorkspace(store, home, goal.id);
+      // Sort the new concepts into fields and write any new subfield's syllabus (K1), in the background.
+      void deps.fields?.prepare();
       sendJson(res, 200, { plan });
     } catch (err) {
       if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);

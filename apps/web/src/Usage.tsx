@@ -19,6 +19,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   diagnose: "Finding mistakes",
   answer_check: "Double-checking answers",
   integrity: "Checking help on graded work",
+  standing: "Fields and standing",
   tutor: "Tutor questions",
   test: "Model tests",
 };

@@ -432,3 +432,16 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .graded-switch { font-size: 13px; }
 .missed { line-height: 1.6; }
 .code-example { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; line-height: 1.5; }
+
+/* Standing (K1) */
+.standing .subfield-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.standing .subfield-head h3 { font-size: 18px; }
+.standing .rung { border-top: 1px solid var(--line); padding-top: 10px; }
+.standing .rung summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; cursor: pointer; }
+.standing .rung-capability { margin: 6px 0 4px; }
+.standing .rung-entries { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.standing .rung-entries li { display: flex; gap: 8px; line-height: 1.5; }
+.standing .rung-entries li.open { color: var(--muted); }
+.standing .entry-mark { width: 14px; flex: none; text-align: center; color: var(--faint); }
+.standing .rung-entries li.mastered .entry-mark { color: var(--ok); font-weight: 700; }
+.standing .rung-entries li.planned .entry-mark { color: var(--accent); }

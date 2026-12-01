@@ -773,3 +773,33 @@ export async function createAssessment(
     else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
   });
 }
+
+// ---------- standing (K1) ----------
+
+export interface StandingEntry {
+  id: number;
+  text: string;
+  concepts: { id: string; title: string; goalSlug: string; mastered: boolean; coverage: "full" | "part" }[];
+  /** Computed by the gateway from coverage and mastery. */
+  mastered: boolean;
+}
+export interface StandingRung {
+  rung: number;
+  name: string;
+  capability: string;
+  entries: StandingEntry[];
+}
+export interface StandingSubfield {
+  id: string;
+  name: string;
+  ladder: { id: string; name: string };
+  conceptCount: number;
+  rungs: StandingRung[] | null;
+}
+export interface StandingState {
+  fields: { field: string; subfields: StandingSubfield[] }[];
+  pending: { untagged: number; noSyllabus: number; unmapped: number };
+  prepare: { running: boolean; error: string | null; finishedAt: string | null };
+}
+export const getStanding = () => call<StandingState>("/api/standing");
+export const prepareStanding = () => call<StandingState>("/api/standing/prepare", {});

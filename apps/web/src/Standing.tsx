@@ -1,0 +1,136 @@
+import { useEffect, useState } from "react";
+import * as api from "./api.ts";
+import type { StandingEntry, StandingRung, StandingState, StandingSubfield } from "./api.ts";
+
+const entryMastered = (e: StandingEntry) => e.mastered;
+
+function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
+  const covered = rung.entries.filter((e) => e.concepts.length > 0).length;
+  const mastered = rung.entries.filter(entryMastered).length;
+  return (
+    <details className="rung" open={open}>
+      <summary>
+        <strong>{rung.name}</strong>
+        <span className="muted">
+          {mastered} of {rung.entries.length} mastered{covered > mastered ? ` · ${covered - mastered} in your goals` : ""}
+        </span>
+      </summary>
+      <p className="muted rung-capability">{rung.capability}</p>
+      <ul className="rung-entries">
+        {rung.entries.map((e) => {
+          const state = entryMastered(e) ? "mastered" : e.concepts.length ? "planned" : "open";
+          return (
+            <li key={e.id} className={state}>
+              <span className="entry-mark" aria-label={state === "mastered" ? "Mastered" : state === "planned" ? "In your goals" : "Not yet in your goals"}>
+                {state === "mastered" ? "✓" : state === "planned" ? "◐" : "·"}
+              </span>
+              <span>
+                {e.text}
+                {e.concepts.map((c) => (
+                  <span key={c.id} className="tag" title={`From your goal: ${c.goalSlug}${c.coverage === "part" ? " — covers part of this" : ""}`}>
+                    {c.mastered ? "✓ " : ""}
+                    {c.title}
+                    {c.coverage === "part" ? " (part)" : ""}
+                  </span>
+                ))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function Subfield({ s }: { s: StandingSubfield }) {
+  // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
+  const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
+  return (
+    <div className="panel subfield">
+      <div className="subfield-head">
+        <h3>{s.name}</h3>
+        <span className="badge muted">{s.ladder.name} ladder</span>
+        <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
+      </div>
+      {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
+    </div>
+  );
+}
+
+/** Your fields, the ladder for each subfield, and what each rung means (K1, DESIGN §13a). */
+export function Standing() {
+  const [state, setState] = useState<StandingState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () =>
+    api
+      .getStanding()
+      .then((s) => {
+        setState(s);
+        setError(null);
+      })
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => void load(), []);
+  // While the gateway is sorting and writing syllabi, check back every few seconds.
+  // An interval, not a timeout per answer: a failed check mustn't stop the polling.
+  const running = !!state?.prepare.running;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => void load(), 3000);
+    return () => clearInterval(t);
+  }, [running]);
+
+  const pending = state ? state.pending.untagged + state.pending.unmapped + state.pending.noSyllabus : 0;
+  const start = () => {
+    setError(null);
+    api.prepareStanding().then(setState).catch((e: Error) => setError(e.message));
+  };
+
+  return (
+    <section className="page standing">
+      <div className="page-head">
+        <h1>Standing</h1>
+        <p className="lede">
+          Your fields, and the ladder for each: from high-school student to researcher, or the scale a field already uses (CEFR for languages, graded exams for music).
+          Each rung lists what it means, taken from real curricula, and which of it your goals cover.
+        </p>
+      </div>
+
+      {state && state.fields.length > 0 && (
+        <p className="muted">
+          ✓ mastered · ◐ in your goals · “(part)”: the concept covers part of the entry. An entry counts as mastered when a concept covering all of it is mastered, or when two or more
+          concepts covering parts of it are.
+        </p>
+      )}
+      {error && <p className="alert error" role="alert">{error}</p>}
+      {state?.prepare.error && !state.prepare.running && (
+        <p className="alert error" role="alert">Sorting stopped: {state.prepare.error}</p>
+      )}
+      {!state && !error && <p className="muted thinking">Loading</p>}
+
+      {state && state.prepare.running && <p className="muted thinking" role="status">Sorting your concepts into fields and writing syllabi</p>}
+      {state && !state.prepare.running && pending > 0 && (
+        <div className="panel">
+          <p>
+            {state.pending.untagged > 0
+              ? `${state.pending.untagged} concept${state.pending.untagged === 1 ? " isn't" : "s aren't"} sorted into fields yet.`
+              : "Some syllabi aren't finished yet."}{" "}
+            This uses your planner model: one call per goal, one per new subfield.
+          </p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={start}>{state.prepare.error ? "Try again" : "Sort them now"}</button>
+          </div>
+        </div>
+      )}
+
+      {state && state.fields.length === 0 && pending === 0 && <p className="muted">Approve a roadmap and its concepts will appear here, sorted into fields.</p>}
+
+      {state?.fields.map((f) => (
+        <div key={f.field} className="section">
+          <h2>{f.field}</h2>
+          {f.subfields.map((s) => <Subfield key={s.id} s={s} />)}
+        </div>
+      ))}
+    </section>
+  );
+}
