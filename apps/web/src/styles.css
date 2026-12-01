@@ -481,3 +481,26 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .library .vet-nudge { display: block; font-size: 13px; border-left: 3px solid var(--accent); padding-left: 8px; margin-top: 4px; }
 .library .vetting { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .library .source-list li > span:first-child { flex: 1; min-width: 0; }
+
+/* The map (N5) */
+/* The map needs the width: three columns of labels. */
+.main > *:has(.learning-map) { max-width: 1120px; }
+.learning-map .map-scroll { overflow-x: auto; padding-top: 6px; }
+.learning-map svg { min-width: 760px; display: block; font-family: inherit; }
+.learning-map .group { font-size: 12px; font-weight: 650; fill: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; }
+.learning-map .node rect { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.learning-map .node text { font-size: 12.5px; fill: var(--fg); }
+.learning-map .node circle { fill: var(--line-strong); }
+.learning-map .node.mastered circle { fill: var(--ok); }
+.learning-map .node.mastered rect { stroke: var(--ok); }
+.learning-map .node.source rect { fill: var(--surface-2); }
+.learning-map .node { cursor: default; outline: none; }
+.learning-map .node:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
+.learning-map .node.dim, .learning-map .edge.dim { opacity: 0.18; }
+.learning-map .edge { fill: none; stroke: var(--line-strong); stroke-width: 1.3; }
+.learning-map .edge.part { stroke-dasharray: 4 4; }
+.learning-map .edge.source { stroke: var(--faint); }
+.learning-map .edge.link { stroke: var(--accent); stroke-width: 2; }
+.learning-map .map-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); margin: 0 4px 0 8px; }
+.learning-map .map-legend .dot.mastered { background: var(--ok); }
+.learning-map .map-legend .swatch.link { display: inline-block; width: 18px; height: 2px; background: var(--accent); vertical-align: middle; margin: 0 4px; }

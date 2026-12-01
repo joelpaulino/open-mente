@@ -9,11 +9,12 @@ import { Practice } from "./Practice.tsx";
 import { Session } from "./Session.tsx";
 import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
+import { LearningMap } from "./LearningMap.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -68,10 +69,11 @@ interface ShellProps {
   onProfile: () => void;
   onUsage: () => void;
   onStanding: () => void;
+  onMap: () => void;
   children: ReactNode;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, children }: ShellProps) {
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, onMap, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
@@ -96,6 +98,7 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
         </nav>
         <div className="sidebar-foot">
           <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
+          <button type="button" className="btn ghost small" onClick={onMap}>Map</button>
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
           <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
           <button type="button" className="model-chip" onClick={onModel} title="Change model">
@@ -251,6 +254,8 @@ export function App() {
         return goal && assessment ? (
           <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void load(goal.goal.slug)} />
         ) : null;
+      case "map":
+        return <LearningMap />;
       case "standing":
         return (
           <Standing
@@ -305,6 +310,7 @@ export function App() {
         onProfile={() => setView("profile")}
         onUsage={() => setView("usage")}
         onStanding={() => setView("standing")}
+        onMap={() => setView("map")}
       >
         <div className="page">
           {errors}

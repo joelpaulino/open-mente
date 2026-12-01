@@ -502,6 +502,19 @@ try {
     }
   }
 
+  // The map (N5): sources, concepts, syllabus entries and proven links as one picture.
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await page.locator(".learning-map svg .node").first().waitFor({ timeout: 30_000 });
+  const counts = await page.evaluate(() => ({
+    sources: document.querySelectorAll(".learning-map .node.source").length,
+    concepts: document.querySelectorAll(".learning-map .node.concept").length,
+    entries: document.querySelectorAll(".learning-map .node.entry").length,
+    edges: document.querySelectorAll(".learning-map .edge").length,
+  }));
+  if (!counts.concepts || !counts.entries || !counts.edges) throw new Error(`The map is missing parts: ${JSON.stringify(counts)}`);
+  log(`map: ${counts.sources} sources, ${counts.concepts} concepts, ${counts.entries} entries, ${counts.edges} lines`);
+  await shot(page, "08i-map", true);
+
   // Next rung (K5): the gap becomes a goal in one click; its roadmap is reviewed like any other.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   const planNext = page.getByRole("button", { name: /^Plan a goal for / }).first();
