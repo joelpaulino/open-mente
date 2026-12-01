@@ -530,6 +530,17 @@ export class Store {
     return m;
   }
 
+  /** The concept's graded evidence over time, oldest first (the last `limit`): a skill's rubric trend (P3). */
+  evidenceTrend(conceptId: string, limit = 12): { score: number; kind: string; ts: string }[] {
+    return this.db
+      .all<{ score: number; kind: string; ts: string }>(
+        "SELECT score, kind, ts FROM evidence WHERE concept_id = ? AND kind != 'revealed' ORDER BY ts DESC, id DESC LIMIT ?",
+        conceptId,
+        limit,
+      )
+      .reverse();
+  }
+
   addMisconception(conceptId: string, description: string): number {
     return this.db.run(
       "INSERT INTO misconceptions (concept_id, description, created_at) VALUES (?, ?, ?)",

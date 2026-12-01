@@ -11,6 +11,7 @@ import { ArtLibrary } from "./art/library.ts";
 import { OpenRouterPrices } from "./usage/prices.ts";
 import { setUsageRecorder } from "./usage/scope.ts";
 import { budgetStatus } from "./usage/budget.ts";
+import { notifyLine, Reminders } from "./session/reminders.ts";
 
 /**
  * Gateway entry point.
@@ -51,6 +52,9 @@ const server = createGateway({ streamer, store, home, verifier, preparer, schedu
 const bound = await listen(server, port);
 
 scheduler.start();
+// Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
+const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
+reminders.start();
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
 console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web: ${webDir})` : ""}`);
 
@@ -58,6 +62,7 @@ function shutdown(reason: string): void {
   console.error(`[gateway] shutting down (${reason})`);
   server.close(() => {
     scheduler.stop();
+    reminders.stop();
     void verifier.close();
     void ledger.flush().finally(() => {
       store.close();

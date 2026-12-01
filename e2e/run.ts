@@ -11,6 +11,7 @@
  *   pnpm e2e --programming                            # a Python goal: code practice run against tests
  *   pnpm e2e --history | --writing                    # history (chronology, choice, short) or writing (briefs, revisions)
  *   pnpm e2e --art                                    # visual art: museum public-domain works (needs internet)
+ *   pnpm e2e --skill                                  # a skill goal: rubric-graded practice tasks
  *
  * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
  * progress are never touched. The API key is read from your OpenMente key store (or
@@ -34,10 +35,13 @@ const programming = args.includes("--programming");
 const history = args.includes("--history");
 const writing = args.includes("--writing");
 const artGoal = args.includes("--art");
+const skill = args.includes("--skill");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-const GOAL = artGoal
+const GOAL = skill
+  ? { statement: "Speak confidently in team meetings", why: "Getting my ideas heard" }
+  : artGoal
   ? { statement: "Recognize the major Impressionist painters and describe their styles", why: "Museum visits mean more" }
   : history
   ? { statement: "Understand the French Revolution and Napoleon", why: "A trip to Paris next spring" }
@@ -124,7 +128,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 }
 
 // ---------- the run ----------
-console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : ""}`);
+console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : skill ? ", skill goal" : ""}`);
 console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
 const { proc, url } = await startGateway();
 log(`gateway on ${url}`);
@@ -154,6 +158,7 @@ try {
   // Goal
   await page.getByRole("heading", { name: "Set your first goal" }).waitFor();
   await page.locator('input[required][maxlength="200"]').fill(GOAL.statement);
+  if (skill) await page.getByText("Practice a skill", { exact: true }).click();
   await page.locator("textarea").first().fill(GOAL.why);
   await page.getByText("Rusty", { exact: true }).click();
   await page.locator('input[type="number"]').fill("2");
@@ -213,7 +218,9 @@ try {
   const answer = page.getByPlaceholder("Explain in your own words…").first();
   if (await answer.count()) {
     await answer.fill(
-      artGoal
+      skill
+        ? "Confident speakers state the point first, pause before key ideas, and invite one question so the room engages."
+        : artGoal
         ? "Impressionists painted outdoors in short, visible brushstrokes to catch changing light, and left edges loose instead of blending them smoothly."
         : history
         ? "Bread prices, royal debt and new ideas about rights made people angry at the monarchy, and the Estates-General gave them a place to act together."
@@ -234,7 +241,7 @@ try {
 
   const practice = page.getByRole("button", { name: "Finish practice" });
   const hasPractice = await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false);
-  if ((programming || history || writing || artGoal) && !hasPractice) throw new Error("this session should include practice");
+  if ((programming || history || writing || artGoal || skill) && !hasPractice) throw new Error("this session should include practice");
   if (hasPractice) {
     // Answer the first problem (deliberately simply; it may be wrong — grading is what's tested).
     const first = page.locator("article.item").first();
@@ -250,7 +257,9 @@ try {
       await text
         .first()
         .fill(
-          writing
+          skill
+            ? "I gave my update in standup: opened with the decision we need, paused before the two risks, and asked one question at the end. I rushed the second risk and said 'um' a few times."
+            : writing
             ? "Hi Sam, could you approve the new laptop order by Friday? The current machines take ten minutes to start, which costs each of us about an hour a week. Once you approve, IT can deliver them next Tuesday. Thanks, Alex"
             : history
               ? "The king's financial crisis forced him to call the Estates-General, and the Third Estate used it to claim to speak for the nation."

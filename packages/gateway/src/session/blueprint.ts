@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { practicePack } from "../packs/registry.ts";
+import { packFor } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
 
 /**
@@ -14,6 +14,8 @@ export interface Blueprint {
   minutes: number;
   plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
   practiceCount: number;
+  /** A refresher for something learned before (maintenance, or everything mastered), not a first lesson. */
+  refresh?: boolean;
   mode: Goal["mode"];
   nextSlot: { start: string; minutes: number } | null;
 }
@@ -60,18 +62,40 @@ function pickFocus(concepts: ConceptView[], mode: Goal["mode"]): ConceptView | n
   );
 }
 
+/**
+ * Maintenance (P3): the concept practiced longest ago (never practiced first), so a goal whose
+ * point is keeping knowledge fresh cycles through everything. Also used once a goal is fully
+ * mastered, instead of having nothing to study.
+ */
+function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
+  if (concepts.length === 0) return null;
+  const last = new Map(
+    store.db
+      .all<{ concept_id: string; ts: string }>(
+        `SELECT concept_id, MAX(ts) AS ts FROM evidence WHERE concept_id IN (${concepts.map(() => "?").join(",")}) GROUP BY concept_id`,
+        ...concepts.map((c) => c.id),
+      )
+      .map((r) => [r.concept_id, r.ts]),
+  );
+  return [...concepts].sort((a, b) => (last.get(a.id) ?? "").localeCompare(last.get(b.id) ?? ""))[0]!;
+}
+
 export function buildBlueprint(store: Store, goalId: string, now: Date): Blueprint {
   const goal = store.getGoal(goalId);
   const profile = store.getProfile();
   const concepts = store.concepts(goal.id);
-  const focus = pickFocus(concepts, goal.mode);
+  // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
+  const frontier = goal.kind === "maintenance" ? null : pickFocus(concepts, goal.mode);
+  const refresh = concepts.length > 0 && (goal.kind === "maintenance" || concepts.every((c) => c.status === "mastered"));
+  const focus = frontier ?? (refresh ? pickStale(store, concepts) : null);
   const slot = nextSlot(profile, now);
   const minutes = slot?.minutes ?? DEFAULT_MINUTES;
   // Reviews first (capped), then the new material; practice gets the largest share for math.
   const reviewsMin = Math.min(10, Math.round(minutes * 0.15));
   const rest = minutes - reviewsMin;
   // Packs with practice (math, science, programming) give practice the largest share; others lean on the lesson.
-  const math = !!focus && !!practicePack(focus.pack);
+  const pack = focus ? packFor(focus) : undefined;
+  const math = !!pack;
   const plan = math
     ? { reviewsMin, learnMin: Math.round(rest * 0.4), checkMin: Math.round(rest * 0.15), practiceMin: rest - Math.round(rest * 0.4) - Math.round(rest * 0.15) }
     : { reviewsMin, learnMin: Math.round(rest * 0.6), checkMin: rest - Math.round(rest * 0.6), practiceMin: 0 };
@@ -81,7 +105,8 @@ export function buildBlueprint(store: Store, goalId: string, now: Date): Bluepri
     remediation: focus ? [...focus.openMisconceptions].sort() : [],
     minutes,
     plan,
-    practiceCount: math ? practiceCountFor(plan.practiceMin, practicePack(focus!.pack)?.minutesPerItem ?? 5) : 0,
+    practiceCount: pack ? practiceCountFor(plan.practiceMin, pack.minutesPerItem ?? 5) : 0,
+    refresh,
     mode: goal.mode,
     nextSlot: slot,
   };
@@ -97,6 +122,7 @@ export function inputsHash(store: Store, bp: Blueprint): string {
     focus: bp.focus?.conceptId ?? null,
     estimate: focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : Math.round(focus.mastery.estimate * 5) / 5,
     remediation: bp.remediation,
+    refresh: bp.refresh ?? false,
     practiceCount: bp.practiceCount,
     mode: bp.mode,
   };

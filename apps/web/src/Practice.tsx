@@ -16,6 +16,7 @@ const TYPE_HINT: Record<PracticeItem["type"], string> = {
   revise: "",
   identify: "",
   analysis: "What do you see, and what does it do?",
+  task: "",
 };
 
 /** "Water Lilies — Claude Monet, 1906, Oil on canvas" */
@@ -291,6 +292,23 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           <input value={artistGuess} maxLength={200} placeholder="Artist" aria-label="Artist" autoComplete="off" onChange={(e) => setArtistGuess(e.target.value)} />
           <input value={yearGuess} inputMode="numeric" maxLength={5} placeholder="Year (about; −500 = 500 BCE)" aria-label="Year" autoComplete="off" onChange={(e) => setYearGuess(e.target.value.replace(/[^\d-]/g, ""))} />
         </div>
+      ) : item.type === "task" ? (
+        <>
+          {item.rubric && (
+            <details className="brief" open>
+              <summary>What a strong attempt does</summary>
+              <ul className="rubric">{item.rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+            </details>
+          )}
+          <textarea
+            rows={7}
+            value={response}
+            maxLength={12000}
+            aria-label="Your answer"
+            placeholder={item.submit === "work" ? "Paste your work here" : "Do the task, then describe what you did and how it went against each point above"}
+            onChange={(e) => setResponse(e.target.value)}
+          />
+        </>
       ) : item.type === "analysis" ? (
         <textarea rows={5} value={response} maxLength={6000} placeholder={TYPE_HINT.analysis} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
       ) : item.type === "chronology" ? (
@@ -462,10 +480,19 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
         </div>
         <h1>{concept.title}</h1>
         <p className="lede">{concept.masteryCriteria}</p>
+        {state.trend && state.trend.length >= 2 && (
+          <div className="trend" aria-label="Recent scores, oldest first">
+            <span className="hint">Recent scores</span>
+            <span className="trend-bars" aria-hidden="true">
+              {state.trend.map((t, i) => <span key={i} style={{ height: `${Math.max(8, t.score * 100)}%` }} title={`${Math.round(t.score * 100)}%`} />)}
+            </span>
+            <span className="hint">{state.trend.map((t) => `${Math.round(t.score * 100)}%`).slice(-4).join(" → ")}</span>
+          </div>
+        )}
       </div>
 
       {!state.supported ? (
-        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math, science, programming, history, writing and visual-art concepts have it now.</p></div>
+        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math, science, programming, history, writing, visual-art and skill concepts have it now.</p></div>
       ) : (
         <>
           {concept.pack === "visual-art" && <ArtUploads slug={state.goal.slug} />}

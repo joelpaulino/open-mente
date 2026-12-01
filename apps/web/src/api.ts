@@ -253,6 +253,12 @@ async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Pro
 }
 
 export const getProfile = () => call<{ profile: Profile | null }>("/api/profile").then((r) => r.profile);
+export interface ReminderSettings {
+  sessions: boolean;
+  reviews: boolean;
+}
+export const getReminders = () => call<{ reminders: ReminderSettings }>("/api/settings/reminders").then((r) => r.reminders);
+export const saveReminders = (r: Partial<ReminderSettings>) => send<{ reminders: ReminderSettings }>("PUT", "/api/settings/reminders", r).then((x) => x.reminders);
 export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);
 export const listGoals = () => call<{ goals: Goal[] }>("/api/goals").then((r) => r.goals);
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
@@ -315,7 +321,7 @@ export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<S
 export interface PracticeItem {
   id: string;
   pack?: string;
-  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise" | "identify" | "analysis";
+  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise" | "identify" | "analysis" | "task";
   prompt: string;
   hints: string[];
   difficulty: number;
@@ -326,6 +332,8 @@ export interface PracticeItem {
   products?: string[];
   /** Chronology: events in the order shown (shuffled). */
   events?: string[];
+  /** Skill task: paste the work itself, or report what you did and how it went. */
+  submit?: "work" | "report";
   /** Visual art: the artwork's image (served by the gateway) and its credit line. */
   image?: string;
   credit?: string;
@@ -392,6 +400,8 @@ export interface PracticeState {
   concept: ConceptView & { masteryCriteria: string; pack: string };
   supported: boolean;
   items: PracticeItem[];
+  /** Recent graded scores for the concept, oldest first: a skill's rubric trend. */
+  trend?: { score: number; kind: string; ts: string }[];
 }
 
 export type PracticeProgress =
@@ -488,6 +498,8 @@ export interface SessionView {
     plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
     practiceCount: number;
     nextSlot: { start: string; minutes: number } | null;
+    /** A refresher for something learned before (maintenance goals, or everything mastered). */
+    refresh?: boolean;
   };
   lesson: Lesson | null;
   items: PracticeItem[];

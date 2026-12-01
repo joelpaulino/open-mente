@@ -417,3 +417,8 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .art-thumbs img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
 .upload-row { display: grid; grid-template-columns: 1fr 1fr 1fr 80px auto; gap: 8px; align-items: center; }
 @media (max-width: 760px) { .upload-row, .identify-row { grid-template-columns: 1fr; } }
+
+/* --- skills & reminders --- */
+.trend { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.trend-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 26px; }
+.trend-bars span { width: 6px; background: var(--accent); border-radius: 2px 2px 0 0; }

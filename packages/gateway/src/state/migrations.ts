@@ -280,4 +280,11 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX artworks_by_goal ON artworks (goal_id, created_at);
   `,
+  // 8 — reminders already sent (P3), so each fires once: "session:<slot start>", "reviews:<local date>".
+  `
+  CREATE TABLE reminders_sent (
+    key   TEXT PRIMARY KEY,
+    ts    TEXT NOT NULL
+  );
+  `,
 ];
