@@ -15,7 +15,7 @@ import { standingView, type SubfieldView } from "./view.ts";
  *   the database, never stored twice;
  * - short facts noted after each session (recurring mistakes, explanations that worked, preferences),
  *   each with its source, which the learner can read and delete.
- * `tutorBrief` turns it into the instructions added to lessons, tutor replies and feedback.
+ * `tutorBrief` turns it into the instructions added to lessons and tutor replies.
  */
 
 export const FIELD_FACTS_MAX = 40;
@@ -90,8 +90,8 @@ function subfieldOf(store: Store, conceptId: string, now: Date): { sub: Subfield
 const top = (s: SubfieldView) => (s.standing ? Math.max(s.standing.held, s.standing.examined ?? -1) : -1);
 
 /**
- * What the field tutor is told about this learner before it writes a lesson, answers a question or
- * words feedback. Null until the concept is sorted into a field (then the tutor works as before).
+ * What the field tutor is told about this learner before it writes a lesson or answers a question
+ * (graders never see it). Null until the concept is sorted into a field (then the tutor works as before).
  */
 export function tutorBrief(store: Store, goal: Goal, conceptId: string | null, now: Date = new Date()): string | null {
   // The brief is an extra: if it can't be built, the lesson or reply goes ahead without it.

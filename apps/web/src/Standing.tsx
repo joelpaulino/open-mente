@@ -239,7 +239,7 @@ export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void })
       <TranscriptPanel title="What every tutor knows about how you learn" facts={facts.filter((x) => x.field === null)} onDelete={removeFact} />
       {facts.length > 0 && (
         <p className="muted">
-          Your tutors use these notes, with your standing, to pitch lessons, answers and feedback. They're written after sessions from what you did and said; delete any you don't want
+          Your tutors use these notes, with your standing, to pitch lessons and answers. Grading never sees them. They're written after sessions from what you did and said; delete any you don't want
           used.
         </p>
       )}
