@@ -1,0 +1,480 @@
+import { randomUUID } from "node:crypto";
+import { createEmptyCard, fsrs, Rating, type Card, type Grade } from "ts-fsrs";
+import { Db } from "./db.ts";
+import { computeMastery, conceptStatus, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
+
+export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
+export type SelfEstimate = "new" | "some" | "rusty" | "comfortable";
+export type TargetLevel = "familiar" | "working" | "proficient" | "expert";
+
+export interface Slot {
+  weekday: number;
+  start: string;
+  minutes: number;
+}
+
+export interface Profile {
+  name: string | null;
+  language: string;
+  timezone: string;
+  slots: Slot[];
+}
+
+export interface GoalInput {
+  kind: GoalKind;
+  statement: string;
+  why?: string | null | undefined;
+  deadline?: string | null | undefined;
+  weeklyHours: number;
+  selfEstimate?: SelfEstimate | null | undefined;
+  selfEstimateNote?: string | null | undefined;
+  targetLevel: TargetLevel;
+  targetNote?: string | null | undefined;
+  mode: "relaxed" | "strict";
+  integrity?: "feedback" | "no_outside_help" | undefined;
+  language: string;
+}
+
+export interface Goal extends Required<Omit<GoalInput, "integrity">> {
+  id: string;
+  slug: string;
+  integrity: "feedback" | "no_outside_help";
+  status: "active" | "paused" | "done" | "maintenance";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConceptInput {
+  title: string;
+  pack: string;
+  masteryCriteria: string;
+  kind?: "knowledge" | "skill";
+  estHours?: number | null;
+}
+
+export interface ConceptView {
+  id: string;
+  title: string;
+  kind: "knowledge" | "skill";
+  pack: string;
+  masteryCriteria: string;
+  estHours: number | null;
+  prereqs: string[];
+  mastery: MasteryEstimate;
+  status: ConceptStatus;
+  openMisconceptions: string[];
+}
+
+export interface CardView {
+  id: string;
+  conceptId: string;
+  front: string;
+  back: string;
+  due: string;
+  reps: number;
+  lapses: number;
+}
+
+export interface JournalEntry {
+  ts: string;
+  kind: string;
+  text: string;
+}
+
+interface GoalRow {
+  id: string;
+  slug: string;
+  kind: GoalKind;
+  statement: string;
+  why: string | null;
+  deadline: string | null;
+  weekly_hours: number;
+  self_estimate: SelfEstimate | null;
+  self_estimate_note: string | null;
+  target_level: TargetLevel;
+  target_note: string | null;
+  mode: "relaxed" | "strict";
+  integrity: "feedback" | "no_outside_help";
+  language: string;
+  status: Goal["status"];
+  created_at: string;
+  updated_at: string;
+}
+
+const toGoal = (r: GoalRow): Goal => ({
+  id: r.id,
+  slug: r.slug,
+  kind: r.kind,
+  statement: r.statement,
+  why: r.why,
+  deadline: r.deadline,
+  weeklyHours: r.weekly_hours,
+  selfEstimate: r.self_estimate,
+  selfEstimateNote: r.self_estimate_note,
+  targetLevel: r.target_level,
+  targetNote: r.target_note,
+  mode: r.mode,
+  integrity: r.integrity,
+  language: r.language,
+  status: r.status,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+export class StateError extends Error {
+  readonly code: "not_found" | "conflict" | "invalid";
+  constructor(code: "not_found" | "conflict" | "invalid", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** URL- and filesystem-safe slug from a goal statement. */
+export function slugify(text: string): string {
+  const slug = text
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  return slug || "goal";
+}
+
+/** Self-rated recall → evidence score (spaced-repetition reviews are self-graded). */
+const RATING_SCORE: Record<Grade, number> = { [Rating.Again]: 0, [Rating.Hard]: 0.6, [Rating.Good]: 0.85, [Rating.Easy]: 1 };
+
+/**
+ * All learner state goes through this class. Mastery is recomputed here whenever evidence
+ * changes, so callers can't write it directly.
+ */
+export class Store {
+  readonly db: Db;
+  readonly #now: () => Date;
+  readonly #scheduler = fsrs({ enable_fuzz: false });
+
+  constructor(path: string, now: () => Date = () => new Date()) {
+    this.db = new Db(path);
+    this.#now = now;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private iso(): string {
+    return this.#now().toISOString();
+  }
+
+  // ---------- profile ----------
+
+  getProfile(): Profile | null {
+    const row = this.db.get<{ name: string | null; language: string; timezone: string }>(
+      "SELECT name, language, timezone FROM profile WHERE id = 1",
+    );
+    if (!row) return null;
+    const slots = this.db.all<Slot>("SELECT weekday, start, minutes FROM slots ORDER BY weekday, start");
+    return { name: row.name, language: row.language, timezone: row.timezone, slots };
+  }
+
+  saveProfile(p: Profile): Profile {
+    this.db.tx(() => {
+      this.db.run(
+        `INSERT INTO profile (id, name, language, timezone, updated_at) VALUES (1, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, language = excluded.language,
+           timezone = excluded.timezone, updated_at = excluded.updated_at`,
+        p.name,
+        p.language,
+        p.timezone,
+        this.iso(),
+      );
+      this.db.run("DELETE FROM slots");
+      for (const s of p.slots) this.db.run("INSERT INTO slots (weekday, start, minutes) VALUES (?, ?, ?)", s.weekday, s.start, s.minutes);
+    });
+    return this.getProfile()!;
+  }
+
+  // ---------- goals ----------
+
+  createGoal(input: GoalInput): Goal {
+    return this.db.tx(() => {
+      const base = slugify(input.statement);
+      let slug = base;
+      for (let n = 2; this.db.get("SELECT 1 FROM goals WHERE slug = ?", slug); n++) slug = `${base}-${n}`;
+      const id = randomUUID();
+      const now = this.iso();
+      this.db.run(
+        `INSERT INTO goals (id, slug, kind, statement, why, deadline, weekly_hours, self_estimate, self_estimate_note,
+           target_level, target_note, mode, integrity, language, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        slug,
+        input.kind,
+        input.statement,
+        input.why ?? null,
+        input.deadline ?? null,
+        input.weeklyHours,
+        input.selfEstimate ?? null,
+        input.selfEstimateNote ?? null,
+        input.targetLevel,
+        input.targetNote ?? null,
+        input.mode,
+        input.integrity ?? "feedback",
+        input.language,
+        now,
+        now,
+      );
+      this.addJournal(id, "goal", `Goal set: ${input.statement}`);
+      return this.getGoal(id);
+    });
+  }
+
+  getGoal(id: string): Goal {
+    const row = this.db.get<GoalRow>("SELECT * FROM goals WHERE id = ? OR slug = ?", id, id);
+    if (!row) throw new StateError("not_found", "Goal not found.");
+    return toGoal(row);
+  }
+
+  listGoals(): Goal[] {
+    return this.db.all<GoalRow>("SELECT * FROM goals ORDER BY created_at").map(toGoal);
+  }
+
+  // ---------- concepts & prerequisites ----------
+
+  addConcept(goalId: string, c: ConceptInput): string {
+    this.getGoal(goalId);
+    const id = randomUUID();
+    const position = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE goal_id = ?", goalId)!.n;
+    try {
+      this.db.run(
+        "INSERT INTO concepts (id, goal_id, title, kind, pack, mastery_criteria, est_hours, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        id,
+        goalId,
+        c.title,
+        c.kind ?? "knowledge",
+        c.pack,
+        c.masteryCriteria,
+        c.estHours ?? null,
+        position,
+      );
+    } catch (err) {
+      if (String(err).includes("UNIQUE")) throw new StateError("conflict", `Concept "${c.title}" already exists in this goal.`);
+      throw err;
+    }
+    this.db.run("INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at) VALUES (?, NULL, 0, 0, ?)", id, this.iso());
+    return id;
+  }
+
+  /** Record that `prereq` must be mastered before `concept`. Rejects edges that would make a cycle. */
+  addPrereq(prereq: string, concept: string): void {
+    if (prereq === concept) throw new StateError("invalid", "A concept can't be its own prerequisite.");
+    const goals = this.db.all<{ goal_id: string }>("SELECT DISTINCT goal_id FROM concepts WHERE id IN (?, ?)", prereq, concept);
+    if (goals.length !== 1 || this.db.all("SELECT 1 FROM concepts WHERE id IN (?, ?)", prereq, concept).length !== 2) {
+      throw new StateError("invalid", "Both concepts must exist in the same goal.");
+    }
+    if (this.reaches(concept, prereq)) {
+      throw new StateError("invalid", "That prerequisite would create a cycle.");
+    }
+    this.db.run("INSERT OR IGNORE INTO prereqs (from_concept, to_concept) VALUES (?, ?)", prereq, concept);
+  }
+
+  /** Is `target` reachable from `start` by following prerequisite → dependent edges? */
+  private reaches(start: string, target: string): boolean {
+    const seen = new Set<string>();
+    const stack = [start];
+    while (stack.length) {
+      const node = stack.pop()!;
+      if (node === target) return true;
+      if (seen.has(node)) continue;
+      seen.add(node);
+      for (const r of this.db.all<{ to_concept: string }>("SELECT to_concept FROM prereqs WHERE from_concept = ?", node)) {
+        stack.push(r.to_concept);
+      }
+    }
+    return false;
+  }
+
+  /** Concepts in a valid learning order (prerequisites first; ties by creation order). */
+  concepts(goalId: string): ConceptView[] {
+    const rows = this.db.all<{
+      id: string;
+      title: string;
+      kind: "knowledge" | "skill";
+      pack: string;
+      mastery_criteria: string;
+      est_hours: number | null;
+      position: number;
+      estimate: number | null;
+      confidence: number | null;
+      evidence_count: number | null;
+    }>(
+      `SELECT c.*, m.estimate, m.confidence, m.evidence_count FROM concepts c
+       LEFT JOIN mastery m ON m.concept_id = c.id WHERE c.goal_id = ? ORDER BY c.position`,
+      goalId,
+    );
+    const edges = this.db.all<{ from_concept: string; to_concept: string }>(
+      `SELECT p.from_concept, p.to_concept FROM prereqs p JOIN concepts c ON c.id = p.to_concept WHERE c.goal_id = ?`,
+      goalId,
+    );
+    const misconceptions = this.db.all<{ concept_id: string; description: string }>(
+      `SELECT mi.concept_id, mi.description FROM misconceptions mi JOIN concepts c ON c.id = mi.concept_id
+       WHERE c.goal_id = ? AND mi.status = 'open' ORDER BY mi.created_at`,
+      goalId,
+    );
+
+    const prereqsOf = new Map<string, string[]>(rows.map((r) => [r.id, []]));
+    for (const e of edges) prereqsOf.get(e.to_concept)?.push(e.from_concept);
+
+    const mastery = new Map<string, MasteryEstimate>(
+      rows.map((r) => [r.id, { estimate: r.estimate, confidence: r.confidence ?? 0, evidenceCount: r.evidence_count ?? 0 }]),
+    );
+    const statusOf = new Map<string, ConceptStatus>();
+    const isMastered = (id: string) => conceptStatus(mastery.get(id), true) === "mastered";
+
+    // Kahn's algorithm, picking the earliest-created ready concept each step.
+    const indegree = new Map(rows.map((r) => [r.id, prereqsOf.get(r.id)!.length]));
+    const order: typeof rows = [];
+    const remaining = [...rows];
+    while (remaining.length) {
+      const i = remaining.findIndex((r) => indegree.get(r.id) === 0);
+      const next = remaining.splice(i === -1 ? 0 : i, 1)[0]!;
+      order.push(next);
+      for (const e of edges) if (e.from_concept === next.id) indegree.set(e.to_concept, (indegree.get(e.to_concept) ?? 1) - 1);
+    }
+
+    return order.map((r) => {
+      const prereqs = prereqsOf.get(r.id)!;
+      const status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered));
+      statusOf.set(r.id, status);
+      return {
+        id: r.id,
+        title: r.title,
+        kind: r.kind,
+        pack: r.pack,
+        masteryCriteria: r.mastery_criteria,
+        estHours: r.est_hours,
+        prereqs,
+        mastery: mastery.get(r.id)!,
+        status,
+        openMisconceptions: misconceptions.filter((m) => m.concept_id === r.id).map((m) => m.description),
+      };
+    });
+  }
+
+  // ---------- evidence → mastery ----------
+
+  recordEvidence(conceptId: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string }): MasteryEstimate {
+    return this.db.tx(() => {
+      if (!this.db.get("SELECT 1 FROM concepts WHERE id = ?", conceptId)) throw new StateError("not_found", "Concept not found.");
+      this.db.run(
+        "INSERT INTO evidence (concept_id, kind, score, grader, note, artifact_ref, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        conceptId,
+        e.kind,
+        e.score,
+        e.grader,
+        e.note ?? null,
+        e.artifactRef ?? null,
+        this.iso(),
+      );
+      return this.recomputeMastery(conceptId);
+    });
+  }
+
+  /** The only writer of the mastery table. */
+  recomputeMastery(conceptId: string): MasteryEstimate {
+    const evidence = this.db.all<{ score: number; grader: Grader; ts: string }>(
+      "SELECT score, grader, ts FROM evidence WHERE concept_id = ?",
+      conceptId,
+    );
+    const m = computeMastery(evidence, this.#now());
+    this.db.run(
+      `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (concept_id) DO UPDATE SET estimate = excluded.estimate, confidence = excluded.confidence,
+         evidence_count = excluded.evidence_count, updated_at = excluded.updated_at`,
+      conceptId,
+      m.estimate,
+      m.confidence,
+      m.evidenceCount,
+      this.iso(),
+    );
+    return m;
+  }
+
+  addMisconception(conceptId: string, description: string): number {
+    return this.db.run(
+      "INSERT INTO misconceptions (concept_id, description, created_at) VALUES (?, ?, ?)",
+      conceptId,
+      description,
+      this.iso(),
+    ).lastInsertRowid;
+  }
+
+  resolveMisconception(id: number): void {
+    this.db.run("UPDATE misconceptions SET status = 'resolved', resolved_at = ? WHERE id = ?", this.iso(), id);
+  }
+
+  // ---------- spaced repetition (FSRS) ----------
+
+  addCard(conceptId: string, front: string, back: string): string {
+    const id = randomUUID();
+    const card = createEmptyCard(this.#now());
+    this.db.run(
+      "INSERT INTO cards (id, concept_id, front, back, fsrs, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      id,
+      conceptId,
+      front,
+      back,
+      JSON.stringify(card),
+      card.due.toISOString(),
+      this.iso(),
+    );
+    return id;
+  }
+
+  dueCards(goalId: string, limit = 50): CardView[] {
+    return this.cardsWhere("c.goal_id = ? AND k.due <= ?", [goalId, this.iso()], limit);
+  }
+
+  allCards(goalId: string): CardView[] {
+    return this.cardsWhere("c.goal_id = ?", [goalId], 10_000);
+  }
+
+  private cardsWhere(where: string, params: string[], limit: number): CardView[] {
+    return this.db
+      .all<{ id: string; concept_id: string; front: string; back: string; due: string; fsrs: string }>(
+        `SELECT k.id, k.concept_id, k.front, k.back, k.due, k.fsrs FROM cards k JOIN concepts c ON c.id = k.concept_id
+         WHERE ${where} ORDER BY k.due LIMIT ?`,
+        ...params,
+        limit,
+      )
+      .map((r) => {
+        const card = JSON.parse(r.fsrs) as Card;
+        return { id: r.id, conceptId: r.concept_id, front: r.front, back: r.back, due: r.due, reps: card.reps, lapses: card.lapses };
+      });
+  }
+
+  /** Schedule the next review with FSRS and record the recall as (self-graded) evidence. */
+  reviewCard(cardId: string, rating: Grade): { due: string; mastery: MasteryEstimate } {
+    return this.db.tx(() => {
+      const row = this.db.get<{ concept_id: string; fsrs: string }>("SELECT concept_id, fsrs FROM cards WHERE id = ?", cardId);
+      if (!row) throw new StateError("not_found", "Card not found.");
+      const now = this.#now();
+      const { card, log } = this.#scheduler.next(JSON.parse(row.fsrs) as Card, now, rating);
+      this.db.run("UPDATE cards SET fsrs = ?, due = ? WHERE id = ?", JSON.stringify(card), card.due.toISOString(), cardId);
+      this.db.run("INSERT INTO review_log (card_id, rating, ts, fsrs_log) VALUES (?, ?, ?, ?)", cardId, rating, now.toISOString(), JSON.stringify(log));
+      const mastery = this.recordEvidence(row.concept_id, { kind: "review", score: RATING_SCORE[rating], grader: "self" });
+      return { due: card.due.toISOString(), mastery };
+    });
+  }
+
+  // ---------- journal ----------
+
+  addJournal(goalId: string, kind: string, text: string): void {
+    this.db.run("INSERT INTO journal (goal_id, ts, kind, text) VALUES (?, ?, ?, ?)", goalId, this.iso(), kind, text);
+  }
+
+  journal(goalId: string): JournalEntry[] {
+    return this.db.all<JournalEntry>("SELECT ts, kind, text FROM journal WHERE goal_id = ? ORDER BY ts, id", goalId);
+  }
+}

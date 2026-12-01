@@ -1,8 +1,11 @@
+import Anthropic from "@anthropic-ai/sdk";
 import type { ProviderInfo } from "./providers.ts";
 
 export interface ModelOption {
   id: string;
   label: string;
+  /** The provider's recommended default, preselected in onboarding. */
+  recommended?: boolean;
 }
 
 export class DiscoveryError extends Error {
@@ -61,16 +64,7 @@ export async function listModels(
 
   switch (provider.listing) {
     case "anthropic": {
-      const body = await getJson(
-        fetchImpl,
-        `${base}/v1/models?limit=100`,
-        { "x-api-key": apiKey ?? "", "anthropic-version": "2023-06-01" },
-        label,
-      );
-      models = arrayAt(body, "data").flatMap((m) => {
-        const id = str(m.id);
-        return id ? [{ id, label: str(m.display_name) ?? id }] : [];
-      });
+      models = await listAnthropicModels(provider, apiKey, fetchImpl);
       break;
     }
     case "google": {
@@ -108,7 +102,41 @@ export async function listModels(
     }
   }
 
-  return models
-    .filter((m) => !NON_CHAT.test(m.id))
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const chat = models.filter((m) => !NON_CHAT.test(m.id));
+  // Anthropic lists newest first, which is the order people want; others get alphabetical.
+  if (provider.listing !== "anthropic") chat.sort((a, b) => a.label.localeCompare(b.label));
+  // The recommended model goes first so it's the preselected choice.
+  const rec = chat.findIndex((m) => m.id === provider.recommendedModel);
+  if (rec > 0) chat.unshift(...chat.splice(rec, 1));
+  if (rec >= 0) chat[0] = { ...chat[0]!, recommended: true };
+  return chat;
+}
+
+/** Anthropic's Models API through the official SDK (it handles auth headers, versions and paging). */
+async function listAnthropicModels(provider: ProviderInfo, apiKey: string | undefined, fetchImpl: Fetch): Promise<ModelOption[]> {
+  const client = new Anthropic({
+    apiKey: apiKey ?? "",
+    baseURL: provider.baseUrl,
+    fetch: fetchImpl,
+    timeout: TIMEOUT_MS,
+    maxRetries: 1,
+  });
+  const models: ModelOption[] = [];
+  try {
+    for await (const m of client.models.list({ limit: 100 })) {
+      models.push({ id: m.id, label: m.display_name || m.id });
+    }
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+      throw new DiscoveryError("auth", `${provider.label} rejected that API key.`);
+    }
+    if (err instanceof Anthropic.APIConnectionError) {
+      throw new DiscoveryError("unreachable", `Couldn't reach ${provider.label}. Check your connection.`);
+    }
+    if (err instanceof Anthropic.APIError) {
+      throw new DiscoveryError("bad_response", `${provider.label} returned HTTP ${err.status ?? "error"}.`);
+    }
+    throw err;
+  }
+  return models;
 }

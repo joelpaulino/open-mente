@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
+import { friendlyModelError } from "./setup.ts";
 
 let home: string;
 let server: Server;
@@ -17,6 +18,18 @@ const fakeStreamer: Streamer = {
     (async function* (): AsyncGenerator<StreamEvent> {
       if (opts?.apiKey === "bad") {
         yield { type: "error", reason: "error", error: { errorMessage: "401 invalid x-api-key" } };
+        return;
+      }
+      if (model.id === "thinks-forever") {
+        yield { type: "thinking_start" };
+        yield { type: "thinking_delta", delta: "hmm" };
+        yield { type: "done", reason: "length" };
+        return;
+      }
+      if (model.id === "thinks-then-answers") {
+        yield { type: "thinking_start" };
+        yield { type: "text_delta", delta: "Ready." };
+        yield { type: "done", reason: "stop" };
         return;
       }
       yield { type: "text_delta", delta: `Hi from ${model.provider}/${model.id}.` };
@@ -87,7 +100,23 @@ describe("setup API", () => {
   it("reports model errors in the stream", async () => {
     const body = await (await post("/api/setup/test", { provider: "anthropic", model: "claude-x", apiKey: "bad" })).text();
     expect(body).toContain("event: error");
-    expect(body).toContain("invalid x-api-key");
+    expect(body).toContain("Anthropic (Claude) rejected that API key.");
+  });
+
+  it("reports thinking, and explains when thinking used the whole budget", async () => {
+    const ok = await (await post("/api/setup/test", { provider: "ollama", model: "thinks-then-answers" })).text();
+    expect(ok.indexOf("event: thinking")).toBeLessThan(ok.indexOf("event: delta"));
+    expect(ok).toContain("event: done");
+    const cut = await (await post("/api/setup/test", { provider: "ollama", model: "thinks-forever" })).text();
+    expect(cut).toContain("whole budget thinking");
+  });
+
+  it("rejects Claude subscription tokens on test and save", async () => {
+    const test = await post("/api/setup/test", { provider: "anthropic", model: "claude-x", apiKey: "sk-ant-oat01-abc" });
+    expect(test.status).toBe(400);
+    expect((await test.json()).error).toBe("subscription_token");
+    const save = await post("/api/setup/save", { provider: "anthropic", model: "claude-x", apiKey: "sk-ant-oat01-abc" });
+    expect(save.status).toBe(400);
   });
 
   it("saves the primary model and stores the key outside the config", async () => {
@@ -103,6 +132,16 @@ describe("setup API", () => {
     expect((await post("/api/setup/save", { provider: "anthropic" })).status).toBe(400);
     expect((await post("/api/setup/models", { provider: "x", baseUrl: "file:///etc/passwd" })).status).toBe(400);
     expect((await post("/api/setup/models", { provider: "nope" })).status).toBe(400);
+  });
+});
+
+describe("friendlyModelError", () => {
+  it("maps common provider failures to plain language", () => {
+    expect(friendlyModelError('401 {"type":"error","error":{"type":"authentication_error"}}', "Anthropic")).toBe("Anthropic rejected that API key.");
+    expect(friendlyModelError("Your credit balance is too low", "Anthropic")).toMatch(/out of credits/);
+    expect(friendlyModelError("529 overloaded_error", "Anthropic")).toMatch(/busy/);
+    expect(friendlyModelError("404 not_found_error: model: claude-nope", "Anthropic")).toMatch(/doesn't recognize/);
+    expect(friendlyModelError("something else", "Anthropic")).toBe("something else");
   });
 });
 

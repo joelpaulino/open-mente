@@ -1,0 +1,122 @@
+/**
+ * Forward-only schema migrations. Never edit a shipped migration; append a new one.
+ * Times are ISO-8601 UTC strings. IDs are UUIDs except log-style tables (integer rowids).
+ */
+export const MIGRATIONS: readonly string[] = [
+  // 1 — learner model (DESIGN §7)
+  `
+  CREATE TABLE profile (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT,
+    language    TEXT NOT NULL,
+    timezone    TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+
+  -- Weekly availability. weekday: 0 = Sunday … 6 = Saturday (JS getDay). start: "HH:MM" local time.
+  CREATE TABLE slots (
+    id       INTEGER PRIMARY KEY,
+    weekday  INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    start    TEXT NOT NULL CHECK (start GLOB '[0-2][0-9]:[0-5][0-9]'),
+    minutes  INTEGER NOT NULL CHECK (minutes BETWEEN 5 AND 720)
+  );
+
+  CREATE TABLE goals (
+    id                  TEXT PRIMARY KEY,
+    slug                TEXT NOT NULL UNIQUE,
+    kind                TEXT NOT NULL CHECK (kind IN ('competence','course','exam','skill','maintenance')),
+    statement           TEXT NOT NULL,
+    why                 TEXT,
+    deadline            TEXT,
+    weekly_hours        REAL NOT NULL CHECK (weekly_hours > 0),
+    self_estimate       TEXT CHECK (self_estimate IN ('new','some','rusty','comfortable')),
+    self_estimate_note  TEXT,
+    target_level        TEXT NOT NULL CHECK (target_level IN ('familiar','working','proficient','expert')),
+    target_note         TEXT,
+    mode                TEXT NOT NULL CHECK (mode IN ('relaxed','strict')),
+    integrity           TEXT NOT NULL DEFAULT 'feedback' CHECK (integrity IN ('feedback','no_outside_help')),
+    language            TEXT NOT NULL,
+    status              TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','done','maintenance')),
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+  );
+
+  CREATE TABLE concepts (
+    id                TEXT PRIMARY KEY,
+    goal_id           TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    kind              TEXT NOT NULL DEFAULT 'knowledge' CHECK (kind IN ('knowledge','skill')),
+    pack              TEXT NOT NULL,
+    mastery_criteria  TEXT NOT NULL,
+    est_hours         REAL,
+    position          INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (goal_id, title)
+  );
+
+  -- from_concept is a prerequisite of to_concept. Acyclicity is enforced in code.
+  CREATE TABLE prereqs (
+    from_concept  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    to_concept    TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    PRIMARY KEY (from_concept, to_concept),
+    CHECK (from_concept <> to_concept)
+  );
+
+  CREATE TABLE evidence (
+    id            INTEGER PRIMARY KEY,
+    concept_id    TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL,
+    score         REAL NOT NULL CHECK (score BETWEEN 0 AND 1),
+    grader        TEXT NOT NULL CHECK (grader IN ('deterministic','llm','self')),
+    note          TEXT,
+    artifact_ref  TEXT,
+    ts            TEXT NOT NULL
+  );
+  CREATE INDEX evidence_by_concept ON evidence (concept_id, ts);
+
+  -- Derived from evidence by code (state/mastery.ts); never written by a model.
+  CREATE TABLE mastery (
+    concept_id      TEXT PRIMARY KEY REFERENCES concepts(id) ON DELETE CASCADE,
+    estimate        REAL,
+    confidence      REAL NOT NULL,
+    evidence_count  INTEGER NOT NULL,
+    updated_at      TEXT NOT NULL
+  );
+
+  CREATE TABLE misconceptions (
+    id           INTEGER PRIMARY KEY,
+    concept_id   TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    description  TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+    created_at   TEXT NOT NULL,
+    resolved_at  TEXT
+  );
+
+  CREATE TABLE cards (
+    id          TEXT PRIMARY KEY,
+    concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    front       TEXT NOT NULL,
+    back        TEXT NOT NULL,
+    fsrs        TEXT NOT NULL,   -- ts-fsrs Card as JSON
+    due         TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX cards_by_due ON cards (due);
+
+  CREATE TABLE review_log (
+    id        INTEGER PRIMARY KEY,
+    card_id   TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    rating    INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 4),
+    ts        TEXT NOT NULL,
+    fsrs_log  TEXT NOT NULL
+  );
+
+  CREATE TABLE journal (
+    id       INTEGER PRIMARY KEY,
+    goal_id  TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    ts       TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    text     TEXT NOT NULL
+  );
+  CREATE INDEX journal_by_goal ON journal (goal_id, ts);
+  `,
+];
