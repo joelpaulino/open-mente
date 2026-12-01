@@ -14,7 +14,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| (this) | `feat/m3-planner` | M3: planner, roadmap review, syllabus anchor, planner evals | 🔍 |
+| [#6](https://github.com/joelpaulino/open-mente/pull/6) | `feat/m3-planner` | M3: planner, roadmap review, syllabus anchor, planner evals | 🔍 |
 
 ## MVP roadmap
 
@@ -25,7 +25,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M1 | Model connection: `@openclaw/ai` adapters, JSON5 config, credential store, failover, onboarding wizard (detect → connect → verify → save) | Connect Ollama or an API key; a test reply streams back | ✅ | [#1](https://github.com/joelpaulino/open-mente/pull/1) |
 | M1.1 | **Anthropic landed:** SDK model listing, Opus 5.5 recommended, thinking-aware test, plain-language errors, subscription tokens rejected | Live Claude Opus 5.5 reply in onboarding (verified 2026-11-30) | ✅ | #3 |
 | M2 | State: SQLite + migrations, evidence → mastery, FSRS reviews, workspace markdown; learner profile + goal intake screens | Onboard in the app → `GOAL.md` / `PLAN.md` / `LEARNER.md` / journal render; `pnpm seed:demo` shows mastery + reviews | ✅ | #4 |
-| M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | 🔍 | this PR |
+| M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | 🔍 | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
 | M3.1 | Goal edit/delete; model roles (planner/tutor/grader/drill) in settings | Change a goal's hours or delete it; pick a strong planner and a cheap drill model | ⏭️ | |
 | M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Problems that fail verification never reach the learner | 📋 | |
 | M5 | JIT scheduler + session runner; session UI with KaTeX + MathLive | A full session; failing a problem rebuilds the next one | 📋 | |
