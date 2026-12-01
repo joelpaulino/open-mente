@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { SetupState } from "./api.ts";
+import type { GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
+import { GoalForm } from "./GoalForm.tsx";
+import { GoalHome } from "./GoalHome.tsx";
+import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "welcome" | "connect" | "home";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal";
 
 const STEPS = [
   { title: "Connect a model", body: "Use an API key, or a model running on this computer." },
@@ -12,19 +15,30 @@ const STEPS = [
 ];
 
 export function App() {
-  const [state, setState] = useState<SetupState | null>(null);
+  const [setup, setSetup] = useState<SetupState | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [goal, setGoal] = useState<GoalSummary | null>(null);
+  const [view, setView] = useState<View>("loading");
   const [loadError, setLoadError] = useState(false);
-  const [view, setView] = useState<View>("welcome");
+
+  /** Resume onboarding wherever the person left off. */
+  async function load() {
+    const [s, p, goals] = await Promise.all([api.getState(), api.getProfile(), api.listGoals()]);
+    setSetup(s);
+    setProfile(p);
+    if (!s.configured) return setView("welcome");
+    if (!p) return setView("profile");
+    const first = goals.find((g) => g.status === "active") ?? goals[0];
+    if (!first) return setView("goal-new");
+    setGoal(await api.getGoal(first.slug));
+    setView("goal");
+  }
 
   useEffect(() => {
-    api
-      .getState()
-      .then((s) => {
-        setState(s);
-        if (s.configured) setView("home");
-      })
-      .catch(() => setLoadError(true));
+    load().catch(() => setLoadError(true));
   }, []);
+
+  const weeklyHours = (profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
 
   return (
     <main className="shell">
@@ -34,14 +48,14 @@ export function App() {
       </div>
 
       {loadError && <p className="error-text">Can't reach the OpenMente gateway. Quit the app and open it again.</p>}
-      {state?.configError && (
+      {setup?.configError && (
         <p className="error-text" role="alert">
-          Your settings file has a problem, so OpenMente is using defaults: {state.configError}
+          Your settings file has a problem, so OpenMente is using defaults: {setup.configError}
         </p>
       )}
 
-      {state && view === "welcome" && (
-        <>
+      {view === "welcome" && (
+        <section className="stack">
           <header>
             <p className="eyebrow">Welcome</p>
             <h1>Your personal tutor for learning that takes months, not minutes.</h1>
@@ -59,41 +73,50 @@ export function App() {
             ))}
           </ol>
           <div className="actions">
-            <button type="button" onClick={() => setView("connect")}>
-              Get started
-            </button>
+            <button type="button" onClick={() => setView("connect")}>Get started</button>
           </div>
-        </>
+        </section>
       )}
 
-      {state && view === "connect" && (
+      {view === "connect" && setup && (
         <ConnectModel
-          state={state}
+          state={setup}
           onSaved={(s) => {
-            setState(s);
-            setView("home");
+            setSetup(s);
+            void load();
           }}
-          {...(state.configured ? { onCancel: () => setView("home") } : {})}
+          {...(setup.configured ? { onCancel: () => void load() } : {})}
         />
       )}
 
-      {state && view === "home" && (
-        <section>
-          <header>
-            <p className="eyebrow">Step 2 of 3</p>
-            <h1>You're connected.</h1>
-            <p className="lede">
-              OpenMente will use <code>{state.primary}</code>
-              {state.fallbacks.length > 0 && <> (backup: <code>{state.fallbacks.join(", ")}</code>)</>}.
-            </p>
-          </header>
-          <p className="muted">Your learner profile and first goal come next. They arrive in the next milestone.</p>
-          <div className="actions">
-            <button type="button" className="secondary" onClick={() => setView("connect")}>
-              Change model
-            </button>
-          </div>
-        </section>
+      {view === "profile" && (
+        <ProfileForm
+          initial={profile}
+          onSaved={(p) => {
+            setProfile(p);
+            void load();
+          }}
+        />
+      )}
+
+      {view === "goal-new" && (
+        <GoalForm
+          weeklyHours={weeklyHours}
+          onCreated={(g) => {
+            setGoal(g);
+            setView("goal");
+          }}
+          {...(goal ? { onCancel: () => setView("goal") } : {})}
+        />
+      )}
+
+      {view === "goal" && goal && (
+        <GoalHome
+          summary={goal}
+          primaryModel={setup?.primary ?? null}
+          onNewGoal={() => setView("goal-new")}
+          onChangeModel={() => setView("connect")}
+        />
       )}
     </main>
   );

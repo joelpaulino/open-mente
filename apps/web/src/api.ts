@@ -91,3 +91,70 @@ export async function testModel(
     }
   }
 }
+
+// ---------- learner ----------
+
+export interface Slot {
+  weekday: number; // 0 = Sunday
+  start: string; // "HH:MM"
+  minutes: number;
+}
+
+export interface Profile {
+  name: string | null;
+  language: string;
+  timezone: string;
+  slots: Slot[];
+}
+
+export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
+
+export interface GoalInput {
+  kind: GoalKind;
+  statement: string;
+  why?: string | null;
+  deadline?: string | null;
+  weeklyHours: number;
+  selfEstimate?: "new" | "some" | "rusty" | "comfortable" | null;
+  selfEstimateNote?: string | null;
+  targetLevel: "familiar" | "working" | "proficient" | "expert";
+  targetNote?: string | null;
+  mode: "relaxed" | "strict";
+  integrity?: "feedback" | "no_outside_help";
+}
+
+export interface Goal extends Required<GoalInput> {
+  id: string;
+  slug: string;
+  language: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface ConceptView {
+  id: string;
+  title: string;
+  status: "mastered" | "in_progress" | "ready" | "locked";
+  mastery: { estimate: number | null; confidence: number; evidenceCount: number };
+}
+
+export interface GoalSummary {
+  goal: Goal;
+  concepts: ConceptView[];
+  dueCards: number;
+  totalCards: number;
+  workspace: string;
+}
+
+async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  return data as T;
+}
+
+export const getProfile = () => call<{ profile: Profile | null }>("/api/profile").then((r) => r.profile);
+export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);
+export const listGoals = () => call<{ goals: Goal[] }>("/api/goals").then((r) => r.goals);
+export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
+export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);
