@@ -62,6 +62,8 @@ export class ModelCallError extends Error {
 export interface StreamResult {
   ref: string;
   text: string;
+  /** "stop" | "length" | "toolUse" — "length" means max tokens ran out. */
+  stopReason?: string | undefined;
   usage?: { input: number; output: number } | undefined;
 }
 
@@ -71,31 +73,41 @@ export async function streamText(
   target: ModelTarget,
   context: Context,
   onDelta: (text: string) => void,
-  options: { maxTokens?: number; signal?: AbortSignal } = {},
+  options: { maxTokens?: number; signal?: AbortSignal; onThinking?: () => void } = {},
 ): Promise<StreamResult> {
   const ref = `${target.provider.id}/${target.modelId}`;
   let text = "";
   let usage: StreamResult["usage"];
+  let stopReason: string | undefined;
+  let thinkingSeen = false;
   try {
     for await (const event of streamer.streamSimple(buildModel(target), context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     })) {
+      if (event.type.startsWith("thinking") && !thinkingSeen) {
+        // Current Claude models always think before answering; let the UI say so.
+        thinkingSeen = true;
+        options.onThinking?.();
+      }
       if (event.type === "text_delta" && "delta" in event) {
         text += event.delta;
         onDelta(event.delta);
       } else if (event.type === "error" && "error" in event) {
         throw new ModelCallError(ref, event.error.errorMessage || "The model returned an error.");
-      } else if (event.type === "done" && "message" in event) {
-        usage = event.message?.usage ? { input: event.message.usage.input, output: event.message.usage.output } : undefined;
+      } else if (event.type === "done" && "reason" in event) {
+        stopReason = event.reason;
+        if ("message" in event && event.message?.usage) {
+          usage = { input: event.message.usage.input, output: event.message.usage.output };
+        }
       }
     }
   } catch (err) {
     if (err instanceof ModelCallError) throw err;
     throw new ModelCallError(ref, err instanceof Error ? err.message : String(err));
   }
-  return { ref, text, usage };
+  return { ref, text, stopReason, usage };
 }
 
 /** Resolve `provider/model` against config + credentials. */

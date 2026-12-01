@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "0.137.0",
     "@openclaw/ai": "^2026.11.12",
     "json5": "^2.2.3",
     "zod": "^4.6.7"

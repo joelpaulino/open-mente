@@ -4,7 +4,7 @@ import type { Detection, ModelOption, ProviderSummary, SetupState } from "./api.
 
 type TestState =
   | { kind: "idle" }
-  | { kind: "running"; text: string }
+  | { kind: "running"; text: string; thinking?: boolean }
   | { kind: "ok"; text: string; ms: number }
   | { kind: "error"; text: string; message: string };
 
@@ -84,7 +84,8 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
       .testModel(
         { ...connection(), model },
         (e) => {
-          if (e.type === "delta") {
+          if (e.type === "thinking") setTest({ kind: "running", text, thinking: true });
+          else if (e.type === "delta") {
             text += e.text;
             setTest({ kind: "running", text });
           } else if (e.type === "done") setTest({ kind: "ok", text, ms: e.ms });
@@ -201,6 +202,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
+                      {m.recommended ? " (recommended)" : ""}
                     </option>
                   ))}
                 </select>
@@ -212,7 +214,8 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
                 </button>
                 {test.kind !== "idle" && (
                   <div className={`reply ${test.kind}`} aria-live="polite">
-                    {test.text || (test.kind === "running" ? "Waiting for the model…" : "")}
+                    {test.text ||
+                      (test.kind === "running" ? (test.thinking ? "The model is thinking…" : "Waiting for the model…") : "")}
                     {test.kind === "ok" && <p className="muted">Replied in {(test.ms / 1000).toFixed(1)}s. This model works.</p>}
                     {test.kind === "error" && <p className="error-text">{test.message}</p>}
                   </div>

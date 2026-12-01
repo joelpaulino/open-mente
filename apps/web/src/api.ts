@@ -19,6 +19,7 @@ export interface SetupState {
 export interface ModelOption {
   id: string;
   label: string;
+  recommended?: boolean;
 }
 
 export interface Detection {
@@ -52,6 +53,7 @@ export const listModels = (conn: Connection) => call<{ models: ModelOption[] }>(
 export const save = (conn: Connection & { model: string; fallbacks?: string[] }) => call<SetupState>("/api/setup/save", conn);
 
 export type TestEvent =
+  | { type: "thinking" }
   | { type: "delta"; text: string }
   | { type: "done"; ms: number }
   | { type: "error"; message: string };
