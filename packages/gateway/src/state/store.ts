@@ -95,6 +95,10 @@ export interface ConceptView {
   mastery: MasteryEstimate;
   status: ConceptStatus;
   openMisconceptions: string[];
+  /** Placed out by the starting-point check (M6). */
+  placed: boolean;
+  /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
+  gatedBy: string | null;
 }
 
 export interface CardView {
@@ -128,6 +132,8 @@ export interface MilestoneView {
   title: string;
   checkpoint: string;
   conceptIds: string[];
+  /** Checkpoint passed, or every concept placed out (M6). */
+  passedAt: string | null;
 }
 
 export interface ItemRow {
@@ -459,7 +465,22 @@ export class Store {
       rows.map((r) => [r.id, { estimate: r.estimate, confidence: r.confidence ?? 0, evidenceCount: r.evidence_count ?? 0 }]),
     );
     const statusOf = new Map<string, ConceptStatus>();
-    const isMastered = (id: string) => conceptStatus(mastery.get(id), true) === "mastered";
+    const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
+    const isMastered = (id: string) => conceptStatus(mastery.get(id), true, placed.has(id)) === "mastered";
+
+    // Strict mode (DESIGN §10): a milestone's concepts wait for every earlier checkpoint to be passed.
+    const goal = this.getGoal(goalId);
+    const gateOf = new Map<string, string>();
+    if (goal.mode === "strict") {
+      const ms = this.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
+      let blocking: string | null = null;
+      for (const m of ms) {
+        if (blocking) {
+          for (const r of this.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id)) gateOf.set(r.concept_id, blocking);
+        }
+        if (!m.passed_at && !blocking) blocking = m.title;
+      }
+    }
 
     // Kahn's algorithm, picking the earliest-created ready concept each step.
     const indegree = new Map(rows.map((r) => [r.id, prereqsOf.get(r.id)!.length]));
@@ -474,7 +495,9 @@ export class Store {
 
     return order.map((r) => {
       const prereqs = prereqsOf.get(r.id)!;
-      const status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered));
+      let status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered), placed.has(r.id));
+      const gatedBy = status === "ready" ? (gateOf.get(r.id) ?? null) : null;
+      if (gatedBy) status = "locked";
       statusOf.set(r.id, status);
       return {
         id: r.id,
@@ -487,6 +510,8 @@ export class Store {
         mastery: mastery.get(r.id)!,
         status,
         openMisconceptions: misconceptions.filter((m) => m.concept_id === r.id).map((m) => m.description),
+        placed: placed.has(r.id),
+        gatedBy,
       };
     });
   }
@@ -772,8 +797,8 @@ export class Store {
   }
 
   milestones(goalId: string): MilestoneView[] {
-    const rows = this.db.all<{ id: string; title: string; checkpoint: string }>(
-      "SELECT id, title, checkpoint FROM milestones WHERE goal_id = ? ORDER BY position",
+    const rows = this.db.all<{ id: string; title: string; checkpoint: string; passedAt: string | null }>(
+      "SELECT id, title, checkpoint, passed_at AS passedAt FROM milestones WHERE goal_id = ? ORDER BY position",
       goalId,
     );
     return rows.map((m) => ({

@@ -287,4 +287,23 @@ export const MIGRATIONS: readonly string[] = [
     ts    TEXT NOT NULL
   );
   `,
+  // 9 — assessments (M6): the starting-point check (placement) and checkpoint exams per milestone.
+  `
+  ALTER TABLE concepts ADD COLUMN placed_at TEXT;     -- placed out by the starting-point check
+  ALTER TABLE milestones ADD COLUMN passed_at TEXT;   -- checkpoint passed (or every concept placed)
+  ALTER TABLE items ADD COLUMN assessment_id TEXT;    -- made for an assessment: exam rules apply while it's open
+  CREATE TABLE assessments (
+    id            TEXT PRIMARY KEY,
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL CHECK (kind IN ('diagnostic','checkpoint')),
+    milestone_id  TEXT REFERENCES milestones(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL CHECK (status IN ('preparing','open','done','abandoned')),
+    concept_ids   TEXT NOT NULL,   -- JSON array
+    result        TEXT,            -- JSON: per-concept scores, placed, passed
+    score         REAL,
+    created_at    TEXT NOT NULL,
+    finished_at   TEXT
+  );
+  CREATE INDEX assessments_by_goal ON assessments (goal_id, created_at);
+  `,
 ];
