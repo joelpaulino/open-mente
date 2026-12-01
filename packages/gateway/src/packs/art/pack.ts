@@ -61,50 +61,83 @@ const workOf = (a: Artwork): Work => ({
 const line = (a: Artwork) => `[${a.id}] "${a.title}" — ${a.artist ?? "unknown artist"}, ${a.dateText ?? "undated"}${a.medium ? `, ${a.medium}` : ""}`;
 
 const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
+/** Words of a name, splitting hyphenated surnames ("toulouse-lautrec" → toulouse, lautrec). */
+const words = (s: string) => norm(s).split(/[\s-]+/).filter(Boolean);
 const ANONYMOUS = /\b(unknown|anonymous|unidentified)\b/i;
+const PARTICLES = new Set(["van", "von", "de", "der", "den", "du", "des", "la", "le", "di", "da", "del", "della", "dei", "y", "the", "and", "of", "st", "saint"]);
+const SUFFIX = /,?\s*(the\s+)?(elder|younger)\b|,?\s*\b(jr|sr|ii|iii|iv)\b\.?/gi;
+const ATTRIBUTION = /\b(attributed to|workshop of|studio of|circle of|follower of|followers of|manner of|style of|after|school of|copy after)\b/gi;
 
-/** The name a learner must give: the surname (last word), ignoring "attributed to", "workshop of", dates in brackets. */
-export function artistKey(artist: string | null): string | null {
-  if (!artist || ANONYMOUS.test(artist)) return null;
-  const words = norm(artist.replace(/\(.*?\)/g, "").replace(/\b(attributed to|workshop of|circle of|follower of|after|school of)\b/gi, "")).split(" ").filter(Boolean);
-  return words.at(-1) ?? null;
+/**
+ * The parts of an artist's name a learner may give: any significant word ("Bruegel" for "Pieter
+ * Bruegel, the elder", "Rembrandt" or "Rijn", "Lautrec"), ignoring attributions, dates in
+ * brackets, generational suffixes and particles like "van". Empty when the artist is unknown.
+ */
+export function artistKeys(artist: string | null): string[] {
+  if (!artist || ANONYMOUS.test(artist)) return [];
+  const cleaned = artist.replace(/\(.*?\)/g, " ").replace(ATTRIBUTION, " ").replace(SUFFIX, " ");
+  return [...new Set(words(cleaned).filter((w) => w.length >= 3 && !PARTICLES.has(w) && !/^\d+$/.test(w)))];
 }
+
+/** "1880" → 1880; "500 BC", "500 BCE", "-500" → -500; anything else → NaN. */
+export function parseYear(text: unknown): number {
+  const t = String(text ?? "").trim();
+  const n = Number.parseInt(t.replace(/[^\d-]/g, ""), 10);
+  if (!Number.isFinite(n)) return Number.NaN;
+  return /\bb\.?\s?c\.?(e\.?)?\b/i.test(t) && n > 0 ? -n : n;
+}
+
+const formatYear = (y: number) => (y < 0 ? `${-y} BCE` : String(y));
+/** "1906", or the years when the record's date text says nothing ("n.d."). */
+const when = (w: Work) => (w.dateText && !/^\s*n\.?\s*d\.?\s*$/i.test(w.dateText) ? w.dateText : w.yearStart !== null ? formatYear(w.yearStart) : "undated");
 
 /** How close a guessed year must be: ±50 years (routine), ±25, ±10 (challenging); half credit within twice that. */
 const TOLERANCE = { 1: 50, 2: 25, 3: 10 } as const;
 
 export function gradeIdentify(item: Extract<ArtItem, { type: "identify" }>, response: string): GradeResult {
   const work = item.work!;
-  let answer: { artist?: string; year?: string };
+  let parsed: unknown;
   try {
-    answer = JSON.parse(response) as { artist?: string; year?: string };
+    parsed = JSON.parse(response);
   } catch {
-    answer = { artist: response };
+    parsed = { artist: response };
   }
+  const answer = parsed && typeof parsed === "object" ? (parsed as { artist?: unknown; year?: unknown }) : {};
   const parts: { score: number; note: string }[] = [];
-  const key = artistKey(work.artist);
-  if (key) {
-    const ok = norm(answer.artist ?? "").split(" ").includes(key);
+  const keys = artistKeys(work.artist);
+  if (keys.length) {
+    const given = words(String(answer.artist ?? ""));
+    const ok = keys.some((k) => given.includes(k));
     parts.push({ score: ok ? 1 : 0, note: ok ? `Yes, ${work.artist}.` : `The artist is ${work.artist}.` });
   }
   if (work.yearStart !== null) {
-    const year = Number.parseInt((answer.year ?? "").replace(/[^\d-]/g, ""), 10);
+    const year = parseYear(answer.year);
     const lo = work.yearStart;
     const hi = work.yearEnd ?? work.yearStart;
     const off = Number.isFinite(year) ? (year < lo ? lo - year : year > hi ? year - hi : 0) : Infinity;
     const tol = TOLERANCE[item.difficulty as 1 | 2 | 3] ?? 25;
     const score = off <= tol ? 1 : off <= tol * 2 ? 0.5 : 0;
-    const when = work.dateText ?? String(lo);
-    parts.push({ score, note: score === 1 ? `Dated ${when}: close enough.` : score > 0 ? `Dated ${when}: you're within ${tol * 2} years.` : `It's dated ${when}.` });
+    parts.push({ score, note: score === 1 ? `Dated ${when(work)}: close enough.` : score > 0 ? `Dated ${when(work)}: you're within ${tol * 2} years.` : `It's dated ${when(work)}.` });
   }
   if (parts.length === 0) return { correct: false, score: 0, feedback: "This work has no artist or date on record.", grader: "deterministic" };
   const score = parts.reduce((s, p) => s + p.score, 0) / parts.length;
   return { correct: score === 1, score, feedback: `${parts.map((p) => p.note).join(" ")} It's "${work.title}".`, grader: "deterministic" };
 }
 
+/** Does this text give away the work: an artist name word, its year, or its title? */
+export function givesAway(text: string, work: Work): boolean {
+  const t = norm(text);
+  const ws = words(text);
+  if (artistKeys(work.artist).some((k) => ws.includes(k))) return true;
+  if (work.yearStart !== null && Math.abs(work.yearStart) >= 100 && new RegExp(`(^|\\D)${Math.abs(work.yearStart)}(\\D|$)`).test(t)) return true;
+  const title = norm(work.title);
+  return title.length >= 4 && t.includes(title);
+}
+
 async function gather(ctx: PackContext, concept: { title: string; masteryCriteria: string }) {
   if (!ctx.art) return null;
-  const { value } = await jsonCall(
+  // If the model can't suggest search terms, search the concept's own title rather than giving up.
+  const suggested = await jsonCall(
     ctx,
     "drill",
     "practice",
@@ -117,8 +150,8 @@ async function gather(ctx: PackContext, concept: { title: string; masteryCriteri
     ].join("\n"),
     QueriesSchema,
     { maxTokens: 2000 },
-  );
-  const found = await ctx.art.search(value.queries);
+  ).catch(() => null);
+  const found = await ctx.art.search(suggested?.value.queries ?? [concept.title]).catch(() => []);
   const works = [...ctx.art.uploads(ctx.goal.id), ...found].slice(0, 16);
   if (works.length < 2) return null;
   return {
@@ -155,12 +188,9 @@ export const artPack: Pack<ArtItem> = {
     if (!artwork || !ctx.art) return { reason: "not one of the artworks found" };
     const work = workOf(artwork);
     if (item.type === "identify") {
-      if (!artistKey(work.artist) && work.yearStart === null) return { reason: "the work has no known artist or date to identify" };
-      const prompt = norm(item.prompt);
-      const key = artistKey(work.artist);
-      if ((key && prompt.split(" ").includes(key)) || (work.yearStart !== null && prompt.includes(String(work.yearStart))) || prompt.includes(norm(work.title))) {
-        return { reason: "the question gives away the answer" };
-      }
+      if (!artistKeys(work.artist).length && work.yearStart === null) return { reason: "the work has no known artist or date to identify" };
+      // Hints show before answering too.
+      if ([item.prompt, ...item.hints].some((t) => givesAway(t, work))) return { reason: "the question or a hint gives away the answer" };
     }
     // The image must actually download before a learner is shown the question.
     try {
@@ -189,5 +219,5 @@ export const artPack: Pack<ArtItem> = {
   },
 
   revealView: (item) => (item.type === "identify" ? { artwork: item.work ?? null } : {}),
-  expectedText: (item) => (item.type === "identify" ? `${item.work?.artist ?? "?"}, ${item.work?.dateText ?? "?"}` : item.solution),
+  expectedText: (item) => (item.type === "identify" ? `${item.work?.artist ?? "?"}, ${item.work ? when(item.work) : "?"}` : item.solution),
 };

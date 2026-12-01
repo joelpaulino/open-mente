@@ -6,7 +6,7 @@ import type { Context } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
-import { artistKey, artPack, ArtItemSchema, gradeIdentify } from "../packs/art/pack.ts";
+import { artistKeys, artPack, ArtItemSchema, givesAway, gradeIdentify, parseYear } from "../packs/art/pack.ts";
 import { generateItems } from "../packs/generate.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
@@ -73,6 +73,12 @@ describe("art library", () => {
     expect(await readdir(join(home, "images"))).toContain("aic-16568.jpg");
   });
 
+  it("downloads images only from the museums' image hosts", async () => {
+    store.db.run("INSERT INTO artworks (id, source, source_id, title, credit, image_url, created_at) VALUES ('met-9', 'met', '9', 'Odd', 'x', 'http://169.254.169.254/latest/meta-data', '2026-12-01')");
+    await expect(art.image("met-9")).rejects.toThrow(/only downloaded from the museums/);
+    expect(fetches.some((u) => u.includes("169.254"))).toBe(false);
+  });
+
   it("skips a museum that's down", async () => {
     const half = new ArtLibrary(store.db, home, (async (u: string | URL | Request) => (String(u).includes("artic") ? new Response("", { status: 503 }) : museums(u))) as typeof fetch);
     expect((await half.search(["monet"])).map((w) => w.id)).toEqual(["met-1"]);
@@ -82,6 +88,11 @@ describe("art library", () => {
     const goal = store.createGoal({ kind: "course", statement: "Art history survey", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     const a = await art.addUpload(goal.id, { title: "Lecture slide 4", artist: "Artemisia Gentileschi", year: 1620, dateText: "c. 1620", medium: null }, JPEG, "image/jpeg");
     expect(a).toMatchObject({ source: "upload", credit: "Your image", yearStart: 1620 });
+    expect(art.uploads(goal.id).map((x) => x.id)).toEqual([a.id]);
+    // The same slide for a second goal is its own record: neither goal loses it.
+    const other = store.createGoal({ kind: "course", statement: "Baroque seminar", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const b = await art.addUpload(other.id, { title: "Seminar slide", artist: "Artemisia Gentileschi", year: 1620, dateText: null, medium: null }, JPEG, "image/jpeg");
+    expect(b.id).not.toBe(a.id);
     expect(art.uploads(goal.id).map((x) => x.id)).toEqual([a.id]);
     await expect(art.addUpload(goal.id, { title: "x", artist: null, year: null, dateText: null, medium: null }, JPEG, "image/gif")).rejects.toThrow(/JPEG, PNG or WebP/);
   });
@@ -97,8 +108,29 @@ describe("identify grading", () => {
     expect(gradeIdentify(item, JSON.stringify({ artist: "monet", year: "1900" }))).toMatchObject({ correct: true, score: 1, grader: "deterministic" });
     expect(gradeIdentify(item, JSON.stringify({ artist: "Claude Monét", year: "1860" }))).toMatchObject({ correct: false, score: 0.75 }); // 46 years off: half credit
     expect(gradeIdentify(item, JSON.stringify({ artist: "Renoir", year: "1700" })).score).toBe(0);
-    expect(artistKey("Attributed to Jan van Eyck (Netherlandish, ca. 1390–1441)")).toBe("eyck");
-    expect(artistKey("Unknown artist")).toBeNull();
+    expect(artistKeys("Attributed to Jan van Eyck (Netherlandish, ca. 1390–1441)")).toEqual(["jan", "eyck"]);
+    expect(artistKeys("Unknown artist")).toEqual([]);
+  });
+
+  it("matches the names learners actually give, and survives odd answers", () => {
+    expect(artistKeys("Pieter Bruegel, the elder")).toEqual(["pieter", "bruegel"]);
+    expect(artistKeys("Hans Holbein the Younger")).toEqual(["hans", "holbein"]);
+    expect(artistKeys("Henri de Toulouse-Lautrec")).toEqual(["henri", "toulouse", "lautrec"]);
+    expect(artistKeys("Rembrandt Harmensz. van Rijn")).toContain("rembrandt");
+    const bruegel = { ...item, work: { ...item.work!, artist: "Pieter Bruegel, the elder" } };
+    expect(gradeIdentify(bruegel, JSON.stringify({ artist: "Bruegel", year: "1906" })).score).toBe(1);
+    expect(gradeIdentify(item, "null")).toMatchObject({ score: 0, grader: "deterministic" });
+    expect(gradeIdentify(item, JSON.stringify({ artist: "Monet", year: 1906 })).score).toBe(1);
+    expect(parseYear("500 BC")).toBe(-500);
+    expect(parseYear("-500")).toBe(-500);
+    expect(parseYear("1880")).toBe(1880);
+  });
+
+  it("spots giveaways in prompts and hints", () => {
+    expect(givesAway("Think of Monet's series paintings.", item.work!)).toBe(true);
+    expect(givesAway("Look at how the water lilies float.", item.work!)).toBe(true); // the title
+    expect(givesAway("Painted around 1906.", item.work!)).toBe(true);
+    expect(givesAway("Look at the brushwork on the water.", item.work!)).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../state/db.ts";
@@ -32,6 +32,8 @@ interface Found extends Omit<Artwork, "id" | "goalId"> {
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const TIMEOUT = 15_000;
+/** The only hosts images are ever downloaded from: a museum record can't point the gateway elsewhere. */
+const IMAGE_HOSTS = new Set(["www.artic.edu", "images.metmuseum.org"]);
 
 export class ArtError extends Error {}
 
@@ -143,8 +145,9 @@ export class ArtLibrary {
         title: String(o.title),
         artist: (o.artistDisplayName as string) || null,
         dateText: (o.objectDate as string) || null,
-        yearStart: typeof o.objectBeginDate === "number" ? o.objectBeginDate : null,
-        yearEnd: typeof o.objectEndDate === "number" ? o.objectEndDate : null,
+        // An undated object comes back with objectBeginDate 0 and an empty objectDate: no year.
+        yearStart: o.objectDate && typeof o.objectBeginDate === "number" ? o.objectBeginDate : null,
+        yearEnd: o.objectDate && typeof o.objectEndDate === "number" ? o.objectEndDate : null,
         medium: (o.medium as string) || null,
         credit: "The Metropolitan Museum of Art, public domain",
         imageUrl: o.primaryImageSmall as string,
@@ -162,7 +165,8 @@ export class ArtLibrary {
     const ext = IMAGE_TYPES[contentType];
     if (!ext) throw new ArtError("Use a JPEG, PNG or WebP image.");
     if (bytes.length > MAX_IMAGE_BYTES) throw new ArtError("That image is over 15 MB.");
-    const id = `upload-${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}`;
+    // Per goal: the same slide uploaded for two goals is two records, each deleted with its own goal.
+    const id = `upload-${createHash("sha256").update(goalId).update(bytes).digest("hex").slice(0, 16)}`;
     const file = await this.#write(id, ext, bytes);
     this.#db.run(
       `INSERT INTO artworks (id, source, source_id, title, artist, date_text, year_start, year_end, medium, credit, image_file, goal_id, created_at)
@@ -183,7 +187,14 @@ export class ArtLibrary {
     if (!r) throw new ArtError("Artwork not found.");
     if (r.image_file && (await stat(join(this.#dir, r.image_file)).catch(() => null))) return this.#typed(r.image_file);
     if (!r.image_url) throw new ArtError("This image is missing.");
-    const res = await this.#fetch(r.image_url, { signal: AbortSignal.timeout(TIMEOUT) });
+    let host: string;
+    try {
+      host = new URL(r.image_url).hostname;
+    } catch {
+      throw new ArtError("This image's address is invalid.");
+    }
+    if (!IMAGE_HOSTS.has(host)) throw new ArtError(`Images are only downloaded from the museums, not ${host}.`);
+    const res = await this.#fetch(r.image_url, { signal: AbortSignal.timeout(TIMEOUT), redirect: "error" });
     const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim();
     if (!res.ok || !IMAGE_TYPES[type]) throw new ArtError(`Couldn't download the image (${res.status}).`);
     const bytes = Buffer.from(await res.arrayBuffer());
@@ -196,7 +207,8 @@ export class ArtLibrary {
   async #write(id: string, ext: string, bytes: Buffer): Promise<string> {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     const file = `${id.replace(/[^a-z0-9-]/gi, "_")}.${ext}`;
-    const tmp = join(this.#dir, `${file}.${process.pid}.tmp`);
+    // Unique per write: a background preparation and a page load may download the same image at once.
+    const tmp = join(this.#dir, `${file}.${randomUUID()}.tmp`);
     await writeFile(tmp, bytes, { mode: 0o600 });
     await rename(tmp, join(this.#dir, file));
     return file;

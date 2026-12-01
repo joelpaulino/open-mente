@@ -54,6 +54,8 @@ function ArtUploads({ slug }: { slug: string }) {
 
   async function add() {
     if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return setError("Use a JPEG, PNG or WebP image (on an iPhone, export HEIC photos as JPEG).");
+    if (file.size > 15 * 1024 * 1024) return setError("That image is over 15 MB. Export a smaller copy.");
     setBusy(true);
     setError(null);
     try {
@@ -287,7 +289,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
       ) : item.type === "identify" ? (
         <div className="identify-row">
           <input value={artistGuess} maxLength={200} placeholder="Artist" aria-label="Artist" autoComplete="off" onChange={(e) => setArtistGuess(e.target.value)} />
-          <input value={yearGuess} inputMode="numeric" maxLength={5} placeholder="Year (about)" aria-label="Year" autoComplete="off" onChange={(e) => setYearGuess(e.target.value.replace(/[^\d-]/g, ""))} />
+          <input value={yearGuess} inputMode="numeric" maxLength={5} placeholder="Year (about; −500 = 500 BCE)" aria-label="Year" autoComplete="off" onChange={(e) => setYearGuess(e.target.value.replace(/[^\d-]/g, ""))} />
         </div>
       ) : item.type === "analysis" ? (
         <textarea rows={5} value={response} maxLength={6000} placeholder={TYPE_HINT.analysis} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
