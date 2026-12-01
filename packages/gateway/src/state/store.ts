@@ -911,7 +911,13 @@ export class Store {
         appeal: ap_ts ? { reason: ap_reason, originalScore: ap_original!, feedback: ap_feedback!, model: ap_model, ts: ap_ts } : null,
       }));
     const assessmentId = r.assessment_id ?? null;
-    const examOpen = !!assessmentId && !!this.db.get("SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open')", assessmentId);
+    const examOpen =
+      !!assessmentId &&
+      !!this.db.get(
+        "SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open') UNION ALL SELECT 1 FROM standing_exams WHERE id = ? AND status IN ('preparing','open','grading')",
+        assessmentId,
+        assessmentId,
+      );
     return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, examOpen };
   }
 

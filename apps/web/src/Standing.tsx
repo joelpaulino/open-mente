@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { StandingEntry, StandingRung, StandingState, StandingSubfield } from "./api.ts";
+import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
+import type { StandingExamStart } from "./StandingExam.tsx";
 
 const entryMastered = (e: StandingEntry) => e.mastered;
 
@@ -58,7 +59,27 @@ function StandingBadge({ s }: { s: StandingSubfield }) {
   );
 }
 
-function Subfield({ s }: { s: StandingSubfield }) {
+function ExamRow({ s, ready, latest, onExam }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; onExam: (x: StandingExamStart) => void }) {
+  if (latest && (latest.status === "open" || latest.status === "grading")) {
+    return (
+      <div className="exam-row">
+        <span>A standing exam for {latest.rungName} is open.</span>
+        <button type="button" className="btn small" onClick={() => onExam({ id: latest.id })}>Continue the exam</button>
+      </div>
+    );
+  }
+  if (ready && ready.rung !== null) {
+    return (
+      <div className="exam-row">
+        <span>Confirm {ready.name}: a timed, closed-book exam over this rung's syllabus.</span>
+        <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: ready.name })}>Take the standing exam</button>
+      </div>
+    );
+  }
+  return ready && s.standing && s.standing.held >= 0 ? <p className="muted exam-row">{ready.reason}</p> : null;
+}
+
+function Subfield({ s, ready, latest, onExam }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; onExam: (x: StandingExamStart) => void }) {
   // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
   const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
   return (
@@ -69,13 +90,14 @@ function Subfield({ s }: { s: StandingSubfield }) {
         {s.standing && s.rungs && <StandingBadge s={s} />}
         <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
       </div>
+      <ExamRow s={s} ready={ready} latest={latest} onExam={onExam} />
       {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
     </div>
   );
 }
 
 /** Your fields, the ladder for each subfield, and what each rung means (K1, DESIGN §13a). */
-export function Standing() {
+export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void }) {
   const [state, setState] = useState<StandingState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,7 +171,10 @@ export function Standing() {
             </div>
           ))}
           <p className="muted">
-            Computed from your mastery, never by a model. Provisional: from your practice. A rung is met when 80% of its syllabus is mastered and every rung below it is met.
+            Computed from your mastery, never by a model. Provisional: from your practice; examined: confirmed by a standing exam. A rung is met when 80% of its syllabus is
+            mastered and every rung below it is met.
+            {state.exams.calibration.examined > 0 &&
+              ` Standing exams passed: ${state.exams.calibration.passed} of ${state.exams.calibration.examined}${state.exams.calibration.examined >= 3 && state.exams.calibration.passed / state.exams.calibration.examined < 0.7 ? " — provisional standing may be generous for you; keep practising before the next exam." : "."}`}
           </p>
         </div>
       )}
@@ -164,7 +189,7 @@ export function Standing() {
       {state?.fields.map((f) => (
         <div key={f.field} className="section">
           <h2>{f.field}</h2>
-          {f.subfields.map((s) => <Subfield key={s.id} s={s} />)}
+          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} onExam={onExam} />)}
         </div>
       ))}
     </section>

@@ -813,11 +813,52 @@ export interface StandingSubfield {
   rungs: StandingRung[] | null;
   standing: StandingOf | null;
 }
+export type ExamReady = { rung: number; name: string } | { rung: null; reason: string };
+export interface StandingExamView {
+  id: string;
+  subfieldId: string;
+  rung: number;
+  rungName: string;
+  subfieldName: string;
+  status: "preparing" | "open" | "grading" | "done" | "abandoned";
+  minutes: number;
+  openedAt: string | null;
+  deadline: string | null;
+  result: { concepts: { conceptId: string; title: string; score: number; answered: boolean }[]; passed: boolean; late: number; secondOpinions: number } | null;
+  score: number | null;
+  createdAt: string;
+  finishedAt: string | null;
+  items: PracticeItem[];
+}
 export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
   text: StandingText[];
+  exams: {
+    ready: Record<string, ExamReady>;
+    latest: Record<string, Omit<StandingExamView, "items">>;
+    calibration: { examined: number; passed: number };
+  };
   pending: { untagged: number; noSyllabus: number; unmapped: number };
   prepare: { running: boolean; error: string | null; finishedAt: string | null };
 }
 export const getStanding = () => call<StandingState>("/api/standing");
 export const prepareStanding = () => call<StandingState>("/api/standing/prepare", {});
+
+export const getStandingExam = (id: string) => call<{ exam: StandingExamView }>(`/api/standing/exams/${id}`).then((r) => r.exam);
+export const finishStandingExam = (id: string) => send<{ exam: StandingExamView }>("POST", `/api/standing/exams/${id}/finish`, {}).then((r) => r.exam);
+export const abandonStandingExam = (id: string) => send<{ exam: StandingExamView }>("POST", `/api/standing/exams/${id}/abandon`, {}).then((r) => r.exam);
+
+/** Write a standing exam's questions; progress arrives over SSE. Always pledged (closed-book). */
+export async function createStandingExam(
+  subfieldId: string,
+  onEvent: (e: { type: "progress"; concept: string; done: number; total: number } | { type: "done"; exam: StandingExamView } | { type: "error"; message: string } | { type: "cancelled" }) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch("/api/standing/exams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ subfieldId, pledge: true }), ...(signal ? { signal } : {}) });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", ...(data as { concept: string; done: number; total: number }) });
+    else if (name === "done") onEvent({ type: "done", exam: (data as { exam: StandingExamView }).exam });
+    else if (name === "cancelled") onEvent({ type: "cancelled" });
+    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
+  });
+}

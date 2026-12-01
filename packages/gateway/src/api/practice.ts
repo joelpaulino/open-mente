@@ -197,6 +197,9 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       const reveal = itemAction[2] === "reveal";
       if (row.examOpen) {
         if (reveal) throw new HttpError(409, "exam", "Solutions show after you finish.");
+        if (store.db.get("SELECT 1 FROM standing_exams WHERE id = ? AND status = 'grading'", row.assessmentId)) {
+          throw new HttpError(409, "exam", "This exam is finished and being scored.");
+        }
         if (row.attempts.some((a) => a.kind === "answer")) throw new HttpError(409, "exam", "You've already answered this one.");
       }
       const body = await readJsonBody(req);

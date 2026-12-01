@@ -9,10 +9,11 @@ import { Practice } from "./Practice.tsx";
 import { Session } from "./Session.tsx";
 import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
+import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -119,6 +120,7 @@ export function App() {
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
   const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
+  const [standingExam, setStandingExam] = useState<StandingExamStart | null>(null);
 
   async function openGoal(slug: string) {
     const g = await api.getGoal(slug);
@@ -250,7 +252,16 @@ export function App() {
           <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void load(goal.goal.slug)} />
         ) : null;
       case "standing":
-        return <Standing />;
+        return (
+          <Standing
+            onExam={(x) => {
+              setStandingExam(x);
+              setView("standing-exam");
+            }}
+          />
+        );
+      case "standing-exam":
+        return standingExam ? <StandingExam key={JSON.stringify(standingExam)} start={standingExam} onExit={() => setView("standing")} /> : null;
       case "usage":
         return <Usage onDone={() => void load(goal?.goal.slug)} onBudgetChanged={setBudget} />;
       case "models":

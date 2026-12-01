@@ -13,6 +13,7 @@
  *   pnpm e2e --art                                    # visual art: museum public-domain works (needs internet)
  *   pnpm e2e --skill                                  # a skill goal: rubric-graded practice tasks
  *   pnpm e2e --assess                                 # also run the starting-point check (M6)
+ *   pnpm e2e --standing-exam                          # also take a standing exam (K3); rung 1 is seeded in the test database
  *
  * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
  * progress are never touched. The API key is read from your OpenMente key store (or
@@ -38,6 +39,7 @@ const writing = args.includes("--writing");
 const artGoal = args.includes("--art");
 const skill = args.includes("--skill");
 const assess = args.includes("--assess");
+const standingExam = args.includes("--standing-exam");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -386,6 +388,33 @@ try {
   await page.locator(".standing-text h2").first().waitFor({ timeout: 10_000 });
   log(`standing text: ${await page.locator(".standing-text h2").first().innerText()}`);
   await shot(page, "08c-standing", true);
+
+  if (standingExam) {
+    // Reaching a rung takes weeks of practice, so the test seeds it: every first-rung entry of the
+    // first subfield is covered by a concept, and those concepts get three perfect results each.
+    // Everything after that (the exam's questions, grading, second opinions) is real.
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
+    const sub = db.prepare("SELECT s.id FROM subfields s JOIN rungs r ON r.subfield_id = s.id GROUP BY s.id ORDER BY s.name LIMIT 1").get() as { id: string };
+    const concepts = (db.prepare("SELECT id FROM concepts WHERE subfield_id = ? ORDER BY position").all(sub.id) as { id: string }[]).map((c) => c.id);
+    const entries = db.prepare("SELECT id FROM syllabus_entries WHERE subfield_id = ? AND rung = 0").all(sub.id) as { id: number }[];
+    entries.forEach((e, i) => db.prepare("INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id, coverage) VALUES (?, ?, 'full')").run(e.id, concepts[i % concepts.length]!));
+    for (const c of concepts) for (let k = 0; k < 3; k++) db.prepare("INSERT INTO evidence (concept_id, kind, score, grader, ts) VALUES (?, 'seeded', 1, 'deterministic', ?)").run(c, new Date().toISOString());
+    db.close();
+    await page.getByRole("button", { name: "Usage & cost" }).click();
+    await page.getByRole("button", { name: "Standing", exact: true }).click();
+    await page.getByRole("button", { name: "Take the standing exam" }).first().click({ timeout: 30_000 });
+    await page.getByLabel(/I'll answer on my own/).check();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("timer").waitFor({ timeout: 300_000 });
+    log(`standing exam open: ${await page.locator(".item-card, .practice-item, article").count()} questions, ${await page.getByRole("timer").innerText()}`);
+    await shot(page, "08d-standing-exam");
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
+    await page.getByRole("heading", { name: /not passed yet|Passed with/ }).waitFor({ timeout: 120_000 });
+    log(`standing exam: ${await page.getByRole("heading", { name: /not passed yet|Passed with/ }).innerText()}`);
+    await shot(page, "08e-standing-exam-result", true);
+    await page.getByRole("button", { name: "Back to Standing" }).click();
+  }
 
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
