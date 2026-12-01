@@ -69,6 +69,7 @@ describe("skill practice", () => {
       clock = new Date(clock.getTime() + 60_000);
     }
     store.recordEvidence(c, { kind: "revealed", score: 0, grader: "deterministic" });
+    store.recordEvidence(c, { kind: "review", score: 0.1, grader: "self" }); // flashcard self-ratings aren't rubric scores
     expect(store.evidenceTrend(c).map((t) => t.score)).toEqual([0.3, 0.5, 0.7]);
   });
 });
@@ -119,6 +120,22 @@ describe("reminders", () => {
     sent = [];
     await r.tick();
     expect(sent.filter((s) => s.title.startsWith("Study session"))).toEqual([]);
+  });
+
+  it("sends one session reminder across ticks at different seconds", async () => {
+    const r = reminders();
+    clock = new Date("2026-12-07T17:46:00.120Z");
+    await r.tick();
+    clock = new Date("2026-12-07T17:47:00.045Z");
+    await r.tick();
+    expect(sent.filter((s) => s.title.startsWith("Study session"))).toHaveLength(1);
+  });
+
+  it("gives a second study time shortly after another its full warning", async () => {
+    store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 20 }, { weekday: 1, start: "18:20", minutes: 30 }] });
+    clock = new Date("2026-12-07T18:05:00Z"); // 18:00 began 5 min ago; 18:20 is 15 min away
+    await reminders().tick();
+    expect(sent.filter((s) => s.title.startsWith("Study session"))).toHaveLength(1);
   });
 
   it("reminds about due flashcards once a day in waking hours", async () => {

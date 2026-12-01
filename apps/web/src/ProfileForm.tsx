@@ -150,28 +150,40 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
 /** Desktop reminders (P3): saved as soon as they're switched. */
 function ReminderSwitches() {
   const [r, setR] = useState<api.ReminderSettings | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api.getReminders().then(setR).catch(() => setR(null));
   }, []);
   if (!r) return null;
+  // One save at a time; on failure the switch goes back to what's actually saved.
   const toggle = (patch: Partial<api.ReminderSettings>) => {
+    const before = r;
     setR({ ...r, ...patch });
-    api.saveReminders(patch).then(setR).catch((e: Error) => setError(e.message));
+    setSaving(true);
+    setError(null);
+    api
+      .saveReminders(patch)
+      .then(setR)
+      .catch((e: Error) => {
+        setR(before);
+        setError(e.message);
+      })
+      .finally(() => setSaving(false));
   };
   return (
     <div className="section">
       <h2>Reminders</h2>
       <label className="check">
-        <input type="checkbox" checked={r.sessions} onChange={(e) => toggle({ sessions: e.target.checked })} />
+        <input type="checkbox" checked={r.sessions} disabled={saving} onChange={(e) => toggle({ sessions: e.target.checked })} />
         <span>15 minutes before each study time <em>— a desktop notification saying what's up next</em></span>
       </label>
       <label className="check">
-        <input type="checkbox" checked={r.reviews} onChange={(e) => toggle({ reviews: e.target.checked })} />
+        <input type="checkbox" checked={r.reviews} disabled={saving} onChange={(e) => toggle({ reviews: e.target.checked })} />
         <span>When 5 or more flashcards are due <em>— at most once a day, between 9:00 and 21:00</em></span>
       </label>
       <p className="hint">Shown by the OpenMente app while it's running (it starts at login).</p>
-      {error && <p className="error-text">{error}</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
     </div>
   );
 }
