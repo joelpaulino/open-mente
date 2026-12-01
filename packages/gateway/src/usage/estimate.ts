@@ -23,6 +23,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   answer_check: "grader",
   integrity: "grader",
   standing: "planner",
+  transcript: "grader",
   test: null,
 };
 
@@ -41,6 +42,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   tutor: { input: 1500, output: 700, cacheRead: 0 },
   /** Sorting concepts into fields, a subfield's rung syllabi, matching concepts to them (K1). Estimated, not yet measured. */
   standing: { input: 1500, output: 2500, cacheRead: 0 },
+  /** Noting what a session showed about the learner (K4). Estimated, not yet measured. */
+  transcript: { input: 1500, output: 400, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
@@ -51,6 +54,7 @@ export const DEFAULT_SESSION_CALLS: Partial<Record<Purpose, [number, number]>> =
   diagnose: [0, 1],
   answer_check: [0, 1],
   tutor: [0, 2],
+  transcript: [1, 1],
 };
 
 /** Calls per roadmap build: one, plus repair rounds. */

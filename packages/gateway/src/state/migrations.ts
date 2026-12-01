@@ -391,4 +391,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE standing_exams ADD COLUMN kind TEXT NOT NULL DEFAULT 'exam' CHECK (kind IN ('exam','original_work'));
   `,
+  // 15 — the field tutors' transcript (K4): short facts about the learner, each with its source.
+  // field NULL = a general fact about the learner, shared by every field's tutor. What the learner
+  // has proven (standing, exams, mastered entries) isn't stored here: it's read from the tables above.
+  `
+  CREATE TABLE transcript_facts (
+    id          INTEGER PRIMARY KEY,
+    field       TEXT,
+    kind        TEXT NOT NULL CHECK (kind IN ('mistake','works','prefers','note')),
+    text        TEXT NOT NULL,
+    session_id  TEXT,
+    goal_id     TEXT REFERENCES goals(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX transcript_by_field ON transcript_facts (field, created_at);
+  `,
 ];
