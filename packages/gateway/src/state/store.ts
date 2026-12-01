@@ -541,8 +541,35 @@ export class Store {
         e.artifactRef ?? null,
         this.iso(),
       );
+      this.resolveOutgrownMisconceptions(conceptId);
       return this.recomputeMastery(conceptId);
     });
+  }
+
+  /**
+   * A misconception is resolved (by code) once the concept's last 3 graded results, all recorded
+   * after it was noted, are each 80% or better: the learner has shown it's gone. Reveals and
+   * self-rated reviews don't count.
+   */
+  private resolveOutgrownMisconceptions(conceptId: string): void {
+    const open = this.db.all<{ id: number; description: string; created_at: string }>(
+      "SELECT id, description, created_at FROM misconceptions WHERE concept_id = ? AND status = 'open'",
+      conceptId,
+    );
+    if (open.length === 0) return;
+    const recent = this.db.all<{ score: number; ts: string }>(
+      "SELECT score, ts FROM evidence WHERE concept_id = ? AND kind != 'revealed' AND grader != 'self' ORDER BY ts DESC, id DESC LIMIT 3",
+      conceptId,
+    );
+    if (recent.length < 3 || recent.some((r) => r.score < 0.8)) return;
+    const goalId = this.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", conceptId)!.goal_id;
+    for (const m of open) {
+      // Strictly after: the result that noted it (same moment) doesn't count toward clearing it.
+      if (recent.every((r) => r.ts > m.created_at)) {
+        this.resolveMisconception(m.id);
+        this.addJournal(goalId, "misconception", `No longer an issue: ${m.description}`);
+      }
+    }
   }
 
   /** The only writer of the mastery table. */

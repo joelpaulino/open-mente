@@ -494,7 +494,16 @@ export interface CheckResult {
   score: number;
   feedback: string;
   misconception: string | null;
+  model?: string | null;
+  /** Answered again after seeing the rubric (only the first answer counts). */
+  resubmitted?: boolean;
+  /** A second opinion; it already replaced score and feedback. */
+  appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
 }
+
+/** "This grade looks wrong" on an explanation: another model grades it again (once). */
+export const appealCheck = (sessionId: string, index: number, reason: string | null) =>
+  send<{ result: CheckResult; differentModel: boolean }>("POST", `/api/sessions/${sessionId}/check-appeal`, { index, reason });
 
 export type SessionStep = "warmup" | "learn" | "check" | "practice" | "wrapup";
 
@@ -515,6 +524,9 @@ export interface SessionView {
   };
   lesson: Lesson | null;
   items: PracticeItem[];
+  /** Interleaved problems from an earlier concept. */
+  reviewItems?: PracticeItem[];
+  reviewConcept?: { id: string; title: string } | null;
   progress: { step: SessionStep | null; checks: CheckResult[]; reviews: number };
   messages: { role: "user" | "assistant"; text: string; ts: string }[];
   summary: SessionSummary | null;
@@ -524,6 +536,8 @@ export interface SessionView {
 
 export interface SessionSummary {
   concept: string | null;
+  /** Interleaved problems from an earlier concept. */
+  review?: { concept: string | null; answered: number; correct: number; total: number } | null;
   practice: { answered: number; correct: number; total: number };
   check: number | null;
   reviews: number;
