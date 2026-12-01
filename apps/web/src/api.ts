@@ -529,6 +529,9 @@ export interface SessionView {
   /** Interleaved problems from an earlier concept. */
   reviewItems?: PracticeItem[];
   reviewConcept?: { id: string; title: string } | null;
+  /** Your own sources for this concept, and the reading this session assigned (N1). */
+  sources?: SessionSource[];
+  reading?: SessionSource | null;
   progress: { step: SessionStep | null; checks: CheckResult[]; reviews: number };
   messages: { role: "user" | "assistant"; text: string; ts: string }[];
   summary: SessionSummary | null;
@@ -892,3 +895,42 @@ export const deleteTranscriptFact = (id: number) => send<{ facts: TranscriptFact
 
 /** A goal for the next rung in a subfield, made from the gap (K5). You review its roadmap as usual. */
 export const createNextRungGoal = (subfieldId: string) => send<{ goal: Goal }>("POST", "/api/standing/next-goal", { subfieldId }).then((r) => r.goal);
+
+// ---------- the library (N1) ----------
+
+export type SourceKind = "text" | "paper" | "video" | "site" | "person" | "tool";
+export interface SourceLink {
+  conceptId: string;
+  locator: string | null;
+  /** Sessions on this concept assign this reading instead of a model-written lesson. */
+  assign: boolean;
+}
+export interface LibrarySource {
+  id: number;
+  kind: SourceKind;
+  title: string;
+  url: string | null;
+  note: string | null;
+  excerpt: string | null;
+  /** "suggested": proposed by the tutor; not used until you confirm it. */
+  status: "active" | "suggested";
+  createdAt: string;
+  concepts: SourceLink[];
+}
+export type SourceInput = Pick<LibrarySource, "kind" | "title" | "url" | "note" | "excerpt"> & { concepts: { conceptId: string; locator?: string | null; assign?: boolean }[] };
+/** A source as a session shows it. */
+export interface SessionSource {
+  id: number;
+  kind: SourceKind;
+  title: string;
+  url: string | null;
+  locator: string | null;
+  note: string | null;
+}
+const lib = (r: { sources: LibrarySource[] }) => r.sources;
+export const getLibrary = (slug: string) => call<{ sources: LibrarySource[] }>(`/api/goals/${encodeURIComponent(slug)}/library`).then(lib);
+export const addSource = (slug: string, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/library`, s).then(lib);
+export const updateSource = (id: number, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}`, s).then(lib);
+export const confirmSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/confirm`, {}).then(lib);
+export const deleteSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/delete`, {}).then(lib);
+export const suggestSources = (slug: string) => send<{ sources: LibrarySource[]; suggested: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/suggest`, {});

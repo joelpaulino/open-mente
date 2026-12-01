@@ -454,3 +454,19 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .standing .transcript li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; line-height: 1.5; }
 .standing .transcript .tag { margin-left: 0; }
 .standing .fact-source { font-size: 12.5px; }
+
+/* Library (N1) */
+.library .source-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.library .source-list li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; line-height: 1.5; }
+.library .source-list li.editing { display: block; }
+.library .source-list .tag { margin-left: 0; }
+.library .source-covers { display: block; font-size: 13px; }
+.library .suggested { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.library .suggested h3 { font-size: 15px; }
+.source-form { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.source-form .grid.two { display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
+.source-form .source-concepts { border: 0; padding: 0; margin: 0; max-height: 260px; overflow: auto; }
+.source-form .source-concept { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.source-form .source-concept .locator { width: 220px; height: 32px; font-size: 13px; }
+.lesson .reading h3 { font-size: 15px; }
+.lesson .lesson-sources { font-size: 13.5px; }

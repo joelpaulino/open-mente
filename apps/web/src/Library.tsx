@@ -1,0 +1,235 @@
+import { useEffect, useState } from "react";
+import * as api from "./api.ts";
+import type { LibrarySource, SourceInput, SourceKind } from "./api.ts";
+
+const KINDS: { kind: SourceKind; label: string }[] = [
+  { kind: "text", label: "Book or text" },
+  { kind: "paper", label: "Paper" },
+  { kind: "video", label: "Video or lectures" },
+  { kind: "site", label: "Website" },
+  { kind: "person", label: "Person or group" },
+  { kind: "tool", label: "Tool or simulation" },
+];
+const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.kind, k.label])) as Record<SourceKind, string>;
+
+interface Concept {
+  id: string;
+  title: string;
+}
+type Links = Record<string, { locator: string; assign: boolean }>;
+
+const empty = { kind: "text" as SourceKind, title: "", url: "", note: "", excerpt: "" };
+
+function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept[]; initial?: LibrarySource; onSave: (s: SourceInput) => Promise<void>; onCancel: () => void }) {
+  const [f, setF] = useState(initial ? { kind: initial.kind, title: initial.title, url: initial.url ?? "", note: initial.note ?? "", excerpt: initial.excerpt ?? "" } : empty);
+  const [links, setLinks] = useState<Links>(() => Object.fromEntries((initial?.concepts ?? []).map((c) => [c.conceptId, { locator: c.locator ?? "", assign: c.assign }])));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toggle = (id: string) => setLinks((l) => (id in l ? Object.fromEntries(Object.entries(l).filter(([k]) => k !== id)) : { ...l, [id]: { locator: "", assign: false } }));
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave({
+        kind: f.kind,
+        title: f.title.trim(),
+        url: f.url.trim() || null,
+        note: f.note.trim() || null,
+        excerpt: f.excerpt.trim() || null,
+        concepts: Object.entries(links).map(([conceptId, l]) => ({ conceptId, locator: l.locator.trim() || null, assign: l.assign })),
+      });
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="source-form">
+      <div className="grid two">
+        <label className="field">
+          <span>Kind</span>
+          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as SourceKind })}>
+            {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Title</span>
+          <input value={f.title} maxLength={300} placeholder="Author, title (edition) — or a name" onChange={(e) => setF({ ...f, title: e.target.value })} />
+        </label>
+      </div>
+      <label className="field">
+        <span>Link <em>optional</em></span>
+        <input value={f.url} maxLength={2000} placeholder="https://…" onChange={(e) => setF({ ...f, url: e.target.value })} />
+      </label>
+      <label className="field">
+        <span>Note <em>optional: why you use it</em></span>
+        <input value={f.note} maxLength={600} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      </label>
+      <label className="field">
+        <span>Text from it <em>optional: paste a passage your lessons can teach from and quote (they read the first 6,000 characters)</em></span>
+        <textarea rows={4} value={f.excerpt} maxLength={60000} onChange={(e) => setF({ ...f, excerpt: e.target.value })} />
+      </label>
+      <fieldset className="field source-concepts">
+        <span>Which concepts does it cover?</span>
+        {concepts.map((c) => (
+          <div key={c.id} className="source-concept">
+            <label className="check">
+              <input type="checkbox" checked={c.id in links} onChange={() => toggle(c.id)} />
+              <span>{c.title}</span>
+            </label>
+            {c.id in links && (
+              <>
+                <input
+                  className="locator"
+                  value={links[c.id]!.locator}
+                  maxLength={120}
+                  placeholder="Where? ch. 3, 12:30–20:00"
+                  aria-label={`Where in the source: ${c.title}`}
+                  onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, locator: e.target.value } })}
+                />
+                <label className="check" title="Sessions on this concept give you a guide to this reading instead of a written lesson. One reading per concept: this replaces another source's.">
+                  <input type="checkbox" checked={links[c.id]!.assign} onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, assign: e.target.checked } })} />
+                  <span>Assign as my reading</span>
+                </label>
+              </>
+            )}
+          </div>
+        ))}
+      </fieldset>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn" disabled={busy || f.title.trim().length < 2} onClick={() => void save()}>{busy ? "Saving…" : initial ? "Save" : "Add to my library"}</button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Your library for a goal (N1): the sources you actually learn from, attached to the concepts they
+ * cover. Lessons cite them; a source you assign for a concept becomes that session's reading. Your
+ * tutor can suggest well-known sources, and nothing is used until you confirm it.
+ */
+export function Library({ slug, concepts }: { slug: string; concepts: Concept[] }) {
+  const [sources, setSources] = useState<LibrarySource[] | null>(null);
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => void api.getLibrary(slug).then(setSources).catch((e: Error) => setError(e.message)), [slug]);
+  const title = new Map(concepts.map((c) => [c.id, c.title]));
+  const run = (p: Promise<LibrarySource[]>) => {
+    setError(null);
+    return p.then(setSources).catch((e: Error) => setError(e.message));
+  };
+
+  async function suggest() {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const r = await api.suggestSources(slug);
+      setSources(r.sources);
+      setNote(r.suggested ? null : "No new suggestions this time.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const active = (sources ?? []).filter((s) => s.status === "active");
+  const suggested = (sources ?? []).filter((s) => s.status === "suggested");
+
+  return (
+    <div className="panel library">
+      <div className="head-row">
+        <div>
+          <h2>Your library</h2>
+          <p className="muted">The books, papers, videos, sites and people you learn from. Lessons cite them, and a source you assign becomes that session's reading.</p>
+        </div>
+        <span className="row-end">
+          <button type="button" className="btn ghost small" disabled={busy} onClick={() => void suggest()} title="Your tutor model proposes well-known sources; you decide which to keep">
+            {busy ? "Asking your tutor…" : "Suggest sources"}
+          </button>
+          <button type="button" className="btn secondary small" onClick={() => setEditing("new")}>Add a source</button>
+        </span>
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      {note && <p className="muted">{note}</p>}
+
+      {editing === "new" && (
+        <SourceForm
+          concepts={concepts}
+          onCancel={() => setEditing(null)}
+          onSave={async (s) => {
+            setSources(await api.addSource(slug, s));
+            setEditing(null);
+          }}
+        />
+      )}
+
+      {suggested.length > 0 && (
+        <div className="suggested">
+          <h3>Suggested by your tutor</h3>
+          <p className="muted">Check that each one exists and suits you before keeping it. Nothing here is used until you do.</p>
+          <ul className="source-list">
+            {suggested.map((s) => (
+              <li key={s.id}>
+                <span>
+                  <span className="tag">{KIND_LABEL[s.kind]}</span> <strong>{s.title}</strong>
+                  {s.note ? ` — ${s.note}` : ""}
+                  {s.concepts.length > 0 && <span className="muted source-covers"> Covers: {s.concepts.map((c) => `${title.get(c.conceptId) ?? "?"}${c.locator ? ` (${c.locator})` : ""}`).join("; ")}</span>}
+                </span>
+                <span className="row-end">
+                  <button type="button" className="btn small" onClick={() => void run(api.confirmSource(s.id))}>Keep</button>
+                  <button type="button" className="btn ghost small" onClick={() => void run(api.deleteSource(s.id))}>Dismiss</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {sources && active.length === 0 && suggested.length === 0 && editing !== "new" && <p className="muted">Nothing yet. Add what you're already reading or watching for this goal.</p>}
+      <ul className="source-list">
+        {active.map((s) =>
+          editing === s.id ? (
+            <li key={s.id} className="editing">
+              <SourceForm
+                concepts={concepts}
+                initial={s}
+                onCancel={() => setEditing(null)}
+                onSave={async (input) => {
+                  setSources(await api.updateSource(s.id, input));
+                  setEditing(null);
+                }}
+              />
+            </li>
+          ) : (
+            <li key={s.id}>
+              <span>
+                <span className="tag">{KIND_LABEL[s.kind]}</span>{" "}
+                {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a> : <strong>{s.title}</strong>}
+                {s.note ? ` — ${s.note}` : ""}
+                <span className="muted source-covers">
+                  {" "}
+                  {s.concepts.length
+                    ? `Covers: ${s.concepts.map((c) => `${title.get(c.conceptId) ?? "?"}${c.locator ? ` (${c.locator})` : ""}${c.assign ? " — assigned reading" : ""}`).join("; ")}`
+                    : "Not attached to a concept yet."}
+                  {s.excerpt ? " · has pasted text" : ""}
+                </span>
+              </span>
+              <span className="row-end">
+                <button type="button" className="btn ghost small" onClick={() => setEditing(s.id)}>Edit</button>
+                <button type="button" className="btn ghost small" onClick={() => void run(api.deleteSource(s.id))} aria-label={`Remove ${s.title}`}>Remove</button>
+              </span>
+            </li>
+          ),
+        )}
+      </ul>
+    </div>
+  );
+}

@@ -60,7 +60,7 @@ export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
   concept: ConceptView,
-  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null },
+  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null },
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
   const user = [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
@@ -75,6 +75,7 @@ export async function generateLesson(
       : null,
     `Time for the lesson: about ${opts.minutes} minutes of reading and thinking.`,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
+    opts.sources ? `\n${opts.sources}` : null,
     "Write the lesson now. JSON only.",
   ]
     .filter(Boolean)

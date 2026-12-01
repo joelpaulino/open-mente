@@ -70,9 +70,37 @@ function Reviews({ slug, cards, onDone }: { slug: string; cards: DueCard[]; onDo
 
 // ---------- learn ----------
 
-function LessonView({ lesson }: { lesson: NonNullable<SessionView["lesson"]> }) {
+const SOURCE_KIND: Record<string, string> = { text: "Text", paper: "Paper", video: "Video", site: "Site", person: "Person", tool: "Tool" };
+
+function SourceLine({ s }: { s: NonNullable<SessionView["sources"]>[number] }) {
+  return (
+    <>
+      <span className="tag">{SOURCE_KIND[s.kind] ?? s.kind}</span>{" "}
+      {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a> : <strong>{s.title}</strong>}
+      {s.locator ? `, ${s.locator}` : ""}
+    </>
+  );
+}
+
+function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"] }) {
+  const others = sources.filter((s) => s.id !== reading?.id);
   return (
     <div className="page lesson">
+      {reading && (
+        <div className="panel reading">
+          <h3>Read first</h3>
+          <p><SourceLine s={reading} /></p>
+          <p className="muted">This lesson is a guide to that reading, from your own library. Read it, then come back for the questions.</p>
+        </div>
+      )}
+      {others.length > 0 && (
+        <p className="muted lesson-sources">
+          From your library:{" "}
+          {others.map((s, i) => (
+            <span key={s.id}>{i > 0 ? " · " : ""}<SourceLine s={s} /></span>
+          ))}
+        </p>
+      )}
       <MathText text={lesson.intro} className="lede" />
       {lesson.sections.map((s) => (
         <section key={s.heading} className="lesson-section">
@@ -588,7 +616,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
         </div>
       ) : step === "learn" && session!.lesson ? (
         <>
-          <LessonView lesson={session!.lesson} />
+          <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button></div>
         </>
       ) : step === "check" && session!.lesson ? (

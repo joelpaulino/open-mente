@@ -24,6 +24,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   integrity: "grader",
   standing: "planner",
   transcript: "grader",
+  sources: "tutor",
   test: null,
 };
 
@@ -44,6 +45,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   standing: { input: 1500, output: 2500, cacheRead: 0 },
   /** Noting what a session showed about the learner (K4). Estimated, not yet measured. */
   transcript: { input: 1500, output: 400, cacheRead: 0 },
+  /** Suggesting well-known sources for a goal's concepts (N1). Estimated, not yet measured. */
+  sources: { input: 1200, output: 900, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */

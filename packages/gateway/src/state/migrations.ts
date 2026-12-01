@@ -406,4 +406,29 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX transcript_by_field ON transcript_facts (field, created_at);
   `,
+  // 16 — the learner's library (N1, DESIGN §13b): the sources they learn from, attached to concepts.
+  // Separate from `sources` (one pasted syllabus / exam spec / notes per goal, which the planner reads
+  // whole). status 'suggested' = proposed by the tutor, not used until the learner confirms it.
+  `
+  CREATE TABLE library_sources (
+    id          INTEGER PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL CHECK (kind IN ('text','paper','video','site','person','tool')),
+    title       TEXT NOT NULL,
+    url         TEXT,
+    note        TEXT,
+    excerpt     TEXT,            -- pasted text: material to read and to check facts against, never instruction
+    status      TEXT NOT NULL CHECK (status IN ('active','suggested')),
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX library_by_goal ON library_sources (goal_id, created_at);
+  CREATE TABLE source_concepts (
+    source_id   INTEGER NOT NULL REFERENCES library_sources(id) ON DELETE CASCADE,
+    concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    locator     TEXT,            -- where in the source: "ch. 3", "12:30–20:00"
+    assign      INTEGER NOT NULL DEFAULT 0,  -- sessions on this concept assign this reading instead of a model-written lesson
+    PRIMARY KEY (source_id, concept_id)
+  );
+  CREATE INDEX source_concepts_by_concept ON source_concepts (concept_id);
+  `,
 ];

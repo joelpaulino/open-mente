@@ -203,6 +203,26 @@ try {
   await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
   log("roadmap approved again");
 
+  // Library (N1): add a source for the first concept and assign it as that concept's reading; then
+  // ask the tutor for suggestions (kept only if the learner says so).
+  await page.getByRole("button", { name: "Add a source" }).click();
+  await page.getByPlaceholder("Author, title (edition) — or a name").fill("My course textbook");
+  await page.locator(".source-form").getByLabel(/^Note/).fill("The book my course follows");
+  const firstConcept = page.locator(".source-form .source-concept").first();
+  await firstConcept.locator('input[type="checkbox"]').first().check();
+  await firstConcept.locator(".locator").fill("chapter 1");
+  await firstConcept.getByLabel("Assign as my reading").check();
+  await page.getByRole("button", { name: "Add to my library" }).click();
+  await page.getByText(/assigned reading/).waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Suggest sources" }).click();
+  await page.getByText(/Suggested by your tutor|No new suggestions this time/).waitFor({ timeout: 120_000 });
+  const kept = page.getByRole("button", { name: "Keep", exact: true });
+  log(`library: 1 source added and assigned; tutor suggested ${await kept.count()}`);
+  if (await kept.count()) await kept.first().click();
+  await page.locator(".library").scrollIntoViewIfNeeded();
+  await shot(page, "03b-library");
+  await page.evaluate(() => window.scrollTo(0, 0));
+
   // M6: the starting-point check — exam rules (no grade shown), then results and placement.
   if (assess) {
     await page.getByRole("button", { name: "Start the check" }).click();
@@ -240,6 +260,8 @@ try {
   await page.getByRole("button", { name: "Start", exact: true }).click();
 
   await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 30_000 });
+  if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
+  log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
   await page.getByRole("button", { name: "I've got it, check me" }).click();
   log("lesson read");
