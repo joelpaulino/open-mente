@@ -15,7 +15,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | PR | Branch | What | Status |
 |---|---|---|---|
 | [#10](https://github.com/joelpaulino/open-mente/pull/10) | `feat/science-pack` | Science pack: units, chemistry, multiple choice, short answers; pluggable packs | 🔍 |
-| (this) | `feat/e2e-harness` | `pnpm e2e` with real Claude models + PR screenshots; `.env.local`; fix false "Couldn't prepare" flash (includes #10, #11 until they merge) | 🔍 |
+| [#12](https://github.com/joelpaulino/open-mente/pull/12) | `feat/e2e-harness` | `pnpm e2e` with real Claude models + PR screenshots; `.env.local`; fix false "Couldn't prepare" flash (includes #10, #11 until they merge) | 🔍 |
 | [#11](https://github.com/joelpaulino/open-mente/pull/11) | `feat/session-cancel` | Cancel session preparation; try again; regenerate a session (includes #10 until it merges) | 🔍 |
 
 ## MVP roadmap
