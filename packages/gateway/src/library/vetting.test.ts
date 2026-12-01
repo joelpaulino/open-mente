@@ -8,7 +8,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addSource, getSource, listSources, SourceInputSchema } from "./library.ts";
+import { addSource, getSource, listSources, SourceInputSchema, updateSource } from "./library.ts";
 import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "./vetting.ts";
 
 let home: string;
@@ -80,6 +80,17 @@ describe("vetting sources (N4)", () => {
     expect((await appealAssessment(deps, s.id)).assessment).toMatchObject({ score: 0.85, originalScore: 0.5, appealable: false });
     await expect(appealAssessment(deps, s.id)).rejects.toThrow(/already has a second opinion/);
     expect((await assessSource(deps, s.id, "A better assessment.")).assessment).toMatchObject({ score: 0.9, originalScore: null, appealable: true, response: "A better assessment." });
+  });
+
+  it("drops the assessment when the source is retitled, and keeps it for other edits", async () => {
+    const t = setup();
+    const s = t.src();
+    const deps = { store, streamer: grader([0.8]).streamer, config: async () => config, resolve };
+    await assessSource(deps, s.id, "Fine.");
+    const same = SourceInputSchema.parse({ kind: "text", title: "Munkres, Topology", note: "A new note", concepts: [{ conceptId: t.concept, assign: true }] });
+    expect(updateSource(store, s.id, same).assessment).not.toBeNull();
+    const retitled = updateSource(store, s.id, { ...same, title: "A different book" });
+    expect(retitled).toMatchObject({ assessment: null, needsVetting: true });
   });
 
   it("only assesses sources the learner has kept, and goes when the source goes", async () => {

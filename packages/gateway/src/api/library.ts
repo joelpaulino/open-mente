@@ -30,7 +30,7 @@ function toHttp(err: unknown): never {
 /** A model call here can also fail because its reply couldn't be used: say so; anything else is a bug and reaches the log. */
 function suggestFailed(err: unknown): never {
   if (err instanceof StateError || err instanceof ModelCallError || err instanceof HttpError) toHttp(err);
-  if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", `The model's reply couldn't be used this time. ${err.message}`);
+  if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", `${err.message} Try again.`);
   throw err;
 }
 

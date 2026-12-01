@@ -147,7 +147,7 @@ function Vetting({ source, rubric, onChange, onClose }: { source: LibrarySource;
         </button>
         {a?.appealable && (
           <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.appealSourceAssessment(source.id))}>
-            {busy === "appeal" ? "Asking a second model…" : "This grade looks wrong"}
+            {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
           </button>
         )}
         <button type="button" className="btn ghost small" onClick={onClose}>Close</button>
