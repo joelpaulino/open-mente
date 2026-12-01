@@ -474,7 +474,7 @@ here you mastered in Linear Algebra").
 ladders above; the Researcher rung is offered (confirmed only by original work); K1–K3 are built
 now and K4–K5 after M7's dogfooding notes.
 
-## 13b. Connected learning (N1–N5; N1–N2 being built, N3–N5 proposed)
+## 13b. Connected learning (N1–N5; N1–N2 built, N1b and N3–N5 proposed)
 
 **Request (2026-12-01):** incorporate connectivism (Siemens and Downes; WGU's summary:
 <https://www.wgu.edu/blog/connectivism-learning-theory2105.html>) into the framework.
