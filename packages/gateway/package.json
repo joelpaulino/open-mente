@@ -5,7 +5,7 @@
   "type": "module",
   "main": "src/main.ts",
   "scripts": {
-    "dev": "OPENMENTE_PORT=18790 node --watch src/main.ts",
+    "dev": "OPENMENTE_PORT=18790 node --env-file-if-exists=../../.env.local --watch src/main.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run",

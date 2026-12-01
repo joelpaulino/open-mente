@@ -33,6 +33,26 @@ Learner state lives in `~/.openmente/state/openmente.sqlite`; readable files are
 
 The gateway can run on Node (dev) and Bun (shipped), so avoid native Node addons in it.
 
+### Your API key for development (`.env.local`)
+
+Copy `.env.local.example` to `.env.local` (git-ignored) and set `ANTHROPIC_API_KEY`. `pnpm dev` and
+`pnpm e2e` read it, so development and end-to-end runs use Claude instead of slow local models.
+
+### End-to-end runs and PR screenshots
+
+```sh
+pnpm e2e                                        # real app in headless Chrome, real Claude models (default Haiku 5.5: a few cents)
+pnpm e2e --planner anthropic/claude-opus-5-5    # strong planner, cheap everything else
+pnpm e2e --science                              # a science goal
+pnpm pr:screenshots --pr <n>                    # attach the latest run's screenshots to a PR
+```
+
+`pnpm e2e` uses a throwaway OpenMente home (your real goals are never touched) and walks
+profile → goal → roadmap (build, approve) → study session (lesson, check, practice, wrap-up).
+Screenshots, `api.log`, `gateway.log` and the generated workspace land in `e2e/results/<run>/`.
+`pnpm pr:screenshots` commits the PNGs to the `pr-assets` branch (images only, never merged) and
+adds a Screenshots section to the PR description. UI pull requests should include one.
+
 ### Gateway ↔ desktop contract
 
 The desktop app starts the gateway with `OPENMENTE_PORT=0`, `OPENMENTE_WEB_DIR=<bundled web UI>` and

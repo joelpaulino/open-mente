@@ -13,10 +13,13 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "eval:planner": "pnpm --filter @openmente/gateway eval:planner",
-    "eval:math": "pnpm --filter @openmente/gateway eval:math"
+    "eval:math": "pnpm --filter @openmente/gateway eval:math",
+    "e2e": "node --env-file-if-exists=.env.local e2e/run.ts",
+    "pr:screenshots": "node e2e/attach.ts"
   },
   "devDependencies": {
     "@types/node": "^24.11.0",
+    "playwright-core": "^1.65.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
