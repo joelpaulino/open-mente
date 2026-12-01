@@ -3,6 +3,7 @@ import { extractJson } from "../planner/draft.ts";
 import type { ConceptView } from "../state/store.ts";
 import type { BaseItem, Pack, PackContext } from "./types.ts";
 import { z } from "zod";
+import { withUsage } from "../usage/scope.ts";
 
 export type PracticeProgress =
   | { stage: "generating"; round: number }
@@ -21,18 +22,28 @@ const norm = (p: string) => p.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
  * Generate practice for any pack: the drill model chain writes items, the pack proves each one,
  * and only verified, non-repeated items are returned. Retries to fill the requested count.
  */
-export async function generateItems<I extends BaseItem>(
+export interface GenerateOptions {
+  concept: ConceptView;
+  count: number;
+  difficulty: number;
+  types?: readonly string[];
+  avoid?: string[];
+  onProgress?: (p: PracticeProgress) => void;
+  maxRounds?: number;
+}
+
+export function generateItems<I extends BaseItem>(
   pack: Pack<I>,
   ctx: PackContext,
-  opts: {
-    concept: ConceptView;
-    count: number;
-    difficulty: number;
-    types?: readonly string[];
-    avoid?: string[];
-    onProgress?: (p: PracticeProgress) => void;
-    maxRounds?: number;
-  },
+  opts: GenerateOptions,
+): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
+  return withUsage({ purpose: "practice", role: "drill", goalId: ctx.goal.id }, () => generate(pack, ctx, opts));
+}
+
+async function generate<I extends BaseItem>(
+  pack: Pack<I>,
+  ctx: PackContext,
+  opts: GenerateOptions,
 ): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
   const progress = opts.onProgress ?? (() => {});
   const types = opts.types?.filter((t) => pack.types.includes(t)) ?? pack.types;

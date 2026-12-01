@@ -456,7 +456,7 @@ export const startSession = (id: string) => send<{ session: SessionView }>("POST
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
 export const checkAnswer = (id: string, index: number, answer: string) =>
   send<{ result: CheckResult; counted: boolean; rubric: string[] }>("POST", `/api/sessions/${id}/check`, { index, answer });
-export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary }>("POST", `/api/sessions/${id}/complete`, { reflection });
+export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary; usage: UsageTotals }>("POST", `/api/sessions/${id}/complete`, { reflection });
 export const reviewCard = (slug: string, cardId: string, rating: 1 | 2 | 3 | 4) =>
   send<{ due: string; dueCards: DueCard[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/reviews`, { cardId, rating });
 
@@ -493,4 +493,129 @@ export async function askTutor(sessionId: string, question: string, onDelta: (t:
     else if (name === "error") error = (data as { message: string }).message;
   });
   if (error) throw new ApiError(error);
+}
+
+// ---------- usage & cost (DESIGN §13) ----------
+
+export interface UsageTotals {
+  calls: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  costUsd: number;
+  /** Hosted calls with no known price: not in costUsd. */
+  unpricedCalls: number;
+}
+
+export interface UsageGroup extends UsageTotals {
+  key: string;
+  label: string;
+}
+
+export interface ModelCall {
+  ts: string;
+  purpose: string | null;
+  role: string | null;
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  durationMs: number;
+  status: "ok" | "error" | "cancelled";
+  fallback: boolean;
+  background: boolean;
+  goalId: string | null;
+  costUsd: number | null;
+}
+
+export type UsageRange = "week" | "month" | "30d" | "all";
+
+export interface UsageReport {
+  range: UsageRange;
+  timeZone: string;
+  totals: UsageTotals;
+  byDay: UsageGroup[];
+  byRole: UsageGroup[];
+  byPurpose: UsageGroup[];
+  byModel: UsageGroup[];
+  byGoal: UsageGroup[];
+  recent: ModelCall[];
+}
+
+export interface Price {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  source: "builtin" | "openrouter" | "custom" | "local";
+  asOf: string | null;
+}
+
+export interface ModelPrice {
+  ref: string;
+  inUse: boolean;
+  price: Price | null;
+}
+
+export const getUsage = (range: UsageRange) => call<UsageReport>(`/api/usage?range=${range}`);
+export const getGoalUsage = (slug: string) => call<{ totals: UsageTotals }>(`/api/goals/${encodeURIComponent(slug)}/usage`).then((r) => r.totals);
+export const getPrices = () => call<{ builtinAsOf: string; models: ModelPrice[] }>("/api/usage/prices");
+export const setPrice = (ref: string, price: { input: number; output: number } | null) => send<{ ok: true }>("PUT", "/api/usage/prices", { ref, price });
+
+export interface Estimate {
+  tokens: [number, number];
+  /** null when a model in the estimate has no known price. */
+  costUsd: [number, number] | null;
+  unpriced: string[];
+  calibrated: boolean;
+  models: Partial<Record<Role, string>>;
+}
+
+export interface GoalEstimate {
+  plan: Estimate;
+  session: Estimate;
+  /** Finishing the current roadmap (draft or approved); null without one. */
+  roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: "draft" | "approved" }) | null;
+  spent: UsageTotals;
+}
+
+export interface BudgetStatus {
+  budgetUsd: number | null;
+  spentUsd: number;
+  unpricedCalls: number;
+  fraction: number | null;
+  state: "none" | "ok" | "warning" | "reached";
+  monthStart: string;
+  prepareAhead: boolean;
+  backgroundAllowed: boolean;
+}
+
+export const getEstimate = (slug: string) => call<GoalEstimate>(`/api/goals/${encodeURIComponent(slug)}/estimate`);
+export const previewEstimate = (roles: Partial<Record<Role, string | null>>) => call<{ plan: Estimate; session: Estimate }>("/api/usage/estimate", { roles });
+export const getBudget = () => call<BudgetStatus>("/api/usage/budget");
+export const saveUsageSettings = (s: { monthlyBudgetUsd?: number | null; prepareAhead?: boolean }) => send<BudgetStatus>("PUT", "/api/usage/settings", s);
+
+/** "$0.03–0.09", "$4–7", or one figure when both ends round the same. */
+export function formatUsdRange([lo, hi]: [number, number]): string {
+  const a = formatUsd(lo);
+  const b = formatUsd(hi);
+  if (a === b) return a;
+  return `${a}–${b.replace("$", "")}`;
+}
+
+/** "$0.04", "$0.004", "$12.30". Exact zero (local models) shows as "$0"; cheap models cost fractions of a cent. */
+export function formatUsd(n: number): string {
+  if (n === 0) return "$0";
+  if (n < 0.0001) return "<$0.0001";
+  if (n < 0.01) return `$${Number(n.toPrecision(1))}`;
+  return `$${n < 100 ? n.toFixed(2) : n.toFixed(0)}`;
+}
+
+/** "850", "12.4k", "2.4M" tokens. */
+export function formatTokens(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1e6) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M`;
 }

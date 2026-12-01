@@ -5,6 +5,7 @@ import { DraftSchema, extractJson, validateDraft, type Draft } from "./draft.ts"
 import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type Source } from "./prompt.ts";
 import { timeFit, type TimeFit } from "./timefit.ts";
 import { z } from "zod";
+import { withUsage } from "../usage/scope.ts";
 
 export type PlanProgress =
   | { stage: "thinking" }
@@ -49,7 +50,7 @@ function parse(text: string): { draft?: Draft; problems: string[] } {
  * Generate a roadmap draft with the planner model chain (role "planner" → primary → fallbacks).
  * The model proposes; code validates structure and asks for repairs; code computes time fit.
  */
-export async function generatePlan(opts: {
+export interface PlanOptions {
   streamer: Streamer;
   config: Config;
   goal: Goal;
@@ -60,7 +61,13 @@ export async function generatePlan(opts: {
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   today?: Date;
-}): Promise<PlanResult> {
+}
+
+export function generatePlan(opts: PlanOptions): Promise<PlanResult> {
+  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => planWithRepairs(opts));
+}
+
+async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
   const chain = chainFor(opts.config, "planner");
   const progress = opts.onProgress ?? (() => {});
   let prompt = plannerUserPrompt(opts);

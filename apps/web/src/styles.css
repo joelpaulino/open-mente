@@ -336,3 +336,50 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .option.wrong { background: var(--err-soft); }
 .option .option-label .math-text { font-size: 14.5px; font-weight: 500; }
 .alert.muted-alert { background: var(--surface-2); color: var(--muted); }
+
+/* --- usage & cost --- */
+.segmented { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; align-self: flex-start; flex-wrap: wrap; }
+.segmented button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+.segmented button.active { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); font-weight: 560; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.usage-table th, .usage-table td { padding: 8px 6px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.usage-table tr:first-child th, .usage-table tr:first-child td { border-top: 0; }
+.usage-table thead th { color: var(--muted); font-weight: 500; font-size: 13px; }
+.usage-table th[scope="row"] { font-weight: 500; width: 55%; }
+.usage-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.usage-table .num.strong { color: var(--fg); font-weight: 600; }
+.usage-table code { font-size: 13px; overflow-wrap: anywhere; }
+.usage-table .row-actions { text-align: right; white-space: nowrap; }
+.usage-table .row-actions > * + * { margin-left: 6px; }
+.usage-name { display: block; overflow-wrap: anywhere; }
+.usage-bar { display: block; height: 4px; margin-top: 6px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.usage-bar span { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.usage-days { display: flex; align-items: flex-end; gap: 4px; height: 140px; overflow-x: auto; }
+.usage-day { flex: 1 0 18px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.usage-day .bar { width: 100%; max-width: 28px; background: var(--accent); border-radius: 3px 3px 0 0; }
+.usage-day .day-label { font-size: 11px; color: var(--faint); white-space: nowrap; }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 6px; font-size: 11.5px; border-radius: 5px; background: var(--surface-2); color: var(--muted); vertical-align: 1px; }
+.tag.warn { background: var(--err-soft); color: var(--err); }
+.price-input { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.price-input input { width: 80px; height: 32px; padding: 0 6px; }
+.usage-inline { margin-top: -6px; }
+details.panel > summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 760px) {
+  .usage-table.calls thead { display: none; }
+  .usage-table th[scope="row"] { width: auto; }
+}
+
+/* --- cost estimates & budget --- */
+.roadmap-cost { margin-top: 4px; }
+.roadmap-cost strong { color: var(--fg); font-weight: 600; }
+.estimate-preview { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.estimate-preview > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.estimate-preview .hint { margin: 2px 0 0; }
+.budget-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.budget-meter { display: flex; flex-direction: column; gap: 6px; }
+.budget-meter .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.budget-meter .bar span { display: block; height: 100%; background: var(--ok); border-radius: 3px; }
+.budget-meter.warning .bar span { background: var(--accent); }
+.budget-meter.reached .bar span { background: var(--err); }
+.budget-alert .link { margin-left: 4px; }
+button.link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-text); text-decoration: underline; cursor: pointer; }

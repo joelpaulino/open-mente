@@ -4,18 +4,27 @@ import type { Config } from "../config.ts";
 import { resolveApiKey } from "./credentials.ts";
 import { resolveProvider, type ProviderInfo } from "./providers.ts";
 import { parseModelRef } from "./refs.ts";
+import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
 
 /** The minimal slice of the `@openclaw/ai` runtime we use; injectable for tests. */
 export interface Streamer {
   streamSimple(model: Model, context: Context, options?: SimpleStreamOptions): AsyncIterable<StreamEvent>;
 }
 
+/** Token usage as `@openclaw/ai` reports it (hosted APIs and Ollama both report it). */
+export interface EventUsage {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
 /** The subset of `AssistantMessageEvent` we read. */
 export type StreamEvent =
   | { type: "text_delta"; delta: string }
   | { type: "thinking_delta"; delta: string }
-  | { type: "done"; reason: string; message?: { usage?: { input: number; output: number } } }
-  | { type: "error"; reason: string; error: { errorMessage?: string } }
+  | { type: "done"; reason: string; message?: { usage?: EventUsage } }
+  | { type: "error"; reason: string; error: { errorMessage?: string; usage?: EventUsage } }
   | { type: string };
 
 export function createStreamer(): Streamer {
@@ -76,19 +85,35 @@ export interface StreamResult {
   usage?: { input: number; output: number } | undefined;
 }
 
-/** Stream one model call. `onDelta` sees text as it arrives. */
+export interface StreamOptions {
+  maxTokens?: number;
+  signal?: AbortSignal;
+  onThinking?: () => void;
+  /** An earlier model in the chain failed (recorded in the usage ledger). */
+  fallback?: boolean;
+}
+
+const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
+
+/**
+ * Stream one model call. `onDelta` sees text as it arrives. Every call — finished, failed or
+ * cancelled — is recorded in the usage ledger with the attribution from `withUsage`.
+ */
 export async function streamText(
   streamer: Streamer,
   target: ModelTarget,
   context: Context,
   onDelta: (text: string) => void,
-  options: { maxTokens?: number; signal?: AbortSignal; onThinking?: () => void } = {},
+  options: StreamOptions = {},
 ): Promise<StreamResult> {
   const ref = `${target.provider.id}/${target.modelId}`;
   let text = "";
   let usage: StreamResult["usage"];
   let stopReason: string | undefined;
   let thinkingSeen = false;
+  let reported: EventUsage | undefined;
+  let status: "ok" | "error" | "cancelled" = "error";
+  const started = performance.now();
   try {
     for await (const event of streamer.streamSimple(buildModel(target), context, {
       apiKey: target.apiKey,
@@ -104,17 +129,34 @@ export async function streamText(
         text += event.delta;
         onDelta(event.delta);
       } else if (event.type === "error" && "error" in event) {
+        reported = event.error.usage;
         throw new ModelCallError(ref, event.error.errorMessage || "The model returned an error.");
       } else if (event.type === "done" && "reason" in event) {
         stopReason = event.reason;
         if ("message" in event && event.message?.usage) {
+          reported = event.message.usage;
           usage = { input: event.message.usage.input, output: event.message.usage.output };
         }
       }
     }
+    status = "ok";
   } catch (err) {
+    if (options.signal?.aborted) status = "cancelled";
     if (err instanceof ModelCallError) throw err;
     throw new ModelCallError(ref, err instanceof Error ? err.message : String(err));
+  } finally {
+    recordModelCall({
+      ...currentUsageScope(),
+      provider: target.provider.id,
+      model: target.modelId,
+      input: finite(reported?.input),
+      output: finite(reported?.output),
+      cacheRead: finite(reported?.cacheRead),
+      cacheWrite: finite(reported?.cacheWrite),
+      durationMs: performance.now() - started,
+      status,
+      fallback: options.fallback ?? false,
+    });
   }
   return { ref, text, stopReason, usage };
 }
@@ -142,7 +184,7 @@ export async function streamWithFallback(
   context: Context,
   onDelta: (text: string) => void,
   resolve: (ref: string, config: Config) => Promise<ModelTarget> = resolveTarget,
-  options: { maxTokens?: number; signal?: AbortSignal; onThinking?: () => void } = {},
+  options: Omit<StreamOptions, "fallback"> = {},
 ): Promise<StreamResult & { failures: ModelCallError[] }> {
   if (chain.length === 0) throw new ModelCallError("", "No model is configured yet.");
   const failures: ModelCallError[] = [];
@@ -159,7 +201,7 @@ export async function streamWithFallback(
           emitted = true;
           onDelta(d);
         },
-        options,
+        { ...options, fallback: failures.length > 0 },
       );
       return { ...result, failures };
     } catch (err) {

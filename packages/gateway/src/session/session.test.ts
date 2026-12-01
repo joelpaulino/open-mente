@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model } from "@openclaw/ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ConfigSchema, saveConfig } from "../config.ts";
+import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
+import { UsageLedger } from "../usage/ledger.ts";
+import { setUsageRecorder } from "../usage/scope.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
@@ -69,6 +71,7 @@ let verifier: Verifier;
 let preparer: SessionPreparer;
 let server: Server;
 let base: string;
+let ledger: UsageLedger;
 let goalSlug: string;
 let chain: string;
 const kicked: string[] = [];
@@ -86,6 +89,8 @@ beforeAll(async () => {
   chain = store.addConcept(goal.id, { title: "The chain rule", pack: "math", masteryCriteria: "Differentiate compositions" });
   store.addPrereq(basics, chain);
   for (let i = 0; i < 4; i++) store.recordEvidence(basics, { kind: "problem", score: 1, grader: "deterministic" });
+  ledger = new UsageLedger(store.db, { config: () => loadConfig(home) });
+  setUsageRecorder(ledger.recorder);
   verifier = new Verifier();
   preparer = new SessionPreparer({ store, streamer, verifier, home, now: () => NOW });
   const scheduler = { kick: (id: string) => kicked.push(id) } as unknown as SessionScheduler;
@@ -93,6 +98,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 }, 180_000);
 afterAll(async () => {
+  setUsageRecorder(null);
   await new Promise((r) => server.close(r));
   await verifier.close();
   store.close();
@@ -177,6 +183,16 @@ describe("a study session", { timeout: 180_000 }, () => {
       readFile(join(home, "workspace", "goals", goalSlug, "journal", new Date().toISOString().slice(0, 10) + ".md"), "utf8"),
     );
     expect(journal).toMatch(/Session on The chain rule/);
+  });
+
+  it("bills every model call of the session to its goal and session", async () => {
+    await ledger.flush();
+    const calls = ledger.calls({ sessionId }, 100);
+    expect(new Set(calls.map((c) => c.purpose))).toEqual(new Set(["lesson", "practice", "grade", "tutor", "diagnose"]));
+    expect(calls.every((c) => c.goalId === store.getGoal(goalSlug).id && !c.background)).toBe(true);
+    expect(calls.find((c) => c.purpose === "practice")).toMatchObject({ role: "drill", priceSource: "local", costUsd: 0 });
+    const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
+    expect(state.session?.usage?.calls ?? calls.length).toBe(calls.length);
   });
 
   it("rebuilds a prepared session when the learner's state changes", async () => {

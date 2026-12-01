@@ -119,7 +119,7 @@ export const sciencePack: Pack<ScienceItem> = {
         return `${n + 1}. ${c.prompt}\n${c.options.map((o, k) => `   ${k}) ${o}`).join("\n")}`;
       }),
     ].join("\n\n");
-    const { value } = await jsonCall(ctx, "grader", "You are a careful subject expert taking a quiz. Choose the single best answer for each question.", user, KeyCheckSchema, {
+    const { value } = await jsonCall(ctx, "grader", "answer_check", "You are a careful subject expert taking a quiz. Choose the single best answer for each question.", user, KeyCheckSchema, {
       maxTokens: 2000,
     });
     choices.forEach(({ it, i }, n) => {
