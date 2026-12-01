@@ -293,7 +293,32 @@ practice.
 
 The milestone roadmap and the status of each effort are tracked in [`PLAN.md`](../PLAN.md).
 
-## 13. Open questions
+## 13. Cost and token tracking (planned: C1)
+
+Learners bring their own models, so they should see what learning costs **before** committing to a plan
+and what it **actually** cost afterwards. Cost applies to hosted models; tokens are tracked for every
+model, local ones included.
+
+1. **Ledger.** Every model call is recorded: purpose (planner, lesson, practice generation, grading,
+   tutor, diagnosis, answer-key check), role, provider/model, input/output/cache tokens (hosted APIs and
+   Ollama both report usage), duration, attempt/fallback, goal and session. Retries and fallbacks count.
+2. **Prices.** Built-in, dated price table (Anthropic, OpenAI, Google); OpenRouter prices read live from
+   its models API; every price editable in Settings. Local models: $0, tokens still shown. Cost is
+   computed with the price at call time, so history stays right when prices change.
+3. **Estimates.** Before an action ("Build roadmap ≈ 25k tokens ≈ $0.20 with Opus"); for a whole roadmap on
+   the review screen (sessions needed × per-session token profile by role, priced per assigned model,
+   shown as a low–high range); next to model choices in Settings → Models. Starts from defaults measured
+   in e2e runs, then calibrates to the learner's own history.
+4. **Usage & budget.** Settings → Usage (week/month, by goal/role/model; tokens chart); cost on session
+   summaries and per goal vs. its estimate; a monthly budget with warnings at 80% / 100%.
+
+**Open questions (decide before building):**
+- When the budget is reached: warn only / **pause background preparation but keep learner-initiated
+  actions working (proposed)** / block all hosted calls?
+- Cost shown inline next to actions, or only in estimates + Usage? (Proposed: inline but small, "≈ $0.04".)
+- Currency: USD only for now? (Proposed: yes.)
+
+## 14. Open questions
 
 - Math-input UX: typing LaTeX vs MathLive visual editor (likely both).
 - Subscription OAuth: which providers' terms permit it.
