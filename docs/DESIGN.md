@@ -382,7 +382,8 @@ Languages, Music, Economics, General). Subfields are proposed by the planner and
 shared by two goals counts once: the model matches it and the learner confirms.
 
 ### Ladders (K1)
-Standing is a rung on a ladder people already recognise, not a score or a tier. Each rung has a
+Standing is a rung on a ladder people already recognise, not a score or a tier. Mathematics, Physics, Chemistry, Biology, Economics, History,
+Art, Writing and General use the academic ladder; Languages, Music and Programming use their own. Each rung has a
 *capability statement* ("could follow a first graduate course in topology").
 
 | Field kind | Ladder |
@@ -391,22 +392,25 @@ Standing is a rung on a ladder people already recognise, not a score or a tier. 
 | Languages | CEFR A1 → C2 (an existing standard) |
 | Music (an instrument) | Graded exams 1 → 8 → Diploma |
 | Programming | Learner → Intern → Junior → Mid-level → Senior engineer |
-| Practical skills | Beginner → Practitioner → Professional → Master |
+| Practical skills (goals of the skill pack, in any field) | Beginner → Practitioner → Professional → Master |
 
 **Rung syllabi.** Each (subfield, rung) has a syllabus: the concepts and capabilities that rung
 means, anchored to real curricula ("undergraduate major in topology ≈ point-set topology through
 compactness, connectedness and quotients; the fundamental group"). The planner writes it once, the
 first time the learner studies that subfield. It is stored and can be viewed. Concepts from the
-learner's goals map onto syllabus entries.
+learner's goals map onto syllabus entries. An entry no learner concept maps to counts as not mastered;
+it appears in the gap list (K5).
 
 ### Standing (K2, K3)
 - **Provisional standing** is computed by code from mastery, like everything else (§2). It is the
-  highest rung whose syllabus is ≥ 80% mastered, and the rungs below it must be met too. No model
+  highest rung whose syllabus is ≥ 80% mastered, and the rungs below it must be met too. Placed-out
+  concepts (D25) count as mastered, as they do everywhere else. No model
   decides a level.
 - **Examined standing (the novel part).** A rung is *confirmed* only by passing a standing exam, like
   a qualifying exam. It is mixed, closed-book and timed, and drawn from the whole rung syllabus
-  rather than one goal. It reuses the assessment machinery (D25 exam rules, verifiers); open answers get
-  a second opinion once the exam closes.
+  rather than one goal. It reuses the assessment machinery (D25 exam rules, verifiers). *Exception to
+  D25/D23:* because a standing exam confirms a level, its open answers get an automatic second opinion
+  after the exam closes, never during it.
   The Researcher rung is confirmed only by original work: a problem not in the material,
   rubric-graded with a mandatory second opinion. Standing exams are opt-in, and their cost is
   estimated before starting.
@@ -420,8 +424,10 @@ learner's goals map onto syllabus entries.
   > *You could follow a first graduate course in linear algebra; in topology, 3 concepts and the
   > standing exam separate you from undergraduate level.*
 
-  The field headline is the highest rung held in at least two subfields (or in the only one studied),
-  with the subfields named. The text is shown on a Standing page and written to `STANDING.md`.
+  The field headline is the highest rung held, at that rung or above, in at least two subfields (or in
+  the only one studied), with the subfields named. Provisional rungs count; it says "examined" only
+  when those subfields are examined. Example: *Mathematician — undergraduate level (linear algebra,
+  calculus).* The text is shown on a Standing page and written to `STANDING.md`.
 
 ### Field tutor (K4)
 - **An expert, not a character.** Each field has one expert tutor. It has no name, persona or style to
