@@ -96,6 +96,12 @@ export function Standing() {
         </p>
       </div>
 
+      {state && state.fields.length > 0 && (
+        <p className="muted">
+          ✓ mastered · ◐ in your goals · “(part)”: the concept covers part of the entry. An entry counts as mastered when a concept covering all of it is mastered, or when two or more
+          concepts covering parts of it are.
+        </p>
+      )}
       {error && <p className="alert error" role="alert">{error}</p>}
       {state?.prepare.error && !state.prepare.running && (
         <p className="alert error" role="alert">Sorting stopped: {state.prepare.error}</p>
