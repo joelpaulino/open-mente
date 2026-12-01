@@ -2,6 +2,9 @@ packages:
   - packages/*
   - apps/*
 
-# bun's postinstall links the platform binary used to compile the gateway sidecar.
 allowBuilds:
+  # bun's postinstall links the platform binary used to compile the gateway sidecar.
   bun: true
+  # Not needed at runtime (version checks / optional setup in @openclaw/ai's deps).
+  "@google/genai": false
+  protobufjs: false

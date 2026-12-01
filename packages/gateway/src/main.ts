@@ -1,3 +1,4 @@
+import { createStreamer } from "./models/runtime.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 
 /**
@@ -19,7 +20,8 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   process.exit(2);
 }
 
-const server = createGateway(webDir ? { webDir } : {});
+const streamer = createStreamer();
+const server = createGateway(webDir ? { webDir, streamer } : { streamer });
 const bound = await listen(server, port);
 
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);

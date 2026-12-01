@@ -15,7 +15,7 @@ beforeAll(async () => {
   await writeFile(join(dir, "web", "index.html"), "<!doctype html><p>index</p>");
   await writeFile(join(dir, "web", "assets", "app.js"), "console.log(1)");
   await writeFile(join(dir, "secret.txt"), "nope");
-  server = createGateway({ webDir: join(dir, "web") });
+  server = createGateway({ webDir: join(dir, "web"), home: join(dir, "home"), streamer: { streamSimple: () => (async function* () {})() } });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 

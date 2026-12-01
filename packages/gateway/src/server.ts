@@ -1,10 +1,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { ZodError, z } from "zod";
+import { checkLocalRequest, HttpError } from "./api/http.ts";
+import { handleSetup, type SetupDeps } from "./api/setup.ts";
 
 export const VERSION = "0.1.0";
 
-export interface GatewayOptions {
+export interface GatewayOptions extends SetupDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
 }
@@ -81,6 +84,9 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     return;
   }
   if (url.pathname.startsWith("/api/")) {
+    const blocked = checkLocalRequest(req);
+    if (blocked) throw blocked;
+    if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;
   }
@@ -99,9 +105,18 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
 export function createGateway(opts: GatewayOptions): Server {
   return createServer((req, res) => {
     handle(opts, req, res).catch((err: unknown) => {
-      console.error("[gateway] request failed", err);
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      if (err instanceof HttpError) {
+        sendJson(res, err.status, { ok: false, error: err.code, message: err.message });
+      } else if (err instanceof ZodError) {
+        sendJson(res, 400, { ok: false, error: "invalid_request", message: z.prettifyError(err) });
+      } else {
+        console.error("[gateway] request failed", err);
+        sendJson(res, 500, { ok: false, error: "internal", message: "Something went wrong in the gateway." });
+      }
     });
   });
 }

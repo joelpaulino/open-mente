@@ -55,6 +55,8 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D10 | 2026-11-30 | Web UI: **React** | Ecosystem for MathLive (math input) and KaTeX. |
 | D11 | 2026-11-30 | Graded work: teach + feedback by default; per-course "no outside help" switch; never ghost-write | See §11. |
 | D12 | 2026-11-30 | Desktop: **Tauri v2 shell + Bun-compiled gateway sidecar**; desktop app lands first (M1) | Same approach as OpenClaw's Tauri app (it embeds a private Bun runtime). Gateway code must run on Node (dev) **and** Bun (shipped): no native Node addons. v0 keeps the gateway alive via tray + launch-at-login; a real background service (launchd/systemd) comes later. |
+| D13 | 2026-11-30 | M1 model layer details | Setup API is HTTP + server-sent events (the typed WS API arrives with sessions). API keys live in `~/.openmente/credentials.json` (0600) referenced as `{source:"store"}`; OS keychain later. Models are listed live from each provider rather than from a hard-coded catalog. Subscription sign-in (Claude/Codex/Copilot) is deferred until each provider's terms are checked. |
+| D14 | 2026-11-30 | Gateway API only answers loopback callers | Host must be a loopback name (blocks DNS rebinding); a browser Origin must be loopback; writes must be JSON (forces a CORS preflight we never approve). |
 
 ## 4. Architecture
 

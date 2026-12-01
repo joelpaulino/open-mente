@@ -1,0 +1,241 @@
+import { useEffect, useRef, useState } from "react";
+import * as api from "./api.ts";
+import type { Detection, ModelOption, ProviderSummary, SetupState } from "./api.ts";
+
+type TestState =
+  | { kind: "idle" }
+  | { kind: "running"; text: string }
+  | { kind: "ok"; text: string; ms: number }
+  | { kind: "error"; text: string; message: string };
+
+interface Props {
+  state: SetupState;
+  onSaved: (state: SetupState) => void;
+  onCancel?: () => void;
+}
+
+/**
+ * Onboarding: connect a model. Mirrors `openclaw onboard`:
+ * detect what you already have → connect → verify with a real completion → save.
+ */
+export function ConnectModel({ state, onSaved, onCancel }: Props) {
+  const [detected, setDetected] = useState<Detection[] | null>(null);
+  const [providerId, setProviderId] = useState<string | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [models, setModels] = useState<ModelOption[] | null>(null);
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState<"models" | "save" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [test, setTest] = useState<TestState>({ kind: "idle" });
+  const abortRef = useRef<AbortController | null>(null);
+
+  const provider = state.providers.find((p) => p.id === providerId) ?? null;
+  const needsKey = provider?.kind === "api-key" && !provider.hasKey;
+
+  useEffect(() => {
+    api.detect().then(setDetected).catch(() => setDetected([]));
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const connection = (): api.Connection => ({
+    provider: providerId!,
+    ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+    ...(baseUrl.trim() && baseUrl.trim() !== provider?.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
+  });
+
+  function choose(p: ProviderSummary, found?: Detection) {
+    abortRef.current?.abort();
+    setProviderId(p.id);
+    setApiKey("");
+    setBaseUrl(p.baseUrl);
+    setError(null);
+    setTest({ kind: "idle" });
+    setModels(found?.models ?? null);
+    setModel(found?.models?.[0]?.id ?? "");
+    // Providers that need nothing more from the person: fetch models straight away.
+    if (!found?.models && (p.kind === "local" || p.hasKey)) void findModels(p.id);
+  }
+
+  async function findModels(id = providerId!) {
+    setBusy("models");
+    setError(null);
+    setModels(null);
+    setTest({ kind: "idle" });
+    try {
+      const list = await api.listModels(id === providerId ? connection() : { provider: id });
+      setModels(list);
+      setModel(list[0]?.id ?? "");
+      if (list.length === 0) setError("No chat models found. For local apps, download a model first.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runTest() {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    let text = "";
+    setTest({ kind: "running", text });
+    await api
+      .testModel(
+        { ...connection(), model },
+        (e) => {
+          if (e.type === "delta") {
+            text += e.text;
+            setTest({ kind: "running", text });
+          } else if (e.type === "done") setTest({ kind: "ok", text, ms: e.ms });
+          else setTest({ kind: "error", text, message: e.message });
+        },
+        ctrl.signal,
+      )
+      .catch((e: Error) => {
+        if (e.name !== "AbortError") setTest({ kind: "error", text, message: e.message });
+      });
+  }
+
+  async function saveAndContinue() {
+    setBusy("save");
+    setError(null);
+    try {
+      onSaved(await api.save({ ...connection(), model }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const detectedFor = (id: string) => detected?.find((d) => d.provider === id);
+  const ordered = [...state.providers].sort((a, b) => Number(!!detectedFor(b.id)) - Number(!!detectedFor(a.id)));
+
+  return (
+    <section className="connect">
+      <header>
+        <p className="eyebrow">Step 1 of 3</p>
+        <h1>Connect a model</h1>
+        <p className="lede">
+          OpenMente works with the AI you choose. Use an API key, or a model running on this computer.
+          {detected === null && " Looking for what you already have…"}
+        </p>
+      </header>
+
+      <ul className="providers" role="list">
+        {ordered.map((p) => {
+          const found = detectedFor(p.id);
+          return (
+            <li key={p.id}>
+              <button
+                type="button"
+                className={`provider ${p.id === providerId ? "selected" : ""}`}
+                aria-pressed={p.id === providerId}
+                onClick={() => choose(p, found)}
+              >
+                <span className="provider-name">
+                  {p.label}
+                  {found && <span className="badge">Found</span>}
+                  {p.kind === "local" && <span className="tag">On this computer</span>}
+                </span>
+                <span className="provider-blurb">{found ? found.found : p.blurb}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {provider && (
+        <div className="panel">
+          {provider.kind === "api-key" && (
+            <label className="field">
+              <span>API key {provider.hasKey && <em>(saved key found; enter a new one to replace it)</em>}</span>
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={apiKey}
+                placeholder={provider.hasKey ? "••••••••" : "Paste your key"}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+              {provider.keyUrl && (
+                <a href={provider.keyUrl} target="_blank" rel="noreferrer">
+                  Get a {provider.label} API key ↗
+                </a>
+              )}
+            </label>
+          )}
+
+          <details className="advanced">
+            <summary>Advanced</summary>
+            <label className="field">
+              <span>Server address</span>
+              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
+            </label>
+          </details>
+
+          {provider.kind === "api-key" && (
+            <button type="button" className="secondary" disabled={busy !== null || (needsKey && !apiKey.trim())} onClick={() => void findModels()}>
+              {busy === "models" ? "Checking…" : models ? "Check again" : "Connect"}
+            </button>
+          )}
+          {provider.kind === "local" && !models && busy !== "models" && (
+            <button type="button" className="secondary" onClick={() => void findModels()}>
+              Try again
+            </button>
+          )}
+          {busy === "models" && provider.kind === "local" && <p className="muted">Looking for models…</p>}
+
+          {models && models.length > 0 && (
+            <>
+              <label className="field">
+                <span>Model</span>
+                <select
+                  value={model}
+                  onChange={(e) => {
+                    setModel(e.target.value);
+                    setTest({ kind: "idle" });
+                  }}
+                >
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="test">
+                <button type="button" className="secondary" disabled={!model || test.kind === "running"} onClick={() => void runTest()}>
+                  {test.kind === "running" ? "Testing…" : test.kind === "idle" ? "Send a test message" : "Test again"}
+                </button>
+                {test.kind !== "idle" && (
+                  <div className={`reply ${test.kind}`} aria-live="polite">
+                    {test.text || (test.kind === "running" ? "Waiting for the model…" : "")}
+                    {test.kind === "ok" && <p className="muted">Replied in {(test.ms / 1000).toFixed(1)}s. This model works.</p>}
+                    {test.kind === "error" && <p className="error-text">{test.message}</p>}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {error && <p className="error-text" role="alert">{error}</p>}
+        </div>
+      )}
+
+      <div className="actions">
+        <button type="button" disabled={test.kind !== "ok" || busy !== null} onClick={() => void saveAndContinue()}>
+          {busy === "save" ? "Saving…" : "Save and continue"}
+        </button>
+        {onCancel && (
+          <button type="button" className="link" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+        {test.kind !== "ok" && provider && models && <span className="muted">Send a test message first.</span>}
+      </div>
+    </section>
+  );
+}
