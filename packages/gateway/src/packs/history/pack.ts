@@ -159,8 +159,10 @@ export const historyPack: Pack<HistoryItem> = {
       const texts = item.events.map((e) => e.text.toLowerCase());
       if (new Set(texts).size !== texts.length) return { reason: "duplicate events" };
       // The years are the answer: they mustn't show in the events or hints.
-      const shown = [...item.events.map((e) => e.text), ...item.hints].join(" ");
-      if (item.events.some((e) => new RegExp(`(^|\\D)${Math.abs(e.year)}(\\D|$)`).test(shown))) return { reason: "an event or hint gives away a year" };
+      // Only 3+ digit years: "3 causes" mustn't reject an event from year 3.
+      const shown = [item.prompt, ...item.events.map((e) => e.text), ...item.hints].join(" ");
+      const leaks = item.events.some((e) => Math.abs(e.year) >= 100 && new RegExp(`(^|\\D)${Math.abs(e.year)}(\\D|$)`).test(shown));
+      if (leaks) return { reason: "the question, an event or a hint gives away a year" };
       return { item };
     }
     return { item };

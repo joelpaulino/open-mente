@@ -213,6 +213,8 @@ describe("history: independent date check", () => {
   it("rejects chronologies whose events or hints give the years away", async () => {
     const leaky = HistoryItemSchema.parse({ ...CHRON, hints: ["The Bastille fell in 1789."] });
     expect(await historyPack.verify(leaky, {} as never)).toMatchObject({ reason: expect.stringMatching(/gives away a year/) });
+    const ancient = HistoryItemSchema.parse({ ...CHRON, prompt: "Order these 3 reforms.", events: [{ text: "Reform one", year: 3 }, { text: "Reform two", year: 9 }, { text: "Reform three", year: 14 }] });
+    expect(await historyPack.verify(ancient, {} as never)).toMatchObject({ item: ancient });
   });
 
   it("never shows events sorted, without favouring the reversed order", () => {

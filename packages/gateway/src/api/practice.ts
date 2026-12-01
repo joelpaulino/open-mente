@@ -56,7 +56,7 @@ export function publicItem(row: ItemRow) {
     ...(pack ? pack.publicView(item) : { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty }),
     attempts: row.attempts.map((a) => ({ kind: a.kind, response: a.response, correct: a.correct, score: a.score, feedback: a.feedback, model: a.model, ts: a.ts, appeal: a.appeal })),
     /** Model-graded: the learner may ask for a second opinion on their latest answer. */
-    appealable: !!pack?.appealable?.(item as never),
+    appealable: !!pack?.appealable?.(item as never) && !![...row.attempts].reverse().find((a) => a.kind === "answer")?.model,
     firstScore: first ? first.score : null,
     ...(done ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
   };
