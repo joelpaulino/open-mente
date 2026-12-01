@@ -85,7 +85,7 @@ describe("standing exams (K3)", () => {
   it("is ready for the rung held, and only that", async () => {
     const t = await setup();
     expect(t.sub().standing).toMatchObject({ held: 1, examined: null });
-    expect(t.exams.ready(t.sub())).toEqual({ rung: 1, name: "Practitioner" });
+    expect(t.exams.ready(t.sub())).toEqual({ rung: 1, name: "Practitioner", originalWork: false });
     expect(originalWorkOnly("academic", 5)).toBe(true);
     expect(originalWorkOnly("practical", 3)).toBe(false);
   });
@@ -157,5 +157,96 @@ describe("standing exams (K3)", () => {
     store.db.run("UPDATE standing_exams SET status = 'grading' WHERE id = ?", second.id);
     StandingExams.recoverInterrupted(store);
     expect(t.exams.get(second.id).status).toBe("open");
+  });
+});
+
+describe("the Researcher rung: original work (K3b)", () => {
+  /** An academic subfield with every rung held: 12 concepts, two per rung. */
+  async function researcher(opts: { failSecond?: boolean } = {}) {
+    let grades = 0;
+    const streamer: Streamer = {
+      streamSimple: (_m, c) =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          const system = c.systemPrompt ?? "";
+          const user = String(c.messages[0]!.content);
+          let answer: unknown;
+          if (system.includes("sort a learner's study concepts")) answer = { concepts: Array.from({ length: 12 }, (_, i) => ({ i: i + 1, field: "Mathematics", subfield: "Topology" })) };
+          else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level, can do things`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
+          else if (system.includes("match a learner's study concepts")) answer = { matches: Array.from({ length: 12 }, (_, i) => ({ concept: i + 1, full: [i + 1] })) };
+          else if (system.includes("confirmed only by original work")) {
+            expect(user).toContain("Subfield: Topology");
+            answer = { item: { type: "task", prompt: "Construct a space with property P and prove it has it.", submit: "report", rubric: ["correct", "original", "rigorous"], solution: "A strong submission builds the space and proves P." } };
+          } else {
+            grades++;
+            if (opts.failSecond) answer = { nonsense: true };
+            else answer = { score: 0.9, feedback: "Convincing.", misconception: null };
+          }
+          yield { type: "text_delta", delta: "```json\n" + JSON.stringify(answer) + "\n```" };
+          yield { type: "done", reason: "stop" };
+        })(),
+    };
+    const g = store.createGoal({ kind: "competence", statement: "Topology to research level", weeklyHours: 5, targetLevel: "expert", mode: "relaxed", language: "en" });
+    const ids = Array.from({ length: 12 }, (_, i) => store.addConcept(g.id, { title: `Topic ${i + 1}`, pack: "general", masteryCriteria: `Knows topic ${i + 1}` }));
+    await new Fields({ store, streamer, config: async () => config, resolve }).prepare();
+    for (const id of ids) for (let k = 0; k < 3; k++) store.recordEvidence(id, { kind: "practice", score: 1, grader: "deterministic" });
+    const exams = new StandingExams({ store, streamer, resolve, now });
+    const sub = () => standingView(store, clock)[0]!.subfields[0]!;
+    return { exams, sub, grades: () => grades };
+  }
+  const submit = (itemId: string, score: number) =>
+    store.recordAttempt(itemId, { kind: "answer", response: "Here is my construction and proof.", score, correct: score >= 0.8, feedback: "", grader: "llm", model: "ollama/test" });
+
+  it("offers one open problem with a week to hand it in", async () => {
+    const t = await researcher();
+    expect(t.sub().standing).toMatchObject({ held: 5 });
+    expect(t.exams.ready(t.sub())).toEqual({ rung: 5, name: "Researcher", originalWork: true });
+    const exam = await t.exams.create(t.sub().id, config, true);
+    expect(exam).toMatchObject({ kind: "original_work", status: "open", minutes: 7 * 24 * 60, rungName: "Researcher" });
+    const [itemId] = t.exams.itemIds(exam.id);
+    expect(t.exams.itemIds(exam.id)).toHaveLength(1);
+    expect(store.item(itemId!)).toMatchObject({ pack: "skill", type: "task", examOpen: true, body: { submit: "work", difficulty: 3, original: true, hints: [] } });
+  });
+
+  it("retires the problem when the work is abandoned", async () => {
+    const t = await researcher();
+    const exam = await t.exams.create(t.sub().id, config, true);
+    const [itemId] = t.exams.itemIds(exam.id);
+    const conceptId = store.item(itemId!).conceptId;
+    t.exams.abandon(exam.id);
+    expect(store.items(conceptId).map((i) => i.id)).not.toContain(itemId);
+  });
+
+  it("is confirmed only when both graders are convinced: the lower grade stands", async () => {
+    const t = await researcher();
+    const exam = await t.exams.create(t.sub().id, config, true);
+    submit(t.exams.itemIds(exam.id)[0]!, 0.85);
+    const done = await t.exams.finish(exam.id, config);
+    expect(done.score).toBeCloseTo(0.85); // min(0.85, 0.9)
+    expect(done.result).toMatchObject({ passed: true, secondOpinions: 1 });
+    expect(t.sub().standing).toMatchObject({ examined: 5 });
+
+    const u = await researcherAgain();
+    expect(u.done.score).toBeCloseTo(0.7); // the first grader wasn't convinced; a generous second look doesn't rescue it
+    expect(u.done.result!.passed).toBe(false);
+  });
+
+  async function researcherAgain() {
+    store.close();
+    await rm(home, { recursive: true, force: true });
+    home = await mkdtemp(join(tmpdir(), "om-exams-"));
+    store = new Store(statePath(home), now);
+    const t = await researcher();
+    const exam = await t.exams.create(t.sub().id, config, true);
+    submit(t.exams.itemIds(exam.id)[0]!, 0.7);
+    return { done: await t.exams.finish(exam.id, config) };
+  }
+
+  it("isn't scored on one grader's word: a failed second opinion leaves it open", async () => {
+    const t = await researcher({ failSecond: true });
+    const exam = await t.exams.create(t.sub().id, config, true);
+    submit(t.exams.itemIds(exam.id)[0]!, 0.95);
+    await expect(t.exams.finish(exam.id, config)).rejects.toThrow(/second opinion couldn't be given/);
+    expect(t.exams.get(exam.id).status).toBe("open");
+    expect(t.sub().standing).toMatchObject({ examined: null });
   });
 });

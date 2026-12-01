@@ -63,16 +63,22 @@ function ExamRow({ s, ready, latest, onExam }: { s: StandingSubfield; ready: Exa
   if (latest && (latest.status === "open" || latest.status === "grading")) {
     return (
       <div className="exam-row">
-        <span>A standing exam for {latest.rungName} is open.</span>
-        <button type="button" className="btn small" onClick={() => onExam({ id: latest.id })}>Continue the exam</button>
+        <span>{latest.kind === "original_work" ? `Your original work for ${latest.rungName} is open.` : `A standing exam for ${latest.rungName} is open.`}</span>
+        <button type="button" className="btn small" onClick={() => onExam({ id: latest.id })}>{latest.kind === "original_work" ? "Continue the work" : "Continue the exam"}</button>
       </div>
     );
   }
   if (ready && ready.rung !== null) {
     return (
       <div className="exam-row">
-        <span>Confirm {ready.name}: a timed, closed-book exam over this rung's syllabus.</span>
-        <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: ready.name })}>Take the standing exam</button>
+        <span>
+          {ready.originalWork
+            ? `Confirm ${ready.name}: one open problem that needs original work, with a week to hand it in.`
+            : `Confirm ${ready.name}: a timed, closed-book exam over this rung's syllabus.`}
+        </span>
+        <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: ready.name, originalWork: ready.originalWork })}>
+          {ready.originalWork ? "Start the original work" : "Take the standing exam"}
+        </button>
       </div>
     );
   }
