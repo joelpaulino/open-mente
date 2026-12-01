@@ -28,8 +28,9 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
   };
 
   if (path === "/api/standing" && method === "GET") {
-    await writeStandingFile(store, deps.home ?? openmenteHome());
     sendJson(res, 200, body());
+    // Best effort, after answering: a read shouldn't fail because the file couldn't be written.
+    writeStandingFile(store, deps.home ?? openmenteHome()).catch((err: unknown) => console.error(`standing: STANDING.md not written: ${(err as Error).message}`));
     return true;
   }
   if (path === "/api/standing/prepare" && method === "POST") {

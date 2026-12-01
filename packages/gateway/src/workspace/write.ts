@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../state/store.ts";
@@ -9,7 +10,8 @@ export const workspaceDir = (home: string) => join(home, "workspace");
 export const goalDir = (home: string, slug: string) => join(workspaceDir(home), "goals", slug);
 
 async function writeAtomic(path: string, content: string): Promise<void> {
-  const tmp = `${path}.${process.pid}.tmp`;
+  // Unique per write: several requests may write the same file (STANDING.md) at once.
+  const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   await writeFile(tmp, content, { mode: 0o600 });
   await rename(tmp, path);
 }
@@ -31,8 +33,23 @@ export async function writeGoalWorkspace(store: Store, home: string, goalId: str
   for (const [day, content] of renderJournal(goal, store.journal(goal.id), profile.timezone)) {
     await writeAtomic(join(dir, "journal", `${day}.md`), content);
   }
-  await writeStandingFile(store, home, now);
+  scheduleStandingWrite(store, home);
   return dir;
+}
+
+let standingTimer: NodeJS.Timeout | null = null;
+
+/**
+ * Rewrite STANDING.md shortly, once for a burst of updates (each practice answer updates a goal's
+ * workspace). Best effort: a failure is logged and never fails the request that saved the data.
+ */
+export function scheduleStandingWrite(store: Store, home: string, delayMs = 1500): void {
+  if (standingTimer) clearTimeout(standingTimer);
+  standingTimer = setTimeout(() => {
+    standingTimer = null;
+    writeStandingFile(store, home).catch((err: unknown) => console.error(`standing: STANDING.md not written: ${(err as Error).message}`));
+  }, delayMs);
+  standingTimer.unref();
 }
 
 /** workspace/STANDING.md: standing across all goals (K2). Also records any newly reached rung. */

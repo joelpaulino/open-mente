@@ -61,6 +61,11 @@ export interface FieldView {
   subfields: SubfieldView[];
 }
 
+/** Mastered entries still needed for a rung to be met. */
+export function entriesToMeet(r: { entries: readonly unknown[]; masteredCount: number }): number {
+  return Math.max(0, Math.ceil(RUNG_MET * r.entries.length - 1e-9) - r.masteredCount);
+}
+
 /** Highest rung r with rungs 0..r all met; -1 when the first isn't. */
 export function provisionalRung(rungs: readonly { met: boolean }[]): number {
   let r = -1;
@@ -166,9 +171,10 @@ function standingOf(store: Store, subfieldId: string, rungs: RungView[], now: Da
     provisional,
     held,
     examined,
-    rusty: held >= 0 && provisional < held,
+    rusty: top >= 0 && provisional < top,
+    // Entries still needed to meet every rung up to the next one (a rung is met at 80%, not 100%).
     next: nextRung
-      ? { rung: nextRung.rung, name: nextRung.name, entriesLeft: rungs.slice(0, top + 2).reduce((n, r) => n + r.entries.filter((e) => !e.mastered).length, 0) }
+      ? { rung: nextRung.rung, name: nextRung.name, entriesLeft: rungs.slice(0, top + 2).reduce((n, r) => n + (r.met ? 0 : entriesToMeet(r)), 0) }
       : null,
   };
 }

@@ -10,9 +10,9 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Fields } from "./fields.ts";
 import { LADDERS, ladderFor } from "./ladders.ts";
-import { entryMastered, provisionalRung, standingView } from "./view.ts";
+import { entriesToMeet, entryMastered, provisionalRung, standingView } from "./view.ts";
 import { fieldText, renderStanding } from "./text.ts";
-import { writeGoalWorkspace } from "../workspace/write.ts";
+import { writeStandingFile } from "../workspace/write.ts";
 
 let home: string;
 let store: Store;
@@ -269,6 +269,13 @@ describe("standing (K2)", () => {
     for (let k = 0; k < 3; k++) store.recordEvidence(id, { kind: "practice", score: 1, grader: "deterministic" });
   };
 
+  it("counts the entries still needed at 80% per rung, not every unmastered one", () => {
+    expect(entriesToMeet({ entries: Array(10), masteredCount: 0 })).toBe(8);
+    expect(entriesToMeet({ entries: Array(10), masteredCount: 9 })).toBe(0);
+    expect(entriesToMeet({ entries: Array(5), masteredCount: 3 })).toBe(1);
+    expect(entriesToMeet({ entries: Array(6), masteredCount: 0 })).toBe(5);
+  });
+
   it("computes the provisional rung from the syllabus: every rung up to it met", () => {
     expect(provisionalRung([{ met: true }, { met: true }, { met: false }, { met: true }])).toBe(1);
     expect(provisionalRung([{ met: false }, { met: true }])).toBe(-1);
@@ -322,12 +329,16 @@ describe("standing (K2)", () => {
       "Undergraduate major level in Linear algebra (provisional), undergraduate level in Calculus (provisional) and high-school student level in Topology (provisional).",
     );
     expect(fieldText({ field: "Mathematics", subfields: [sub("Topology", -1)] })!.headline).toBe("Mathematician — starting out: no rung reached yet.");
+    // Only one subfield has a rung: the headline names it instead of saying "starting out".
+    expect(fieldText({ field: "Mathematics", subfields: [sub("Calculus", 1), sub("Topology", -1)] })!.headline).toBe(
+      "Mathematician — talented high-school student level (Calculus).",
+    );
   });
 
-  it("writes STANDING.md with the goal's workspace", async () => {
-    const { goal, ids } = await topology(2);
+  it("writes STANDING.md", async () => {
+    const { ids } = await topology(2);
     ids.forEach(master);
-    await writeGoalWorkspace(store, home, goal.id);
+    await writeStandingFile(store, home);
     expect(await readFile(join(home, "workspace", "STANDING.md"), "utf8")).toContain("Mathematician — high-school student level");
   });
 });

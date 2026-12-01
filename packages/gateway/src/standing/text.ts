@@ -60,12 +60,13 @@ export function fieldText(f: FieldView): FieldText | null {
   const persona = PERSONA[f.field as Field] ?? f.field;
 
   // Headline: among the subfields on the field's main ladder (the one most of them use), the highest
-  // rung held — at that rung or above — in at least two subfields, or in the only one.
+  // rung held — at that rung or above — in at least two subfields, or in the only one that has a rung.
   const byLadder = new Map<string, SubfieldView[]>();
   for (const s of subs) byLadder.set(s.ladder.id, [...(byLadder.get(s.ladder.id) ?? []), s]);
   const main = [...byLadder.values()].sort((a, b) => b.length - a.length || Math.max(...b.map(top)) - Math.max(...a.map(top)))[0]!;
   const tops = main.map(top).sort((a, b) => b - a);
-  const headRung = main.length === 1 ? tops[0]! : tops[1]!;
+  // With only one subfield on a rung, the headline names that one rather than saying "starting out".
+  const headRung = main.length === 1 || tops[1]! < 0 ? tops[0]! : tops[1]!;
   const named = main.filter((s) => top(s) >= headRung && headRung >= 0).map((s) => s.name);
   const headline =
     headRung >= 0 ? `${persona} — ${level(main[0]!, headRung)} (${named.join(", ")}).` : `${persona} — starting out: no rung reached yet.`;
