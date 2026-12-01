@@ -21,7 +21,7 @@ Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each
 
 Rules:
 - "check" COMPUTES the answer with SymPy and units from the problem's data: meter, second, kilogram, gram, newton, joule, kilojoule, watt, pascal, liter, mole, kelvin, ampere, volt, coulomb, hertz, electronvolt, calorie, molar (mol/L), and molar_mass("H2SO4") for chemistry. Never just write the answer down.
-- "answer" is what a learner would type: a number and a unit, like 2.02 s, 98.1 g/mol, 4.5 kJ, 0.25 M. Temperatures on a scale: 25 °C or 77 °F (in "check", use celsius(25) or fahrenheit(77); kelvin is fine too).
+- "answer" is what a learner would type: a number and a unit, like 2.02 s, 98.1 g/mol, 4.5 kJ, 0.25 M. Temperatures on a scale: 25 °C or 77 °F (in "check", use celsius(25) or fahrenheit(77); kelvin is fine too). A temperature CHANGE (ΔT) is always written in K (e.g. 5 K), never °C or °F.
 - "sigFigs": when the problem gives data to a stated precision (lab-style), the number of significant figures the answer should have; otherwise null.
 - Multiple choice: one clearly correct option, plausible distractors based on real misconceptions, "correct" is the 0-based index.
 - Equations: give formulas only (no coefficients); the app computes the balanced form. Use plain formulas like Ca(OH)2.

@@ -143,12 +143,20 @@ describe("temperatures and significant figures (S4)", { timeout: 180_000 }, () =
     expect(await grade("77 °F", "25 °C")).toMatchObject({ correct: true });
     expect((await grade("28 °C", "25 °C")).correct).toBe(false); // 1% of 298 K would have allowed this
     expect((await grade("25 C", "25 °C")).correct).toBe(false); // bare C is coulombs
+    // Review of #28: kelvin rounding near 0 °C, other spellings, a bare ° in the expected scale.
+    expect(await grade("0 °C", "273 K")).toMatchObject({ correct: true });
+    expect(await grade("278 K", "5 °C")).toMatchObject({ correct: true });
+    for (const r of ["25 ºC", "25 ℃", "25 deg C", "25°"]) expect((await grade(r, "25 °C")).correct).toBe(true);
+    expect(await grade("77°", "77 °F")).toMatchObject({ correct: true });
+    expect((await grade("30 °C", "25 °C")).feedback).toMatch(/30 °C/);
   });
 
   it("lets generated checks compute temperatures", async () => {
     expect(await check("celsius(100)", "373.15 K")).toMatchObject({ ok: true });
     expect(await check("fahrenheit(212)", "100 °C")).toMatchObject({ ok: true });
     expect((await check("celsius(90)", "100 °C")).ok).toBe(false);
+    expect((await check("celsius(30)", "301 K")).ok).toBe(false); // compared in degrees, like grading
+    expect((await check("celsius(90)", "100 °C")).reason).toMatch(/computed 90 °C/);
   });
 
   it("grades significant figures when the problem asks for them", async () => {
@@ -156,5 +164,6 @@ describe("temperatures and significant figures (S4)", { timeout: 180_000 }, () =
     expect(await grade("0.025 g", "0.025 g", 3)).toMatchObject({ correct: false, score: 0.75, feedback: expect.stringMatching(/3 significant figures \(you gave 2\)/) });
     expect(await grade("2.50e3 J", "2500 J", 3)).toMatchObject({ correct: true });
     expect(await grade("2500 J", "2500 J")).toMatchObject({ correct: true }); // not asked: any precision
+    expect(await grade("300. m", "300 m", 3)).toMatchObject({ correct: true }); // a trailing point makes zeros significant
   });
 });
