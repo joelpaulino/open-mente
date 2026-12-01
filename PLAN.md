@@ -14,7 +14,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| (this) | `docs/plan-cost-tracking` | Plan: cost & token tracking next; roadmap fixes; updated order | 🔍 |
+| [#13](https://github.com/joelpaulino/open-mente/pull/13) | `docs/plan-cost-tracking` | Plan: cost & token tracking next; roadmap fixes; updated order | 🔍 |
 
 ## MVP roadmap
 
