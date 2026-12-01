@@ -15,13 +15,22 @@ Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "
 - feedback: 2–4 sentences in the learner's language. Say what was right, then point at the gap with a question or hint. Don't simply hand over the full model answer.
 - misconception: if the answer reveals a specific wrong belief, name it in under 15 words (e.g. "treats d/dx f(g(x)) as f'(g'(x))"); otherwise null.`;
 
-export async function gradeOpenAnswer(deps: LlmDeps, goal: Goal, q: { question: string; rubric: string[] }, answer: string, keyIdeas: string[]): Promise<OpenGrade & { model: string }> {
+export async function gradeOpenAnswer(
+  deps: LlmDeps,
+  goal: Goal,
+  q: { question: string; rubric: string[] },
+  answer: string,
+  keyIdeas: string[],
+  /** The field tutor's brief (K4): shapes how the feedback is worded, never the score. */
+  brief?: string | null,
+): Promise<OpenGrade & { model: string }> {
   const user = [
     `Learner's language: ${goal.language}`,
     `Question: ${q.question}`,
     `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
     keyIdeas.length ? `Key ideas from the lesson:\n${keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
     `Learner's answer:\n"""\n${answer.slice(0, 6000)}\n"""`,
+    brief ? `About this learner (for the wording and level of the feedback only; the score follows the rubric alone):\n${brief}` : null,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -82,7 +91,7 @@ export async function diagnoseMistakes(
 }
 
 /** System prompt for "Ask the tutor" inside a session. */
-export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null): string {
+export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null): string {
   const integrity =
     goal.kind === "course" || goal.kind === "exam"
       ? goal.integrity === "no_outside_help"
@@ -94,6 +103,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     `The learner's goal: ${goal.statement}. Target: ${goal.targetLevel}.`,
     concept ? `Today's concept: ${concept}.` : null,
     lessonSummary ? `Today's lesson covered: ${lessonSummary}` : null,
+    brief,
     "Answer briefly and clearly (usually under 150 words), with Markdown and LaTeX in $...$. Check understanding with a short question when it helps.",
     "If the learner is stuck on a practice problem, give a hint or ask a guiding question rather than the final answer.",
     integrity || null,

@@ -1,3 +1,4 @@
+import { tutorBrief } from "../standing/transcript.ts";
 import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
@@ -175,6 +176,7 @@ export class SessionPreparer {
           remediation: blueprint.remediation,
           refresh: blueprint.refresh ?? false,
           prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
+          brief: tutorBrief(store, goal, concept.id),
         });
         stopIfCancelled();
         assets.lesson = lesson;

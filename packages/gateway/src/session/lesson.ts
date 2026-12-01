@@ -60,7 +60,7 @@ export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
   concept: ConceptView,
-  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean },
+  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null },
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
   const user = [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
@@ -74,6 +74,7 @@ export async function generateLesson(
       ? "This is a REFRESHER: the learner has learned this before. Keep the explanation short (a compact recap of the key ideas and the common traps), and spend the effort on worked examples and questions that make them retrieve it."
       : null,
     `Time for the lesson: about ${opts.minutes} minutes of reading and thinking.`,
+    opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     "Write the lesson now. JSON only.",
   ]
     .filter(Boolean)

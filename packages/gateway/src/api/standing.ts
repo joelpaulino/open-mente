@@ -6,6 +6,7 @@ import { CancelledError, ModelCallError, type Streamer } from "../models/runtime
 import { StandingExams, type ExamRow } from "../standing/exams.ts";
 import { Fields } from "../standing/fields.ts";
 import { fieldText } from "../standing/text.ts";
+import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
 import { StateError, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -43,7 +44,8 @@ const logWriteError = (err: unknown) => console.error(`standing: STANDING.md not
  */
 export async function handleStanding(deps: StandingDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const examRoute = /^\/api\/standing\/exams(?:\/([A-Za-z0-9-]+)(?:\/(finish|abandon))?)?$/.exec(path);
-  if (path !== "/api/standing" && path !== "/api/standing/prepare" && !examRoute) return false;
+  const factRoute = /^\/api\/transcript(?:\/(\d+)\/delete)?$/.exec(path);
+  if (path !== "/api/standing" && path !== "/api/standing/prepare" && !examRoute && !factRoute) return false;
   const { store } = deps;
   if (!store || !deps.fields) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
   const fields = deps.fields;
@@ -68,6 +70,17 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
       },
     };
   };
+
+  // The tutors' transcript (K4): every fact with its source; the learner can delete any of them.
+  if (factRoute && !factRoute[1] && method === "GET") {
+    sendJson(res, 200, { facts: facts(store) });
+    return true;
+  }
+  if (factRoute?.[1] && method === "POST") {
+    if (!deleteFact(store, Number(factRoute[1]))) throw new HttpError(404, "not_found", "That note is already gone.");
+    sendJson(res, 200, { facts: facts(store) });
+    return true;
+  }
 
   if (path === "/api/standing" && method === "GET") {
     sendJson(res, 200, body());
@@ -138,6 +151,11 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
     }
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+/** The transcript keeper wired to the gateway's store and model settings. */
+export function createTranscript(store: Store, streamer: Streamer, home: string): Transcript {
+  return new Transcript({ store, streamer, config: () => loadConfig(home), log: (m) => console.error(m) });
 }
 
 /** Fields wired to the gateway's store and model settings. */
