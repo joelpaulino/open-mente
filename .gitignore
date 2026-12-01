@@ -10,3 +10,9 @@ apps/desktop/src-tauri/binaries/*
 !apps/desktop/src-tauri/binaries/.gitkeep
 packages/gateway/evals/*/results/
 apps/desktop/src-tauri/pyodide/
+e2e/results/
+e2e/.pyodide-cache/
+
+# Local secrets (API keys) for dev and e2e
+.env.local
+.env*.local

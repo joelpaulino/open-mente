@@ -15,6 +15,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | PR | Branch | What | Status |
 |---|---|---|---|
 | [#10](https://github.com/joelpaulino/open-mente/pull/10) | `feat/science-pack` | Science pack: units, chemistry, multiple choice, short answers; pluggable packs | 🔍 |
+| (this) | `feat/e2e-harness` | `pnpm e2e` with real Claude models + PR screenshots; `.env.local`; fix false "Couldn't prepare" flash (includes #10, #11 until they merge) | 🔍 |
 | [#11](https://github.com/joelpaulino/open-mente/pull/11) | `feat/session-cancel` | Cancel session preparation; try again; regenerate a session (includes #10 until it merges) | 🔍 |
 
 ## MVP roadmap
@@ -52,7 +53,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | Gap | Why it matters | Target |
 |---|---|---|
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
-| UI checked by headless-browser screenshots only (light/dark, 1100px); not yet on Windows/Linux webviews | WebKit/WebView2 rendering can differ | Before Windows/Linux builds |
+| E2E runs in headless Chrome (Chromium); the app's macOS webview is WebKit, Windows WebView2 | Rendering can differ | Before Windows/Linux builds |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
 | Practice exists for math and science only; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | P2; MathLive later |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |

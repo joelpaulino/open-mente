@@ -254,6 +254,8 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   const [cancelled, setCancelled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
+  // Until the first status check returns, show nothing alarming (not "Couldn't prepare").
+  const [loaded, setLoaded] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const usable = (s: SessionView | null) => !!s && (s.status === "active" || (s.status === "ready" && s.fresh));
@@ -320,13 +322,17 @@ export function Session({ slug, goalStatement, onExit }: Props) {
     api
       .getSession(slug)
       .then((st) => {
+        setLoaded(true);
         setDueCards(st.dueCards);
         if (usable(st.session)) adopt(st.session!);
         else void prepare();
         // While new material is prepared, the warm-up reviews keep the learner busy.
         if (st.dueCards.length && st.session?.status !== "active") setStepState("warmup");
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => {
+        setLoaded(true);
+        setError(e.message);
+      });
     return () => abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
@@ -458,6 +464,8 @@ export function Session({ slug, goalStatement, onExit }: Props) {
             </p>
           )}
         </>
+      ) : !loaded ? (
+        <p className="muted thinking">Loading your session</p>
       ) : !usable(session) ? (
         <div className="panel next working" aria-live="polite">
           {preparing ? (

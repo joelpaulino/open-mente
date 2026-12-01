@@ -1,0 +1,224 @@
+/**
+ * End-to-end run of the real app with real Anthropic models, in headless Chrome.
+ *
+ * Put ANTHROPIC_API_KEY (and optionally E2E_MODEL / E2E_PLANNER) in .env.local at the repo root
+ * (git-ignored; see .env.local.example). Without it, the key from your OpenMente key store is used.
+ *
+ *   pnpm e2e                                          # E2E_MODEL, else Claude Haiku 5.5 for everything (cheap)
+ *   pnpm e2e --model anthropic/claude-opus-5-5        # one model for everything
+ *   pnpm e2e --planner anthropic/claude-opus-5-5      # strong planner, cheap everything else
+ *   pnpm e2e --science                                # a science goal instead of math
+ *
+ * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
+ * progress are never touched. The API key is read from your OpenMente key store (or
+ * ANTHROPIC_API_KEY) and handed to the test gateway in memory — never written to a new file.
+ * Output: screenshots + the generated workspace files in e2e/results/<run>/ (git-ignored).
+ */
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page } from "playwright-core";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+const model = flag("--model") ?? process.env.E2E_MODEL ?? "anthropic/claude-haiku-5-5";
+const planner = flag("--planner") ?? (process.env.E2E_PLANNER || null);
+const science = args.includes("--science");
+const keep = args.includes("--keep-home");
+const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+const GOAL = science
+  ? { statement: "Understand motion in one dimension (intro kinematics)", why: "Refreshing physics" }
+  : { statement: "Understand derivatives and the chain rule", why: "Refreshing calculus for data science" };
+
+// ---------- key (in memory only) ----------
+function apiKey(): string {
+  if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
+  const store = join(process.env.OPENMENTE_HOME || join(homedir(), ".openmente"), "credentials.json");
+  const key = existsSync(store) ? (JSON.parse(readFileSync(store, "utf8")).apiKeys?.anthropic as string | undefined) : undefined;
+  if (!key) throw new Error("No Anthropic key: connect Anthropic in OpenMente first, or set ANTHROPIC_API_KEY.");
+  return key;
+}
+
+// ---------- setup ----------
+const runId = new Date().toISOString().replace(/[:.]/g, "-");
+const out = join(root, "e2e", "results", runId);
+mkdirSync(out, { recursive: true });
+const home = mkdtempSync(join(tmpdir(), "openmente-e2e-"));
+writeFileSync(
+  join(home, "openmente.json5"),
+  JSON.stringify({
+    models: { primary: model, fallbacks: [], roles: planner ? { planner } : {}, providers: {} },
+    auth: { anthropic: { apiKey: { source: "env", id: "ANTHROPIC_API_KEY" } } },
+  }),
+  { mode: 0o600 },
+);
+if (!existsSync(join(root, "apps", "web", "dist", "index.html"))) {
+  execFileSync("pnpm", ["--filter", "@openmente/web", "build"], { cwd: root, stdio: "inherit" });
+}
+// Reuse the staged offline SymPy wheels if the desktop app has been built; else a shared cache.
+const staged = join(root, "apps", "desktop", "src-tauri", "pyodide");
+const pyCache = existsSync(join(staged, "pyodide-lock.json")) ? staged : join(root, "e2e", ".pyodide-cache");
+
+const log = (msg: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${msg}`);
+const t0 = Date.now();
+
+function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
+  const proc = spawn(process.execPath, [join(root, "packages", "gateway", "src", "main.ts")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ANTHROPIC_API_KEY: apiKey(),
+      OPENMENTE_HOME: home,
+      OPENMENTE_PORT: "0",
+      OPENMENTE_WEB_DIR: join(root, "apps", "web", "dist"),
+      OPENMENTE_PYODIDE_CACHE: pyCache,
+      OPENMENTE_EXIT_ON_STDIN_CLOSE: "1",
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const gwLog: string[] = [];
+  proc.stderr!.on("data", (d) => gwLog.push(String(d)));
+  process.on("exit", () => writeFileSync(join(out, "gateway.log"), gwLog.join("")));
+  return new Promise((resolve, reject) => {
+    proc.stdout!.on("data", (d) => {
+      const m = /OPENMENTE_READY (\{.*\})/.exec(String(d));
+      if (m) resolve({ proc, url: `http://127.0.0.1:${JSON.parse(m[1]!).port}` });
+    });
+    proc.on("exit", (code) => reject(new Error(`gateway exited (${code}): ${gwLog.join("").slice(-500)}`)));
+  });
+}
+
+/**
+ * Viewport screenshots between steps. A full-page screenshot right before a click makes headless
+ * Chrome drop that click, so full-page captures are only taken at the end (or on failure).
+ */
+async function shot(page: Page, name: string, fullPage = false) {
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(out, `${name}.png`), fullPage });
+}
+
+// ---------- the run ----------
+console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : ""}`);
+console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
+const { proc, url } = await startGateway();
+log(`gateway on ${url}`);
+const browser = await chromium.launch({ executablePath: CHROME });
+const page = await (await browser.newContext({ viewport: { width: 1200, height: 820 } })).newPage();
+const consoleErrors: string[] = [];
+page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+// Every state-changing API call, with error bodies: the first place to look when a step fails.
+const apiLog: string[] = [];
+page.on("response", async (r) => {
+  if (!r.url().includes("/api/") || r.request().method() === "GET") return;
+  const sse = (r.headers()["content-type"] ?? "").includes("event-stream");
+  // Error bodies, and the last events of streamed responses (done / error / cancelled).
+  const body = r.status() >= 400 || sse ? ` ${(await r.text().catch(() => "")).slice(sse ? -400 : 0, sse ? undefined : 300).replace(/\n+/g, " ⏎ ")}` : "";
+  apiLog.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${r.request().method()} ${new URL(r.url()).pathname} → ${r.status()}${body}`);
+});
+let failed = false;
+
+try {
+  await page.goto(url);
+
+  // Profile (model is already configured, so onboarding starts here)
+  await page.getByRole("heading", { name: "Tell us about you" }).waitFor();
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  log("profile saved");
+
+  // Goal
+  await page.getByRole("heading", { name: "Set your first goal" }).waitFor();
+  await page.locator('input[required][maxlength="200"]').fill(GOAL.statement);
+  await page.locator("textarea").first().fill(GOAL.why);
+  await page.getByText("Rusty", { exact: true }).click();
+  await page.locator('input[type="number"]').fill("2");
+  await shot(page, "01-goal-form");
+  await page.getByRole("button", { name: "Create goal" }).click();
+  await page.getByRole("heading", { name: GOAL.statement }).waitFor({ timeout: 15_000 });
+  log("goal created");
+
+  // Roadmap: build → review → approve
+  await page.getByRole("button", { name: "Build my roadmap" }).click();
+  log("building roadmap…");
+  await Promise.race([
+    page.getByText("Review your draft roadmap").waitFor({ timeout: 600_000 }),
+    page.locator(".alert.error").waitFor({ timeout: 600_000 }).then(async () => {
+      throw new Error(`roadmap failed: ${await page.locator(".alert.error").innerText()}`);
+    }),
+  ]);
+  log("draft roadmap ready");
+  await shot(page, "02-roadmap-draft");
+  await page.getByRole("button", { name: "Approve roadmap" }).first().click();
+  await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  log("roadmap approved");
+  await shot(page, "03-goal-home");
+
+  // Study session: prepare → start → learn → check → practice → wrap-up
+  await page.getByRole("button", { name: "Start session" }).click();
+  log("preparing session…");
+  await Promise.race([
+    page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 600_000 }),
+    page.getByText("Couldn't prepare a session").waitFor({ timeout: 600_000 }).then(async () => {
+      throw new Error(`session failed: ${await page.locator(".panel.working").innerText()}`);
+    }),
+  ]);
+  log("session ready");
+  await shot(page, "04-session-ready");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+
+  await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 30_000 });
+  await shot(page, "05-lesson");
+  await page.getByRole("button", { name: "I've got it, check me" }).click();
+  log("lesson read");
+
+  const answer = page.getByPlaceholder("Explain in your own words…").first();
+  if (await answer.count()) {
+    await answer.fill(
+      science
+        ? "Velocity is the rate of change of position, and acceleration is the rate of change of velocity, so the slope of a position-time graph gives velocity."
+        : "The chain rule multiplies the outer derivative by the inner derivative because the inner function changes the rate at which the outer one changes.",
+    );
+    await page.getByRole("button", { name: "Submit" }).first().click();
+    await page.locator(".fit").first().waitFor({ timeout: 180_000 });
+    log("check answer graded");
+    await shot(page, "06-check");
+    await page.getByRole("button", { name: "Continue" }).click();
+  }
+
+  const practice = page.getByRole("button", { name: "Finish practice" });
+  if (await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+    // Answer the first problem (deliberately simply; it may be wrong — grading is what's tested).
+    const first = page.locator("article.item").first();
+    const text = first.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
+    if (await text.count()) await text.first().fill(science ? "2 s" : "2x");
+    else if (await first.locator(".option").count()) await first.locator(".option").first().click();
+    else if (await first.locator("input.coef").count()) for (const c of await first.locator("input.coef").all()) await c.fill("1");
+    await first.getByRole("button", { name: /^Check/ }).click();
+    await first.locator(".fit").waitFor({ timeout: 180_000 });
+    log("practice answer graded");
+    await shot(page, "07-practice");
+    await practice.click();
+  }
+
+  await page.getByRole("button", { name: "Finish session" }).click();
+  await page.getByText("Nice work.").waitFor({ timeout: 180_000 });
+  log("session complete");
+  await shot(page, "08-summary", true);
+} catch (err) {
+  failed = true;
+  console.error(`\n✗ ${(err as Error).message}`);
+  await shot(page, "zz-failure", true).catch(() => {});
+} finally {
+  await browser.close();
+  proc.stdin!.end();
+  await new Promise((r) => setTimeout(r, 500));
+  if (existsSync(join(home, "workspace"))) cpSync(join(home, "workspace"), join(out, "workspace"), { recursive: true });
+  if (!keep) rmSync(home, { recursive: true, force: true });
+  if (consoleErrors.length) writeFileSync(join(out, "console-errors.txt"), consoleErrors.join("\n"));
+  writeFileSync(join(out, "api.log"), apiLog.join("\n") + "\n");
+}
+console.log(`\n${failed ? "✗ FAILED" : "✓ PASSED"} in ${((Date.now() - t0) / 1000).toFixed(0)}s — screenshots and workspace in ${out}`);
+process.exit(failed ? 1 : 0);
