@@ -277,7 +277,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
   const last = result ?? (attempted ? { correct: item.attempts.at(-1)!.correct, feedback: item.attempts.at(-1)!.feedback ?? "", score: 0 } : null);
 
   return (
-    <article className={`item panel ${last ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
+    <article className={`item panel ${last && !item.exam ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
       <div className="head-row">
         <span className="badge muted">Problem {n}</span>
         <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>

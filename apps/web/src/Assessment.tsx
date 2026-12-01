@@ -60,7 +60,19 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
-          {a?.status === "open" && <span className="badge muted">{answered} of {items.length} answered</span>}
+          {a?.status === "open" && (
+            <span className="row-end">
+              <span className="badge muted">{answered} of {items.length} answered</span>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => void api.abandonAssessment(a.id).then(onExit, (e: Error) => setError(e.message))}
+                title="Your answers so far won't count"
+              >
+                Leave without finishing
+              </button>
+            </span>
+          )}
         </div>
         <h1>{title}</h1>
         {a?.status !== "done" && (

@@ -4,6 +4,7 @@ import { orderedConcepts, type Draft } from "../planner/draft.ts";
 import { StoredPlanSchema, type StoredPlan } from "../planner/planner.ts";
 import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
+import { packFor } from "../packs/registry.ts";
 import { computeMastery, conceptStatus, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
@@ -477,12 +478,17 @@ export class Store {
     const gateOf = new Map<string, string>();
     if (goal.mode === "strict") {
       const ms = this.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
+      const packOf = new Map(rows.map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
       let blocking: string | null = null;
+      const earlier = new Set<string>();
       for (const m of ms) {
-        if (blocking) {
-          for (const r of this.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id)) gateOf.set(r.concept_id, blocking);
-        }
-        if (!m.passed_at && !blocking) blocking = m.title;
+        const members = this.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id).map((r) => r.concept_id);
+        // A concept also in the blocking (or an earlier) milestone isn't gated by it.
+        if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
+        for (const c of members) earlier.add(c);
+        // A milestone with nothing that can be tested has no checkpoint to pass: it never blocks.
+        const testable = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!));
+        if (!m.passed_at && testable && !blocking) blocking = m.title;
       }
     }
 
@@ -793,6 +799,8 @@ export class Store {
       this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       this.db.run("UPDATE plans SET status = 'draft', approved_at = NULL WHERE id = ?", approved.id);
       this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
+      // Assessments of the old roadmap lose their concepts and questions.
+      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ? AND status IN ('preparing','open')", goalId);
       this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
       this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
       this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
@@ -905,7 +913,8 @@ export class Store {
         a.model ?? null,
         this.iso(),
       );
-      if (!first) return { counted: false, mastery: null };
+      // Exam answers count when the assessment is finished, so nothing about the grade shows meanwhile.
+      if (!first || item.examOpen) return { counted: false, mastery: null };
       const mastery = this.recordEvidence(item.conceptId, {
         kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
         score: a.score,

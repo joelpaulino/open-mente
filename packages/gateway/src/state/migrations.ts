@@ -305,6 +305,13 @@ export const MIGRATIONS: readonly string[] = [
     finished_at   TEXT
   );
   CREATE INDEX assessments_by_goal ON assessments (goal_id, created_at);
+  -- Existing goals: a milestone already fully mastered counts as passed, so strict goals aren't
+  -- suddenly locked behind checkpoints they had no way to take.
+  UPDATE milestones SET passed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE NOT EXISTS (
+    SELECT 1 FROM milestone_concepts mc LEFT JOIN mastery m ON m.concept_id = mc.concept_id
+    WHERE mc.milestone_id = milestones.id AND NOT (COALESCE(m.estimate, 0) >= 0.8 AND m.confidence >= 0.6)
+  ) AND EXISTS (SELECT 1 FROM milestone_concepts mc WHERE mc.milestone_id = milestones.id);
   `,
   // 10 — the learner's pledge before an assessment (M6b): strict mode or "no outside help".
   `

@@ -86,6 +86,11 @@ export class Assessments {
     this.#d = deps;
   }
 
+  /** On startup: an assessment left "preparing" by a crash or quit is abandoned, so its questions don't stay hidden. */
+  static recoverInterrupted(store: Store): number {
+    return store.db.run("UPDATE assessments SET status = 'abandoned' WHERE status = 'preparing'").changes;
+  }
+
   #now(): string {
     return (this.#d.now?.() ?? new Date()).toISOString();
   }
@@ -117,8 +122,9 @@ export class Assessments {
   checkpointReady(goal: Goal, milestoneId: string): boolean {
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) return false;
-    const concepts = this.#d.store.concepts(goal.id).filter((c) => m.conceptIds.includes(c.id));
-    if (!concepts.some((c) => packFor(c))) return false;
+    // Only what can be tested counts: a "general" concept can't hold a checkpoint shut.
+    const concepts = this.#d.store.concepts(goal.id).filter((c) => m.conceptIds.includes(c.id) && packFor(c));
+    if (concepts.length === 0) return false;
     return goal.mode === "relaxed" || concepts.every((c) => c.status === "mastered");
   }
 
@@ -140,11 +146,6 @@ export class Assessments {
     const concepts = this.pick(goal, kind, milestoneId);
     if (concepts.length === 0) throw new StateError("conflict", kind === "diagnostic" ? "There's nothing left to place out of." : "This milestone has nothing that can be tested yet.");
 
-    // One open assessment of a kind (per milestone) at a time: a new one replaces it.
-    store.db.run(
-      "UPDATE assessments SET status = 'abandoned' WHERE goal_id = ? AND kind = ? AND COALESCE(milestone_id, '') = ? AND status IN ('preparing','open')",
-      goal.id, kind, milestoneId ?? "",
-    );
     const id = randomUUID();
     store.db.run(
       "INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, created_at, pledged_at) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?)",
@@ -173,8 +174,18 @@ export class Assessments {
           made++;
         }
       }
-      if (made === 0) throw new Error("Couldn't write any questions for this assessment.");
-      store.db.run("UPDATE assessments SET status = 'open' WHERE id = ?", id);
+      const covered = new Set(this.itemIds(id).map((x) => store.item(x).conceptId)).size;
+      if (made === 0 || covered * 2 < concepts.length) throw new Error("Couldn't write enough questions for this assessment. Try again in a moment.");
+      // One open assessment of a kind (per milestone) at a time. The previous one is replaced only
+      // now that this one is ready, and only if this one wasn't itself replaced meanwhile.
+      store.db.tx(() => {
+        const opened = store.db.run("UPDATE assessments SET status = 'open' WHERE id = ? AND status = 'preparing'", id).changes;
+        if (opened === 0) throw new CancelledError("A newer assessment replaced this one.");
+        store.db.run(
+          "UPDATE assessments SET status = 'abandoned' WHERE goal_id = ? AND kind = ? AND COALESCE(milestone_id, '') = ? AND status IN ('preparing','open') AND id != ?",
+          goal.id, kind, milestoneId ?? "", id,
+        );
+      });
       return this.get(id);
     } catch (err) {
       store.db.run("UPDATE assessments SET status = 'abandoned' WHERE id = ?", id);
@@ -219,6 +230,12 @@ export class Assessments {
           answered: mine.filter((it) => it.attempts.some((t) => t.kind === "answer")).length,
           total: mine.length,
         });
+      }
+      // Exam answers become evidence now (they were held back while the assessment was open).
+      for (const it of items) {
+        const first = it.attempts.find((t) => t.kind === "answer");
+        if (!first || it.attempts[0] !== first) continue;
+        store.recordEvidence(it.conceptId, { kind: "assessment", score: first.score, grader: first.model ? "llm" : "deterministic", artifactRef: `item:${it.id}` });
       }
       const all = items.map((it) => it.attempts.find((t) => t.kind === "answer")?.score ?? 0);
       const score = all.length ? all.reduce((s, x) => s + x, 0) / all.length : 0;

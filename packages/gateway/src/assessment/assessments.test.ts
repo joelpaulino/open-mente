@@ -149,3 +149,53 @@ it("spreads picks over the roadmap", () => {
   expect(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)).toEqual([1, 4, 7, 10]);
   expect(spread([1, 2], 6)).toEqual([1, 2]);
 });
+
+describe("review fixes", () => {
+  it("holds the grade back everywhere while open: no evidence, no second opinion", async () => {
+    const { goal, b } = roadmap("relaxed");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text());
+    const it1 = assessment.items.find((i: { prompt: string }) => i.prompt.includes("1789"));
+    await post(`/api/items/${it1.id}/attempt`, { response: "1" });
+    expect(store.concepts(goal.id).find((c) => c.id === b)!.mastery.evidenceCount).toBe(0);
+    expect((await post(`/api/items/${it1.id}/appeal`, {})).status).toBe(409);
+    await post(`/api/assessments/${assessment.id}/finish`);
+    expect(store.concepts(goal.id).find((c) => c.id === b)!.mastery.evidenceCount).toBe(1); // counted at finish
+  });
+
+  it("a milestone with nothing testable doesn't lock strict goals", () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Seminar", weeklyHours: 3, targetLevel: "working", mode: "strict", language: "en" });
+    const talk = store.addConcept(goal.id, { title: "Discussion", pack: "general", masteryCriteria: "Discuss" });
+    const later = store.addConcept(goal.id, { title: "Later", pack: "history", masteryCriteria: "Later" });
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('g1', ?, 'Talk', 'Talk', 0), ('g2', ?, 'Later', 'Later', 1)", goal.id, goal.id);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('g1', ?), ('g2', ?)", talk, later);
+    expect(store.concepts(goal.id).find((c) => c.id === later)?.gatedBy).toBeNull();
+  });
+
+  it("a new assessment replaces the open one only once it's ready; a crash leaves nothing preparing", async () => {
+    const { goal } = roadmap("relaxed");
+    const first = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text()).assessment;
+    store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES ('crashed', ?, 'diagnostic', 'preparing', '[]', '2026-12-01')", goal.id);
+    expect(Assessments.recoverInterrupted(store)).toBe(1);
+    expect(assessments.get(first.id).status).toBe("open");
+    const second = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text()).assessment;
+    expect(assessments.get(first.id).status).toBe("abandoned");
+    expect(assessments.get(second.id).status).toBe("open");
+  });
+
+  it("rebuilding the roadmap abandons its open assessments", async () => {
+    const { DraftSchema } = await import("../planner/draft.ts");
+    const { timeFit } = await import("../planner/timefit.ts");
+    const goal = store.createGoal({ kind: "competence", statement: "French Revolution", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const draft = DraftSchema.parse({
+      summary: "Causes, then the revolution, then the terror.",
+      capstone: { description: "Explain the revolution.", rubric: ["causes", "course"] },
+      concepts: ["Old Regime", "1789", "The Terror"].map((t, i) => ({ key: `k${i}`, title: t, masteryCriteria: `Explain ${t}`, estHours: 2, pack: "history", ...(i ? { prereqs: [`k${i - 1}`] } : {}) })),
+      milestones: [{ title: "All", conceptKeys: ["k0", "k1", "k2"], checkpoint: "Explain it" }],
+    });
+    const plan = store.saveDraftPlan(goal.id, { draft, timeFit: timeFit({ studyHours: 6, weeklyHours: 3, deadline: null, profileWeeklyHours: 3 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text());
+    store.reopenPlan(goal.id);
+    expect(assessments.get(assessment.id).status).toBe("abandoned");
+  });
+});
