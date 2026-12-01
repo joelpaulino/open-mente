@@ -33,12 +33,14 @@ const AppealSchema = z.strictObject({ reason: z.string().trim().max(1000).option
  */
 export function secondOpinionConfig(config: Config, originalModel: string | null): { config: Config; model: string | null; different: boolean } {
   const chain = chainFor(config, "grader");
-  const other = chain.find((ref) => ref !== originalModel);
-  const model = other ?? chain[0] ?? null;
+  const others = chain.filter((ref) => ref !== originalModel);
+  if (others.length === 0) return { config, model: chain[0] ?? null, different: false };
+  // Only the other models, in order: if one fails, the fallback mustn't be the original grader.
+  const [first, ...rest] = others;
   return {
-    config: model ? { ...config, models: { ...config.models, roles: { ...config.models.roles, grader: model } } } : config,
-    model,
-    different: !!other && other !== originalModel,
+    config: { ...config, models: { ...config.models, primary: first, fallbacks: rest, roles: { ...config.models.roles, grader: first } } },
+    model: first!,
+    different: originalModel !== null,
   };
 }
 
@@ -150,6 +152,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       if (!pack || !item || !pack.appealable?.(item)) throw new HttpError(409, "not_appealable", "This answer was graded by code, so there's no second opinion to ask for.");
       const attempt = [...row.attempts].reverse().find((a) => a.kind === "answer" && a.response !== null);
       if (!attempt) throw new HttpError(409, "no_answer", "Answer the question first.");
+      if (!attempt.model) throw new HttpError(409, "not_appealable", "This answer wasn't graded by a model, so there's no second opinion to ask for.");
       if (attempt.appeal) throw new HttpError(409, "conflict", "This answer already has a second opinion.");
       const { goal } = store.conceptWithGoal(row.conceptId);
       const second = secondOpinionConfig(await loadConfig(home), attempt.model);
@@ -164,7 +167,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       });
       store.addJournal(goal.id, "practice", `Second opinion on a graded answer: ${Math.round(attempt.score * 100)}% → ${Math.round(g.score * 100)}%${reason ? ` (learner: ${reason.slice(0, 200)})` : ""}.`);
       await writeGoalWorkspace(store, home, goal.id);
-      sendJson(res, 200, { ...g, originalScore: attempt.score, differentModel: second.different, mastery, item: publicItem(store.item(row.id)) });
+      // Who actually graded it: a fallback could have landed back on the original model.
+      sendJson(res, 200, { ...g, originalScore: attempt.score, differentModel: !!g.model && g.model !== attempt.model, mastery, item: publicItem(store.item(row.id)) });
     } catch (err) {
       toHttp(err);
     }
@@ -187,6 +191,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         feedback = { correct: false, score: 0, feedback: "Solution shown.", grader: "deterministic" };
       } else {
         response = AttemptSchema.parse(body).response;
+        const refusal = pack.precheck?.(item, response);
+        if (refusal) throw new HttpError(422, "not_an_answer", refusal);
         if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
         const config = await loadConfig(home);
         feedback = await pack.grade(item, response, { streamer: deps.streamer, config, verifier: deps.verifier, goal });

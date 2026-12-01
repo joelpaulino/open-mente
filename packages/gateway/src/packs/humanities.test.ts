@@ -84,8 +84,11 @@ describe("writing", () => {
     expect(short.feedback).toMatch(/^Length: 4 words \(the brief asks for 30–80\)/);
   });
 
-  it("gives no credit for an unchanged passage, without asking a model", async () => {
-    expect(await writingPack.grade(revise, `  ${(revise as { passage: string }).passage.toUpperCase()} `, { ...ctx, streamer: { streamSimple: () => { throw new Error("no model call expected"); } } })).toMatchObject({ score: 0, grader: "deterministic" });
+  it("refuses an unchanged passage before grading, so it never counts", () => {
+    const passage = (revise as { passage: string }).passage;
+    expect(writingPack.precheck?.(revise, `  ${passage.toUpperCase()} `)).toMatch(/haven't changed/);
+    expect(writingPack.precheck?.(revise, "Monday's meeting ran long and achieved little.")).toBeNull();
+    expect(writingPack.precheck?.(essay, "")).toBeNull();
   });
 
   it("is registered, model-graded and appealable", () => {
@@ -100,6 +103,10 @@ describe("second opinions", () => {
   it("prefers a model other than the original grader", () => {
     const config = ConfigSchema.parse({ models: { primary: "anthropic/claude-opus-5-5", fallbacks: ["anthropic/claude-haiku-5-5"], roles: { grader: "anthropic/claude-sonnet-5-5" } } });
     expect(secondOpinionConfig(config, "anthropic/claude-sonnet-5-5")).toMatchObject({ model: "anthropic/claude-opus-5-5", different: true });
+    // The original grader is out of the chain entirely, so a failing re-grader can't fall back to it.
+    const second = secondOpinionConfig(config, "anthropic/claude-sonnet-5-5").config.models;
+    expect([second.roles.grader, second.primary, ...second.fallbacks]).not.toContain("anthropic/claude-sonnet-5-5");
+    expect(secondOpinionConfig(config, null)).toMatchObject({ different: false });
     const one = ConfigSchema.parse({ models: { primary: "ollama/test" } });
     expect(secondOpinionConfig(one, "ollama/test")).toMatchObject({ model: "ollama/test", different: false });
   });
@@ -157,6 +164,16 @@ describe("second opinions", () => {
     expect((await post(`/api/items/${id}/appeal`, {})).status).toBe(409); // one per answer
   });
 
+  it("refuses an unchanged revision without recording it", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Edit", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const concept = store.addConcept(goal.id, { title: "Concision", pack: "writing", masteryCriteria: "Cut flab" });
+    const passage = "In my personal opinion, I think that it is basically true that the meeting went on for a very long time and was not very productive at all, honestly, in any way.";
+    const id = store.addItem(concept, "writing", "revise", { type: "revise", prompt: "Cut it by a third.", passage, rubric: ["shorter", "same points"], solution: "The meeting ran long and achieved little.", hints: [], difficulty: 1 }, 1, null);
+    const r = await post(`/api/items/${id}/attempt`, { response: passage });
+    expect(r.status).toBe(422);
+    expect(store.item(id).attempts).toEqual([]);
+  });
+
   it("refuses for answers graded by code", async () => {
     const goal = store.createGoal({ kind: "competence", statement: "History", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
     const concept = store.addConcept(goal.id, { title: "French Revolution", pack: "history", masteryCriteria: "Order key events" });
@@ -177,10 +194,33 @@ describe("history: independent date check", () => {
   const ctx = (s: Streamer) => ({ streamer: s, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), goal: { language: "en" } as never, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) });
 
   it("keeps a chronology a second model orders the same way, drops one it doesn't", async () => {
-    const agree = await historyPack.verifyBatch!([CHRON], ctx(orderer([[0, 3, 1, 2]])));
-    expect(agree).toEqual([null]);
-    const disagree = await historyPack.verifyBatch!([CHRON], ctx(orderer([[0, 1, 3, 2]])));
-    expect(disagree[0]).toMatch(/ordered the events differently/);
+    // The checker sees the events shuffled (as the learner does) and answers in those positions.
+    const shown = shownOrder(CHRON as Chron);
+    const right = [0, 3, 1, 2].map((orig) => shown.indexOf(orig));
+    expect(await historyPack.verifyBatch!([CHRON], ctx(orderer([right])))).toEqual([null]);
+    const wrong = [right[1]!, right[0]!, ...right.slice(2)];
+    expect((await historyPack.verifyBatch!([CHRON], ctx(orderer([wrong]))))[0]).toMatch(/ordered the events differently/);
+  });
+
+  it("a failed check drops only the items it covers", async () => {
+    const short = HistoryItemSchema.parse({ type: "short", prompt: "Why did the Estates-General matter?", rubric: ["a", "b"].map((x) => `point ${x}`), solution: "It gave the Third Estate a stage." });
+    const broken: Streamer = { streamSimple: () => (async function* (): AsyncGenerator<StreamEvent> { yield { type: "error", reason: "error", error: { errorMessage: "overloaded" } }; })() };
+    const reasons = await historyPack.verifyBatch!([CHRON, short], ctx(broken));
+    expect(reasons[0]).toMatch(/couldn't run the date check/);
+    expect(reasons[1]).toBeNull();
+  });
+
+  it("rejects chronologies whose events or hints give the years away", async () => {
+    const leaky = HistoryItemSchema.parse({ ...CHRON, hints: ["The Bastille fell in 1789."] });
+    expect(await historyPack.verify(leaky, {} as never)).toMatchObject({ reason: expect.stringMatching(/gives away a year/) });
+  });
+
+  it("never shows events sorted, without favouring the reversed order", () => {
+    const sorted = HistoryItemSchema.parse({ ...CHRON, prompt: "Order these.", events: [{ text: "A happens", year: 1 }, { text: "B happens", year: 2 }, { text: "C happens", year: 3 }] }) as Chron;
+    for (let k = 0; k < 40; k++) {
+      const item = { ...sorted, prompt: `Order these (${k}).` };
+      expect(shownOrder(item)).not.toEqual([0, 1, 2]);
+    }
   });
 });
 

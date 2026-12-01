@@ -20,13 +20,13 @@ export interface Blueprint {
 
 const DEFAULT_MINUTES = 45;
 
-/** The learner's next study time at or after `now` (a slot that started ≤30 min ago still counts). */
 /** Items that fit the practice time: 3–6 quick ones, or 1–3 long ones (a piece of writing). */
 export function practiceCountFor(practiceMin: number, minutesPerItem: number): number {
   const fit = Math.round(practiceMin / minutesPerItem);
   return minutesPerItem >= 10 ? Math.max(1, Math.min(3, fit)) : Math.max(3, Math.min(6, fit));
 }
 
+/** The learner's next study time at or after `now` (a slot that started ≤30 min ago still counts). */
 export function nextSlot(profile: Profile | null, now: Date): { start: string; minutes: number } | null {
   if (!profile?.slots.length) return null;
   const tz = profile.timezone;

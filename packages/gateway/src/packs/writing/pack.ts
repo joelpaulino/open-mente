@@ -51,9 +51,6 @@ export const wordCount = (text: string) => (text.trim().match(/\S+/g) ?? []).len
 const normalize = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
 
 async function grade(item: WritingItem, response: string, ctx: PackContext): Promise<GradeResult> {
-  if (item.type === "revise" && normalize(response) === normalize(item.passage)) {
-    return { correct: false, score: 0, feedback: "You haven't changed the passage yet.", grader: "deterministic" };
-  }
   const question = item.type === "revise" ? `${item.prompt}\n\nPassage to revise:\n"""\n${item.passage}\n"""` : item.prompt;
   const g = await gradeOpenAnswer(ctx, ctx.goal, { question, rubric: item.rubric }, response, []);
   let score = g.score;
@@ -98,6 +95,8 @@ export const writingPack: Pack<WritingItem> = {
     return { item };
   },
 
+  // An unchanged passage isn't an answer: refused before grading, so it never counts as a 0.
+  precheck: (item, response) => (item.type === "revise" && normalize(response) === normalize(item.passage) ? "You haven't changed the passage yet." : null),
   grade,
   appealable: (item) => item.type === "essay" || item.type === "revise",
 
@@ -108,5 +107,5 @@ export const writingPack: Pack<WritingItem> = {
   },
 
   revealView: () => ({}),
-  expectedText: (item) => item.solution,
+  expectedText: (item) => (item.type === "revise" ? `A revision of: """${item.passage}""" such as: ${item.solution}` : item.solution),
 };

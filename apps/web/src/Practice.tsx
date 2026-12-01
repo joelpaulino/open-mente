@@ -145,6 +145,8 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
   const words = (response.trim().match(/\S+/g) ?? []).length;
+  const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+  const unchanged = item.type === "revise" && norm(response) === norm(item.passage ?? "");
   const [coefs, setCoefs] = useState<string[]>([]);
   const [result, setResult] = useState<api.AttemptResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -178,6 +180,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
     }
   }
 
+  const appealed = [...item.attempts].reverse().find((a) => a.kind === "answer")?.appeal ?? null;
   const last = result ?? (attempted ? { correct: item.attempts.at(-1)!.correct, feedback: item.attempts.at(-1)!.feedback ?? "", score: 0 } : null);
 
   return (
@@ -204,6 +207,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           <textarea rows={8} value={response} maxLength={20000} placeholder={TYPE_HINT.essay} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
           <span className="hint">
             {words} words{item.minWords && item.maxWords ? ` · the brief asks for ${item.minWords}–${item.maxWords}` : ""}
+            {unchanged ? " · edit the passage, then check" : ""}
           </span>
         </>
       ) : item.type === "short" ? (
@@ -243,7 +247,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         <button
           type="button"
           className="btn"
-          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : !response.trim())}
+          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : !response.trim() || unchanged)}
           onClick={() => void check()}
         >
           {busy ? "Checking…" : attempted ? "Check again" : "Check"}
@@ -264,8 +268,9 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         </ul>
       )}
       {last && last.feedback && (
-        <div className={`fit ${last.correct ? "ok" : "error"}`} aria-live="polite">
-          <strong>{last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
+        <div className={`fit ${appealed ? "replaced" : last.correct ? "ok" : "error"}`} aria-live="polite">
+          {appealed ? <span className="hint">First grade, replaced by the second opinion below:</span> : null}
+          <strong>{appealed ? "" : last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
           {result?.failures && result.failures.length > 0 && (
             <ul className="failures">
               {result.failures.map((f) => (
@@ -277,7 +282,14 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           {result && !result.counted && <span>Practice only: your first attempt is the one that counts toward mastery.</span>}
         </div>
       )}
-      <SecondOpinion item={item} onUpdate={onUpdate} />
+      <SecondOpinion
+        key={item.attempts.filter((a) => a.kind === "answer").length}
+        item={item}
+        onUpdate={(i) => {
+          setResult(null);
+          onUpdate(i);
+        }}
+      />
       {error && <p className="alert error">{error}</p>}
       {item.solution && (
         <details className="solution" open={!!result && !result.correct}>

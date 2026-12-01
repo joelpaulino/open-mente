@@ -68,9 +68,10 @@ export function shownOrder(item: Chronology): number[] {
     const j = seed[i % seed.length]! % (i + 1);
     [order[i], order[j]] = [order[j]!, order[i]!];
   }
-  // Never show them already in the right order.
+  // Never show them already in the right order. Swap one pair rather than reversing, so "reverse
+  // what you see" isn't a winning strategy.
   const sorted = [...order].sort((a, b) => item.events[a]!.year - item.events[b]!.year);
-  if (order.every((v, i) => v === sorted[i])) order.reverse();
+  if (order.every((v, i) => v === sorted[i])) [order[0], order[1]] = [order[1]!, order[0]!];
   return order;
 }
 
@@ -110,11 +111,14 @@ async function keyCheckChronologies(items: HistoryItem[], ctx: PackContext): Pro
   if (chron.length === 0) return reasons;
   const user = [
     'For each set, list the events from earliest to latest. Reply ONLY with JSON in a ```json code block: { "orders": [[index, ...], ...] } using the 0-based indexes shown, one list per set, in order.',
-    ...chron.map(({ it }, n) => `${n + 1}.\n${it.events.map((e, k) => `   ${k}) ${e.text}`).join("\n")}`),
+    // Shuffled as the learner sees them: models usually write events in order, and a checker
+    // shown them that way would just repeat the list.
+    ...chron.map(({ it }, n) => `${n + 1}.\n${shownOrder(it).map((orig, k) => `   ${k}) ${it.events[orig]!.text}`).join("\n")}`),
   ].join("\n\n");
   const { value } = await jsonCall(ctx, "grader", "answer_check", "You are a careful historian. Order events by when they happened.", user, OrderSchema, { maxTokens: 2000 });
   chron.forEach(({ it, i }, n) => {
-    const expected = it.events.map((_, k) => k).sort((a, b) => it.events[a]!.year - it.events[b]!.year);
+    const shown = shownOrder(it);
+    const expected = shown.map((_, k) => k).sort((a, b) => it.events[shown[a]!]!.year - it.events[shown[b]!]!.year);
     const got = value.orders[n] ?? [];
     if (got.length !== expected.length || got.some((v, k) => v !== expected[k])) {
       reasons[i] = "an independent check ordered the events differently, so a date may be wrong";
@@ -154,14 +158,22 @@ export const historyPack: Pack<HistoryItem> = {
       if (new Set(years).size !== years.length) return { reason: "two events share a year, so the order is ambiguous" };
       const texts = item.events.map((e) => e.text.toLowerCase());
       if (new Set(texts).size !== texts.length) return { reason: "duplicate events" };
+      // The years are the answer: they mustn't show in the events or hints.
+      const shown = [...item.events.map((e) => e.text), ...item.hints].join(" ");
+      if (item.events.some((e) => new RegExp(`(^|\\D)${Math.abs(e.year)}(\\D|$)`).test(shown))) return { reason: "an event or hint gives away a year" };
       return { item };
     }
     return { item };
   },
 
   async verifyBatch(items, ctx) {
-    const [choice, chron] = await Promise.all([keyCheckChoices(items, ctx), keyCheckChronologies(items, ctx)]);
-    return items.map((_, i) => choice[i] ?? chron[i] ?? null);
+    // Settled separately: a failed chronology check mustn't drop short answers or multiple choice.
+    const [choice, chron] = await Promise.allSettled([keyCheckChoices(items, ctx), keyCheckChronologies(items, ctx)]);
+    return items.map((it, i) => {
+      if (it.type === "choice") return choice.status === "fulfilled" ? choice.value[i]! : `couldn't run the answer-key check: ${(choice.reason as Error).message}`;
+      if (it.type === "chronology") return chron.status === "fulfilled" ? chron.value[i]! : `couldn't run the date check: ${(chron.reason as Error).message}`;
+      return null;
+    });
   },
 
   async grade(item, response, ctx) {

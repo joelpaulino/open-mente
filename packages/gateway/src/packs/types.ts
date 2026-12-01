@@ -55,6 +55,11 @@ export interface Pack<I extends BaseItem = BaseItem> {
   expectedText(item: I): string;
   /** Needs the SymPy verifier to generate or grade. */
   needsVerifier: boolean;
+  /**
+   * Refuse a response that isn't an answer yet (e.g. a revision with no changes): the message is
+   * shown and nothing is recorded or graded. Null: grade it.
+   */
+  precheck?(item: I, response: string): string | null;
   /** Typical minutes a learner spends on one item; sizes a session's practice. Default 5. */
   minutesPerItem?: number;
   /** Graded by a model, so the learner may ask for a second opinion (P2). Absent: never. */

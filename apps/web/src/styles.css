@@ -403,3 +403,5 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .second-opinion { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: 10px; font-size: 14px; }
 .second-opinion p { margin: 0; }
 .btn.appeal { align-self: flex-start; }
+.fit.replaced { background: var(--surface-2); color: var(--muted); }
+.fit.replaced strong { font-weight: 500; }
