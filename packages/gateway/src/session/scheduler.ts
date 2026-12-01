@@ -3,6 +3,7 @@ import { CancelledError } from "../models/runtime.ts";
 import type { Store } from "../state/store.ts";
 import { nextSlot } from "./blueprint.ts";
 import type { SessionPreparer } from "./prepare.ts";
+import { withUsage } from "../usage/scope.ts";
 
 /** How far ahead of a study time the next session is prepared. */
 export const PREPARE_AHEAD_MS = 24 * 3600_000;
@@ -55,7 +56,8 @@ export class SessionScheduler {
   async tick(): Promise<void> {
     for (const goalId of this.due()) {
       try {
-        await this.#preparer.prepare(goalId);
+        // Background preparation: the ledger marks these calls as not started by the learner.
+        await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
       } catch (err) {
         if (!(err instanceof CancelledError)) console.error(`[scheduler] couldn't prepare a session for ${goalId}: ${(err as Error).message}`);
       }
@@ -65,7 +67,7 @@ export class SessionScheduler {
   /** Prepare the next session for a goal soon (after a session ends). */
   kick(goalId: string): void {
     setTimeout(() => {
-      void this.#preparer.prepare(goalId).catch((err: Error) => {
+      void withUsage({ background: true }, () => this.#preparer.prepare(goalId)).catch((err: Error) => {
         if (!(err instanceof CancelledError)) console.error(`[scheduler] ${err.message}`);
       });
     }, 1000).unref();

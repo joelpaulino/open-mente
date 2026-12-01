@@ -7,6 +7,7 @@ import type { SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, type VerifiedLesson } from "./lesson.ts";
+import { withUsage } from "../usage/scope.ts";
 
 export type PrepareProgress =
   | { stage: "planning" }
@@ -112,10 +113,23 @@ export class SessionPreparer {
     store.discardUnstartedSessions(goalId);
     const id = store.createSession(goalId, hash, blueprint);
     const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+
+    // Every model call below is billed to this goal and session (usage ledger).
+    return withUsage({ goalId, sessionId: id }, () => this.#fill(id, goalId, blueprint, llm, emit, signal));
+  }
+
+  async #fill(
+    id: string,
+    goalId: string,
+    blueprint: Blueprint,
+    llm: { streamer: Streamer; config: Config; signal: AbortSignal; resolve?: (ref: string, config: Config) => Promise<ModelTarget> },
+    emit: (p: PrepareProgress) => void,
+    signal: AbortSignal,
+  ): Promise<SessionRow> {
+    const { store } = this.#deps;
     const stopIfCancelled = () => {
       if (signal.aborted) throw new CancelledError();
     };
-
     try {
       const assets: SessionAssets = { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 };
       if (blueprint.focus) {

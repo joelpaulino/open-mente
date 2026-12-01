@@ -7,9 +7,10 @@ import { GoalHome } from "./GoalHome.tsx";
 import { ModelSettings } from "./ModelSettings.tsx";
 import { Practice } from "./Practice.tsx";
 import { Session } from "./Session.tsx";
+import { Usage } from "./Usage.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -62,10 +63,11 @@ interface ShellProps {
   onNewGoal: () => void;
   onModel: () => void;
   onProfile: () => void;
+  onUsage: () => void;
   children: ReactNode;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, children }: ShellProps) {
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
@@ -90,6 +92,7 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
         </nav>
         <div className="sidebar-foot">
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
+          <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
           <button type="button" className="model-chip" onClick={onModel} title="Change model">
             <span>Model</span>
             <code>{primary ?? "not set"}</code>
@@ -222,6 +225,8 @@ export function App() {
         return goal ? <Session key={goal.goal.id} slug={goal.goal.slug} goalStatement={goal.goal.statement} onExit={() => void load(goal.goal.slug)} /> : null;
       case "practice":
         return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
+      case "usage":
+        return <Usage onDone={() => void load(goal?.goal.slug)} />;
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "goal":
@@ -256,6 +261,7 @@ export function App() {
         onNewGoal={() => setView("goal-new")}
         onModel={() => setView("models")}
         onProfile={() => setView("profile")}
+        onUsage={() => setView("usage")}
       >
         <div className="page">
           {errors}

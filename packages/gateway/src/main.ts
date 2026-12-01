@@ -1,4 +1,4 @@
-import { openmenteHome } from "./config.ts";
+import { loadConfig, openmenteHome } from "./config.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
 import { Store } from "./state/store.ts";
@@ -6,6 +6,9 @@ import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
+import { UsageLedger } from "./usage/ledger.ts";
+import { OpenRouterPrices } from "./usage/prices.ts";
+import { setUsageRecorder } from "./usage/scope.ts";
 
 /**
  * Gateway entry point.
@@ -29,11 +32,15 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 const home = openmenteHome();
 const store = new Store(statePath(home));
 const streamer = createStreamer();
+// Every model call is recorded and priced (DESIGN §13). OpenRouter prices are read live, once a day.
+const openrouterPrices = new OpenRouterPrices();
+const ledger = new UsageLedger(store.db, { config: () => loadConfig(home), openrouter: openrouterPrices });
+setUsageRecorder(ledger.recorder);
 // Started lazily on first use: Pyodide + SymPy take a second or two to load.
 const verifier = new Verifier();
 const preparer = new SessionPreparer({ store, streamer, verifier, home });
 const scheduler = new SessionScheduler(store, preparer);
-const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ...(webDir ? { webDir } : {}) });
+const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 scheduler.start();
@@ -45,8 +52,10 @@ function shutdown(reason: string): void {
   server.close(() => {
     scheduler.stop();
     void verifier.close();
-    store.close();
-    process.exit(0);
+    void ledger.flush().finally(() => {
+      store.close();
+      process.exit(0);
+    });
   });
   setTimeout(() => process.exit(0), 2000).unref();
 }

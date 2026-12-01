@@ -313,6 +313,13 @@ model, local ones included.
 4. **Usage & budget.** Settings → Usage (week/month, by goal/role/model; tokens chart); cost on session
    summaries and per goal vs. its estimate; a monthly budget with warnings at 80% / 100%.
 
+**Implementation (C1a):** `streamText` is the one place every model call passes through, so it measures
+each call and hands a record to the ledger (`model_calls`, migration 5). Attribution comes from an
+`AsyncLocalStorage` scope (`withUsage({ purpose, role, goalId, sessionId, background })`) set where the
+work starts — planner, lesson, practice, grading, tutor, scheduler — so deeper code needn't pass it along.
+Goal and session ids are plain text, not foreign keys: spending history outlives a deleted goal. A price
+override is stored in config (`usage.prices`, USD per million tokens) and applies to new calls only.
+
 **Decided (2026-12-01):**
 - **Budget reached:** pause background session preparation; everything the learner starts themselves keeps working, with a visible warning.
 - **Where cost shows:** inline but small next to actions ("≈ $0.04"), plus the estimates and the Usage page.

@@ -13,6 +13,8 @@ import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { publicItem, type PracticeDeps } from "./practice.ts";
 import { friendlyModelError } from "./setup.ts";
+import { withUsage } from "../usage/scope.ts";
+import { usageTotals } from "../usage/ledger.ts";
 
 export interface SessionDeps extends PracticeDeps {
   preparer?: SessionPreparer;
@@ -64,6 +66,7 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
     messages: store.tutorMessages(s.id),
     summary: s.summary,
+    usage: usageTotals(store.db, { sessionId: s.id }),
     preparedAt: s.preparedAt,
     startedAt: s.startedAt,
   };
@@ -192,7 +195,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (!q || !bp.focus) throw new HttpError(404, "not_found", "Question not found.");
     let grade;
     try {
-      grade = await gradeOpenAnswer(llm, goal, q, body.answer, assets.lesson!.keyIdeas);
+      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, q, body.answer, assets.lesson!.keyIdeas));
     } catch (err) {
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
@@ -220,7 +223,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     res.on("close", () => abort.abort());
     try {
       const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-      const r = await streamWithFallback(
+      const r = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () => streamWithFallback(
         deps.streamer,
         chainFor(config, "tutor"),
         config,
@@ -231,7 +234,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         (d) => send("delta", { text: d }),
         resolveTarget,
         { maxTokens: 4000, signal: abort.signal },
-      );
+      ));
       store.addTutorMessage(s.id, "assistant", r.text.trim());
       send("done", {});
     } catch (err) {
@@ -265,7 +268,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (bp.focus && wrong.length) {
       const known = store.concepts(goal.id).find((c) => c.id === bp.focus!.conceptId)?.openMisconceptions ?? [];
       try {
-        newMisconceptions = await diagnoseMistakes(llm, goal, bp.focus.title, wrong, known);
+        newMisconceptions = await withUsage({ goalId: goal.id, sessionId: s.id }, () => diagnoseMistakes(llm, goal, bp.focus!.title, wrong, known));
         for (const m of newMisconceptions) store.addMisconception(bp.focus.conceptId, m);
       } catch (err) {
         console.error(`[session] diagnosis failed: ${(err as Error).message}`);
@@ -299,7 +302,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     store.addJournal(goal.id, "session", `Session on ${summary.concept ?? "reviews"}: ${parts.join(", ") || "done"}.${reflection ? ` Reflection: ${reflection}` : ""}`);
     await writeGoalWorkspace(store, home, goal.id);
     deps.scheduler?.kick(goal.id);
-    sendJson(res, 200, { summary });
+    sendJson(res, 200, { summary, usage: usageTotals(store.db, { sessionId: s.id }) });
     return true;
   }
 

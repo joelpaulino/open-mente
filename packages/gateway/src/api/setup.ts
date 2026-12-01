@@ -7,6 +7,7 @@ import { DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, resolveProvider, type ProviderInfo } from "../models/providers.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
+import { withUsage } from "../usage/scope.ts";
 import { readJsonBody, sendJson, HttpError } from "./http.ts";
 
 export interface SetupDeps {
@@ -185,14 +186,14 @@ export async function handleSetup(
       res.on("close", () => abort.abort());
       const started = Date.now();
       try {
-        const result = await streamText(
+        const result = await withUsage({ purpose: "test" }, () => streamText(
           deps.streamer,
           { provider, modelId: body.model, apiKey },
           { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
           (delta) => send("delta", { text: delta }),
           // Room for thinking: current Claude models always reason before the visible reply.
           { maxTokens: 4096, signal: abort.signal, onThinking: () => send("thinking", {}) },
-        );
+        ));
         if (!result.text.trim()) {
           send("error", {
             message:

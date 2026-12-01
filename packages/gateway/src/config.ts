@@ -57,6 +57,22 @@ export const ConfigSchema = z.strictObject({
     })
     .prefault({}),
   auth: z.record(z.string(), z.strictObject({ apiKey: SecretRefSchema })).prefault({}),
+  usage: z
+    .strictObject({
+      /** Price overrides in USD per million tokens, keyed by "provider/model". */
+      prices: z
+        .record(
+          ModelRefString,
+          z.strictObject({
+            input: z.number().min(0).max(10_000),
+            output: z.number().min(0).max(10_000),
+            cacheRead: z.number().min(0).max(10_000).optional(),
+            cacheWrite: z.number().min(0).max(10_000).optional(),
+          }),
+        )
+        .prefault({}),
+    })
+    .prefault({}),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

@@ -69,7 +69,7 @@ export async function generateLesson(
   ]
     .filter(Boolean)
     .join("\n");
-  const { value, model } = await jsonCall(deps, "tutor", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
+  const { value, model } = await jsonCall(deps, "tutor", "lesson", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
 
   // Prove math worked examples; drop any whose stated answer is wrong.
   const workedExamples: WorkedExample[] = [];

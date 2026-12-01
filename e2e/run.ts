@@ -15,7 +15,7 @@
  * Output: screenshots + the generated workspace files in e2e/results/<run>/ (git-ignored).
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,7 +56,14 @@ writeFileSync(
   }),
   { mode: 0o600 },
 );
-if (!existsSync(join(root, "apps", "web", "dist", "index.html"))) {
+// Rebuild the web UI when it's missing or older than its sources, so a run never tests a stale UI.
+const webBuilt = join(root, "apps", "web", "dist", "index.html");
+const newestSource = Math.max(
+  ...readdirSync(join(root, "apps", "web", "src"), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => statSync(join(e.parentPath, e.name)).mtimeMs),
+);
+if (!existsSync(webBuilt) || statSync(webBuilt).mtimeMs < newestSource) {
   execFileSync("pnpm", ["--filter", "@openmente/web", "build"], { cwd: root, stdio: "inherit" });
 }
 // Reuse the staged offline SymPy wheels if the desktop app has been built; else a shared cache.
@@ -207,6 +214,18 @@ try {
   await page.getByText("Nice work.").waitFor({ timeout: 180_000 });
   log("session complete");
   await shot(page, "08-summary", true);
+  if (!(await page.getByText(/Model use for this session: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
+
+  // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
+  await page.getByRole("button", { name: "Back to goal" }).click();
+  await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Usage & cost" }).click();
+  await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
+  for (const job of ["Building roadmaps", "Writing lessons"]) {
+    if (!(await page.getByText(job).count())) throw new Error(`Usage page is missing "${job}"`);
+  }
+  log("usage page lists the run's model calls");
+  await shot(page, "09-usage", true);
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);

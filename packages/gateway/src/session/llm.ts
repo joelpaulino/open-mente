@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { Config, Role } from "../config.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { extractJson } from "../planner/draft.ts";
+import { withUsage, type Purpose } from "../usage/scope.ts";
 
 export interface LlmDeps {
   streamer: Streamer;
@@ -17,10 +18,22 @@ export interface LlmDeps {
 export async function jsonCall<S extends z.ZodType>(
   deps: LlmDeps,
   role: Role,
+  purpose: Purpose,
   system: string,
   user: string,
   schema: S,
   opts: { maxTokens?: number; onThinking?: () => void } = {},
+): Promise<{ value: z.infer<S>; model: string }> {
+  return withUsage({ role, purpose }, () => jsonCallInner(deps, role, system, user, schema, opts));
+}
+
+async function jsonCallInner<S extends z.ZodType>(
+  deps: LlmDeps,
+  role: Role,
+  system: string,
+  user: string,
+  schema: S,
+  opts: { maxTokens?: number; onThinking?: () => void },
 ): Promise<{ value: z.infer<S>; model: string }> {
   let prompt = user;
   let lastError = "";

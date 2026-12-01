@@ -248,6 +248,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   const [items, setItems] = useState<PracticeItem[]>([]);
   const [reflection, setReflection] = useState("");
   const [summary, setSummary] = useState<SessionSummary | null>(null);
+  const [usage, setUsage] = useState<api.UsageTotals | null>(null);
   const [tutorOpen, setTutorOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -380,6 +381,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
     try {
       const r = await api.completeSession(session.id, reflection.trim() || null);
       setSummary(r.summary);
+      setUsage(r.usage);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -442,6 +444,12 @@ export function Session({ slug, goalStatement, onExit }: Props) {
             {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {m}</li>)}
           </ul>
           <p className="muted">Your next session is being prepared around what happened today.</p>
+          {usage && usage.calls > 0 && (
+            <p className="hint">
+              Model use for this session: {api.formatTokens(usage.tokens)} tokens
+              {usage.unpricedCalls < usage.calls && <> · {api.formatUsd(usage.costUsd)}</>}
+            </p>
+          )}
           <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to goal</button></div>
         </div>
       ) : step === "warmup" && dueCards.length > 0 ? (

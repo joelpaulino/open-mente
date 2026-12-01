@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { ConceptView, GoalSummary } from "./api.ts";
+import type { ConceptView, GoalSummary, UsageTotals } from "./api.ts";
+import { formatTokens, formatUsd } from "./api.ts";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 
 const STATUS: Record<ConceptView["status"], { label: string; badge: string }> = {
@@ -40,6 +41,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     : [{ title: "", checkpoint: "", items: concepts }];
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [usage, setUsage] = useState<UsageTotals | null>(null);
+  useEffect(() => {
+    api.getGoalUsage(goal.slug).then(setUsage).catch(() => setUsage(null));
+  }, [goal.slug, summary]);
   const mastered = concepts.filter((c) => c.status === "mastered").length;
   const pct = concepts.length ? Math.round((mastered / concepts.length) * 100) : 0;
   const next = concepts.find((c) => c.status === "in_progress") ?? concepts.find((c) => c.status === "ready");
@@ -88,6 +93,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <span>review cards</span>
             </div>
           </div>
+          {usage && usage.calls > 0 && (
+            <p className="hint usage-inline">
+              Model use for this goal so far: {formatTokens(usage.tokens)} tokens
+              {usage.unpricedCalls < usage.calls && <> · {formatUsd(usage.costUsd)}{usage.unpricedCalls > 0 ? " + calls without a price" : ""}</>}
+            </p>
+          )}
 
           {next && (
             <div className="panel next">

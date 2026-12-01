@@ -25,7 +25,7 @@ export async function gradeOpenAnswer(deps: LlmDeps, goal: Goal, q: { question: 
   ]
     .filter(Boolean)
     .join("\n\n");
-  const { value, model } = await jsonCall(deps, "grader", GRADE_SYSTEM, user, OpenGradeSchema, { maxTokens: 4000 });
+  const { value, model } = await jsonCall(deps, "grader", "grade", GRADE_SYSTEM, user, OpenGradeSchema, { maxTokens: 4000 });
   return { ...value, model };
 }
 
@@ -54,7 +54,7 @@ export async function diagnoseMistakes(
   ]
     .filter(Boolean)
     .join("\n");
-  const { value } = await jsonCall(deps, "grader", DIAGNOSE_SYSTEM, user, DiagnosisSchema, { maxTokens: 3000 });
+  const { value } = await jsonCall(deps, "grader", "diagnose", DIAGNOSE_SYSTEM, user, DiagnosisSchema, { maxTokens: 3000 });
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const seen = new Set(known.map(norm));
   return value.misconceptions.filter((m) => !seen.has(norm(m)));
