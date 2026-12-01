@@ -65,6 +65,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D20 | 2026-12-01 | Packs are pluggable; science pack | A pack supplies its item schema, generation prompt, per-item proof, optional batch check, grader, and what the browser sees before/after an attempt; one generic generator handles write → parse → de-duplicate → prove → retry. Science items: quantities with units (SymPy units, 1% default tolerance, half credit for the right number without a unit), chemical equations (balanced by code from the element matrix, never by the model), molar mass via a built-in periodic table, multiple choice (an independent grader-model pass must pick the keyed answer, else dropped), short answers (rubric, LLM-graded evidence). |
 | D21 | 2026-12-01 | Cost & token tracking decisions (C1, §13) | Budget reached → pause background preparation, learner-initiated actions keep working (with a warning). Cost shown inline but small next to actions, plus estimates and the Usage page. USD only for now. |
 | D22 | 2026-12-01 | Roadmap fixes (R1) | Without a stated starting point the planner assumes no background beyond the goal statement and opens with short review concepts; prompts never promise features that don't exist (diagnostic). A roadmap can be rebuilt until there is progress (evidence, attempts, reviews or a started session): the approved plan becomes a draft again and its concepts, milestones and unstarted sessions are removed. Roadmap labels: one **Up next**, other unlocked concepts **Ready**, locked ones **After: X** (strict) or **Not yet** (relaxed). |
+| D23 | 2026-12-01 | Second opinions; visual-art images | Any model-graded practice answer can be appealed once ("This grade looks wrong", optional reason): the first grader-chain model that didn't grade it re-grades it from scratch (the same model if it's the only one), without seeing the first grade or the reason; the new grade replaces the first, up or down, including the mastery evidence of a counted first attempt; both grades and the reason are kept (`appeals` table) and journaled. Sampled background spot-checks come later. Visual-art images: museum public-domain open-access collections (the Met, Art Institute of Chicago) plus the learner's own uploads. |
 
 ## 4. Architecture
 
@@ -244,6 +245,13 @@ interface Pack {
 | Tools | KaTeX, Pyodide, SymPy, plotting | Source library, citation verifier, timeline/map | Draft history, inline comments | Image library: the course's own slides first; open-access museum collections as candidates (licensing to verify) |
 | Language | Any | English | English | English |
 
+**History and writing packs (P2).** History: multiple choice (answer key independently re-answered by the grader
+model), **chronology** (3–6 events with years; shown shuffled the same way each time; graded by code as the share of
+event pairs in the right order; the grader model must order the events the same way without seeing the years, else
+the item is dropped) and rubric-graded short answers. Writing: **briefs** (purpose, audience, form, a word range;
+length counted by code, a miss docks 20%) and **revisions** of a model-written flawed passage (an unchanged passage
+scores 0 without a model call). Writing takes 15 minutes an item, so a session holds 1–3 pieces.
+
 **Programming pack (R1).** Programming concepts use the math pack's `code` item: a starter, a reference
 solution and assert tests, proven in Pyodide (the reference passes every test, the starter fails one)
 before the learner sees it, and graded by running the learner's code against the same tests. Python only,
@@ -348,6 +356,6 @@ starts at local midnight on the 1st; the scheduler asks before every background 
 - Subscription OAuth: which providers' terms permit it.
 - How does the learner upload/own sources (textbook PDFs) and how do we cite them in-session?
 - Sync across devices (post-MVP; workspace-in-git like OpenClaw recommends?).
-- Calibrating LLM graders: periodic re-grading by a second model? Learner appeal flow?
+- Calibrating LLM graders: background spot-checks by a second model (appeals decided in D23).
 - Course goals: how do we ingest a syllabus non-developers have (PDF, LMS page, photo)? Do we ever connect to an LMS (Canvas etc.)?
-- Image rights for the visual-art pack.
+- Image rights for the visual-art pack: museum open-access (CC0) images only, plus the learner's own (D23); per-collection terms to confirm when building P2b.

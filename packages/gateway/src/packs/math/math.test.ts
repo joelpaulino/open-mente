@@ -126,8 +126,9 @@ describe("math practice", { timeout: 180_000 }, () => {
     expect(list.supported).toBe(true);
     expect(list.items[0].attempts).toHaveLength(2);
     const goalId = store.listGoals()[0]!.id;
-    const history = store.addConcept(goalId, { title: "Renaissance", pack: "history", masteryCriteria: "Identify works" });
-    expect((await post(`/api/concepts/${history}/practice`, {})).status).toBe(409);
+    // Visual art has lessons and checks but no practice pack yet.
+    const art = store.addConcept(goalId, { title: "Renaissance", pack: "visual-art", masteryCriteria: "Identify works" });
+    expect((await post(`/api/concepts/${art}/practice`, {})).status).toBe(409);
     expect((await post("/api/items/nope/attempt", { response: "1" })).status).toBe(404);
   });
 });

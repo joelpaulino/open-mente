@@ -315,7 +315,7 @@ export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<S
 export interface PracticeItem {
   id: string;
   pack?: string;
-  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short";
+  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise";
   prompt: string;
   hints: string[];
   difficulty: number;
@@ -324,11 +324,31 @@ export interface PracticeItem {
   options?: string[];
   reactants?: string[];
   products?: string[];
+  /** Chronology: events in the order shown (shuffled). */
+  events?: string[];
+  /** Writing: the brief's word range, or the passage to revise. */
+  minWords?: number;
+  maxWords?: number;
+  passage?: string;
   /** Revealed after an attempt. */
   correctIndex?: number;
   coefficients?: number[] | null;
   rubric?: string[];
-  attempts: { kind: "answer" | "reveal"; response: string | null; correct: boolean; feedback: string | null; ts: string }[];
+  /** Chronology, revealed after an attempt: the events in order with their years. */
+  timeline?: { text: string; year: string }[];
+  attempts: {
+    kind: "answer" | "reveal";
+    response: string | null;
+    correct: boolean;
+    score: number;
+    feedback: string | null;
+    model: string | null;
+    ts: string;
+    /** A second opinion; its score is already the attempt's score. */
+    appeal: { reason: string | null; originalScore: number; feedback: string; model: string | null; ts: string } | null;
+  }[];
+  /** Model-graded: you can ask for a second opinion. */
+  appealable?: boolean;
   firstScore: number | null;
   solution?: string;
   answer?: string;
@@ -352,13 +372,27 @@ export interface AttemptResult {
   grader?: "deterministic" | "llm";
   feedback: string;
   failures?: { test: string; error: string }[];
+  model?: string;
   counted: boolean;
+  item: PracticeItem;
+}
+
+export interface AppealResult {
+  correct: boolean;
+  score: number;
+  feedback: string;
+  model?: string;
+  originalScore: number;
+  /** False when only one model is connected, so the same model graded it again from scratch. */
+  differentModel: boolean;
   item: PracticeItem;
 }
 
 export const getPractice = (conceptId: string) => call<PracticeState>(`/api/concepts/${encodeURIComponent(conceptId)}/practice`);
 export const attempt = (itemId: string, response: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/attempt`, { response });
 export const reveal = (itemId: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/reveal`, {});
+/** "This grade looks wrong": another model grades the latest answer again. */
+export const appeal = (itemId: string, reason: string | null) => send<AppealResult>("POST", `/api/items/${encodeURIComponent(itemId)}/appeal`, { reason });
 
 export async function generatePractice(
   conceptId: string,

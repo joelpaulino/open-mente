@@ -139,7 +139,21 @@ export interface ItemRow {
   difficulty: number;
   model: string | null;
   createdAt: string;
-  attempts: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; ts: string }[];
+  attempts: AttemptRow[];
+}
+
+export interface AttemptRow {
+  id: number;
+  kind: "answer" | "reveal";
+  response: string | null;
+  score: number;
+  correct: boolean;
+  feedback: string | null;
+  /** Model that graded it (model-graded answers only). */
+  model: string | null;
+  ts: string;
+  /** A second opinion, if the learner asked for one. Its score is already the attempt's score. */
+  appeal: { reason: string | null; originalScore: number; feedback: string; model: string | null; ts: string } | null;
 }
 
 export type SessionStatus = "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
@@ -809,11 +823,17 @@ export class Store {
 
   private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }): ItemRow {
     const attempts = this.db
-      .all<{ kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; ts: string }>(
-        "SELECT kind, response, score, correct, feedback, ts FROM attempts WHERE item_id = ? ORDER BY ts, id",
+      .all<{ id: number; kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
+        `SELECT a.id, a.kind, a.response, a.score, a.correct, a.feedback, a.model, a.ts,
+                p.reason AS ap_reason, p.original_score AS ap_original, p.feedback AS ap_feedback, p.model AS ap_model, p.ts AS ap_ts
+         FROM attempts a LEFT JOIN appeals p ON p.attempt_id = a.id WHERE a.item_id = ? ORDER BY a.ts, a.id`,
         r.id,
       )
-      .map((a) => ({ ...a, correct: !!a.correct }));
+      .map(({ ap_reason, ap_original, ap_feedback, ap_model, ap_ts, ...a }) => ({
+        ...a,
+        correct: !!a.correct,
+        appeal: ap_ts ? { reason: ap_reason, originalScore: ap_original!, feedback: ap_feedback!, model: ap_model, ts: ap_ts } : null,
+      }));
     return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts };
   }
 
@@ -823,7 +843,7 @@ export class Store {
    */
   recordAttempt(
     itemId: string,
-    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader },
+    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null },
   ): {
     counted: boolean;
     mastery: MasteryEstimate | null;
@@ -832,23 +852,56 @@ export class Store {
       const item = this.item(itemId);
       const first = item.attempts.length === 0;
       this.db.run(
-        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         itemId,
         a.kind,
         a.response,
         a.score,
         a.correct ? 1 : 0,
         a.feedback,
+        a.model ?? null,
         this.iso(),
       );
       if (!first) return { counted: false, mastery: null };
       const mastery = this.recordEvidence(item.conceptId, {
-        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : "problem",
+        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
         score: a.score,
         grader: a.grader ?? "deterministic",
         artifactRef: `item:${itemId}`,
       });
       return { counted: true, mastery };
+    });
+  }
+
+  /**
+   * Record a second opinion on a model-graded answer. It replaces the attempt's grade (up or down),
+   * and if that attempt was the item's first (the one that counts), its mastery evidence too.
+   */
+  appealAttempt(
+    itemId: string,
+    attemptId: number,
+    a: { reason: string | null; score: number; correct: boolean; feedback: string; model: string | null },
+  ): { mastery: MasteryEstimate | null } {
+    return this.db.tx(() => {
+      const item = this.item(itemId);
+      const attempt = item.attempts.find((x) => x.id === attemptId);
+      if (!attempt) throw new StateError("not_found", "Answer not found.");
+      if (attempt.appeal) throw new StateError("conflict", "This answer already has a second opinion.");
+      this.db.run(
+        "INSERT INTO appeals (attempt_id, reason, original_score, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        attemptId,
+        a.reason,
+        attempt.score,
+        a.score,
+        a.correct ? 1 : 0,
+        a.feedback,
+        a.model,
+        this.iso(),
+      );
+      this.db.run("UPDATE attempts SET score = ?, correct = ? WHERE id = ?", a.score, a.correct ? 1 : 0, attemptId);
+      if (item.attempts[0]?.id !== attemptId) return { mastery: null };
+      this.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", a.score, item.conceptId, `item:${itemId}`);
+      return { mastery: this.recomputeMastery(item.conceptId) };
     });
   }
 

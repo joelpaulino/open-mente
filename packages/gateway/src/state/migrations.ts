@@ -242,4 +242,20 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX model_calls_by_goal ON model_calls (goal_id, ts);
   CREATE INDEX model_calls_by_session ON model_calls (session_id);
   `,
+  // 6 — second opinions on model-graded answers (P2, decided 2026-12-01). One per attempt; the
+  // re-grade replaces the attempt's score and, for a counted first attempt, its evidence.
+  `
+  ALTER TABLE attempts ADD COLUMN model TEXT;   -- who graded a model-graded answer
+  CREATE TABLE appeals (
+    id              INTEGER PRIMARY KEY,
+    attempt_id      INTEGER NOT NULL UNIQUE REFERENCES attempts(id) ON DELETE CASCADE,
+    reason          TEXT,
+    original_score  REAL NOT NULL,
+    score           REAL NOT NULL CHECK (score BETWEEN 0 AND 1),
+    correct         INTEGER NOT NULL,
+    feedback        TEXT NOT NULL,
+    model           TEXT,
+    ts              TEXT NOT NULL
+  );
+  `,
 ];
