@@ -8,6 +8,7 @@ import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
 import { ArtLibrary } from "./art/library.ts";
+import { Assessments } from "./assessment/assessments.ts";
 import { OpenRouterPrices } from "./usage/prices.ts";
 import { setUsageRecorder } from "./usage/scope.ts";
 import { budgetStatus } from "./usage/budget.ts";
@@ -48,7 +49,7 @@ const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
 );
-const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, art, ...(webDir ? { webDir } : {}) });
+const server = createGateway({ streamer, store, home, verifier, preparer, scheduler, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 scheduler.start();

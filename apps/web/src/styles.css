@@ -422,3 +422,10 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .trend { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .trend-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 26px; }
 .trend-bars span { width: 6px; background: var(--accent); border-radius: 2px 2px 0 0; }
+
+/* --- assessments (M6) --- */
+.checkpoint-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.checkpoint-row .checkpoint { margin: 0; flex: 1 1 320px; }
+.result-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.result-bars li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) auto; gap: 10px; align-items: center; font-size: 14px; }
+.result-bars .num { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }

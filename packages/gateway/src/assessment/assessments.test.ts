@@ -1,0 +1,151 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Context } from "@openclaw/ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store } from "../state/store.ts";
+import { Assessments, spread } from "./assessments.ts";
+
+/** Writes two multiple-choice questions (answer: option 1) and passes the independent key check. */
+let n = 0;
+const streamer: Streamer = {
+  streamSimple: (_m, c: Context) =>
+    (async function* (): AsyncGenerator<StreamEvent> {
+      const sys = c.systemPrompt ?? "";
+      const user = String(c.messages[0]!.content);
+      let reply: unknown;
+      if (sys.includes("careful subject expert")) reply = { answers: [...user.matchAll(/^\d+\. /gm)].map(() => 1) };
+      else
+        reply = {
+          items: [0, 1].map(() => ({ type: "choice", prompt: `Question ${++n} about ${/Concept: (.*)/.exec(user)?.[1]}?`, options: ["wrong", "right", "also wrong"], correct: 1, solution: "Because it is right.", difficulty: 2 })),
+        };
+      yield { type: "text_delta", delta: "```json\n" + JSON.stringify(reply) + "\n```" };
+      yield { type: "done", reason: "stop" };
+    })(),
+};
+
+let home: string;
+let store: Store;
+let server: Server;
+let base: string;
+let assessments: Assessments;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "om-assess-"));
+  await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+  store = new Store(statePath(home));
+  assessments = new Assessments({ store, streamer, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) });
+  server = createGateway({ home, store, streamer, assessments });
+  base = `http://127.0.0.1:${await listen(server, 0)}`;
+});
+afterEach(async () => {
+  await new Promise((r) => server.close(r));
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const sseDone = (text: string) => JSON.parse(/event: done\ndata: (.*)\n/.exec(text)?.[1] ?? "null");
+
+/** A → B → C (history), milestones M1 = {A, B}, M2 = {C}. */
+function roadmap(mode: "relaxed" | "strict") {
+  const goal = store.createGoal({ kind: "competence", statement: "French Revolution", weeklyHours: 3, targetLevel: "working", mode, language: "en" });
+  const [a, b, c] = ["Old Regime", "1789", "The Terror"].map((t) => store.addConcept(goal.id, { title: t, pack: "history", masteryCriteria: `Explain ${t}` }));
+  store.addPrereq(a!, b!);
+  store.addPrereq(b!, c!);
+  const m1 = "m1-" + goal.id;
+  const m2 = "m2-" + goal.id;
+  store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES (?, ?, 'Causes', 'Explain the causes', 0), (?, ?, 'Radical phase', 'Explain the Terror', 1)", m1, goal.id, m2, goal.id);
+  store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES (?, ?), (?, ?), (?, ?)", m1, a!, m1, b!, m2, c!);
+  return { goal, a: a!, b: b!, c: c!, m1, m2 };
+}
+
+const master = (conceptId: string) => {
+  for (let i = 0; i < 4; i++) store.recordEvidence(conceptId, { kind: "problem", score: 1, grader: "deterministic" });
+};
+
+describe("strict mode gating", () => {
+  it("locks a milestone's concepts until the previous checkpoint is passed", () => {
+    const { goal, a, b, c, m1 } = roadmap("strict");
+    master(a);
+    master(b);
+    const view = store.concepts(goal.id).find((x) => x.id === c)!;
+    expect(view).toMatchObject({ status: "locked", gatedBy: "Causes" });
+    store.db.run("UPDATE milestones SET passed_at = '2026-12-01' WHERE id = ?", m1);
+    expect(store.concepts(goal.id).find((x) => x.id === c)).toMatchObject({ status: "ready", gatedBy: null });
+  });
+
+  it("relaxed mode doesn't gate", () => {
+    const { goal, a, b, c } = roadmap("relaxed");
+    master(a);
+    master(b);
+    expect(store.concepts(goal.id).find((x) => x.id === c)?.status).toBe("ready");
+  });
+});
+
+describe("starting-point check", () => {
+  it("keeps exam rules while open, then places out of passed concepts and their prerequisites", async () => {
+    const { goal, a, b, c, m1 } = roadmap("strict");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text());
+    expect(assessment).toMatchObject({ kind: "diagnostic", status: "open" });
+    expect(assessment.items).toHaveLength(6);
+    expect(JSON.stringify(assessment.items)).not.toMatch(/"correctIndex"|Because it is right/);
+
+    // Answer B right, C wrong, leave A blank.
+    const byConcept = (title: string) => assessment.items.filter((i: { prompt: string }) => i.prompt.includes(title));
+    for (const it of byConcept("1789")) {
+      const r = await (await post(`/api/items/${it.id}/attempt`, { response: "1" })).json();
+      expect(r).toMatchObject({ recorded: true, feedback: "" }); // no grade during the exam
+    }
+    const cItem = byConcept("The Terror")[0];
+    await post(`/api/items/${cItem.id}/attempt`, { response: "0" });
+    expect((await post(`/api/items/${cItem.id}/attempt`, { response: "1" })).status).toBe(409); // one answer each
+    expect((await post(`/api/items/${cItem.id}/reveal`)).status).toBe(409);
+    const practice = await (await fetch(`${base}/api/concepts/${c}/practice`)).json();
+    expect(practice.items).toEqual([]); // exam questions stay out of practice
+
+    const done = (await (await post(`/api/assessments/${assessment.id}/finish`)).json()).assessment;
+    expect(done.status).toBe("done");
+    expect(new Set(done.result.placed)).toEqual(new Set([b, a])); // B passed; A is its prerequisite
+    const concepts = store.concepts(goal.id);
+    expect(concepts.find((x) => x.id === a)).toMatchObject({ placed: true, status: "mastered" });
+    expect(concepts.find((x) => x.id === c)?.placed).toBe(false);
+    expect(store.milestones(goal.id).find((m) => m.id === m1)?.passedAt).toBeTruthy(); // every concept placed
+    expect(done.items.find((i: { id: string }) => i.id === cItem.id).attempts[0].feedback).toMatch(/answer is: right/); // feedback after finishing
+  });
+});
+
+describe("checkpoints", () => {
+  it("strict: opens once the milestone is mastered; passing at 80% passes the milestone", async () => {
+    const { goal, a, b, m1 } = roadmap("strict");
+    expect((await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text())).toMatch(/event: error/);
+    master(a);
+    master(b);
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    for (const it of assessment.items) await post(`/api/items/${it.id}/attempt`, { response: "1" });
+    const done = (await (await post(`/api/assessments/${assessment.id}/finish`)).json()).assessment;
+    expect(done).toMatchObject({ score: 1, result: { passed: true } });
+    expect(store.milestones(goal.id).find((m) => m.id === m1)?.passedAt).toBeTruthy();
+    const list = await (await fetch(`${base}/api/goals/${goal.slug}/assessments`)).json();
+    expect(list.assessments[0].id).toBe(assessment.id);
+  });
+
+  it("relaxed: any time; below 80% doesn't pass", async () => {
+    const { goal, m1 } = roadmap("relaxed");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    await post(`/api/items/${assessment.items[0].id}/attempt`, { response: "1" });
+    const done = (await (await post(`/api/assessments/${assessment.id}/finish`)).json()).assessment;
+    expect(done.result.passed).toBe(false);
+    expect(done.score).toBeCloseTo(0.25);
+  });
+});
+
+it("spreads picks over the roadmap", () => {
+  expect(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)).toEqual([1, 4, 7, 10]);
+  expect(spread([1, 2], 6)).toEqual([1, 2]);
+});

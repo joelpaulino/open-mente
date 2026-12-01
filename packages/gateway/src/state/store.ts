@@ -146,6 +146,10 @@ export interface ItemRow {
   model: string | null;
   createdAt: string;
   attempts: AttemptRow[];
+  /** Made for an assessment (M6). */
+  assessmentId: string | null;
+  /** That assessment is still open: exam rules apply (one answer, no feedback or solution yet). */
+  examOpen: boolean;
 }
 
 export interface AttemptRow {
@@ -858,7 +862,7 @@ export class Store {
       .map((r) => this.toItem(r));
   }
 
-  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }): ItemRow {
+  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string; assessment_id?: string | null }): ItemRow {
     const attempts = this.db
       .all<{ id: number; kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
         `SELECT a.id, a.kind, a.response, a.score, a.correct, a.feedback, a.model, a.ts,
@@ -871,7 +875,9 @@ export class Store {
         correct: !!a.correct,
         appeal: ap_ts ? { reason: ap_reason, originalScore: ap_original!, feedback: ap_feedback!, model: ap_model, ts: ap_ts } : null,
       }));
-    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts };
+    const assessmentId = r.assessment_id ?? null;
+    const examOpen = !!assessmentId && !!this.db.get("SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open')", assessmentId);
+    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, examOpen };
   }
 
   /**
