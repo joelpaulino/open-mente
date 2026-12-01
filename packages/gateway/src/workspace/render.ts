@@ -68,7 +68,7 @@ export function renderGoal(goal: Goal, timezone: string, sources: SourceView[] =
     ["Why", goal.why ?? "—"],
     ["Deadline", goal.deadline ?? "None"],
     ["Weekly time", `${goal.weeklyHours} h`],
-    ["Where you're starting", goal.selfEstimate ? withNote(START_LABEL[goal.selfEstimate], goal.selfEstimateNote) : "Not given (the diagnostic will find out)"],
+    ["Where you're starting", goal.selfEstimate ? withNote(START_LABEL[goal.selfEstimate], goal.selfEstimateNote) : "Not given (the plan starts with a review of the basics)"],
     ["Target", withNote(TARGET_LABEL[goal.targetLevel], goal.targetNote)],
     ["Mode", MODE_LABEL[goal.mode]],
   ];

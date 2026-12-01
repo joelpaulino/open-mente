@@ -11,7 +11,95 @@ const TYPE_HINT: Record<PracticeItem["type"], string> = {
   choice: "",
   equation: "",
   short: "A few sentences in your own words",
+  chronology: "",
+  essay: "Write your answer here",
+  revise: "",
 };
+
+/** Put events in order: move each one earlier or later (keyboard- and screen-reader-friendly). */
+function ChronologyInput({ events, order, onChange, disabled }: { events: string[]; order: number[]; onChange: (o: number[]) => void; disabled: boolean }) {
+  const move = (pos: number, by: -1 | 1) => {
+    const next = [...order];
+    [next[pos], next[pos + by]] = [next[pos + by]!, next[pos]!];
+    onChange(next);
+  };
+  return (
+    <ol className="chronology" aria-label="Events, earliest first">
+      {order.map((i, pos) => (
+        <li key={i}>
+          <span className="pos" aria-hidden="true">{pos + 1}</span>
+          <span className="event"><MathText text={events[i] ?? ""} /></span>
+          <span className="move">
+            <button type="button" className="btn ghost small" disabled={disabled || pos === 0} aria-label={`Move "${events[i]}" earlier`} onClick={() => move(pos, -1)}>↑</button>
+            <button type="button" className="btn ghost small" disabled={disabled || pos === order.length - 1} aria-label={`Move "${events[i]}" later`} onClick={() => move(pos, 1)}>↓</button>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const pct = (s: number) => `${Math.round(s * 100)}%`;
+
+/**
+ * "This grade looks wrong": another model grades the latest answer again from scratch, and its
+ * grade replaces the first one (up or down). One per answer.
+ */
+function SecondOpinion({ item, onUpdate }: { item: PracticeItem; onUpdate: (i: PracticeItem) => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sameModel, setSameModel] = useState(false);
+  const latest = [...item.attempts].reverse().find((a) => a.kind === "answer");
+  if (!item.appealable || !latest) return null;
+
+  if (latest.appeal) {
+    return (
+      <div className="second-opinion" aria-live="polite">
+        <div>
+          <strong>Second opinion: {pct(latest.score)}</strong> (first grade {pct(latest.appeal.originalScore)})
+          {latest.appeal.model && <> · <code>{latest.appeal.model}</code></>}
+        </div>
+        <p>{latest.appeal.feedback}</p>
+        <span className="hint">
+          {sameModel ? "Only one model is connected, so it graded your answer again from scratch. " : ""}This grade replaces the first one.
+        </span>
+      </div>
+    );
+  }
+
+  async function ask() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.appeal(item.id, reason.trim() || null);
+      setSameModel(!r.differentModel);
+      onUpdate(r.item);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return open ? (
+    <div className="second-opinion">
+      <label className="field">
+        <span>What did the grader miss? <em>— optional</em></span>
+        <textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <span className="hint">A different model grades your answer again from scratch. Its grade replaces this one, even if it's lower.</span>
+      <div className="actions">
+        <button type="button" className="btn secondary small" disabled={busy} onClick={() => void ask()}>{busy ? "Getting a second opinion…" : "Get a second opinion"}</button>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </div>
+  ) : (
+    <button type="button" className="btn ghost small appeal" onClick={() => setOpen(true)}>This grade looks wrong</button>
+  );
+}
 
 /** "C3H8" → C₃H₈ with real subscripts. */
 function Formula({ f }: { f: string }) {
@@ -54,7 +142,11 @@ function progressText(p: PracticeProgress | null): string {
 }
 
 export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
-  const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : "");
+  const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
+  const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
+  const words = (response.trim().match(/\S+/g) ?? []).length;
+  const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+  const unchanged = item.type === "revise" && norm(response) === norm(item.passage ?? "");
   const [coefs, setCoefs] = useState<string[]>([]);
   const [result, setResult] = useState<api.AttemptResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,7 +158,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.attempt(item.id, item.type === "equation" ? coefs.join(", ") : response);
+      const r = await api.attempt(item.id, item.type === "equation" ? coefs.join(", ") : item.type === "chronology" ? order.join(",") : response);
       setResult(r);
       onUpdate(r.item);
     } catch (e) {
@@ -88,6 +180,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
     }
   }
 
+  const appealed = [...item.attempts].reverse().find((a) => a.kind === "answer")?.appeal ?? null;
   const last = result ?? (attempted ? { correct: item.attempts.at(-1)!.correct, feedback: item.attempts.at(-1)!.feedback ?? "", score: 0 } : null);
 
   return (
@@ -100,6 +193,23 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
 
       {item.type === "code" ? (
         <textarea className="code-input" rows={Math.min(14, Math.max(5, response.split("\n").length + 1))} spellCheck={false} value={response} onChange={(e) => setResponse(e.target.value)} aria-label="Your code" />
+      ) : item.type === "chronology" ? (
+        <ChronologyInput events={item.events ?? []} order={order} onChange={setOrder} disabled={busy} />
+      ) : item.type === "essay" || item.type === "revise" ? (
+        <>
+          {item.type === "revise" && item.passage && <blockquote className="passage">{item.passage}</blockquote>}
+          {item.rubric && !item.solution && (
+            <details className="brief">
+              <summary>What a good answer does</summary>
+              <ul className="rubric">{item.rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+            </details>
+          )}
+          <textarea rows={8} value={response} maxLength={20000} placeholder={TYPE_HINT.essay} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
+          <span className="hint">
+            {words} words{item.minWords && item.maxWords ? ` · the brief asks for ${item.minWords}–${item.maxWords}` : ""}
+            {unchanged ? " · edit the passage, then check" : ""}
+          </span>
+        </>
       ) : item.type === "short" ? (
         <textarea rows={3} value={response} maxLength={4000} placeholder={TYPE_HINT.short} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
       ) : item.type === "choice" ? (
@@ -137,7 +247,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         <button
           type="button"
           className="btn"
-          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : !response.trim())}
+          disabled={busy || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : !response.trim() || unchanged)}
           onClick={() => void check()}
         >
           {busy ? "Checking…" : attempted ? "Check again" : "Check"}
@@ -158,8 +268,9 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         </ul>
       )}
       {last && last.feedback && (
-        <div className={`fit ${last.correct ? "ok" : "error"}`} aria-live="polite">
-          <strong>{last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
+        <div className={`fit ${appealed ? "replaced" : last.correct ? "ok" : "error"}`} aria-live="polite">
+          {appealed ? <span className="hint">First grade, replaced by the second opinion below:</span> : null}
+          <strong>{appealed ? "" : last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
           {result?.failures && result.failures.length > 0 && (
             <ul className="failures">
               {result.failures.map((f) => (
@@ -171,14 +282,25 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           {result && !result.counted && <span>Practice only: your first attempt is the one that counts toward mastery.</span>}
         </div>
       )}
+      <SecondOpinion
+        key={item.attempts.filter((a) => a.kind === "answer").length}
+        item={item}
+        onUpdate={(i) => {
+          setResult(null);
+          onUpdate(i);
+        }}
+      />
       {error && <p className="alert error">{error}</p>}
       {item.solution && (
         <details className="solution" open={!!result && !result.correct}>
           <summary>
-            {item.type === "short" ? "Model answer" : "Worked solution"}
+            {item.type === "short" || item.type === "essay" ? "Model answer" : item.type === "revise" ? "A strong revision" : item.type === "chronology" ? "Why this order" : "Worked solution"}
             {item.answer ? <> · answer <code>{item.answer}</code></> : null}
             {item.coefficients ? <> · balanced <code>{item.coefficients.join(", ")}</code></> : null}
           </summary>
+          {item.timeline && (
+            <ol className="timeline">{item.timeline.map((t) => <li key={t.text}><strong>{t.year}</strong> {t.text}</li>)}</ol>
+          )}
           <MathText text={item.solution} />
           {item.rubric && (
             <>
@@ -243,7 +365,7 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
       </div>
 
       {!state.supported ? (
-        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math and science concepts have it now.</p></div>
+        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math, science, programming, history and writing concepts have it now.</p></div>
       ) : (
         <>
           {state.items.map((item, i) => (

@@ -8,6 +8,8 @@
  *   pnpm e2e --model anthropic/claude-opus-5-5        # one model for everything
  *   pnpm e2e --planner anthropic/claude-opus-5-5      # strong planner, cheap everything else
  *   pnpm e2e --science                                # a science goal instead of math
+ *   pnpm e2e --programming                            # a Python goal: code practice run against tests
+ *   pnpm e2e --history | --writing                    # history (chronology, choice, short) or writing (briefs, revisions)
  *
  * Isolation: a throwaway OPENMENTE_HOME in the system temp folder, so your real goals and
  * progress are never touched. The API key is read from your OpenMente key store (or
@@ -27,10 +29,19 @@ const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : unde
 const model = flag("--model") ?? process.env.E2E_MODEL ?? "anthropic/claude-haiku-5-5";
 const planner = flag("--planner") ?? (process.env.E2E_PLANNER || null);
 const science = args.includes("--science");
+const programming = args.includes("--programming");
+const history = args.includes("--history");
+const writing = args.includes("--writing");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-const GOAL = science
+const GOAL = history
+  ? { statement: "Understand the French Revolution and Napoleon", why: "A trip to Paris next spring" }
+  : writing
+  ? { statement: "Write clearer, more persuasive emails and short reports at work", why: "Getting my proposals approved" }
+  : programming
+  ? { statement: "Learn Python basics: functions, loops and lists", why: "Automating small tasks at work" }
+  : science
   ? { statement: "Understand motion in one dimension (intro kinematics)", why: "Refreshing physics" }
   : { statement: "Understand derivatives and the chain rule", why: "Refreshing calculus for data science" };
 
@@ -109,7 +120,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 }
 
 // ---------- the run ----------
-console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : ""}`);
+console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : ""}`);
 console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
 const { proc, url } = await startGateway();
 log(`gateway on ${url}`);
@@ -164,7 +175,18 @@ try {
   await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
   log("roadmap approved");
   await page.getByText(/a session$/).first().waitFor({ timeout: 10_000 });
+  // R1 labels: exactly one "Up next"; others Ready / Not yet (relaxed mode).
+  if ((await page.locator(".concept-label", { hasText: /^Up next$/ }).count()) !== 1) throw new Error('expected exactly one "Up next" concept');
   await shot(page, "03-goal-home");
+
+  // R1: rebuild the roadmap before any study → back to the draft → approve again (no model calls).
+  await page.getByRole("button", { name: "Rebuild roadmap…" }).click();
+  await page.getByRole("button", { name: "Rebuild roadmap", exact: true }).click();
+  await page.getByText("Review your draft roadmap").waitFor({ timeout: 30_000 });
+  log("roadmap reopened as a draft");
+  await page.getByRole("button", { name: "Approve roadmap" }).first().click();
+  await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  log("roadmap approved again");
 
   // Study session: prepare → start → learn → check → practice → wrap-up
   await page.getByRole("button", { name: "Start session" }).click();
@@ -187,7 +209,13 @@ try {
   const answer = page.getByPlaceholder("Explain in your own words…").first();
   if (await answer.count()) {
     await answer.fill(
-      science
+      history
+        ? "Bread prices, royal debt and new ideas about rights made people angry at the monarchy, and the Estates-General gave them a place to act together."
+        : writing
+        ? "A clear email puts the request in the first sentence, gives only the reasons the reader needs, and ends with what happens next and by when."
+        : programming
+        ? "A function packages steps under a name; parameters are its inputs and return hands the result back, so the same code works for different values."
+        : science
         ? "Velocity is the rate of change of position, and acceleration is the rate of change of velocity, so the slope of a position-time graph gives velocity."
         : "The chain rule multiplies the outer derivative by the inner derivative because the inner function changes the rate at which the outer one changes.",
     );
@@ -199,17 +227,42 @@ try {
   }
 
   const practice = page.getByRole("button", { name: "Finish practice" });
-  if (await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+  const hasPractice = await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+  if ((programming || history || writing) && !hasPractice) throw new Error("this session should include practice");
+  if (hasPractice) {
     // Answer the first problem (deliberately simply; it may be wrong — grading is what's tested).
     const first = page.locator("article.item").first();
     const text = first.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
-    if (await text.count()) await text.first().fill(science ? "2 s" : "2x");
+    const code = first.locator('textarea[aria-label="Your code"]');
+    if (programming && !(await code.count())) throw new Error("programming practice should be a code exercise");
+    if (await code.count()) await code.first().fill((await code.first().inputValue()) + "\n# e2e: starter left as is");
+    else if (await text.count())
+      await text
+        .first()
+        .fill(
+          writing
+            ? "Hi Sam, could you approve the new laptop order by Friday? The current machines take ten minutes to start, which costs each of us about an hour a week. Once you approve, IT can deliver them next Tuesday. Thanks, Alex"
+            : history
+              ? "The king's financial crisis forced him to call the Estates-General, and the Third Estate used it to claim to speak for the nation."
+              : science
+                ? "2 s"
+                : "2x",
+        );
     else if (await first.locator(".option").count()) await first.locator(".option").first().click();
     else if (await first.locator("input.coef").count()) for (const c of await first.locator("input.coef").all()) await c.fill("1");
     await first.getByRole("button", { name: /^Check/ }).click();
     await first.locator(".fit").waitFor({ timeout: 180_000 });
     log("practice answer graded");
     await shot(page, "07-practice");
+    // Model-graded answers can get a second opinion (P2).
+    const appeal = first.getByRole("button", { name: "This grade looks wrong" });
+    if (await appeal.count()) {
+      await appeal.click();
+      await first.getByRole("button", { name: "Get a second opinion" }).click();
+      await first.getByText(/^Second opinion: \d+%/).waitFor({ timeout: 180_000 });
+      log("second opinion recorded");
+      await shot(page, "07b-second-opinion");
+    } else if (writing) throw new Error("a writing answer should be appealable");
     await practice.click();
   }
 

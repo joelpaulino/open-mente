@@ -139,7 +139,21 @@ export interface ItemRow {
   difficulty: number;
   model: string | null;
   createdAt: string;
-  attempts: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; ts: string }[];
+  attempts: AttemptRow[];
+}
+
+export interface AttemptRow {
+  id: number;
+  kind: "answer" | "reveal";
+  response: string | null;
+  score: number;
+  correct: boolean;
+  feedback: string | null;
+  /** Model that graded it (model-graded answers only). */
+  model: string | null;
+  ts: string;
+  /** A second opinion, if the learner asked for one. Its score is already the attempt's score. */
+  appeal: { reason: string | null; originalScore: number; feedback: string; model: string | null; ts: string } | null;
 }
 
 export type SessionStatus = "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
@@ -703,6 +717,49 @@ export class Store {
     });
   }
 
+  /**
+   * Has the learner done anything on this goal's roadmap: graded work, a practice attempt, a
+   * flashcard review, or a started session (even one later discarded: it holds a tutor
+   * conversation)? Until then, the roadmap can be rebuilt freely.
+   */
+  hasProgress(goalId: string): boolean {
+    const concepts = "SELECT id FROM concepts WHERE goal_id = ?";
+    return !!this.db.get(
+      `SELECT 1 WHERE EXISTS (SELECT 1 FROM evidence WHERE concept_id IN (${concepts}))
+         OR EXISTS (SELECT 1 FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${concepts}))
+         OR EXISTS (SELECT 1 FROM review_log r JOIN cards c ON c.id = r.card_id WHERE c.concept_id IN (${concepts}))
+         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND started_at IS NOT NULL)`,
+      goalId,
+      goalId,
+      goalId,
+      goalId,
+    );
+  }
+
+  /**
+   * Rebuild a roadmap that hasn't been used yet: the approved plan goes back to being a draft (so the
+   * learner can ask for changes or approve it again), and the concept graph, milestones and unstarted
+   * sessions it produced are removed. Refused once there's progress: that history must be kept (M6).
+   */
+  reopenPlan(goalId: string): PlanView {
+    return this.db.tx(() => {
+      if (this.hasProgress(goalId)) {
+        throw new StateError("conflict", "You've already made progress on this roadmap, so it can't be rebuilt yet.");
+      }
+      const approved = this.db.get<{ id: number }>("SELECT id FROM plans WHERE goal_id = ? AND status = 'approved'", goalId);
+      if (!approved) throw new StateError("not_found", "This goal has no approved roadmap.");
+      // Any newer draft is superseded by the reopened one.
+      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
+      this.db.run("UPDATE plans SET status = 'draft', approved_at = NULL WHERE id = ?", approved.id);
+      this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
+      this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
+      this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
+      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
+      this.addJournal(goalId, "plan", "Roadmap reopened for changes before any study.");
+      return this.plan(approved.id)!;
+    });
+  }
+
   milestones(goalId: string): MilestoneView[] {
     const rows = this.db.all<{ id: string; title: string; checkpoint: string }>(
       "SELECT id, title, checkpoint FROM milestones WHERE goal_id = ? ORDER BY position",
@@ -766,11 +823,17 @@ export class Store {
 
   private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }): ItemRow {
     const attempts = this.db
-      .all<{ kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; ts: string }>(
-        "SELECT kind, response, score, correct, feedback, ts FROM attempts WHERE item_id = ? ORDER BY ts, id",
+      .all<{ id: number; kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
+        `SELECT a.id, a.kind, a.response, a.score, a.correct, a.feedback, a.model, a.ts,
+                p.reason AS ap_reason, p.original_score AS ap_original, p.feedback AS ap_feedback, p.model AS ap_model, p.ts AS ap_ts
+         FROM attempts a LEFT JOIN appeals p ON p.attempt_id = a.id WHERE a.item_id = ? ORDER BY a.ts, a.id`,
         r.id,
       )
-      .map((a) => ({ ...a, correct: !!a.correct }));
+      .map(({ ap_reason, ap_original, ap_feedback, ap_model, ap_ts, ...a }) => ({
+        ...a,
+        correct: !!a.correct,
+        appeal: ap_ts ? { reason: ap_reason, originalScore: ap_original!, feedback: ap_feedback!, model: ap_model, ts: ap_ts } : null,
+      }));
     return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts };
   }
 
@@ -780,7 +843,7 @@ export class Store {
    */
   recordAttempt(
     itemId: string,
-    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader },
+    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null },
   ): {
     counted: boolean;
     mastery: MasteryEstimate | null;
@@ -789,23 +852,56 @@ export class Store {
       const item = this.item(itemId);
       const first = item.attempts.length === 0;
       this.db.run(
-        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         itemId,
         a.kind,
         a.response,
         a.score,
         a.correct ? 1 : 0,
         a.feedback,
+        a.model ?? null,
         this.iso(),
       );
       if (!first) return { counted: false, mastery: null };
       const mastery = this.recordEvidence(item.conceptId, {
-        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : "problem",
+        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
         score: a.score,
         grader: a.grader ?? "deterministic",
         artifactRef: `item:${itemId}`,
       });
       return { counted: true, mastery };
+    });
+  }
+
+  /**
+   * Record a second opinion on a model-graded answer. It replaces the attempt's grade (up or down),
+   * and if that attempt was the item's first (the one that counts), its mastery evidence too.
+   */
+  appealAttempt(
+    itemId: string,
+    attemptId: number,
+    a: { reason: string | null; score: number; correct: boolean; feedback: string; model: string | null },
+  ): { mastery: MasteryEstimate | null } {
+    return this.db.tx(() => {
+      const item = this.item(itemId);
+      const attempt = item.attempts.find((x) => x.id === attemptId);
+      if (!attempt) throw new StateError("not_found", "Answer not found.");
+      if (attempt.appeal) throw new StateError("conflict", "This answer already has a second opinion.");
+      this.db.run(
+        "INSERT INTO appeals (attempt_id, reason, original_score, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        attemptId,
+        a.reason,
+        attempt.score,
+        a.score,
+        a.correct ? 1 : 0,
+        a.feedback,
+        a.model,
+        this.iso(),
+      );
+      this.db.run("UPDATE attempts SET score = ?, correct = ? WHERE id = ?", a.score, a.correct ? 1 : 0, attemptId);
+      if (item.attempts[0]?.id !== attemptId) return { mastery: null };
+      this.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", a.score, item.conceptId, `item:${itemId}`);
+      return { mastery: this.recomputeMastery(item.conceptId) };
     });
   }
 

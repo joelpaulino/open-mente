@@ -5,12 +5,26 @@ import { formatTokens, formatUsd } from "./api.ts";
 import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 
-const STATUS: Record<ConceptView["status"], { label: string; badge: string }> = {
-  mastered: { label: "Mastered", badge: "ok" },
-  in_progress: { label: "In progress", badge: "soft" },
-  ready: { label: "Up next", badge: "accent" },
-  locked: { label: "Locked", badge: "muted" },
-};
+/**
+ * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
+ * other unlocked ones are "Ready". A locked one names what it waits for ("After: Limits"); in relaxed
+ * mode, where you may skip ahead, it's a softer "Not yet" with the same hint on hover.
+ */
+export function conceptLabel(
+  c: ConceptView,
+  next: ConceptView | undefined,
+  byId: Map<string, ConceptView>,
+  mode: "relaxed" | "strict",
+): { label: string; badge: string; title?: string } {
+  if (c.status === "mastered") return { label: "Mastered", badge: "ok" };
+  if (c.id === next?.id) return { label: "Up next", badge: "accent" };
+  if (c.status === "in_progress") return { label: "In progress", badge: "soft" };
+  if (c.status === "ready") return { label: "Ready", badge: "soft" };
+  const waiting = c.prereqs.map((id) => byId.get(id)).filter((p): p is ConceptView => !!p && p.status !== "mastered");
+  const after = waiting.length ? `After: ${waiting[0]!.title}${waiting.length > 1 ? ` +${waiting.length - 1}` : ""}` : "Not yet";
+  const title = waiting.length ? `Comes after ${waiting.map((p) => p.title).join(", ")}` : undefined;
+  return mode === "relaxed" ? { label: "Not yet", badge: "muted", ...(title ? { title } : {}) } : { label: after, badge: "muted", ...(title ? { title } : {}) };
+}
 
 const KIND: Record<GoalSummary["goal"]["kind"], string> = {
   competence: "Competence",
@@ -42,6 +56,21 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     : [{ title: "", checkpoint: "", items: concepts }];
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [confirmRebuild, setConfirmRebuild] = useState(false);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [rebuildError, setRebuildError] = useState<string | null>(null);
+
+  async function rebuild() {
+    setRebuilding(true);
+    setRebuildError(null);
+    try {
+      await api.reopenPlan(goal.slug);
+      onChanged();
+    } catch (e) {
+      setRebuildError((e as Error).message);
+      setRebuilding(false);
+    }
+  }
   const estimate = useGoalEstimate(goal.slug, summary);
   const usage = estimate?.spent ?? null;
   const mastered = concepts.filter((c) => c.status === "mastered").length;
@@ -117,6 +146,31 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </div>
           )}
 
+          {summary.canRebuild && (
+            <div className="panel rebuild">
+              {confirmRebuild ? (
+                <>
+                  <p>
+                    The roadmap goes back to a draft. You can ask for changes, build a new one, or approve it again. Lessons and practice already
+                    prepared for it are removed (what they cost stays on the Usage page).
+                  </p>
+                  <div className="actions">
+                    <button type="button" className="btn secondary small" disabled={rebuilding} onClick={() => void rebuild()}>
+                      {rebuilding ? "Reopening…" : "Rebuild roadmap"}
+                    </button>
+                    <button type="button" className="btn ghost small" disabled={rebuilding} onClick={() => setConfirmRebuild(false)}>Keep it</button>
+                  </div>
+                </>
+              ) : (
+                <div className="head-row">
+                  <p className="muted">Not quite right? You haven't started yet, so you can still change this roadmap.</p>
+                  <button type="button" className="btn ghost small" onClick={() => setConfirmRebuild(true)}>Rebuild roadmap…</button>
+                </div>
+              )}
+              {rebuildError && <p className="error-text" role="alert">{rebuildError}</p>}
+            </div>
+          )}
+
           {plan?.status === "approved" && (
             <FitBanner
               tf={plan.plan.timeFit}
@@ -146,8 +200,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                     <span className="idx">{order.get(c.id)}</span>
                     <span className="title">{c.title}</span>
                     <span className="row-end">
-                      <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
-                      {(c.pack === "math" || c.pack === "science") && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {(() => {
+                        const l = conceptLabel(c, next, byId, goal.mode);
+                        return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
+                      })()}
+                      {c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
                     </span>

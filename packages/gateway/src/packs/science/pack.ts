@@ -1,6 +1,5 @@
-import { z } from "zod";
 import { gradeOpenAnswer } from "../../session/grading.ts";
-import { jsonCall } from "../../session/llm.ts";
+import { gradeChoice, keyCheckChoices, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { isTrivialQuantityCheck, ScienceItemSchema, type ScienceItem } from "./items.ts";
 
@@ -29,8 +28,6 @@ Rules:
 - Pick the type that fits the concept: calculations → quantity or equation; ideas → choice or short. Vary them. Practice exactly the concept described, at the requested difficulty (1 routine, 2 standard, 3 challenging).
 - Write prompts, options, hints and solutions in the learner's language, with LaTeX in $...$ where helpful.`;
 
-const KeyCheckSchema = z.object({ answers: z.array(z.coerce.number().int()) });
-
 async function grade(item: ScienceItem, response: string, ctx: PackContext): Promise<GradeResult> {
   switch (item.type) {
     case "quantity": {
@@ -41,19 +38,11 @@ async function grade(item: ScienceItem, response: string, ctx: PackContext): Pro
       const r = await ctx.verifier!.call<{ correct: boolean; score: number; feedback: string }>("om_grade_balance", [item.reactants, item.products, response]);
       return { ...r, grader: "deterministic" };
     }
-    case "choice": {
-      const picked = Number.parseInt(response, 10);
-      const ok = picked === item.correct;
-      return {
-        correct: ok,
-        score: ok ? 1 : 0,
-        feedback: ok ? "Correct." : `Not quite. The answer is: ${item.options[item.correct]}`,
-        grader: "deterministic",
-      };
-    }
+    case "choice":
+      return gradeChoice(item, response);
     case "short": {
       const g = await gradeOpenAnswer(ctx, ctx.goal, { question: item.prompt, rubric: item.rubric }, response, []);
-      return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm" };
+      return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm", model: g.model };
     }
   }
 }
@@ -94,42 +83,19 @@ export const sciencePack: Pack<ScienceItem> = {
         return { item: { ...item, coefficients: r.coefficients } };
       }
       case "choice": {
-        const opts = item.options.map((o) => o.toLowerCase().trim());
-        if (new Set(opts).size !== opts.length) return { reason: "duplicate options" };
-        if (item.correct >= item.options.length) return { reason: "the answer key points past the options" };
-        return { item };
+        const reason = verifyChoice(item);
+        return reason ? { reason } : { item };
       }
       case "short":
         return { item };
     }
   },
 
-  /**
-   * Answer-key check: the grader model answers each multiple-choice question without seeing the
-   * key. If it disagrees with the key, the question is ambiguous or wrong, so it's dropped.
-   */
-  async verifyBatch(items, ctx) {
-    const choices = items.map((it, i) => ({ it, i })).filter((x) => x.it.type === "choice");
-    const reasons: (string | null)[] = items.map(() => null);
-    if (choices.length === 0) return reasons;
-    const user = [
-      "Answer each multiple-choice question. Reply ONLY with JSON in a ```json code block: { \"answers\": [index, ...] } using 0-based option indexes, in order.",
-      ...choices.map(({ it }, n) => {
-        const c = it as Extract<ScienceItem, { type: "choice" }>;
-        return `${n + 1}. ${c.prompt}\n${c.options.map((o, k) => `   ${k}) ${o}`).join("\n")}`;
-      }),
-    ].join("\n\n");
-    const { value } = await jsonCall(ctx, "grader", "answer_check", "You are a careful subject expert taking a quiz. Choose the single best answer for each question.", user, KeyCheckSchema, {
-      maxTokens: 2000,
-    });
-    choices.forEach(({ it, i }, n) => {
-      const c = it as Extract<ScienceItem, { type: "choice" }>;
-      if (value.answers[n] !== c.correct) reasons[i] = "an independent check chose a different answer, so the question may be ambiguous or its key wrong";
-    });
-    return reasons;
-  },
+  /** Multiple choice: an independent grader-model pass must pick the keyed answer (packs/choice.ts). */
+  verifyBatch: (items, ctx) => keyCheckChoices(items, ctx),
 
   grade,
+  appealable: (item) => item.type === "short",
 
   publicView(item) {
     const base = { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty };

@@ -8,6 +8,7 @@ import { StateError, type Store } from "../state/store.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
 import { join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { practicePack } from "../packs/registry.ts";
 
 export interface LearnerDeps {
   store?: Store;
@@ -108,13 +109,16 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
   const concepts = store.concepts(goal.id);
   return {
     goal,
-    concepts,
+    // `practice`: the concept's pack has verified practice (packs/registry.ts), so the UI needn't keep a list.
+    concepts: concepts.map((c) => ({ ...c, practice: !!practicePack(c.pack) })),
     dueCards: store.dueCards(goal.id).length,
     totalCards: store.allCards(goal.id).length,
     workspace,
     workspaceDisplay: displayPath(workspace),
     milestones: store.milestones(goal.id),
     plan: store.currentPlan(goal.id) ?? null,
+    /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
+    canRebuild: concepts.length > 0 && !store.hasProgress(goal.id),
     sources: store.sources(goal.id).map(({ id, kind, title, text }) => ({ id, kind, title, chars: text.length })),
   };
 }

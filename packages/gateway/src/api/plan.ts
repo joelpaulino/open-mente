@@ -9,6 +9,7 @@ import { friendlyModelError } from "./setup.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { LearnerDeps } from "./learner.ts";
 import type { SetupDeps } from "./setup.ts";
+import type { SessionPreparer } from "../session/prepare.ts";
 
 const SourceSchema = z.strictObject({
   kind: z.enum(["syllabus", "exam_spec", "notes"]),
@@ -24,12 +25,12 @@ const SOURCE_TITLE = { syllabus: "Course syllabus", exam_spec: "Exam specificati
 
 /** Handles `/api/goals/:id/plan*` and `/api/goals/:id/sources`. */
 export async function handlePlan(
-  deps: SetupDeps & LearnerDeps,
+  deps: SetupDeps & LearnerDeps & { preparer?: SessionPreparer },
   req: IncomingMessage,
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/(\d+)\/approve)$/.exec(path);
+  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve)$/.exec(path);
   if (!m) return false;
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
@@ -106,6 +107,21 @@ export async function handlePlan(
       }
     }
     res.end();
+    return true;
+  }
+
+  // POST /plan/reopen — "Rebuild roadmap": back to the draft review while nothing has been studied.
+  if (m[2] === "plan/reopen" && method === "POST") {
+    // A session being prepared for the old roadmap is now pointless.
+    if (deps.preparer?.cancel(goal.id)) await deps.preparer.settled(goal.id);
+    try {
+      const plan = store.reopenPlan(goal.id);
+      await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, { plan });
+    } catch (err) {
+      if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
+      throw err;
+    }
     return true;
   }
 
