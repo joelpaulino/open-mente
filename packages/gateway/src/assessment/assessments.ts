@@ -17,6 +17,12 @@ import { withUsage } from "../usage/scope.ts";
 export type AssessmentKind = "diagnostic" | "checkpoint";
 export type AssessmentStatus = "preparing" | "open" | "done" | "abandoned";
 
+/**
+ * Assessments ask for a pledge ("on my own, no notes or help") when the goal is strict or its
+ * course forbids outside help (DESIGN §10–11).
+ */
+export const needsPledge = (goal: Goal) => goal.mode === "strict" || goal.integrity === "no_outside_help";
+
 /** Pass mark for a checkpoint, and for placing out of a concept. */
 export const PASS = 0.8;
 /** At most this many concepts in one assessment. */
@@ -124,8 +130,10 @@ export class Assessments {
     config: Config,
     onProgress: (p: AssessmentProgress) => void = () => {},
     signal?: AbortSignal,
+    pledged = false,
   ): Promise<AssessmentRow> {
     const { store } = this.#d;
+    if (needsPledge(goal) && !pledged) throw new StateError("conflict", "Confirm you'll answer on your own before starting.");
     if (kind === "checkpoint" && (!milestoneId || !this.checkpointReady(goal, milestoneId))) {
       throw new StateError("conflict", "In strict mode, a checkpoint opens once every concept in its milestone is mastered.");
     }
@@ -139,8 +147,8 @@ export class Assessments {
     );
     const id = randomUUID();
     store.db.run(
-      "INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, created_at) VALUES (?, ?, ?, ?, 'preparing', ?, ?)",
-      id, goal.id, kind, milestoneId, JSON.stringify(concepts.map((c) => c.id)), this.#now(),
+      "INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, created_at, pledged_at) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?)",
+      id, goal.id, kind, milestoneId, JSON.stringify(concepts.map((c) => c.id)), this.#now(), pledged ? this.#now() : null,
     );
 
     try {

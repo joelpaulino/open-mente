@@ -306,4 +306,8 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX assessments_by_goal ON assessments (goal_id, created_at);
   `,
+  // 10 — the learner's pledge before an assessment (M6b): strict mode or "no outside help".
+  `
+  ALTER TABLE assessments ADD COLUMN pledged_at TEXT;
+  `,
 ];

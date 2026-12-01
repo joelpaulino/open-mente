@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { Assessments, type AssessmentRow } from "../assessment/assessments.ts";
+import { Assessments, needsPledge, type AssessmentRow } from "../assessment/assessments.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -16,6 +16,8 @@ export interface AssessmentDeps extends PracticeDeps {
 const CreateSchema = z.strictObject({
   kind: z.enum(["diagnostic", "checkpoint"]),
   milestoneId: z.string().min(1).max(80).optional().nullable(),
+  /** "I'll answer on my own" — required in strict mode and for "no outside help" courses. */
+  pledge: z.boolean().optional(),
 });
 
 function toHttp(err: unknown): never {
@@ -56,6 +58,7 @@ export async function handleAssessments(deps: AssessmentDeps, req: IncomingMessa
       sendJson(res, 200, {
         assessments: assessments.list(goal.id).filter((a) => a.status !== "abandoned"),
         checkpointReady: Object.fromEntries(store.milestones(goal.id).map((m) => [m.id, assessments.checkpointReady(goal, m.id)])),
+        pledgeRequired: needsPledge(goal),
       });
       return true;
     }
@@ -68,7 +71,7 @@ export async function handleAssessments(deps: AssessmentDeps, req: IncomingMessa
       const abort = new AbortController();
       res.on("close", () => abort.abort());
       try {
-        const a = await assessments.create(goal, body.kind, body.milestoneId ?? null, config, (p) => send("progress", p), abort.signal);
+        const a = await assessments.create(goal, body.kind, body.milestoneId ?? null, config, (p) => send("progress", p), abort.signal, body.pledge ?? false);
         send("done", { assessment: assessmentView(store, assessments, a) });
       } catch (err) {
         if (err instanceof CancelledError || abort.signal.aborted) {
