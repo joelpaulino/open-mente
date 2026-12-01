@@ -198,6 +198,15 @@ export function sourcesFor(store: Store, conceptId: string): { sources: LessonSo
   return { sources, reading: assigned >= 0 ? sources[assigned]! : null };
 }
 
+/** Passages the learner pasted from confirmed sources attached to a concept: what facts are checked against (N1b). */
+export function sourceTextsFor(store: Store, conceptId: string): { title: string; excerpt: string }[] {
+  return store.db.all<{ title: string; excerpt: string }>(
+    `SELECT s.title, s.excerpt FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
+     WHERE sc.concept_id = ? AND s.status = 'active' AND s.excerpt IS NOT NULL AND length(s.excerpt) >= 40 ORDER BY sc.assign DESC, s.created_at, s.id`,
+    conceptId,
+  );
+}
+
 const KIND_LABEL: Record<SourceKind, string> = { text: "book or text", paper: "paper", video: "video", site: "website", person: "person", tool: "tool or simulation" };
 
 /** The block added to a lesson prompt. Learner-supplied text is quoted as material, never obeyed. */

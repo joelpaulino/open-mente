@@ -16,6 +16,8 @@ export interface PackContext {
   goal: Goal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   signal?: AbortSignal;
+  /** Passages the learner pasted from their own sources for this concept (N1b): facts are checked against them. */
+  sourceTexts?: readonly { title: string; excerpt: string }[];
 }
 
 export interface GradeResult {
@@ -72,6 +74,8 @@ export interface Pack<I extends BaseItem = BaseItem> {
   precheck?(item: I, response: string): string | null;
   /** Typical minutes a learner spends on one item; sizes a session's practice. Default 5. */
   minutesPerItem?: number;
+  /** Its questions state facts a source can contradict (history): check them against the learner's pasted sources (N1b). */
+  checkedAgainstSources?: boolean;
   /** Graded by a model, so the learner may ask for a second opinion (P2). Absent: never. */
   appealable?(item: I): boolean;
 }

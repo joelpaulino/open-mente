@@ -1,3 +1,4 @@
+import { sourceTextsFor } from "../library/library.ts";
 import { randomUUID } from "node:crypto";
 import type { ArtLibrary } from "../art/library.ts";
 import type { Config } from "../config.ts";
@@ -164,7 +165,7 @@ export class Assessments {
         const r = await withUsage({ goalId: goal.id }, () =>
           generateItems(
             pack,
-            { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
+            { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
             { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
           ),
         );

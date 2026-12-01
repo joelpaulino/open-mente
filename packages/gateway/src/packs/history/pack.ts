@@ -134,6 +134,7 @@ export const historyPack: Pack<HistoryItem> = {
   schema: HistoryItemSchema,
   system: SYSTEM,
   needsVerifier: false,
+  checkedAgainstSources: true,
   userPrompt: ({ goal, concept, count, difficulty, types, avoid }) =>
     [
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,

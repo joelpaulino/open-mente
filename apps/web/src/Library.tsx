@@ -68,7 +68,7 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
         <input value={f.note} maxLength={600} onChange={(e) => setF({ ...f, note: e.target.value })} />
       </label>
       <label className="field">
-        <span>Text from it <em>optional: paste a passage your lessons can teach from and quote (they read the first 6,000 characters)</em></span>
+        <span>Text from it <em>optional: paste a passage your lessons can teach from and quote (they read the first 6,000 characters); history questions are checked against it</em></span>
         <textarea rows={4} value={f.excerpt} maxLength={60000} onChange={(e) => setF({ ...f, excerpt: e.target.value })} />
       </label>
       <fieldset className="field source-concepts">
