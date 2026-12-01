@@ -2,6 +2,7 @@ import { openmenteHome } from "./config.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
 import { Store } from "./state/store.ts";
+import { Verifier } from "./verify/verifier.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 
 /**
@@ -26,7 +27,9 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 const home = openmenteHome();
 const store = new Store(statePath(home));
 const streamer = createStreamer();
-const server = createGateway({ streamer, store, home, ...(webDir ? { webDir } : {}) });
+// Started lazily on first use: Pyodide + SymPy take a second or two to load.
+const verifier = new Verifier();
+const server = createGateway({ streamer, store, home, verifier, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
@@ -35,6 +38,7 @@ console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web
 function shutdown(reason: string): void {
   console.error(`[gateway] shutting down (${reason})`);
   server.close(() => {
+    void verifier.close();
     store.close();
     process.exit(0);
   });

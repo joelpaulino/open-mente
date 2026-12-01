@@ -51,12 +51,17 @@ fn show_main(app: &AppHandle) {
 }
 
 fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let web_dir = app.path().resource_dir()?.join("web");
+    let resources = app.path().resource_dir()?;
+    let web_dir = resources.join("web");
+    // Python + SymPy for the math checker, shipped with the app so it works offline.
+    let pyodide_dir = resources.join("pyodide");
     let (mut events, child) = app
         .shell()
         .sidecar("openmente-gateway")?
         .env("OPENMENTE_PORT", "0")
         .env("OPENMENTE_WEB_DIR", web_dir)
+        .env("OPENMENTE_PYODIDE_DIR", format!("{}/", pyodide_dir.display()))
+        .env("OPENMENTE_PYODIDE_CACHE", &pyodide_dir)
         // The gateway exits when our end of its stdin closes, so it never outlives the app.
         .env("OPENMENTE_EXIT_ON_STDIN_CLOSE", "1")
         .spawn()?;

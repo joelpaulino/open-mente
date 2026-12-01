@@ -159,4 +159,32 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE concepts ADD COLUMN anchor_ref TEXT;
   ALTER TABLE concepts ADD COLUMN enrichment INTEGER NOT NULL DEFAULT 0;
   `,
+
+  // 3 — practice items (packs) and attempts (DESIGN §9)
+  `
+  CREATE TABLE items (
+    id          TEXT PRIMARY KEY,
+    concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    pack        TEXT NOT NULL,
+    type        TEXT NOT NULL,
+    body        TEXT NOT NULL,   -- the full verified item (answer, check, reference, tests) as JSON
+    difficulty  INTEGER NOT NULL,
+    model       TEXT,
+    created_at  TEXT NOT NULL,
+    retired_at  TEXT
+  );
+  CREATE INDEX items_by_concept ON items (concept_id, created_at);
+
+  CREATE TABLE attempts (
+    id        INTEGER PRIMARY KEY,
+    item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL CHECK (kind IN ('answer','reveal')),
+    response  TEXT,
+    score     REAL NOT NULL CHECK (score BETWEEN 0 AND 1),
+    correct   INTEGER NOT NULL,
+    feedback  TEXT,
+    ts        TEXT NOT NULL
+  );
+  CREATE INDEX attempts_by_item ON attempts (item_id, ts);
+  `,
 ];

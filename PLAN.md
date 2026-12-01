@@ -14,8 +14,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#6](https://github.com/joelpaulino/open-mente/pull/6) | `feat/m3-planner` | M3: planner, roadmap review, syllabus anchor, planner evals | 🔍 |
-| [#7](https://github.com/joelpaulino/open-mente/pull/7) | `feat/m3.1-goal-settings` | M3.1: edit/delete goals, apply fit suggestions, model roles (includes #6's commits until it merges) | 🔍 |
+| (this) | `feat/m4-math-pack` | M4: math pack — verified practice, deterministic grading | 🔍 |
 
 ## MVP roadmap
 
@@ -26,10 +25,10 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M1 | Model connection: `@openclaw/ai` adapters, JSON5 config, credential store, failover, onboarding wizard (detect → connect → verify → save) | Connect Ollama or an API key; a test reply streams back | ✅ | [#1](https://github.com/joelpaulino/open-mente/pull/1) |
 | M1.1 | **Anthropic landed:** SDK model listing, Opus 5.5 recommended, thinking-aware test, plain-language errors, subscription tokens rejected | Live Claude Opus 5.5 reply in onboarding (verified 2026-11-30) | ✅ | #3 |
 | M2 | State: SQLite + migrations, evidence → mastery, FSRS reviews, workspace markdown; learner profile + goal intake screens | Onboard in the app → `GOAL.md` / `PLAN.md` / `LEARNER.md` / journal render; `pnpm seed:demo` shows mastery + reviews | ✅ | #4 |
-| M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | 🔍 | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
-| M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | 🔍 | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
-| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Problems that fail verification never reach the learner | 📋 | |
-| M5 | JIT scheduler + session runner; session UI with KaTeX + MathLive | A full session; failing a problem rebuilds the next one | 📋 | |
+| M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | ✅ | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
+| M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | ✅ | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
+| M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading; Practice view | Problems that fail verification never reach the learner (`pnpm eval:math`) | 🔍 | this PR |
+| M5 | Study sessions: warm-up reviews → lesson → check understanding → practice → wrap-up; ask the tutor; JIT preparation + invalidation | A full session; failing a problem rebuilds the next one | ⏭️ | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
 | M7 | Dogfood linear algebra for 2+ weeks | Usage notes in `docs/dogfood/` | 📋 | |
 
@@ -41,6 +40,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
 | Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
 | Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
+| Math | Pyodide + SymPy verifier (offline), verified practice items, deterministic grading | `packages/gateway/src/verify`, `src/packs/math` |
 | State | SQLite learner model, mastery from evidence, FSRS reviews, readable workspace files | `packages/gateway/src/state`, `src/workspace` |
 
 ## Known gaps (carry forward)
@@ -50,6 +50,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | UI checked by headless-browser screenshots only (light/dark, 1100px); not yet on Windows/Linux webviews | WebKit/WebView2 rendering can differ | Before Windows/Linux builds |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
+| Practice exists only for math; answers are typed as text (no MathLive editor yet) | Other subjects and nicer math input | Packs post-MVP; MathLive with M5 if parsing holds up |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | M5/M6 (with diagnostic + sessions) |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
 | Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (M5/M6) |

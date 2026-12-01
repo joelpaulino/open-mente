@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare-bundle": "pnpm --filter @openmente/web build && node scripts/build-sidecar.mjs",
+    "prepare-bundle": "pnpm --filter @openmente/web build && node scripts/stage-pyodide.mjs && node scripts/build-sidecar.mjs",
     "dev": "pnpm prepare-bundle && tauri dev",
     "dist": "pnpm prepare-bundle && tauri build",
     "icons": "tauri icon icon-source.png",

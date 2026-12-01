@@ -1,0 +1,166 @@
+/**
+ * Python run once in the verifier's Pyodide instance. Defines the checking and grading helpers
+ * the math pack calls. Kept as a TS string so it bundles into the compiled sidecar.
+ *
+ * Sandboxing: after setup, imports of `js`, `pyodide_js`, `pyodide.ffi`, `pyodide.http`,
+ * `micropip` and `ctypes` are blocked, so generated or learner code can't reach the host
+ * JavaScript environment. The worker also runs with an empty environment.
+ */
+export const PRELUDE = String.raw`
+import json, math, random, sys, io, traceback, contextlib
+import sympy as sp
+from sympy.parsing.sympy_parser import (
+    parse_expr, standard_transformations, implicit_multiplication_application, convert_xor,
+)
+
+_TRANSFORMS = standard_transformations + (implicit_multiplication_application, convert_xor)
+_NS = {name: getattr(sp, name) for name in dir(sp) if not name.startswith("_")}
+_NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log})
+
+def _parse(text, local=None):
+    """Parse learner-style math: 3/4, 2^3, 2x, sqrt(2), pi, e, matrices as [[1,2],[3,4]]."""
+    if not isinstance(text, str):
+        raise ValueError("expected text")
+    t = text.strip().replace("−", "-").replace("×", "*").replace("·", "*").replace("π", "pi")
+    if not t:
+        raise ValueError("empty answer")
+    if len(t) > 2000:
+        raise ValueError("answer too long")
+    ns = dict(_NS)
+    if local:
+        ns.update(local)
+    if t.startswith("[["):
+        return sp.Matrix(parse_expr(t, local_dict=ns, transformations=_TRANSFORMS, evaluate=True))
+    return parse_expr(t, local_dict=ns, transformations=_TRANSFORMS, evaluate=True)
+
+class _AutoSymbols(dict):
+    """Names a check uses but doesn't define (x, t, n, ...) become SymPy symbols."""
+    def __missing__(self, key):
+        if key.startswith("_"):
+            raise NameError(key)
+        sym = sp.Symbol(key)
+        self[key] = sym
+        return sym
+
+def _eval_check(code, variables=None):
+    """Evaluate a SymPy expression (the item's independent computation of its answer)."""
+    ns = _AutoSymbols(_NS)
+    ns["sp"] = sp
+    ns.update(_symbols(variables))
+    if len(code) > 4000:
+        raise ValueError("check too long")
+    return eval(compile(code, "<check>", "eval"), {"__builtins__": {}}, ns)
+
+def _close(a, b, rel, abs_):
+    a, b = complex(sp.N(a, 30)), complex(sp.N(b, 30))
+    return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
+
+def _equal(a, b, rel=1e-9, abs_=1e-9):
+    """Symbolic equality, with a numeric fallback at random points for expressions."""
+    if isinstance(a, sp.MatrixBase) or isinstance(b, sp.MatrixBase):
+        a, b = sp.Matrix(a), sp.Matrix(b)
+        if a.shape != b.shape:
+            return False
+        return all(_equal(x, y, rel, abs_) for x, y in zip(a, b))
+    if isinstance(a, (list, tuple, set, sp.FiniteSet)) or isinstance(b, (list, tuple, set, sp.FiniteSet)):
+        sa, sb = list(a), list(b)
+        if len(sa) != len(sb):
+            return False
+        sb = list(sb)
+        for x in sa:
+            match = next((y for y in sb if _equal(x, y, rel, abs_)), None)
+            if match is None:
+                return False
+            sb.remove(match)
+        return True
+    a, b = sp.sympify(a), sp.sympify(b)
+    free = sorted(a.free_symbols | b.free_symbols, key=str)
+    if not free:
+        return _close(a, b, rel, abs_)
+    try:
+        if sp.simplify(a - b) == 0:
+            return True
+    except Exception:
+        pass
+    rng = random.Random(7)
+    for _ in range(8):
+        point = {s: sp.Rational(rng.randint(-9, 9) or 1, rng.randint(1, 5)) for s in free}
+        try:
+            if not _close(a.subs(point), b.subs(point), 1e-7, 1e-7):
+                return False
+        except (TypeError, ZeroDivisionError, ValueError):
+            continue
+    return True
+
+def _symbols(names):
+    return {n: sp.Symbol(n) for n in (names or [])}
+
+def om_check(kind, check, stated, variables, rel, abs_):
+    """Verify a generated item: does the independent computation equal the stated answer?"""
+    try:
+        computed = _eval_check(check, variables)
+    except Exception as err:
+        return {"ok": False, "reason": f"check didn't run: {type(err).__name__}: {err}"}
+    try:
+        expected = _parse(stated, _symbols(variables))
+    except Exception as err:
+        return {"ok": False, "reason": f"stated answer doesn't parse: {err}"}
+    try:
+        if kind == "numeric" and (getattr(expected, "free_symbols", None) or getattr(computed, "free_symbols", None)):
+            return {"ok": False, "reason": "numeric answer contains variables"}
+        ok = _equal(computed, expected, rel, abs_)
+    except Exception as err:
+        return {"ok": False, "reason": f"couldn't compare: {err}"}
+    return {"ok": bool(ok), "reason": None if ok else f"stated answer {stated} != computed {sp.sstr(computed)}"}
+
+def om_grade(kind, response, expected, variables, rel, abs_):
+    """Grade a learner's answer against the verified answer."""
+    try:
+        got = _parse(response, _symbols(variables))
+    except Exception as err:
+        return {"correct": False, "parsed": None, "feedback": "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."}
+    want = _parse(expected, _symbols(variables))
+    try:
+        ok = _equal(got, want, rel, abs_)
+    except Exception:
+        ok = False
+    return {"correct": bool(ok), "parsed": sp.sstr(got), "feedback": None}
+
+def om_run_code(code, tests, timeout_hint=None):
+    """Run code then assert-style tests; each top-level test statement counts separately."""
+    import ast
+    ns = {"__name__": "__learner__"}
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            exec(compile(code, "<your code>", "exec"), ns)
+    except Exception:
+        return {"passed": 0, "total": max(1, len(ast.parse(tests).body)), "error": traceback.format_exc(limit=1).strip().splitlines()[-1], "stdout": out.getvalue()[-2000:]}
+    statements = ast.parse(tests).body
+    passed, failures = 0, []
+    for stmt in statements:
+        src = ast.get_source_segment(tests, stmt) or ""
+        try:
+            with contextlib.redirect_stdout(out):
+                exec(compile(ast.Module([stmt], []), "<tests>", "exec"), ns)
+            passed += 1
+        except AssertionError as err:
+            failures.append({"test": src, "error": str(err) or "assertion failed"})
+        except Exception as err:
+            failures.append({"test": src, "error": f"{type(err).__name__}: {err}"})
+    return {"passed": passed, "total": len(statements), "failures": failures[:5], "stdout": out.getvalue()[-2000:]}
+
+# --- sandbox: no route from Python back into the host JavaScript environment ---
+_BLOCKED = ("js", "pyodide_js", "pyodide.ffi", "pyodide.http", "pyodide.webloop", "micropip", "ctypes", "_pyodide_core")
+
+class _Blocker:
+    def find_spec(self, name, path=None, target=None):
+        if name in _BLOCKED or any(name.startswith(b + ".") for b in _BLOCKED):
+            raise ImportError(f"{name} is not available here")
+        return None
+
+for _name in list(sys.modules):
+    if _name in _BLOCKED or any(_name.startswith(b + ".") for b in _BLOCKED):
+        sys.modules[_name] = None
+sys.meta_path.insert(0, _Blocker())
+`;

@@ -282,3 +282,19 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .role-row { display: grid; grid-template-columns: 1fr minmax(220px, 300px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
 .role-row:first-child { border-top: 0; }
 @media (max-width: 760px) { .role-row { grid-template-columns: 1fr; } }
+
+/* --- practice (M4) --- */
+.math-text { display: flex; flex-direction: column; gap: 10px; font-size: 15.5px; line-height: 1.6; }
+.math-text p { margin: 0; }
+.math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
+.math-display { display: block; overflow-x: auto; padding: 4px 0; }
+.item { gap: 14px; }
+.item.is-correct { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.item.is-wrong { border-color: color-mix(in srgb, var(--err) 35%, var(--line)); }
+.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.5; tab-size: 4; }
+.hints { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.failures { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.solution { border-top: 1px solid var(--line); padding-top: 12px; }
+.solution summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.row-end { display: inline-flex; align-items: center; gap: 8px; }
+.concepts li { grid-template-columns: 24px 1fr auto; }

@@ -1,0 +1,6 @@
+[
+  { "title": "The chain rule", "masteryCriteria": "Differentiate compositions like sin(x^2), e^(3x+1) and (2x-1)^5 correctly" },
+  { "title": "Eigenvalues of 2x2 matrices", "masteryCriteria": "Find eigenvalues and eigenvectors of 2x2 matrices from the characteristic polynomial" },
+  { "title": "Conditional probability and Bayes' rule", "masteryCriteria": "Compute conditional probabilities and apply Bayes' rule to two-event problems" },
+  { "title": "Matrix multiplication in code", "masteryCriteria": "Implement matrix multiplication and transpose for lists of lists in plain Python" }
+]

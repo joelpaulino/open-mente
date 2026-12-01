@@ -159,6 +159,7 @@ export interface Goal extends Required<GoalInput> {
 export interface ConceptView {
   id: string;
   title: string;
+  pack?: string;
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
 }
@@ -300,3 +301,63 @@ export type Role = "planner" | "tutor" | "grader" | "drill";
 
 export const getRoles = () => call<{ primary: string | null; roles: Partial<Record<Role, string>>; available: AvailableModel[] }>("/api/setup/roles");
 export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<SetupState>("PUT", "/api/setup/roles", roles);
+
+// ---------- practice (math pack) ----------
+
+export interface PracticeItem {
+  id: string;
+  type: "numeric" | "expression" | "code";
+  prompt: string;
+  hints: string[];
+  difficulty: number;
+  variables?: string[];
+  starter?: string;
+  attempts: { kind: "answer" | "reveal"; response: string | null; correct: boolean; feedback: string | null; ts: string }[];
+  firstScore: number | null;
+  solution?: string;
+  answer?: string;
+}
+
+export interface PracticeState {
+  goal: { slug: string; statement: string; mode: string };
+  concept: ConceptView & { masteryCriteria: string; pack: string };
+  supported: boolean;
+  items: PracticeItem[];
+}
+
+export type PracticeProgress =
+  | { stage: "generating"; round: number }
+  | { stage: "verifying"; checked: number; total: number }
+  | { stage: "rejected"; reason: string };
+
+export interface AttemptResult {
+  correct: boolean;
+  score: number;
+  feedback: string;
+  failures?: { test: string; error: string }[];
+  counted: boolean;
+  item: PracticeItem;
+}
+
+export const getPractice = (conceptId: string) => call<PracticeState>(`/api/concepts/${encodeURIComponent(conceptId)}/practice`);
+export const attempt = (itemId: string, response: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/attempt`, { response });
+export const reveal = (itemId: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/reveal`, {});
+
+export async function generatePractice(
+  conceptId: string,
+  opts: { count: number; difficulty: number },
+  onEvent: (e: { type: "progress"; progress: PracticeProgress } | { type: "done"; items: PracticeItem[]; rejected: number } | { type: "error"; message: string }) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/concepts/${encodeURIComponent(conceptId)}/practice`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(opts),
+    ...(signal ? { signal } : {}),
+  });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as PracticeProgress });
+    else if (name === "done") onEvent({ type: "done", ...(data as { items: PracticeItem[]; rejected: number }) });
+    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
+  });
+}

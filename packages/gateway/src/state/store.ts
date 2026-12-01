@@ -130,6 +130,18 @@ export interface MilestoneView {
   conceptIds: string[];
 }
 
+export interface ItemRow {
+  id: string;
+  conceptId: string;
+  pack: string;
+  type: string;
+  body: unknown;
+  difficulty: number;
+  model: string | null;
+  createdAt: string;
+  attempts: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; ts: string }[];
+}
+
 export interface JournalEntry {
   ts: string;
   kind: string;
@@ -688,6 +700,92 @@ export class Store {
         )
         .map((r) => r.concept_id),
     }));
+  }
+
+  // ---------- practice items & attempts ----------
+
+  /** Find a concept by id, with its goal (for prompts and ownership checks). */
+  conceptWithGoal(conceptId: string): { goal: Goal; concept: ConceptView } {
+    const row = this.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", conceptId);
+    if (!row) throw new StateError("not_found", "Concept not found.");
+    const goal = this.getGoal(row.goal_id);
+    return { goal, concept: this.concepts(goal.id).find((c) => c.id === conceptId)! };
+  }
+
+  addItem(conceptId: string, pack: string, type: string, body: unknown, difficulty: number, model: string | null): string {
+    const id = randomUUID();
+    this.db.run(
+      "INSERT INTO items (id, concept_id, pack, type, body, difficulty, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      id,
+      conceptId,
+      pack,
+      type,
+      JSON.stringify(body),
+      difficulty,
+      model,
+      this.iso(),
+    );
+    return id;
+  }
+
+  item(id: string): ItemRow {
+    const r = this.db.get<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
+      "SELECT * FROM items WHERE id = ? AND retired_at IS NULL",
+      id,
+    );
+    if (!r) throw new StateError("not_found", "Problem not found.");
+    return this.toItem(r);
+  }
+
+  items(conceptId: string): ItemRow[] {
+    return this.db
+      .all<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
+        "SELECT * FROM items WHERE concept_id = ? AND retired_at IS NULL ORDER BY created_at, rowid",
+        conceptId,
+      )
+      .map((r) => this.toItem(r));
+  }
+
+  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }): ItemRow {
+    const attempts = this.db
+      .all<{ kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; ts: string }>(
+        "SELECT kind, response, score, correct, feedback, ts FROM attempts WHERE item_id = ? ORDER BY ts, id",
+        r.id,
+      )
+      .map((a) => ({ ...a, correct: !!a.correct }));
+    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts };
+  }
+
+  /**
+   * Record an answer or a reveal. Only the first one per item counts as mastery evidence, so
+   * retrying after seeing feedback (or the solution) can't inflate the estimate.
+   */
+  recordAttempt(itemId: string, a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null }): {
+    counted: boolean;
+    mastery: MasteryEstimate | null;
+  } {
+    return this.db.tx(() => {
+      const item = this.item(itemId);
+      const first = item.attempts.length === 0;
+      this.db.run(
+        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        itemId,
+        a.kind,
+        a.response,
+        a.score,
+        a.correct ? 1 : 0,
+        a.feedback,
+        this.iso(),
+      );
+      if (!first) return { counted: false, mastery: null };
+      const mastery = this.recordEvidence(item.conceptId, {
+        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : "problem",
+        score: a.score,
+        grader: "deterministic",
+        artifactRef: `item:${itemId}`,
+      });
+      return { counted: true, mastery };
+    });
   }
 
   // ---------- journal ----------
