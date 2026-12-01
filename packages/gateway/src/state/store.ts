@@ -130,6 +130,36 @@ export interface MilestoneView {
   conceptIds: string[];
 }
 
+export interface ItemRow {
+  id: string;
+  conceptId: string;
+  pack: string;
+  type: string;
+  body: unknown;
+  difficulty: number;
+  model: string | null;
+  createdAt: string;
+  attempts: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; ts: string }[];
+}
+
+export type SessionStatus = "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
+
+export interface SessionRow {
+  id: string;
+  goalId: string;
+  status: SessionStatus;
+  inputsHash: string;
+  blueprint: unknown;
+  assets: unknown;
+  progress: Record<string, unknown>;
+  error: string | null;
+  summary: unknown;
+  createdAt: string;
+  preparedAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
 export interface JournalEntry {
   ts: string;
   kind: string;
@@ -688,6 +718,178 @@ export class Store {
         )
         .map((r) => r.concept_id),
     }));
+  }
+
+  // ---------- practice items & attempts ----------
+
+  /** Find a concept by id, with its goal (for prompts and ownership checks). */
+  conceptWithGoal(conceptId: string): { goal: Goal; concept: ConceptView } {
+    const row = this.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", conceptId);
+    if (!row) throw new StateError("not_found", "Concept not found.");
+    const goal = this.getGoal(row.goal_id);
+    return { goal, concept: this.concepts(goal.id).find((c) => c.id === conceptId)! };
+  }
+
+  addItem(conceptId: string, pack: string, type: string, body: unknown, difficulty: number, model: string | null): string {
+    const id = randomUUID();
+    this.db.run(
+      "INSERT INTO items (id, concept_id, pack, type, body, difficulty, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      id,
+      conceptId,
+      pack,
+      type,
+      JSON.stringify(body),
+      difficulty,
+      model,
+      this.iso(),
+    );
+    return id;
+  }
+
+  item(id: string): ItemRow {
+    const r = this.db.get<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
+      "SELECT * FROM items WHERE id = ? AND retired_at IS NULL",
+      id,
+    );
+    if (!r) throw new StateError("not_found", "Problem not found.");
+    return this.toItem(r);
+  }
+
+  items(conceptId: string): ItemRow[] {
+    return this.db
+      .all<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
+        "SELECT * FROM items WHERE concept_id = ? AND retired_at IS NULL ORDER BY created_at, rowid",
+        conceptId,
+      )
+      .map((r) => this.toItem(r));
+  }
+
+  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }): ItemRow {
+    const attempts = this.db
+      .all<{ kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; ts: string }>(
+        "SELECT kind, response, score, correct, feedback, ts FROM attempts WHERE item_id = ? ORDER BY ts, id",
+        r.id,
+      )
+      .map((a) => ({ ...a, correct: !!a.correct }));
+    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts };
+  }
+
+  /**
+   * Record an answer or a reveal. Only the first one per item counts as mastery evidence, so
+   * retrying after seeing feedback (or the solution) can't inflate the estimate.
+   */
+  recordAttempt(itemId: string, a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null }): {
+    counted: boolean;
+    mastery: MasteryEstimate | null;
+  } {
+    return this.db.tx(() => {
+      const item = this.item(itemId);
+      const first = item.attempts.length === 0;
+      this.db.run(
+        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        itemId,
+        a.kind,
+        a.response,
+        a.score,
+        a.correct ? 1 : 0,
+        a.feedback,
+        this.iso(),
+      );
+      if (!first) return { counted: false, mastery: null };
+      const mastery = this.recordEvidence(item.conceptId, {
+        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : "problem",
+        score: a.score,
+        grader: "deterministic",
+        artifactRef: `item:${itemId}`,
+      });
+      return { counted: true, mastery };
+    });
+  }
+
+  // ---------- study sessions ----------
+
+  createSession(goalId: string, inputsHash: string, blueprint: unknown): string {
+    const id = randomUUID();
+    this.db.run(
+      "INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, progress, created_at) VALUES (?, ?, 'preparing', ?, ?, '{}', ?)",
+      id,
+      goalId,
+      inputsHash,
+      JSON.stringify(blueprint),
+      this.iso(),
+    );
+    return id;
+  }
+
+  updateSession(
+    id: string,
+    patch: Partial<{ status: SessionStatus; assets: unknown; progress: Record<string, unknown>; error: string | null; summary: unknown; preparedAt: boolean; startedAt: boolean; endedAt: boolean }>,
+  ): SessionRow {
+    const sets: string[] = [];
+    const values: (string | null)[] = [];
+    const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
+    if (patch.status) (sets.push("status = ?"), values.push(patch.status));
+    if ("assets" in patch) (sets.push("assets = ?"), values.push(json(patch.assets)));
+    if (patch.progress) (sets.push("progress = ?"), values.push(json(patch.progress)));
+    if ("error" in patch) (sets.push("error = ?"), values.push(patch.error ?? null));
+    if ("summary" in patch) (sets.push("summary = ?"), values.push(json(patch.summary)));
+    for (const [flag, col] of [["preparedAt", "prepared_at"], ["startedAt", "started_at"], ["endedAt", "ended_at"]] as const) {
+      if (patch[flag]) (sets.push(`${col} = ?`), values.push(this.iso()));
+    }
+    if (sets.length) this.db.run(`UPDATE sessions SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
+    return this.session(id);
+  }
+
+  session(id: string): SessionRow {
+    const r = this.db.get<Record<string, string | null>>("SELECT * FROM sessions WHERE id = ?", id);
+    if (!r) throw new StateError("not_found", "Session not found.");
+    const parse = (v: string | null) => (v ? JSON.parse(v) : null);
+    return {
+      id: r.id!,
+      goalId: r.goal_id!,
+      status: r.status as SessionStatus,
+      inputsHash: r.inputs_hash!,
+      blueprint: parse(r.blueprint!),
+      assets: parse(r.assets ?? null),
+      progress: parse(r.progress ?? null) ?? {},
+      error: r.error ?? null,
+      summary: parse(r.summary ?? null),
+      createdAt: r.created_at!,
+      preparedAt: r.prepared_at ?? null,
+      startedAt: r.started_at ?? null,
+      endedAt: r.ended_at ?? null,
+    };
+  }
+
+  /** The session the learner would open next: active, else ready, else preparing, else failed. */
+  currentSession(goalId: string): SessionRow | undefined {
+    const r = this.db.get<{ id: string }>(
+      `SELECT id FROM sessions WHERE goal_id = ? AND status IN ('active','ready','preparing','failed')
+       ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'ready' THEN 1 WHEN 'preparing' THEN 2 ELSE 3 END, created_at DESC LIMIT 1`,
+      goalId,
+    );
+    return r ? this.session(r.id) : undefined;
+  }
+
+  /** Throw away prepared-but-unstarted sessions (stale or superseded). */
+  discardUnstartedSessions(goalId: string, exceptId?: string): number {
+    return this.db.run(
+      "UPDATE sessions SET status = 'discarded' WHERE goal_id = ? AND status IN ('ready','preparing','failed') AND id != ?",
+      goalId,
+      exceptId ?? "",
+    ).changes;
+  }
+
+  doneSessions(goalId: string): number {
+    return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE goal_id = ? AND status = 'done'", goalId)!.n;
+  }
+
+  addTutorMessage(sessionId: string, role: "user" | "assistant", text: string): void {
+    this.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, ?, ?, ?)", sessionId, role, text, this.iso());
+  }
+
+  tutorMessages(sessionId: string): { role: "user" | "assistant"; text: string; ts: string }[] {
+    return this.db.all("SELECT role, text, ts FROM tutor_messages WHERE session_id = ? ORDER BY id", sessionId);
   }
 
   // ---------- journal ----------

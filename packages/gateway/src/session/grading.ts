@@ -1,0 +1,83 @@
+import { z } from "zod";
+import type { Goal } from "../state/store.ts";
+import { jsonCall, type LlmDeps } from "./llm.ts";
+
+const OpenGradeSchema = z.object({
+  score: z.coerce.number().min(0).max(1),
+  feedback: z.string().trim().min(3).max(1500),
+  misconception: z.string().trim().max(300).nullish(),
+});
+export type OpenGrade = z.infer<typeof OpenGradeSchema>;
+
+const GRADE_SYSTEM = `You grade a learner's short written answer against a rubric, as a fair, encouraging tutor.
+Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "...", "misconception": "..." | null }
+- score: the fraction of the rubric the answer genuinely satisfies. Be consistent; don't reward length or confident tone.
+- feedback: 2–4 sentences in the learner's language. Say what was right, then point at the gap with a question or hint. Don't simply hand over the full model answer.
+- misconception: if the answer reveals a specific wrong belief, name it in under 15 words (e.g. "treats d/dx f(g(x)) as f'(g'(x))"); otherwise null.`;
+
+export async function gradeOpenAnswer(deps: LlmDeps, goal: Goal, q: { question: string; rubric: string[] }, answer: string, keyIdeas: string[]): Promise<OpenGrade & { model: string }> {
+  const user = [
+    `Learner's language: ${goal.language}`,
+    `Question: ${q.question}`,
+    `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
+    keyIdeas.length ? `Key ideas from the lesson:\n${keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
+    `Learner's answer:\n"""\n${answer.slice(0, 6000)}\n"""`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const { value, model } = await jsonCall(deps, "grader", GRADE_SYSTEM, user, OpenGradeSchema, { maxTokens: 4000 });
+  return { ...value, model };
+}
+
+const DiagnosisSchema = z.object({ misconceptions: z.array(z.string().trim().min(3).max(300)).max(3) });
+
+const DIAGNOSE_SYSTEM = `You look at a learner's wrong answers to practice problems and name the misconceptions behind them.
+Return ONLY JSON in a \`\`\`json code block: { "misconceptions": ["..."] }
+- Each is a specific wrong belief in under 15 words, e.g. "forgets to multiply by the inner derivative".
+- Only include a misconception the evidence clearly shows; slips and typos are not misconceptions. An empty list is fine.
+- Don't repeat ones already known. Write in the learner's language.`;
+
+export async function diagnoseMistakes(
+  deps: LlmDeps,
+  goal: Goal,
+  concept: string,
+  wrong: { prompt: string; expected: string; response: string }[],
+  known: string[],
+): Promise<string[]> {
+  if (wrong.length === 0) return [];
+  const user = [
+    `Learner's language: ${goal.language}`,
+    `Concept: ${concept}`,
+    known.length ? `Already known: ${known.join("; ")}` : null,
+    "Wrong answers:",
+    ...wrong.slice(0, 8).map((w, i) => `${i + 1}. Problem: ${w.prompt.slice(0, 600)}\n   Correct: ${w.expected}\n   Learner: ${w.response.slice(0, 400)}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { value } = await jsonCall(deps, "grader", DIAGNOSE_SYSTEM, user, DiagnosisSchema, { maxTokens: 3000 });
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const seen = new Set(known.map(norm));
+  return value.misconceptions.filter((m) => !seen.has(norm(m)));
+}
+
+/** System prompt for "Ask the tutor" inside a session. */
+export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null): string {
+  const integrity =
+    goal.kind === "course" || goal.kind === "exam"
+      ? goal.integrity === "no_outside_help"
+        ? "This learner's course forbids outside help on graded work. If a question looks like graded coursework, don't engage with it; offer to teach the idea on a different example instead."
+        : "Never write graded work for the learner (essays, answers to assigned problems). Give feedback on their own work, ask guiding questions, or teach on a parallel example."
+      : "";
+  return [
+    "You are OpenMente, the learner's patient personal tutor, answering a question during a study session.",
+    `The learner's goal: ${goal.statement}. Target: ${goal.targetLevel}.`,
+    concept ? `Today's concept: ${concept}.` : null,
+    lessonSummary ? `Today's lesson covered: ${lessonSummary}` : null,
+    "Answer briefly and clearly (usually under 150 words), with Markdown and LaTeX in $...$. Check understanding with a short question when it helps.",
+    "If the learner is stuck on a practice problem, give a hint or ask a guiding question rather than the final answer.",
+    integrity || null,
+    `Reply in the learner's language (${goal.language}).`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

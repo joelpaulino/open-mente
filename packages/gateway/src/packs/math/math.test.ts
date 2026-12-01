@@ -1,0 +1,133 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../../config.ts";
+import type { StreamEvent, Streamer } from "../../models/runtime.ts";
+import { createGateway, listen } from "../../server.ts";
+import { statePath } from "../../state/db.ts";
+import { Store } from "../../state/store.ts";
+import { Verifier } from "../../verify/verifier.ts";
+import { isTrivialCheck, MathItemSchema } from "./items.ts";
+
+const ITEMS = [
+  // valid numeric
+  { type: "numeric", prompt: "Compute $\\int_0^3 x^2\\,dx$.", answer: "9", check: "integrate(x**2, (x, 0, 3))", solution: "$x^3/3$ from 0 to 3 is 9.", hints: ["Power rule"], difficulty: 1 },
+  // WRONG numeric: stated answer disagrees with its own check
+  { type: "numeric", prompt: "Compute $\\int_0^2 x^2\\,dx$.", answer: "4", check: "integrate(x**2, (x, 0, 2))", solution: "It is 8/3.", hints: [], difficulty: 1 },
+  // trivial check that just restates the answer
+  { type: "numeric", prompt: "What is $2+2$?", answer: "4", check: "4", solution: "Four.", hints: [], difficulty: 1 },
+  // valid expression
+  { type: "expression", prompt: "Differentiate $\\sin(x^2)$.", answer: "2*x*cos(x^2)", variables: ["x"], check: "diff(sin(x**2), x)", solution: "Chain rule.", hints: [], difficulty: 2 },
+  // valid code
+  {
+    type: "code",
+    prompt: "Write `det2(m)` for a 2×2 matrix.",
+    starter: "def det2(m):\n    pass",
+    reference: "def det2(m):\n    return m[0][0]*m[1][1] - m[0][1]*m[1][0]",
+    tests: "assert det2([[1,2],[3,4]]) == -2\nassert det2([[2,0],[0,3]]) == 6",
+    solution: "$ad - bc$.",
+    hints: [],
+    difficulty: 2,
+  },
+  // WRONG code: reference fails its tests
+  { type: "code", prompt: "Write `sq(x)` returning x squared.", starter: "def sq(x):\n    pass", reference: "def sq(x):\n    return x * 2", tests: "assert sq(3) == 9\nassert sq(2) == 4", solution: "Multiply x by itself.", hints: [], difficulty: 1 },
+  // malformed: missing check
+  { type: "numeric", prompt: "Compute 1+1.", answer: "2", solution: "Two.", difficulty: 1 },
+];
+
+const streamer: Streamer = {
+  streamSimple: () =>
+    (async function* (): AsyncGenerator<StreamEvent> {
+      yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```" };
+      yield { type: "done", reason: "stop" };
+    })(),
+};
+
+let home: string;
+let store: Store;
+let verifier: Verifier;
+let server: Server;
+let base: string;
+let conceptId: string;
+
+beforeAll(async () => {
+  home = await mkdtemp(join(tmpdir(), "om-math-"));
+  await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+  store = new Store(statePath(home));
+  store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 60 }] });
+  const goal = store.createGoal({ kind: "competence", statement: "Calculus refresh", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+  conceptId = store.addConcept(goal.id, { title: "Integrals and derivatives", pack: "math", masteryCriteria: "Compute basic integrals and derivatives" });
+  verifier = new Verifier();
+  server = createGateway({ home, store, streamer, verifier });
+  base = `http://127.0.0.1:${await listen(server, 0)}`;
+}, 180_000);
+afterAll(async () => {
+  await new Promise((r) => server.close(r));
+  await verifier.close();
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+describe("items", () => {
+  it("spots checks that merely restate the answer", () => {
+    expect(isTrivialCheck(MathItemSchema.parse(ITEMS[2]))).toBe(true);
+    expect(isTrivialCheck(MathItemSchema.parse(ITEMS[0]))).toBe(false);
+  });
+});
+
+describe("math practice", { timeout: 180_000 }, () => {
+  let items: { id: string; type: string; answer?: string; solution?: string }[];
+
+  it("only verified problems reach the learner, without their answers", async () => {
+    const sse = await (await post(`/api/concepts/${conceptId}/practice`, { count: 5 })).text();
+    const done = JSON.parse(/event: done\ndata: (.*)\n/.exec(sse)![1]!);
+    items = done.items;
+    expect(items.map((i) => i.type)).toEqual(["numeric", "expression", "code"]);
+    expect(done.rejected).toBeGreaterThanOrEqual(4);
+    expect(sse).toContain("event: progress");
+    expect(sse).toMatch(/stated answer 4 != computed 8\/3/);
+    expect(sse).toMatch(/restates the answer/);
+    expect(sse).toMatch(/reference solution fails/);
+    // Nothing that would give the answer away is sent before an attempt.
+    const raw = JSON.stringify(items);
+    for (const secret of ['"answer"', '"check"', '"reference"', '"tests"', '"solution"']) expect(raw).not.toContain(secret);
+  });
+
+  it("grades answers deterministically and records the first attempt as evidence", async () => {
+    const [numeric, expression, code] = items;
+    const wrong = await (await post(`/api/items/${numeric!.id}/attempt`, { response: "27" })).json();
+    expect(wrong).toMatchObject({ correct: false, score: 0, counted: true });
+    expect(wrong.item.solution).toContain("$x^3/3$");
+    // A retry after feedback is graded but doesn't count again.
+    const retry = await (await post(`/api/items/${numeric!.id}/attempt`, { response: "9" })).json();
+    expect(retry).toMatchObject({ correct: true, counted: false });
+
+    const expr = await (await post(`/api/items/${expression!.id}/attempt`, { response: "2x cos(x^2)" })).json();
+    expect(expr).toMatchObject({ correct: true, score: 1, counted: true });
+
+    const half = await (await post(`/api/items/${code!.id}/attempt`, { response: "def det2(m):\n    return -2" })).json();
+    expect(half).toMatchObject({ correct: false, score: 0.5 });
+    expect(half.failures[0].test).toContain("det2([[2,0],[0,3]])");
+
+    const evidence = store.db.all<{ kind: string; score: number; grader: string }>("SELECT kind, score, grader FROM evidence ORDER BY id");
+    expect(evidence).toEqual([
+      { kind: "problem", score: 0, grader: "deterministic" },
+      { kind: "problem", score: 1, grader: "deterministic" },
+      { kind: "code", score: 0.5, grader: "deterministic" },
+    ]);
+  });
+
+  it("lists items with their attempts, and refuses unsupported packs", async () => {
+    const list = await (await fetch(`${base}/api/concepts/${conceptId}/practice`)).json();
+    expect(list.supported).toBe(true);
+    expect(list.items[0].attempts).toHaveLength(2);
+    const goalId = store.listGoals()[0]!.id;
+    const history = store.addConcept(goalId, { title: "Renaissance", pack: "history", masteryCriteria: "Identify works" });
+    expect((await post(`/api/concepts/${history}/practice`, {})).status).toBe(409);
+    expect((await post("/api/items/nope/attempt", { response: "1" })).status).toBe(404);
+  });
+});

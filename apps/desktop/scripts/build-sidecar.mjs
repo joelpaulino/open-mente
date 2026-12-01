@@ -35,6 +35,8 @@ execFileSync(
     "--minify",
     `--target=${bunTarget}`,
     join(repoRoot, "packages", "gateway", "src", "main.ts"),
+    // The math checker's worker is a second entrypoint; Bun embeds it in the same binary.
+    join(repoRoot, "packages", "gateway", "src", "verify", "worker.ts"),
     "--outfile",
     outfile,
   ],

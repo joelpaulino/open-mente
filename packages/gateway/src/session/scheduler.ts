@@ -1,0 +1,70 @@
+import { Cron } from "croner";
+import type { Store } from "../state/store.ts";
+import { nextSlot } from "./blueprint.ts";
+import type { SessionPreparer } from "./prepare.ts";
+
+/** How far ahead of a study time the next session is prepared. */
+export const PREPARE_AHEAD_MS = 24 * 3600_000;
+
+/**
+ * Background preparation (DESIGN §8.4 step 1): every 15 minutes, make sure each active goal with
+ * a roadmap has a fresh session ready before its next study time. After a session ends, the next
+ * one is prepared right away.
+ */
+export class SessionScheduler {
+  readonly #store: Store;
+  readonly #preparer: SessionPreparer;
+  readonly #now: () => Date;
+  #cron: Cron | null = null;
+
+  constructor(store: Store, preparer: SessionPreparer, now: () => Date = () => new Date()) {
+    this.#store = store;
+    this.#preparer = preparer;
+    this.#now = now;
+  }
+
+  start(): void {
+    this.#cron = new Cron("*/15 * * * *", { protect: true }, () => this.tick());
+    // First check shortly after launch, not during it.
+    setTimeout(() => void this.tick(), 60_000).unref();
+  }
+
+  stop(): void {
+    this.#cron?.stop();
+  }
+
+  /** Goals that need a session prepared now. Exposed for tests. */
+  due(): string[] {
+    const now = this.#now();
+    const slot = nextSlot(this.#store.getProfile(), now);
+    if (!slot || new Date(slot.start).getTime() - now.getTime() > PREPARE_AHEAD_MS) return [];
+    return this.#store
+      .listGoals()
+      .filter((g) => g.status === "active" && this.#store.concepts(g.id).length > 0 && !this.#preparer.isPreparing(g.id))
+      .filter((g) => {
+        const s = this.#store.currentSession(g.id);
+        if (!s) return true;
+        if (s.status === "active" || s.status === "preparing") return false;
+        if (s.status === "failed") return now.getTime() - new Date(s.createdAt).getTime() > 3600_000; // retry hourly
+        return !this.#preparer.isFresh(s);
+      })
+      .map((g) => g.id);
+  }
+
+  async tick(): Promise<void> {
+    for (const goalId of this.due()) {
+      try {
+        await this.#preparer.prepare(goalId);
+      } catch (err) {
+        console.error(`[scheduler] couldn't prepare a session for ${goalId}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  /** Prepare the next session for a goal soon (after a session ends). */
+  kick(goalId: string): void {
+    setTimeout(() => {
+      void this.#preparer.prepare(goalId).catch((err: Error) => console.error(`[scheduler] ${err.message}`));
+    }, 1000).unref();
+  }
+}

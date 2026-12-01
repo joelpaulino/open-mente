@@ -1,0 +1,47 @@
+import type { z } from "zod";
+import type { Config, Role } from "../config.ts";
+import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
+import { extractJson } from "../planner/draft.ts";
+
+export interface LlmDeps {
+  streamer: Streamer;
+  config: Config;
+  resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  signal?: AbortSignal;
+}
+
+/**
+ * One structured call through a role's model chain: JSON out, validated by `schema`, with one
+ * repair attempt that shows the model what was wrong.
+ */
+export async function jsonCall<S extends z.ZodType>(
+  deps: LlmDeps,
+  role: Role,
+  system: string,
+  user: string,
+  schema: S,
+  opts: { maxTokens?: number; onThinking?: () => void } = {},
+): Promise<{ value: z.infer<S>; model: string }> {
+  let prompt = user;
+  let lastError = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await streamWithFallback(
+      deps.streamer,
+      chainFor(deps.config, role),
+      deps.config,
+      { systemPrompt: system, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+      () => {},
+      deps.resolve ?? resolveTarget,
+      { maxTokens: opts.maxTokens ?? 16_000, ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
+    );
+    try {
+      const parsed = schema.safeParse(extractJson(r.text));
+      if (parsed.success) return { value: parsed.data, model: r.ref };
+      lastError = parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+    } catch (err) {
+      lastError = (err as Error).message;
+    }
+    prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
+  }
+  throw new Error(`The model's reply couldn't be used: ${lastError}`);
+}

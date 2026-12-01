@@ -282,3 +282,45 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .role-row { display: grid; grid-template-columns: 1fr minmax(220px, 300px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
 .role-row:first-child { border-top: 0; }
 @media (max-width: 760px) { .role-row { grid-template-columns: 1fr; } }
+
+/* --- practice (M4) --- */
+.math-text { display: flex; flex-direction: column; gap: 10px; font-size: 15.5px; line-height: 1.6; }
+.math-text p { margin: 0; }
+.math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
+.math-display { display: block; overflow-x: auto; padding: 4px 0; }
+.item { gap: 14px; }
+.item.is-correct { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.item.is-wrong { border-color: color-mix(in srgb, var(--err) 35%, var(--line)); }
+.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.5; tab-size: 4; }
+.hints { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.failures { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.solution { border-top: 1px solid var(--line); padding-top: 12px; }
+.solution summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.row-end { display: inline-flex; align-items: center; gap: 8px; }
+.concepts li { grid-template-columns: 24px 1fr auto; }
+
+/* --- study sessions (M5) --- */
+.session-steps { margin-top: 6px; }
+.flashcard { gap: 16px; }
+.card-face { font-size: 18px; font-weight: 550; }
+.card-back { padding: 14px 16px; border-radius: var(--radius); background: var(--surface-2); }
+.ratings .btn { min-width: 84px; }
+.lesson { gap: 22px; }
+.lesson-section { display: flex; flex-direction: column; gap: 10px; }
+.lesson-section > h2 { font-size: 18px; }
+.example { gap: 10px; }
+.example details summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.tutor {
+  position: fixed; right: 16px; bottom: 16px; top: 16px; width: min(380px, calc(100vw - 32px));
+  display: flex; flex-direction: column; gap: 10px; padding: 16px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.18); z-index: 10;
+}
+.tutor-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.bubble { padding: 10px 12px; border-radius: 12px; font-size: 14.5px; max-width: 92%; }
+.bubble .math-text { font-size: 14.5px; gap: 6px; }
+.bubble.user { align-self: flex-end; background: var(--accent-soft); }
+.bubble.assistant { align-self: flex-start; background: var(--surface-2); }
+.tutor-input { display: flex; gap: 8px; align-items: flex-end; }
+.tutor-input textarea { min-height: 44px; }
+@media (min-width: 1200px) { .session.with-tutor { padding-right: 380px; } }

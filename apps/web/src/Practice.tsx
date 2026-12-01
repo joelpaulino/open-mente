@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState } from "react";
+import * as api from "./api.ts";
+import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
+import { MathText } from "./MathText.tsx";
+
+const TYPE_HINT: Record<PracticeItem["type"], string> = {
+  numeric: "A number: 3/4, 2^3, sqrt(2), pi/2",
+  expression: "A formula: use ^ for powers, * or a space for multiplication, sqrt(), sin(), e^x",
+  code: "Python. Run against the problem's tests when you check.",
+};
+
+function progressText(p: PracticeProgress | null): string {
+  if (!p) return "Starting…";
+  if (p.stage === "generating") return p.round === 1 ? "Writing problems…" : "Writing a few more…";
+  if (p.stage === "verifying") return `Checking each answer with SymPy (${p.checked} of ${p.total})…`;
+  return "Dropped a problem that failed its check…";
+}
+
+export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
+  const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : "");
+  const [result, setResult] = useState<api.AttemptResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [hints, setHints] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const attempted = item.attempts.length > 0;
+
+  async function check() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.attempt(item.id, response);
+      setResult(r);
+      onUpdate(r.item);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reveal() {
+    setBusy(true);
+    try {
+      const r = await api.reveal(item.id);
+      onUpdate(r.item);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const last = result ?? (attempted ? { correct: item.attempts.at(-1)!.correct, feedback: item.attempts.at(-1)!.feedback ?? "", score: 0 } : null);
+
+  return (
+    <article className={`item panel ${last ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
+      <div className="head-row">
+        <span className="badge muted">Problem {n}</span>
+        <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
+      </div>
+      <MathText text={item.prompt} />
+
+      {item.type === "code" ? (
+        <textarea className="code-input" rows={Math.min(14, Math.max(5, response.split("\n").length + 1))} spellCheck={false} value={response} onChange={(e) => setResponse(e.target.value)} aria-label="Your code" />
+      ) : (
+        <input
+          value={response}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={TYPE_HINT[item.type]}
+          aria-label="Your answer"
+          onChange={(e) => setResponse(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && response.trim() && !busy) void check();
+          }}
+        />
+      )}
+      {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
+
+      <div className="actions">
+        <button type="button" className="btn" disabled={busy || !response.trim()} onClick={() => void check()}>
+          {busy ? "Checking…" : attempted ? "Check again" : "Check"}
+        </button>
+        {item.hints.length > hints && !item.solution && (
+          <button type="button" className="btn ghost small" onClick={() => setHints(hints + 1)}>Hint</button>
+        )}
+        {!item.solution && (
+          <button type="button" className="btn ghost small" disabled={busy} onClick={() => void reveal()} title="Counts as not knowing it yet">
+            Show solution
+          </button>
+        )}
+      </div>
+
+      {hints > 0 && (
+        <ul className="hints">
+          {item.hints.slice(0, hints).map((h) => <li key={h}><MathText text={h} /></li>)}
+        </ul>
+      )}
+      {last && last.feedback && (
+        <div className={`fit ${last.correct ? "ok" : "error"}`} aria-live="polite">
+          <strong>{last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
+          {result?.failures && result.failures.length > 0 && (
+            <ul className="failures">
+              {result.failures.map((f) => (
+                <li key={f.test}><code>{f.test}</code> — {f.error}</li>
+              ))}
+            </ul>
+          )}
+          {result && !result.counted && <span>Practice only: your first attempt is the one that counts toward mastery.</span>}
+        </div>
+      )}
+      {error && <p className="alert error">{error}</p>}
+      {item.solution && (
+        <details className="solution" open={!!result && !result.correct}>
+          <summary>Worked solution{item.answer ? <> · answer <code>{item.answer}</code></> : null}</summary>
+          <MathText text={item.solution} />
+        </details>
+      )}
+    </article>
+  );
+}
+
+/** Practice a concept: generate verified problems, answer them, see worked solutions. */
+export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () => void }) {
+  const [state, setState] = useState<PracticeState | null>(null);
+  const [progress, setProgress] = useState<PracticeProgress | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [difficulty, setDifficulty] = useState(2);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    api.getPractice(conceptId).then(setState).catch((e: Error) => setError(e.message));
+    return () => abortRef.current?.abort();
+  }, [conceptId]);
+
+  async function generate() {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setGenerating(true);
+    setError(null);
+    setProgress(null);
+    try {
+      await api.generatePractice(conceptId, { count: 5, difficulty }, (e) => {
+        if (e.type === "progress") setProgress(e.progress);
+        else if (e.type === "done") setState((s) => (s ? { ...s, items: [...s.items, ...e.items] } : s));
+        else setError(e.message);
+      }, ctrl.signal);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  if (!state) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
+  const { concept } = state;
+  const answered = state.items.filter((i) => i.firstScore !== null);
+  const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
+
+  return (
+    <section className="page">
+      <div className="page-head">
+        <div className="head-row">
+          <button type="button" className="btn ghost small" onClick={onBack}>← {state.goal.statement}</button>
+          {score !== null && <span className="badge soft">{answered.length} answered · {score}% first-try</span>}
+        </div>
+        <h1>{concept.title}</h1>
+        <p className="lede">{concept.masteryCriteria}</p>
+      </div>
+
+      {!state.supported ? (
+        <div className="panel"><p className="muted">Practice for this kind of concept is coming soon. Math concepts have it now.</p></div>
+      ) : (
+        <>
+          {state.items.map((item, i) => (
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} />
+          ))}
+
+          <div className="panel next">
+            {generating ? (
+              <div aria-live="polite">
+                <h2>Making problems</h2>
+                <p className="muted thinking">{progressText(progress)}</p>
+                <p className="hint">Every answer is checked by SymPy before you see it.</p>
+              </div>
+            ) : (
+              <div>
+                <h2>{state.items.length ? "More practice" : "Start practicing"}</h2>
+                <p className="muted">Five new problems. Every answer is computer-checked before you see it, and your first try on each counts toward mastery.</p>
+                <div className="pills" role="radiogroup" aria-label="Difficulty" style={{ marginTop: 10 }}>
+                  {[1, 2, 3].map((d) => (
+                    <label key={d} className={`pill ${difficulty === d ? "selected" : ""}`}>
+                      <input type="radio" name="difficulty" checked={difficulty === d} onChange={() => setDifficulty(d)} />
+                      {["Routine", "Standard", "Challenging"][d - 1]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            {generating ? (
+              <button type="button" className="btn ghost" onClick={() => abortRef.current?.abort()}>Cancel</button>
+            ) : (
+              <button type="button" className="btn" onClick={() => void generate()}>{state.items.length ? "5 more problems" : "Make 5 problems"}</button>
+            )}
+          </div>
+          {error && <p className="alert error" role="alert">{error}</p>}
+        </>
+      )}
+    </section>
+  );
+}

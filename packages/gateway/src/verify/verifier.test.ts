@@ -1,0 +1,58 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { Verifier, VerifierError } from "./verifier.ts";
+
+// One shared instance: Pyodide + SymPy take ~1–2 s to start (SymPy is cached after the first run).
+const v = new Verifier();
+afterAll(() => v.close());
+
+type Check = { ok: boolean; reason: string | null };
+type Grade = { correct: boolean; parsed: string | null; feedback: string | null };
+type Run = { passed: number; total: number; error?: string; failures?: { test: string; error: string }[] };
+
+describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
+  it("verifies stated answers against an independent computation", async () => {
+    expect(await v.call<Check>("om_check", ["numeric", "integrate(x**2, (x, 0, 3))", "9", [], 1e-9, 1e-9])).toMatchObject({ ok: true });
+    expect(await v.call<Check>("om_check", ["numeric", "Rational(1, 3) + Rational(1, 6)", "0.5", [], 1e-9, 1e-9])).toMatchObject({ ok: true });
+    const wrong = await v.call<Check>("om_check", ["numeric", "integrate(x**2, (x, 0, 3))", "27", [], 1e-9, 1e-9]);
+    expect(wrong.ok).toBe(false);
+    expect(wrong.reason).toMatch(/!= computed 9/);
+    expect(await v.call<Check>("om_check", ["expression", "diff(sin(x)*x, x)", "x cos(x) + sin(x)", ["x"], 1e-9, 1e-9])).toMatchObject({ ok: true });
+    expect(await v.call<Check>("om_check", ["expression", "Matrix([[2,0],[0,3]]).eigenvals()", "x", ["x"], 1e-9, 1e-9])).toMatchObject({ ok: false });
+    expect((await v.call<Check>("om_check", ["numeric", "nonsense(", "1", [], 1e-9, 1e-9])).reason).toMatch(/check didn't run/);
+  });
+
+  it("grades learner-style input", async () => {
+    const g = (kind: string, resp: string, exp: string, vars: string[] = []) => v.call<Grade>("om_grade", [kind, resp, exp, vars, 1e-6, 1e-9]);
+    expect((await g("numeric", "3/4", "0.75")).correct).toBe(true);
+    expect((await g("numeric", "2^3", "8")).correct).toBe(true);
+    expect((await g("numeric", "pi/2", "1.5707963267949")).correct).toBe(true);
+    expect((await g("numeric", "0.7", "0.75")).correct).toBe(false);
+    expect((await g("expression", "2x cos(x^2)", "2*x*cos(x**2)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "(x+1)^2", "x^2 + 2x + 1", ["x"])).correct).toBe(true);
+    expect((await g("expression", "x^2 + 1", "x^2 + 2x + 1", ["x"])).correct).toBe(false);
+    expect((await g("expression", "[[1,2],[3,4]]", "[[1, 2], [3, 4]]")).correct).toBe(true);
+    const bad = await g("numeric", "3 +* 4", "7");
+    expect(bad).toMatchObject({ correct: false });
+    expect(bad.feedback).toMatch(/couldn't read/);
+  });
+
+  it("runs learner code against tests", async () => {
+    const tests = "assert add(1, 2) == 3\nassert add(-1, 1) == 0\nassert add(2, 2) == 4";
+    expect(await v.call<Run>("om_run_code", ["def add(a, b):\n    return a + b", tests])).toMatchObject({ passed: 3, total: 3 });
+    const partial = await v.call<Run>("om_run_code", ["def add(a, b):\n    return a - b if a == 2 else a + b", tests]);
+    expect(partial).toMatchObject({ passed: 2, total: 3 });
+    expect((await v.call<Run>("om_run_code", ["def add(a, b) return", tests])).error).toMatch(/SyntaxError/);
+  });
+
+  it("blocks access to the host JavaScript environment", async () => {
+    const r = await v.call<Run>("om_run_code", ["import js", "assert True"]);
+    expect(r.error).toMatch(/not available here|halted|ImportError/);
+    const r2 = await v.call<Run>("om_run_code", ["import pyodide.ffi", "assert True"]);
+    expect(r2.error).toMatch(/not available here|halted|ImportError/);
+  });
+
+  it("kills runaway code and recovers for the next job", async () => {
+    await expect(v.call("om_run_code", ["while True: pass", "assert True"], 1500)).rejects.toBeInstanceOf(VerifierError);
+    expect(await v.call<Run>("om_run_code", ["x = 1", "assert x == 1"])).toMatchObject({ passed: 1 });
+  });
+});

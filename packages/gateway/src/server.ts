@@ -5,11 +5,13 @@ import { ZodError, z } from "zod";
 import { checkLocalRequest, HttpError } from "./api/http.ts";
 import { handleLearner, type LearnerDeps } from "./api/learner.ts";
 import { handlePlan } from "./api/plan.ts";
+import { handlePractice, type PracticeDeps } from "./api/practice.ts";
+import { handleSession, type SessionDeps } from "./api/session.ts";
 import { handleSetup, type SetupDeps } from "./api/setup.ts";
 
 export const VERSION = "0.1.0";
 
-export interface GatewayOptions extends SetupDeps, LearnerDeps {
+export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
 }
@@ -90,6 +92,8 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (blocked) throw blocked;
     if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
+    if (await handlePractice(opts, req, res, url.pathname)) return;
+    if (await handleSession(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;

@@ -27,9 +27,11 @@ interface Props {
   onChanged: () => void;
   onEdit: () => void;
   onEditStudyTimes: () => void;
+  onPractice: (conceptId: string) => void;
+  onSession: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onSession }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -91,11 +93,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes }: Props
             <div className="panel next">
               <div>
                 <h2>Up next: {next.title}</h2>
-                <p className="muted">{next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."}</p>
+                <p className="muted">
+                  {next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."} A session is a short
+                  warm-up, a lesson, a few questions in your own words, and practice.
+                </p>
               </div>
               <div className="cta">
-                <button type="button" className="btn" disabled>Start session</button>
-                <span className="hint">Coming soon</span>
+                <button type="button" className="btn" onClick={onSession}>Start session</button>
+                {dueCards > 0 && <span className="hint">{dueCards} review{dueCards === 1 ? "" : "s"} due</span>}
               </div>
             </div>
           )}
@@ -128,7 +133,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes }: Props
                   <li key={c.id} className={c.status}>
                     <span className="idx">{order.get(c.id)}</span>
                     <span className="title">{c.title}</span>
-                    <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
+                    <span className="row-end">
+                      <span className={`badge ${STATUS[c.status].badge}`}>{STATUS[c.status].label}</span>
+                      {c.pack === "math" && (c.status !== "locked" || goal.mode === "relaxed") && (
+                        <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ol>

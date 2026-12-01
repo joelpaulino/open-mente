@@ -5,9 +5,11 @@ import { ConnectModel } from "./ConnectModel.tsx";
 import { GoalForm } from "./GoalForm.tsx";
 import { GoalHome } from "./GoalHome.tsx";
 import { ModelSettings } from "./ModelSettings.tsx";
+import { Practice } from "./Practice.tsx";
+import { Session } from "./Session.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -107,6 +109,7 @@ export function App() {
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [view, setView] = useState<View>("loading");
   const [loadError, setLoadError] = useState(false);
+  const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
 
   async function openGoal(slug: string) {
     const g = await api.getGoal(slug);
@@ -215,6 +218,10 @@ export function App() {
             onCancel={() => setView("goal")}
           />
         ) : null;
+      case "session":
+        return goal ? <Session key={goal.goal.id} slug={goal.goal.slug} goalStatement={goal.goal.statement} onExit={() => void load(goal.goal.slug)} /> : null;
+      case "practice":
+        return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "goal":
@@ -224,6 +231,11 @@ export function App() {
             onChanged={() => void load(goal.goal.slug)}
             onEdit={() => setView("goal-edit")}
             onEditStudyTimes={() => setView("profile")}
+            onPractice={(id) => {
+              setPracticeConcept(id);
+              setView("practice");
+            }}
+            onSession={() => setView("session")}
           />
         ) : null;
       default:

@@ -12,7 +12,8 @@
     "dist": "pnpm --filter @openmente/desktop dist",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "eval:planner": "pnpm --filter @openmente/gateway eval:planner"
+    "eval:planner": "pnpm --filter @openmente/gateway eval:planner",
+    "eval:math": "pnpm --filter @openmente/gateway eval:math"
   },
   "devDependencies": {
     "@types/node": "^24.11.0",
