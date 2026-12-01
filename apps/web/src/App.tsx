@@ -4,9 +4,10 @@ import type { Goal, GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
 import { GoalForm } from "./GoalForm.tsx";
 import { GoalHome } from "./GoalHome.tsx";
+import { ModelSettings } from "./ModelSettings.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -202,8 +203,29 @@ export function App() {
             {...(onboarded ? { onCancel: () => setView("goal") } : {})}
           />
         );
+      case "goal-edit":
+        return goal ? (
+          <GoalForm
+            key={goal.goal.id}
+            first={false}
+            weeklyHours={weeklyHours}
+            editing={goal.goal}
+            onCreated={(g) => void load(g.goal.slug)}
+            onDeleted={() => void load()}
+            onCancel={() => setView("goal")}
+          />
+        ) : null;
+      case "models":
+        return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "goal":
-        return goal ? <GoalHome summary={goal} onChanged={() => void load(goal.goal.slug)} /> : null;
+        return goal ? (
+          <GoalHome
+            summary={goal}
+            onChanged={() => void load(goal.goal.slug)}
+            onEdit={() => setView("goal-edit")}
+            onEditStudyTimes={() => setView("profile")}
+          />
+        ) : null;
       default:
         return null;
     }
@@ -220,7 +242,7 @@ export function App() {
         primary={setup?.primary ?? null}
         onOpenGoal={(slug) => void openGoal(slug)}
         onNewGoal={() => setView("goal-new")}
-        onModel={() => setView("connect")}
+        onModel={() => setView("models")}
         onProfile={() => setView("profile")}
       >
         <div className="page">

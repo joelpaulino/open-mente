@@ -22,7 +22,14 @@ const KIND: Record<GoalSummary["goal"]["kind"], string> = {
 const formatDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 /** A goal's home: where things stand, what's next, and where the readable files live. */
-export function GoalHome({ summary, onChanged }: { summary: GoalSummary; onChanged: () => void }) {
+interface Props {
+  summary: GoalSummary;
+  onChanged: () => void;
+  onEdit: () => void;
+  onEditStudyTimes: () => void;
+}
+
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -47,18 +54,21 @@ export function GoalHome({ summary, onChanged }: { summary: GoalSummary; onChang
   return (
     <section className="page">
       <div className="page-head">
-        <div className="meta">
+        <div className="head-row">
+          <div className="meta">
           <span className="badge soft">{KIND[goal.kind]}</span>
           <span className="badge muted">{goal.mode === "strict" ? "Strict" : "Relaxed"}</span>
           <span className="badge muted">{goal.weeklyHours} h/week</span>
           {goal.deadline && <span className="badge muted">By {formatDate(goal.deadline)}</span>}
+          </div>
+          <button type="button" className="btn ghost small" onClick={onEdit}>Edit goal</button>
         </div>
         <h1>{goal.statement}</h1>
         {goal.why && <p className="lede">{goal.why}</p>}
       </div>
 
       {concepts.length === 0 ? (
-        <PlanBuilder summary={summary} onApproved={onChanged} />
+        <PlanBuilder summary={summary} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} />
 ) : (
         <>
           <div className="stats">
@@ -90,7 +100,20 @@ export function GoalHome({ summary, onChanged }: { summary: GoalSummary; onChang
             </div>
           )}
 
-          {plan?.status === "approved" && <FitBanner tf={plan.plan.timeFit} approved />}
+          {plan?.status === "approved" && (
+            <FitBanner
+              tf={plan.plan.timeFit}
+              approved
+              actions={{
+                goal,
+                onApply: async (patch) => {
+                  await api.updateGoal(goal.slug, patch);
+                  onChanged();
+                },
+                onEditStudyTimes,
+              }}
+            />
+          )}
 
           {groups.map((g, gi) => (
             <section key={g.title || gi} className="milestone">

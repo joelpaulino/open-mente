@@ -15,6 +15,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | PR | Branch | What | Status |
 |---|---|---|---|
 | [#6](https://github.com/joelpaulino/open-mente/pull/6) | `feat/m3-planner` | M3: planner, roadmap review, syllabus anchor, planner evals | 🔍 |
+| [#7](https://github.com/joelpaulino/open-mente/pull/7) | `feat/m3.1-goal-settings` | M3.1: edit/delete goals, apply fit suggestions, model roles (includes #6's commits until it merges) | 🔍 |
 
 ## MVP roadmap
 
@@ -26,7 +27,7 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 | M1.1 | **Anthropic landed:** SDK model listing, Opus 5.5 recommended, thinking-aware test, plain-language errors, subscription tokens rejected | Live Claude Opus 5.5 reply in onboarding (verified 2026-11-30) | ✅ | #3 |
 | M2 | State: SQLite + migrations, evidence → mastery, FSRS reviews, workspace markdown; learner profile + goal intake screens | Onboard in the app → `GOAL.md` / `PLAN.md` / `LEARNER.md` / journal render; `pnpm seed:demo` shows mastery + reviews | ✅ | #4 |
 | M3 | Planner: intake → anchor → concept graph → time fit + feasibility; eval harness on reference goals | Build my roadmap → review → approve; `pnpm eval:planner` scores roadmaps for linear algebra, quant, art history | 🔍 | [#6](https://github.com/joelpaulino/open-mente/pull/6) |
-| M3.1 | Goal edit/delete; model roles (planner/tutor/grader/drill) in settings | Change a goal's hours or delete it; pick a strong planner and a cheap drill model | ⏭️ | |
+| M3.1 | Goal edit/delete; one-click fixes on the fit banner; model roles (planner/tutor/grader/drill) in settings | "Use 11 h/week" / "Move deadline" / "Narrow the plan" / "Edit study times"; Edit goal; Settings → Models | 🔍 | [#7](https://github.com/joelpaulino/open-mente/pull/7) |
 | M4 | Math pack: numeric/symbolic/code items, Pyodide + SymPy verifier, grading | Problems that fail verification never reach the learner | 📋 | |
 | M5 | JIT scheduler + session runner; session UI with KaTeX + MathLive | A full session; failing a problem rebuilds the next one | 📋 | |
 | M6 | Diagnostic, checkpoint exams, relaxed/strict modes, integrity policy | Linear algebra from onboarding through the first checkpoint | 📋 | |
@@ -48,15 +49,14 @@ One PR per step, opened against `main`; merged in the GitHub UI.
 |---|---|---|
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | UI checked by headless-browser screenshots only (light/dark, 1100px); not yet on Windows/Linux webviews | WebKit/WebView2 rendering can differ | Before Windows/Linux builds |
-| No way to edit or delete a goal after creation | Typos stick | M3.1 |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
 | Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | M5/M6 (with diagnostic + sessions) |
-| Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Recommend a strong planner model in onboarding (M3.1 roles) |
+| Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
+| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (M5/M6) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
 | API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
 | Subscription sign-in (Claude/Codex/Copilot); Claude subscription tokens are currently rejected | Needs per-provider terms review | Unscheduled |
 | Refusal handling / server-side fallbacks for Claude 5.x models | A safety decline should route to a fallback model, not just error | M5 (tutor sessions) |
-| Model roles (planner/tutor/grader/drill) not in UI (the planner already uses the "planner" role if set in config) | Everything else uses the primary model | M3.1 |
 
 ## After the MVP
 

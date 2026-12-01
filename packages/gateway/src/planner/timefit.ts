@@ -46,7 +46,8 @@ export function timeFit(opts: {
   if (opts.deadline) {
     weeksAvailable = Math.max(0, (new Date(`${opts.deadline}T23:59:59Z`).getTime() - today.getTime()) / (7 * DAY));
     const available = weeksAvailable * opts.weeklyHours;
-    requiredWeeklyHours = weeksAvailable > 0 ? round1(totalHours / weeksAvailable) : Infinity;
+    // Round up: applying the suggested hours must actually make the plan fit.
+    requiredWeeklyHours = weeksAvailable > 0 ? Math.ceil((totalHours / weeksAvailable) * 10 - 1e-9) / 10 : Infinity;
     fit = totalHours > available ? "infeasible" : totalHours > available * TIGHT_MARGIN ? "tight" : "on_track";
   }
 

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { ConfigError, ConfigSchema, loadConfig, openmenteHome, saveConfig, type Config } from "../config.ts";
+import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
 import { resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
@@ -41,6 +41,32 @@ export function friendlyModelError(message: string, providerLabel: string): stri
 
 /** Claude subscription tokens: subscription sign-in is deferred until provider terms are reviewed (D13). */
 const SUBSCRIPTION_TOKEN = /^sk-ant-oat/;
+
+const RolesSchema = z.strictObject(
+  Object.fromEntries(
+    ROLES.map((r) => [r, z.string().refine((v) => parseModelRef(v) !== null, 'expected "provider/model"').nullable().optional()]),
+  ) as Record<(typeof ROLES)[number], z.ZodOptional<z.ZodNullable<z.ZodString>>>,
+);
+
+/** Every chat model the learner can use right now: providers with a key, and local servers that answer. */
+async function availableModels(config: Config, home: string, fetchImpl: typeof fetch) {
+  const ids = [...new Set([...BUILT_IN_PROVIDERS.map((p) => p.id), ...Object.keys(config.models.providers)])];
+  const lists = await Promise.all(
+    ids.map(async (id) => {
+      const provider = resolveProvider(id, config.models.providers);
+      if (!provider) return [];
+      const key = await resolveApiKey(provider, config, home);
+      if (provider.kind === "api-key" && !key) return [];
+      try {
+        const models = await listModels(provider, provider.kind === "local" ? undefined : key, fetchImpl);
+        return models.map((m) => ({ ref: `${provider.id}/${m.id}`, label: m.label, provider: provider.label, recommended: !!m.recommended }));
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return lists.flat();
+}
 
 const TEST_PROMPT = {
   systemPrompt: "You are OpenMente, a patient personal tutor. Reply in one or two short sentences.",
@@ -97,6 +123,7 @@ async function state(home: string) {
     configured: !!config.models.primary,
     primary: config.models.primary ?? null,
     fallbacks: config.models.fallbacks,
+    roles: config.models.roles,
     providers,
     ...(error ? { configError: error } : {}),
   };
@@ -180,6 +207,37 @@ export async function handleSetup(
         send("error", { message: friendlyModelError(err instanceof Error ? err.message : String(err), provider.label) });
       }
       res.end();
+      return true;
+    }
+
+    case "GET /api/setup/roles": {
+      const { config } = await loadConfigSafe(home);
+      sendJson(res, 200, { primary: config.models.primary ?? null, roles: config.models.roles, available: await availableModels(config, home, fetchImpl) });
+      return true;
+    }
+
+    case "PUT /api/setup/roles": {
+      // Which model does which job (DESIGN §6). Unset roles use the primary model.
+      const body = RolesSchema.parse(await readJsonBody(req));
+      const { config, error } = await loadConfigSafe(home);
+      if (error) throw new HttpError(409, "config_invalid", error);
+      for (const role of ROLES) {
+        const ref = body[role];
+        if (ref === undefined) continue;
+        if (ref === null || ref === config.models.primary) {
+          delete config.models.roles[role];
+          continue;
+        }
+        const parsed = parseModelRef(ref)!;
+        const provider = resolveProvider(parsed.provider, config.models.providers);
+        if (!provider) throw new HttpError(400, "unknown_provider", `Unknown provider "${parsed.provider}".`);
+        if (provider.kind === "api-key" && !(await resolveApiKey(provider, config, home))) {
+          throw new HttpError(400, "missing_key", `Connect ${provider.label} before using it for a role.`);
+        }
+        config.models.roles[role] = ref;
+      }
+      await saveConfig(config, home);
+      sendJson(res, 200, await state(home));
       return true;
     }
 

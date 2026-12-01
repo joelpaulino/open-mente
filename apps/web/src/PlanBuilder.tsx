@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
+import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 
 const PACK_LABEL: Record<string, string> = {
   math: "Math",
@@ -26,8 +26,22 @@ function progressText(p: PlanProgress | null): string {
   }
 }
 
-/** Plain-language verdict on whether the roadmap fits the learner's week and deadline. */
-export function FitBanner({ tf, approved = false }: { tf: TimeFit; approved?: boolean }) {
+/** Matches the gateway's PRACTICE_OVERHEAD: study hours × 1.25 = total hours. */
+const PRACTICE_OVERHEAD = 1.25;
+
+export interface FitActionsProps {
+  goal: Goal;
+  /** Apply a goal settings change (hours, deadline). */
+  onApply: (patch: Partial<Pick<Goal, "weeklyHours" | "deadline">>) => Promise<void>;
+  /** Regenerate the draft with this instruction (drafts only). */
+  onNarrow?: (feedback: string) => void;
+  onEditStudyTimes: () => void;
+}
+
+/** Plain-language verdict on whether the roadmap fits, with one-click fixes. */
+export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; approved?: boolean; actions?: FitActionsProps }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const tone = tf.fit === "infeasible" ? "error" : tf.fit === "tight" ? "warn" : "ok";
   const headline = {
     no_deadline: `About ${tf.weeks} weeks at ${tf.weeklyHours} h/week`,
@@ -35,6 +49,47 @@ export function FitBanner({ tf, approved = false }: { tf: TimeFit; approved?: bo
     tight: `Tight for ${formatDate(tf.deadline!)}`,
     infeasible: `Doesn't fit before ${formatDate(tf.deadline!)}`,
   }[tf.fit];
+
+  const goal = actions?.goal;
+  const fixedDate = goal?.kind === "course" || goal?.kind === "exam";
+  // Suggest whole or half hours, rounded up so the suggestion really fits.
+  const neededHours = tf.requiredWeeklyHours ? Math.ceil(tf.requiredWeeklyHours * 2) / 2 : null;
+  const availableStudyHours =
+    tf.weeksAvailable !== null ? Math.max(1, Math.floor((tf.weeksAvailable * tf.weeklyHours) / PRACTICE_OVERHEAD)) : null;
+
+  async function run(label: string, fn: () => Promise<void> | void) {
+    setBusy(label);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const buttons: { label: string; run: () => Promise<void> | void }[] = [];
+  if (actions && (tf.fit === "infeasible" || tf.fit === "tight") && neededHours && neededHours > tf.weeklyHours && neededHours <= 80) {
+    buttons.push({ label: `Use ${neededHours} h/week`, run: () => actions.onApply({ weeklyHours: neededHours }) });
+  }
+  if (actions && tf.fit === "infeasible" && !fixedDate) {
+    buttons.push({ label: `Move deadline to ${formatDate(tf.projectedFinish)}`, run: () => actions.onApply({ deadline: tf.projectedFinish }) });
+  }
+  if (actions?.onNarrow && tf.fit === "infeasible" && availableStudyHours) {
+    const keep = fixedDate ? ", but keep every syllabus unit and everything the exams test" : "";
+    buttons.push({
+      label: "Narrow the plan to fit",
+      run: () =>
+        actions.onNarrow!(
+          `Fit the plan into about ${availableStudyHours} hours of study (what ${tf.weeksAvailable} weeks at ${tf.weeklyHours} h/week allows before practice and reviews). Merge or cut lower-priority concepts${keep}.`,
+        ),
+    });
+  }
+  if (actions && tf.overcommitted) {
+    buttons.push({ label: "Edit study times", run: actions.onEditStudyTimes });
+  }
+
   return (
     <div className={`fit ${tone}`} role={tone === "error" ? "alert" : undefined}>
       <strong>{headline}</strong>
@@ -43,15 +98,25 @@ export function FitBanner({ tf, approved = false }: { tf: TimeFit; approved?: bo
         {tf.fit === "infeasible" &&
           (approved
             ? ` To finish on time you'd need about ${tf.requiredWeeklyHours} h/week. Your tutor will prioritize what's tested most.`
-            : ` You'd need about ${tf.requiredWeeklyHours} h/week, or ask for a narrower plan below.`)}
+            : ` You'd need about ${tf.requiredWeeklyHours} h/week, or a narrower plan.`)}
         {tf.fit === "tight" && " There's little room for missed sessions."}
-        {tf.overcommitted && ` Your study times only add up to ${tf.profileWeeklyHours} h/week.`}
+        {tf.overcommitted && ` Your study times only add up to ${tf.profileWeeklyHours} h/week, less than this goal's ${tf.weeklyHours} h.`}
       </span>
+      {buttons.length > 0 && (
+        <div className="fit-actions">
+          {buttons.map((b) => (
+            <button key={b.label} type="button" className="btn secondary small" disabled={busy !== null} onClick={() => void run(b.label, b.run)}>
+              {busy === b.label ? "Applying…" : b.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <span className="error-text">{error}</span>}
     </div>
   );
 }
 
-function DraftReview({ plan }: { plan: PlanView }) {
+function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsProps }) {
   const { draft, timeFit } = plan.plan;
   const byKey = new Map(draft.concepts.map((c) => [c.key, c]));
   let n = 0;
@@ -60,7 +125,7 @@ function DraftReview({ plan }: { plan: PlanView }) {
       <div className="panel">
         <h2>The plan</h2>
         <p>{draft.summary}</p>
-        <FitBanner tf={timeFit} />
+        <FitBanner tf={timeFit} {...(actions ? { actions } : {})} />
       </div>
 
       {draft.milestones.map((m, i) => (
@@ -116,13 +181,19 @@ function DraftReview({ plan }: { plan: PlanView }) {
 
 interface Props {
   summary: GoalSummary;
-  onApproved: () => void;
+  /** Reload the goal (after approval or a settings change). */
+  onChanged: () => void;
+  onEditStudyTimes: () => void;
 }
 
 /** Build, review and approve a goal's roadmap (DESIGN §8.2). */
-export function PlanBuilder({ summary, onApproved }: Props) {
+export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   const { goal } = summary;
   const [plan, setPlan] = useState<PlanView | null>(summary.plan?.status === "draft" ? summary.plan : null);
+  // A settings change recomputes the draft's time fit on the server; pick it up.
+  useEffect(() => {
+    if (summary.plan?.status === "draft") setPlan(summary.plan);
+  }, [summary.plan]);
   const [progress, setProgress] = useState<PlanProgress | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
@@ -173,7 +244,7 @@ export function PlanBuilder({ summary, onApproved }: Props) {
     setError(null);
     try {
       await api.approvePlan(goal.slug, plan.id);
-      onApproved();
+      onChanged();
     } catch (e) {
       setError({ message: (e as Error).message });
       setApproving(false);
@@ -243,7 +314,18 @@ export function PlanBuilder({ summary, onApproved }: Props) {
               {approving ? "Approving…" : "Approve roadmap"}
             </button>
           </div>
-          <DraftReview plan={plan} />
+          <DraftReview
+            plan={plan}
+            actions={{
+              goal,
+              onApply: async (patch) => {
+                await api.updateGoal(goal.slug, patch);
+                onChanged();
+              },
+              onNarrow: (feedback) => void generate(feedback),
+              onEditStudyTimes,
+            }}
+          />
           <div className="panel">
             <h2>Want changes?</h2>
             <textarea

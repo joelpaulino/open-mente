@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
+import { mkdir, rename, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { writeGoalWorkspace } from "../workspace/write.ts";
+import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
+import { join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 export interface LearnerDeps {
@@ -63,8 +65,7 @@ const ProfileSchema = z.strictObject({
     .max(28),
 });
 
-const GoalSchema = z
-  .strictObject({
+const GoalFields = {
     kind: z.enum(["competence", "course", "exam", "skill", "maintenance"]),
     statement: text(200),
     why: optionalText(1000),
@@ -79,11 +80,16 @@ const GoalSchema = z
     language: z.string().refine(isLanguageTag, "Unknown language code.").optional(),
     /** Course syllabus or exam spec, pasted as text. */
     sourceText: z.string().trim().max(60_000).optional().nullable(),
-  })
-  .refine((g) => !(g.kind === "course" || g.kind === "exam") || !!g.deadline, {
-    message: "Courses and exams need a date.",
-    path: ["deadline"],
-  });
+};
+
+const GoalSchema = z.strictObject(GoalFields).refine((g) => !(g.kind === "course" || g.kind === "exam") || !!g.deadline, {
+  message: "Courses and exams need a date.",
+  path: ["deadline"],
+});
+
+/** Everything but kind, language and the syllabus (sources have their own endpoint) can change. */
+const { kind: _kind, language: _language, sourceText: _sourceText, ...editable } = GoalFields;
+const GoalPatchSchema = z.strictObject(editable).partial();
 
 function stateToHttp(err: unknown): never {
   if (err instanceof StateError) {
@@ -172,6 +178,46 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
   }
 
   const match = /^\/api\/goals\/([A-Za-z0-9-]+)$/.exec(path);
+
+  // PATCH /api/goals/:id — edit settings. The plan's time fit is recomputed on the next read.
+  if (match && method === "PATCH") {
+    const store = requireStore(deps);
+    const patch = GoalPatchSchema.parse(await readJsonBody(req));
+    try {
+      const current = store.getGoal(match[1]!);
+      const deadline = patch.deadline === undefined ? current.deadline : patch.deadline;
+      if ((current.kind === "course" || current.kind === "exam") && !deadline) {
+        throw new HttpError(400, "invalid_request", "Courses and exams need a date.");
+      }
+      const goal = store.updateGoal(current.id, patch);
+      const workspace = await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, goalSummary(store, goal.id, workspace));
+    } catch (err) {
+      stateToHttp(err);
+    }
+    return true;
+  }
+
+  // DELETE /api/goals/:id — remove the goal; its files move to ~/.openmente/trash so nothing is lost.
+  if (match && method === "DELETE") {
+    const store = requireStore(deps);
+    try {
+      const goal = store.deleteGoal(match[1]!);
+      const dir = goalDir(home, goal.slug);
+      let trashedTo: string | null = null;
+      if (await stat(dir).catch(() => null)) {
+        const trash = join(home, "trash");
+        await mkdir(trash, { recursive: true, mode: 0o700 });
+        trashedTo = join(trash, `${goal.slug}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+        await rename(dir, trashedTo);
+      }
+      sendJson(res, 200, { ok: true, trashedTo: trashedTo ? displayPath(trashedTo) : null });
+    } catch (err) {
+      stateToHttp(err);
+    }
+    return true;
+  }
+
   if (match && method === "GET") {
     const store = requireStore(deps);
     try {
