@@ -44,7 +44,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | Area | What | Where |
 |---|---|---|
-| Design | Goal-agnostic design, decisions D1–D21, reference goals | `docs/DESIGN.md`, `docs/examples/` |
+| Design | Goal-agnostic design, decisions D1–D26, reference goals | `docs/DESIGN.md`, `docs/examples/` |
 | Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
 | Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
 | Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
@@ -66,13 +66,13 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | Second opinions cover practice answers only; the session's "explain in your own words" checks can't be appealed yet; no background spot-checks | A wrong grade on a session check stays | Spot-checks + session-check appeals later (D23) |
 | History facts in model-written questions are cross-checked by a second model, not against sources | Two models can share a mistake | Source-backed checks with a source library (DESIGN §9) |
 | Science: no significant-figure checking; °C/°F (affine units) not supported; no diagrams | Lab-style answers and graphs | Later science pack work |
-| Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | M6/M7 |
+| Sessions: no interleaving of older concepts' problems yet (FSRS reviews cover retrieval); misconceptions are never auto-resolved | Retrieval practice across concepts; stale misconceptions linger | After M7 (by what dogfooding shows) |
 | Cost estimates start from defaults measured with Claude Haiku; models that think longer (Opus) cost more per call until 3 calls per job calibrate them | First estimates for strong models run low | Re-measure defaults in an Opus e2e run |
 | Built-in prices cover Anthropic only; OpenAI and Google models show "no price yet" until the learner sets one | Cost reads as unknown for those providers | When those providers are tested live |
-| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning in M6 |
-| Planner assumes a background when the starting point is empty (quant goal: "undergraduate engineering math") and mentions a diagnostic that doesn't exist yet | Roadmap starts too far ahead | Prompt fixed in R1 (verify on the quant goal with a strong planner); M6 diagnostic |
+| Re-planning a goal that already has an approved roadmap | Plans must change as evidence arrives without losing history | No-progress rebuild done (R1); history-preserving re-planning after M7 |
+| Planner assumed a background when the starting point was empty (quant goal: "undergraduate engineering math") | Roadmap starts too far ahead | Prompt fixed in R1 and the starting-point check shipped in M6a; still to verify on the quant goal with a strong planner |
 | Local models plan noticeably worse (eval: qwen3-vl:30b skipped subspaces/rank for "proficient" linear algebra) | BYO-model quality varies | Settings → Models now lets a strong model plan; onboarding doesn't suggest it yet |
-| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With re-planning (R1/M6) |
+| Changing a goal's kind, or replacing the syllabus after creation | Rare; needs re-planning | With history-preserving re-planning (after M7) |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
 | API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
 | Subscription sign-in (Claude/Codex/Copilot); Claude subscription tokens are currently rejected | Needs per-provider terms review | Unscheduled |
