@@ -31,7 +31,10 @@ const LESSON = {
     { front: "Chain rule for f(g(x))?", back: "f'(g(x))·g'(x)" },
     { front: "d/dx sin(3x)?", back: "3cos(3x)" },
   ],
-  checkQuestions: [{ question: "Why do we multiply by the inner derivative?", rubric: ["Mentions rate of change of the inner function", "Links to composition"] }],
+  checkQuestions: [
+    { question: "Why do we multiply by the inner derivative?", rubric: ["Mentions rate of change of the inner function", "Links to composition"] },
+    { question: "When does the chain rule apply?", rubric: ["A function inside another"] },
+  ],
 };
 
 const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
@@ -141,6 +144,9 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(session.lesson.checkQuestions[0].rubric).toBeUndefined(); // hidden until answered
     expect(session.items.length).toBe(session.blueprint.practiceCount);
     expect(JSON.stringify(session.items)).not.toContain('"check"');
+    // Interleaving: two problems on the earlier concept (Derivative basics, already studied).
+    expect(session.reviewConcept?.title).toBe("Derivative basics");
+    expect(session.reviewItems).toHaveLength(2);
   });
 
   it("is idempotent: asking again returns the same fresh session", async () => {
@@ -156,6 +162,16 @@ describe("a study session", { timeout: 180_000 }, () => {
     const check = await (await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "Because the inner function scales things." })).json();
     expect(check).toMatchObject({ counted: true, result: { score: 0.5 } });
     expect(check.rubric).toHaveLength(2);
+
+    // A second opinion on the explanation: replaces the score once; a second one is refused.
+    const appeal = await (await post(`/api/sessions/${sessionId}/check-appeal`, { index: 0, reason: "I named the inner rate." })).json();
+    expect(appeal.result).toMatchObject({ index: 0, appeal: { originalScore: 0.5, reason: "I named the inner rate." } });
+    expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 0 })).status).toBe(409);
+    // After seeing the rubric and answering again, only the first answer counts: no second opinion.
+    await post(`/api/sessions/${sessionId}/check`, { index: 1, answer: "When functions are nested." });
+    const again = await (await post(`/api/sessions/${sessionId}/check`, { index: 1, answer: "A function inside another, like sin(3x)." })).json();
+    expect(again).toMatchObject({ counted: false, result: { resubmitted: true } });
+    expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 1 })).status).toBe(409);
 
     const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
     const [first, second] = state.session.items;

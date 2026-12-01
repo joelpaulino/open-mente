@@ -3,7 +3,7 @@ import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
-import type { SessionRow, Store } from "../state/store.ts";
+import type { ConceptView, SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
@@ -19,6 +19,10 @@ export type PrepareProgress =
 export interface SessionAssets {
   lesson: VerifiedLesson | null;
   itemIds: string[];
+  /** Problems from an earlier concept, mixed in for retrieval practice (interleaving). */
+  reviewItemIds?: string[];
+  /** Which earlier concept they're from. */
+  reviewConcept?: { id: string; title: string } | null;
   models: { lesson?: string | null; practice?: string | null };
   rejectedPractice: number;
 }
@@ -32,6 +36,21 @@ export interface PreparerDeps {
   home: string;
   now?: () => Date;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+}
+
+/**
+ * The concept to interleave: one already studied (mastered or in progress, with evidence), with a
+ * practice pack, that isn't today's focus, practiced longest ago.
+ */
+export function interleaveCandidate(store: Store, concepts: ConceptView[], focusId: string): ConceptView | null {
+  const studied = concepts.filter((c) => c.id !== focusId && c.mastery.evidenceCount > 0 && (c.status === "mastered" || c.status === "in_progress") && packFor(c));
+  if (studied.length === 0) return null;
+  const last = new Map(
+    store.db
+      .all<{ concept_id: string; ts: string }>(`SELECT concept_id, MAX(ts) AS ts FROM evidence WHERE concept_id IN (${studied.map(() => "?").join(",")}) GROUP BY concept_id`, ...studied.map((c) => c.id))
+      .map((r) => [r.concept_id, r.ts]),
+  );
+  return [...studied].sort((a, b) => (last.get(a.id) ?? "").localeCompare(last.get(b.id) ?? ""))[0] ?? null;
 }
 
 /** Difficulty follows mastery: routine until it's half there, challenging near mastery. */
@@ -179,6 +198,24 @@ export class SessionPreparer {
           assets.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
           assets.models.practice = r.model;
           assets.rejectedPractice = r.rejected.length;
+
+          // Interleaving: two problems on the earlier concept practiced longest ago, so older
+          // material gets retrieved, not just recognised on a flashcard.
+          const earlier = interleaveCandidate(store, concepts, concept.id);
+          const earlierPack = earlier ? packFor(earlier) : undefined;
+          if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
+            emit({ stage: "practice", detail: `a review of ${earlier.title}` });
+            const rr = await generateItems(
+              earlierPack,
+              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal },
+              { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
+            ).catch(() => null);
+            stopIfCancelled();
+            if (rr?.items.length) {
+              assets.reviewItemIds = rr.items.map((item) => store.addItem(earlier.id, earlierPack.id, item.type, item, item.difficulty, rr.model));
+              assets.reviewConcept = { id: earlier.id, title: earlier.title };
+            }
+          }
         }
       }
       const done = store.updateSession(id, { status: "ready", assets, preparedAt: true });

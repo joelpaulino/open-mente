@@ -263,6 +263,13 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
     await shot(page, "06-check");
+    if (assess) {
+      // A second opinion on an explanation (S1).
+      await page.getByRole("button", { name: "This grade looks wrong" }).first().click();
+      await page.getByRole("button", { name: "Get a second opinion" }).click();
+      await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
+      log("second opinion on an explanation");
+    }
     await page.getByRole("button", { name: "Continue" }).click();
   }
 
