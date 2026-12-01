@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#25](https://github.com/joelpaulino/open-mente/pull/25) | `feat/s3-openai-google-prices` | S3: built-in OpenAI and Google prices | 🔍 |
+| — | | None open. | |
 
 ## MVP roadmap
 
@@ -41,7 +41,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | M7 | Dogfood linear algebra for 2+ weeks: setup and a daily notes template in [`docs/dogfood/`](docs/dogfood/README.md). **Needs Joel** — it can only be done by using the app | Usage notes in `docs/dogfood/`; a summary with the next PLAN items | ⏭️ (ready to start) | |
 | S1 | **Sessions, from the known gaps.** **Interleaving**: sessions with practice add 2 problems on the earlier concept practiced longest ago ("From earlier: X"). **Misconceptions** resolve by code once the concept's last 3 graded results since they were noted are all ≥ 80% (journaled). **Second opinions** on the session's "explain in your own words" checks (replaces the score and the counted evidence) | "From earlier: Derivative basics"; "No longer an issue: …" in the journal | ✅ | [#23](https://github.com/joelpaulino/open-mente/pull/23) |
 | S2 | **Run lesson code.** Programming lessons' worked examples carry their code and 2–4 assert tests; each runs in the bundled Python checker before the lesson is shown (failing examples are dropped, passing ones marked "✓ Code ran"), as math examples are checked with SymPy | A Python lesson's examples marked "✓ Code ran" | ✅ | [#24](https://github.com/joelpaulino/open-mente/pull/24) |
-| S3 | **OpenAI and Google prices.** Built-in list prices for current OpenAI (GPT-6.x/5.x/4.x, o3) and Gemini (4, 3.x) text models, read from the providers' pricing pages on 2026-12-01, each provider with its own check date; OpenAI dated snapshot ids match their base model | Usage and estimates show costs for OpenAI and Gemini models instead of "no price yet" | 🔍 | [#25](https://github.com/joelpaulino/open-mente/pull/25) |
+| S3 | **OpenAI and Google prices.** Built-in list prices for current OpenAI (GPT-6.x/5.x/4.x, o3) and Gemini (4, 3.x) text models, read from the providers' pricing pages on 2026-12-01, each provider with its own check date; OpenAI dated snapshot ids match their base model | Usage and estimates show costs for OpenAI and Gemini models instead of "no price yet" | ✅ | [#25](https://github.com/joelpaulino/open-mente/pull/25) |
 
 ## Done in landed/open work (highlights)
 
