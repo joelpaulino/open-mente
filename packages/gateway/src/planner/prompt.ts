@@ -83,6 +83,8 @@ export function plannerUserPrompt(opts: {
   profile: Profile | null;
   sources: Source[];
   feedback?: string | null;
+  /** What the learner has already proven, from their standing (K5). */
+  known?: string | null;
 }): string {
   const { goal, profile, sources } = opts;
   const lines = [
@@ -97,6 +99,7 @@ export function plannerUserPrompt(opts: {
     KIND_RULES[goal.kind],
     goal.selfEstimate ? null : UNKNOWN_START,
   ];
+  if (opts.known?.trim()) lines.push("", opts.known.trim());
   for (const s of sources) {
     lines.push("", `--- ${s.title} (${s.kind}) ---`, s.text.trim(), `--- end of ${s.title} ---`);
   }

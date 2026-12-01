@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { TranscriptFact } from "./api.ts";
+import type { StandingGap } from "./api.ts";
 import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 
@@ -86,7 +87,41 @@ function ExamRow({ s, ready, latest, onExam }: { s: StandingSubfield; ready: Exa
   return ready && s.standing && s.standing.held >= 0 ? <p className="muted exam-row">{ready.reason}</p> : null;
 }
 
-function Subfield({ s, ready, latest, onExam }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; onExam: (x: StandingExamStart) => void }) {
+/** What separates you from the next rung, and a goal for it in one click (K5). */
+function NextRung({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap | undefined; onGoal: (slug: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!gap || gap.entries.length === 0) return null;
+  const uncovered = gap.entries.filter((e) => !e.inGoals).length;
+  return (
+    <div className="exam-row next-rung">
+      <span>
+        <strong>Next: {gap.rungName}.</strong> {gap.needed} more syllabus {gap.needed === 1 ? "entry" : "entries"} to master
+        {uncovered > 0 ? `; ${uncovered} ${uncovered === 1 ? "isn't" : "aren't"} in any of your goals yet.` : ", all in your goals already."}
+        {error && <span className="error-text"> {error}</span>}
+      </span>
+      {uncovered > 0 && (
+        <button
+          type="button"
+          className="btn secondary small"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            api.createNextRungGoal(s.id).then((g) => onGoal(g.slug), (e: Error) => {
+              setError(e.message);
+              setBusy(false);
+            });
+          }}
+        >
+          {busy ? "Creating…" : `Plan a goal for ${gap.rungName}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Subfield({ s, ready, latest, gap, onExam, onGoal }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; gap: StandingGap | undefined; onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
   // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
   const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
   return (
@@ -98,6 +133,7 @@ function Subfield({ s, ready, latest, onExam }: { s: StandingSubfield; ready: Ex
         <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
       </div>
       <ExamRow s={s} ready={ready} latest={latest} onExam={onExam} />
+      <NextRung s={s} gap={gap} onGoal={onGoal} />
       {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
     </div>
   );
@@ -133,7 +169,7 @@ function TranscriptPanel({ title, facts, onDelete }: { title: string; facts: Tra
 }
 
 /** Your fields, the ladder for each subfield, and what each rung means (K1, DESIGN §13a). */
-export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void }) {
+export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
   const [state, setState] = useState<StandingState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [facts, setFacts] = useState<TranscriptFact[]>([]);
@@ -228,7 +264,7 @@ export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void })
       {state?.fields.map((f) => (
         <div key={f.field} className="section">
           <h2>{f.field}</h2>
-          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} onExam={onExam} />)}
+          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} onExam={onExam} onGoal={onGoal} />)}
           <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}

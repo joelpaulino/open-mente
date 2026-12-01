@@ -254,6 +254,7 @@ export function App() {
       case "standing":
         return (
           <Standing
+            onGoal={(slug) => void load(slug)}
             onExam={(x) => {
               setStandingExam(x);
               setView("standing-exam");

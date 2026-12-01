@@ -57,6 +57,8 @@ export interface PlanOptions {
   profile: Profile | null;
   sources: Source[];
   feedback?: string | null;
+  /** What the learner has already proven, from their standing (K5). */
+  known?: string | null;
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;

@@ -6,6 +6,7 @@ import { CancelledError, ModelCallError, type Streamer } from "../models/runtime
 import { StandingExams, type ExamRow } from "../standing/exams.ts";
 import { Fields } from "../standing/fields.ts";
 import { fieldText } from "../standing/text.ts";
+import { createNextRungGoal, gap } from "../standing/next.ts";
 import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -45,7 +46,7 @@ const logWriteError = (err: unknown) => console.error(`standing: STANDING.md not
 export async function handleStanding(deps: StandingDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const examRoute = /^\/api\/standing\/exams(?:\/([A-Za-z0-9-]+)(?:\/(finish|abandon))?)?$/.exec(path);
   const factRoute = /^\/api\/transcript(?:\/(\d+)\/delete)?$/.exec(path);
-  if (path !== "/api/standing" && path !== "/api/standing/prepare" && !examRoute && !factRoute) return false;
+  if (path !== "/api/standing" && path !== "/api/standing/prepare" && path !== "/api/standing/next-goal" && !examRoute && !factRoute) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
   // The tutors' transcript (K4): every fact with its source; the learner can delete any of them.
@@ -73,6 +74,11 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
       text: view.map(fieldText).filter(Boolean),
       pending: fields.pending(),
       prepare: fields.state,
+      /** Per subfield: what separates the learner from the next rung (K5). */
+      gaps: Object.fromEntries(view.flatMap((f) => f.subfields).flatMap((s) => {
+        const g = gap(s);
+        return g ? [[s.id, g]] : [];
+      })),
       exams: {
         ready: Object.fromEntries(view.flatMap((f) => f.subfields).map((s) => [s.id, exams.ready(s)])),
         /** The latest exam per subfield (open, being scored, or done). */
@@ -86,6 +92,17 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
     sendJson(res, 200, body());
     // Best effort, after answering: a read shouldn't fail because the file couldn't be written.
     writeStandingFile(store, home).catch(logWriteError);
+    return true;
+  }
+  if (path === "/api/standing/next-goal" && method === "POST") {
+    const { subfieldId } = z.strictObject({ subfieldId: z.string().min(1).max(80) }).parse(await readJsonBody(req));
+    try {
+      const goal = createNextRungGoal(store, subfieldId);
+      await writeGoalWorkspace(store, home, goal.id).catch(logWriteError);
+      sendJson(res, 201, { goal });
+    } catch (err) {
+      toHttp(err);
+    }
     return true;
   }
   if (path === "/api/standing/prepare" && method === "POST") {
