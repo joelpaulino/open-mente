@@ -20,6 +20,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   answer_check: "Double-checking answers",
   integrity: "Checking help on graded work",
   standing: "Fields and standing",
+  transcript: "Tutor's transcript",
   tutor: "Tutor questions",
   test: "Model tests",
 };

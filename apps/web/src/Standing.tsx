@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
+import type { TranscriptFact } from "./api.ts";
 import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 
@@ -102,10 +103,42 @@ function Subfield({ s, ready, latest, onExam }: { s: StandingSubfield; ready: Ex
   );
 }
 
+const FACT_KIND: Record<TranscriptFact["kind"], string> = { mistake: "Recurring mistake", works: "What works", prefers: "Prefers", note: "Note" };
+
+/** What a field's tutor has noted about you (K4): every note with its source, and a way to delete it. */
+function TranscriptPanel({ title, facts, onDelete }: { title: string; facts: TranscriptFact[]; onDelete: (id: number) => void }) {
+  if (facts.length === 0) return null;
+  return (
+    <details className="panel transcript">
+      <summary>
+        <strong>{title}</strong> <span className="muted">{facts.length} note{facts.length === 1 ? "" : "s"}</span>
+      </summary>
+      <ul>
+        {facts.map((f) => (
+          <li key={f.id}>
+            <span>
+              <span className="tag">{FACT_KIND[f.kind]}</span> {f.text}
+              <span className="muted fact-source">
+                {" "}
+                {new Date(f.createdAt).toLocaleDateString()}
+                {f.goalStatement ? ` · from a session on “${f.goalStatement}”` : ""}
+              </span>
+            </span>
+            <button type="button" className="btn ghost small" onClick={() => onDelete(f.id)} aria-label={`Delete note: ${f.text}`}>Delete</button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /** Your fields, the ladder for each subfield, and what each rung means (K1, DESIGN §13a). */
 export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void }) {
   const [state, setState] = useState<StandingState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [facts, setFacts] = useState<TranscriptFact[]>([]);
+  useEffect(() => void api.getTranscript().then(setFacts).catch(() => {}), []);
+  const removeFact = (id: number) => void api.deleteTranscriptFact(id).then(setFacts).catch((e: Error) => setError(e.message));
 
   const load = () =>
     api
@@ -196,8 +229,20 @@ export function Standing({ onExam }: { onExam: (x: StandingExamStart) => void })
         <div key={f.field} className="section">
           <h2>{f.field}</h2>
           {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} onExam={onExam} />)}
+          <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}
+      {/* Notes for a field with no goals left stay visible (and deletable): they'd be used again if you came back to it. */}
+      {[...new Set(facts.map((x) => x.field).filter((f): f is string => f !== null && !(state?.fields ?? []).some((v) => v.field === f)))].map((f) => (
+        <TranscriptPanel key={f} title={`What your ${f} tutor has noted about you`} facts={facts.filter((x) => x.field === f)} onDelete={removeFact} />
+      ))}
+      <TranscriptPanel title="What every tutor knows about how you learn" facts={facts.filter((x) => x.field === null)} onDelete={removeFact} />
+      {facts.length > 0 && (
+        <p className="muted">
+          Your tutors use these notes, with your standing, to pitch lessons and answers. Grading never sees them. They're written after sessions from what you did and said; delete any you don't want
+          used.
+        </p>
+      )}
     </section>
   );
 }

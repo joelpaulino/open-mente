@@ -449,3 +449,8 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .standing .standing-text ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; }
 .standing .standing-text > div + div { border-top: 1px solid var(--line); padding-top: 14px; }
 .standing .exam-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.standing .transcript summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.standing .transcript ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.standing .transcript li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; line-height: 1.5; }
+.standing .transcript .tag { margin-left: 0; }
+.standing .fact-source { font-size: 12.5px; }

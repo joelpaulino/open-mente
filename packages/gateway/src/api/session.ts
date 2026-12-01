@@ -1,3 +1,4 @@
+import { tutorBrief, type Transcript } from "../standing/transcript.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
@@ -18,6 +19,8 @@ import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } 
 import { usageTotals } from "../usage/ledger.ts";
 
 export interface SessionDeps extends PracticeDeps {
+  /** Notes what each finished session showed about the learner (K4). */
+  transcript?: Transcript;
   preparer?: SessionPreparer;
   scheduler?: SessionScheduler;
 }
@@ -290,7 +293,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     res.on("close", () => abort.abort());
     try {
       const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null);
+      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null, tutorBrief(store, goal, bp.focus?.conceptId ?? null));
       const ask = (extra: string | null, onDelta: (d: string) => void) =>
         withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () =>
           streamWithFallback(
@@ -430,6 +433,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     ].filter(Boolean);
     store.addJournal(goal.id, "session", `Session on ${summary.concept ?? "reviews"}: ${parts.join(", ") || "done"}.${reflection ? ` Reflection: ${reflection}` : ""}`);
     await writeGoalWorkspace(store, home, goal.id);
+    // In the background: note what this session showed about the learner (its own errors are logged).
+    void deps.transcript?.afterSession(s.id); // once: only an active session can be completed
     deps.scheduler?.kick(goal.id);
     sendJson(res, 200, { summary, usage: usageTotals(store.db, { sessionId: s.id }) });
     return true;
