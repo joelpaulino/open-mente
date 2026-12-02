@@ -99,29 +99,42 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
 }
 
 function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onSearch, children }: ShellProps) {
+  // A research space, or a topic broken down from one (it belongs with its space).
+  const bySlug = new Map(goals.map((g) => [g.slug, g as Goal & { parentSlug?: string | null }]));
+  const inSpace = (g: Goal & { parentSlug?: string | null }): boolean => {
+    for (let at: (Goal & { parentSlug?: string | null }) | undefined = g, n = 0; at && n < 8; at = at.parentSlug ? bySlug.get(at.parentSlug) : undefined, n++) if (at.space) return true;
+    return false;
+  };
+  const list = (rows: { g: Goal & { parentSlug?: string | null }; depth: number }[]) => (
+    <ul className="nav">
+      {rows.map(({ g, depth }) => (
+        <li key={g.id} style={depth ? { paddingLeft: depth * 12 } : undefined}>
+          <button type="button" className={g.slug === activeSlug ? "active" : ""} onClick={() => onOpenGoal(g.slug)}>
+            {/* A space is named for its material: "Understand "X"" reads as X here. */}
+            <span className="nav-title">{g.space ? g.statement.replace(/^Understand "(.*)"$/, "$1") : g.statement}</span>
+            <span className="mini-bar" aria-hidden="true">
+              <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
         <nav>
           <div className="nav-label">Goals</div>
-          <ul className="nav">
-            {nested(goals).map(({ g, depth }) => (
-              <li key={g.id} style={depth ? { paddingLeft: depth * 12 } : undefined}>
-                <button type="button" className={g.slug === activeSlug ? "active" : ""} onClick={() => onOpenGoal(g.slug)}>
-                  <span className="nav-title">{g.statement}</span>
-                  <span className="mini-bar" aria-hidden="true">
-                    <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {list(nested(goals).filter(({ g }) => !inSpace(g)))}
           <button type="button" className="btn ghost small" style={{ marginTop: 6 }} onClick={onNewGoal}>
             + New goal
           </button>
-          <button type="button" className="btn ghost small" onClick={onNewSpace}>
-            + Research a link or PDF
+          {/* Research spaces have their own place: they start from material, not from a goal. */}
+          <div className="nav-label nav-section">Research</div>
+          {list(nested(goals).filter(({ g }) => inSpace(g)))}
+          <button type="button" className="btn ghost small" style={{ marginTop: 6 }} onClick={onNewSpace}>
+            + New research space
           </button>
         </nav>
         <div className="sidebar-foot">

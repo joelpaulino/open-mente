@@ -9,38 +9,48 @@ const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { 
 const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 
 /**
- * Start a research space (RS1): give it a link, or a PDF or text file. The material is saved and
- * mapped on this computer; no model is called until you choose a depth and build the path.
+ * Start a research space (RS1) from whatever you want to understand: a link, a file, or text you
+ * paste. The material is saved and mapped on this computer; no model is called until you choose a
+ * depth and build the path.
  */
 export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
+  const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
-  const [doc, setDoc] = useState<{ title: string; text: string } | null>(null);
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const pick = (next: typeof how) => {
+    setHow(next);
+    setError(null);
+    // What was read from a file doesn't carry over to another way in.
+    if (next !== how) {
+      setText("");
+      setTitle("");
+    }
+  };
   async function create() {
     setBusy(true);
     setError(null);
     try {
-      const { slug } = await api.createSpace(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
+      const { slug } = await api.createSpace(how === "link" ? { url: url.trim() } : { title: title.trim(), text });
       onCreated(slug);
     } catch (e) {
-      // On this page a PDF link has a better answer than the reader's own.
+      // Here a PDF link has a better answer than the reader's own.
       const message = (e as Error).message;
-      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then choose the file below instead." : message);
+      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then add it as a file instead." : message);
       setBusy(false);
     }
   }
-  const tooShort = !!doc && doc.text.trim().length < 400;
-  const ready = doc ? doc.title.trim().length >= 2 && doc.text.trim().length >= 400 : url.trim().length > 0;
+  const tooShort = how !== "link" && text.trim().length > 0 && text.trim().length < 400;
+  const ready = how === "link" ? url.trim().length > 0 : title.trim().length >= 2 && text.trim().length >= 400;
 
   return (
     <section className="page space-new">
       <div className="page-head">
-        <h1>Research a link or PDF</h1>
-        <p className="muted">
-          Give it something you want to understand: an article, a paper, a chapter. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it.
-        </p>
+        <h1>New research space</h1>
+        <p className="muted">Start with something you want to understand. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it.</p>
       </div>
       <form
         className="panel"
@@ -49,30 +59,64 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
           if (ready && !busy) void create();
         }}
       >
-        {!doc && (
+        <div className="field">
+          <span>What do you want to understand?</span>
+          <div className="segmented" role="tablist" aria-label="How to add it">
+            {(
+              [
+                ["link", "A link"],
+                ["file", "A file"],
+                ["text", "Pasted text"],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={how === id} className={how === id ? "active" : ""} onClick={() => pick(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {how === "link" && (
           <label className="field">
-            <span>A link <em>the page's text and figures are saved so you can read it here</em></span>
-            <input type="url" value={url} maxLength={2000} placeholder="https://arxiv.org/html/1706.03762v7" autoFocus onChange={(e) => setUrl(e.target.value)} />
+            <span>Link <em>the page's text and figures are saved so you can read it here</em></span>
+            <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
           </label>
         )}
-        {!url.trim() && (
+        {how === "file" && (
           <div className="field">
-            <span>{doc ? "Your document" : "Or a document"} <em>a PDF or text file; it's read on this computer</em></span>
-            {!doc && <FileTextButton maxChars={600000} onText={(text, name) => setDoc({ title: name, text })} />}
-            {doc && (
-              <>
-                <p className="hint" role="status">Read {doc.text.length.toLocaleString()} characters. {tooShort ? "That's too little text to study: a scanned PDF has no text to read." : "You can read and check it in the space."}</p>
-                <label className="field">
-                  <span>What to call it</span>
-                  <input value={doc.title} maxLength={300} onChange={(e) => setDoc({ ...doc, title: e.target.value })} />
-                </label>
-                <button type="button" className="link" onClick={() => setDoc(null)}>Use a link instead</button>
-              </>
+            <span>File <em>a PDF or text file; it's read on this computer</em></span>
+            {!text ? (
+              <FileTextButton
+                maxChars={600000}
+                label="Choose a file"
+                onText={(read, name) => {
+                  setText(read);
+                  setTitle(name);
+                }}
+              />
+            ) : (
+              <p className="hint" role="status">
+                Read {text.length.toLocaleString()} characters.{" "}
+                {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : "You can read and check it in the space."}{" "}
+                <button type="button" className="link" onClick={() => setText("")}>Choose another</button>
+              </p>
             )}
           </div>
         )}
+        {how === "text" && (
+          <label className="field">
+            <span>Text <em>notes, a chapter, a transcript, anything you can paste</em></span>
+            <textarea rows={8} value={text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setText(e.target.value)} />
+            {tooShort && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
+          </label>
+        )}
+        {how !== "link" && (how === "text" || text) && (
+          <label className="field">
+            <span>What to call it</span>
+            <input value={title} maxLength={300} placeholder="A short name for this material" onChange={(e) => setTitle(e.target.value)} />
+          </label>
+        )}
         {error && <p className="error-text" role="alert">{error}</p>}
-        <p className="hint">Saving and mapping the material costs nothing: no model is called until you choose how deeply to study it.</p>
+        <p className="hint">Saving and mapping it costs nothing: no model is called until you choose how deeply to study it.</p>
         <div className="actions">
           <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : "Create the space"}</button>
           <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>

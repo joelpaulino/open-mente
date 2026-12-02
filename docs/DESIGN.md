@@ -725,8 +725,13 @@ your notebook at the centre.
 - **Cost:** see D62. Depth is the main lever; local search picks the passages each step sends.
 
 ### As built (RS1)
-- **Starting one:** "+ Research a link or PDF" takes a link (downloaded and saved as in RD1a, with its
-  figures) or a PDF / text file (read on this computer). `POST /api/spaces` creates the goal
+- **Where they live:** research spaces have their own **Research** section in the sidebar, below the
+  goals, listed by their material's name (Joel: "we should have a dedicated area for research
+  spaces"). Topics broken down from a space are listed with it.
+- **Starting one:** "+ New research space" asks what you want to understand and takes a link
+  (downloaded and saved as in RD1a, with its figures), a file (a PDF or text file, read on this
+  computer) or pasted text. The entry point doesn't name the kinds of material (Joel: "we won't limit
+  it to links or PDFs, I don't think we should call that out"); the form does, since it has to. `POST /api/spaces` creates the goal
   (`goals.space`, migration 29; statement `Understand "<title>"`), the resource and its saved copy
   in one step, and calls no model. A link that can't be read creates nothing.
 - **The map** is the copy's own headings with their word counts (`spaceMaterial`): free. A heading
