@@ -112,8 +112,10 @@ export function renderPlan(goal: Goal, concepts: ConceptView[], plan?: PlanView,
   }
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const titleOf = (id: string) => byId.get(id)?.title ?? "?";
-  const mastered = concepts.filter((c) => c.status === "mastered").length;
-  out += `**Progress:** ${mastered} of ${concepts.length} concepts mastered.\n\n`;
+  const required = concepts.filter((c) => !c.optional);
+  const mastered = required.filter((c) => c.status === "mastered").length;
+  const optionalCount = concepts.length - required.length;
+  out += `**Progress:** ${mastered} of ${required.length} concepts mastered${optionalCount ? ` (plus ${optionalCount} optional, beyond your target)` : ""}.\n\n`;
   if (plan?.status === "approved") {
     out += `${plan.plan.draft.summary}\n\n**Time:** ${describeFit(plan.plan.timeFit)}\n\n`;
   }
@@ -128,7 +130,7 @@ export function renderPlan(goal: Goal, concepts: ConceptView[], plan?: PlanView,
     for (const c of g.items) {
       n++;
       const needs = c.prereqs.map(titleOf).join(", ") || "—";
-      out += `| ${n} | ${cell(c.title)} | ${c.estHours ?? "—"} | ${STATUS_LABEL[c.status]} | ${cell(needs)} |\n`;
+      out += `| ${n} | ${cell(c.title)} | ${c.estHours ?? "—"} | ${STATUS_LABEL[c.status]}${c.optional ? " (optional)" : ""} | ${cell(needs)} |\n`;
     }
     if (g.checkpoint) out += `\n**Checkpoint:** ${g.checkpoint}\n`;
     out += "\n";

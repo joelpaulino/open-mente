@@ -4,6 +4,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
+import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -41,6 +42,12 @@ const ExtendSchema = z.strictObject({
   feedback: z.string().trim().max(2000).optional().nullable(),
 });
 
+const LowerSchema = z.strictObject({
+  targetLevel: z.enum(LEVELS),
+  targetNote: z.string().trim().max(500).optional().nullable(),
+});
+const LowerApplySchema = LowerSchema.extend({ conceptIds: z.array(z.string().max(64)).max(200) });
+
 const SOURCE_TITLE = { syllabus: "Course syllabus", exam_spec: "Exam specification", notes: "Notes" } as const;
 
 /** Handles `/api/goals/:id/plan*` and `/api/goals/:id/sources`. */
@@ -50,7 +57,7 @@ export async function handlePlan(
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?)$/.exec(path);
+  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply)$/.exec(path);
   if (!m) return false;
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
@@ -178,6 +185,7 @@ export async function handlePlan(
         target: body.targetLevel,
         targetNote: body.targetNote ?? null,
         mastered,
+        optional: store.optionalTitles(goal.id),
         feedback: body.feedback ?? null,
         previous: body.feedback ? (store.pendingExtension(goal.id)?.extension ?? null) : null,
         signal: abort.signal,
@@ -210,6 +218,57 @@ export async function handlePlan(
       }
     }
     res.end();
+    return true;
+  }
+
+  // POST /plan/lower — lower the target (G2b): the planner suggests which required concepts the lower
+  // level doesn't need. Nothing changes; the learner confirms with /plan/lower/apply.
+  if ((m[2] === "plan/lower" || m[2] === "plan/lower/apply") && method === "POST") {
+    const apply = m[2] === "plan/lower/apply";
+    const body = apply ? LowerApplySchema.parse(await readJsonBody(req)) : LowerSchema.parse(await readJsonBody(req));
+    const base = store.currentPlan(goal.id);
+    if (!base || base.status !== "approved") throw new HttpError(409, "no_plan", "Approve a roadmap first.");
+    if (LEVELS.indexOf(body.targetLevel) >= LEVELS.indexOf(goal.targetLevel)) {
+      throw new HttpError(400, "invalid_request", "Choose a level below the current target.");
+    }
+    const concepts = store.concepts(goal.id);
+    if (apply) {
+      const ids = new Set((body as z.infer<typeof LowerApplySchema>).conceptIds);
+      // Anything already optional stays so; something still required can't build on an optional concept.
+      const optional = new Set([...ids, ...concepts.filter((c) => c.optional).map((c) => c.id)]);
+      const problems = requiredDependents(concepts, optional);
+      if (problems.length) throw new HttpError(400, "invalid_request", problems[0]!);
+      try {
+        store.lowerTarget(goal.id, body.targetLevel, body.targetNote ?? null, [...ids]);
+      } catch (err) {
+        if (err instanceof StateError) throw new HttpError(400, err.code, err.message);
+        throw err;
+      }
+      await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    const abort = new AbortController();
+    res.on("close", () => abort.abort());
+    try {
+      const suggestion = await suggestLowering({
+        streamer: deps.streamer,
+        config,
+        goal,
+        concepts: concepts.filter((c) => !c.optional),
+        target: body.targetLevel,
+        targetNote: body.targetNote ?? null,
+        signal: abort.signal,
+      });
+      sendJson(res, 200, suggestion);
+    } catch (err) {
+      if (err instanceof CancelledError || abort.signal.aborted) return true;
+      if (err instanceof PlannerError) throw new HttpError(502, "planner", err.message);
+      if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
+      throw err;
+    }
     return true;
   }
 

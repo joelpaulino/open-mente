@@ -104,6 +104,8 @@ export interface ConceptView {
   placed: boolean;
   /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
   gatedBy: string | null;
+  /** Beyond the goal's target since it was lowered (G2b): kept and studiable, but not required. */
+  optional: boolean;
 }
 
 export interface CardView {
@@ -511,7 +513,7 @@ export class Store {
     const gateOf = new Map<string, string>();
     if (goal.mode === "strict") {
       const ms = this.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
-      const packOf = new Map(rows.map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
+      const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
       let blocking: string | null = null;
       const earlier = new Set<string>();
       for (const m of ms) {
@@ -519,7 +521,7 @@ export class Store {
         // A concept also in the blocking (or an earlier) milestone isn't gated by it.
         if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
         for (const c of members) earlier.add(c);
-        // A milestone with nothing that can be tested has no checkpoint to pass: it never blocks.
+        // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
         const testable = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!));
         if (!m.passed_at && testable && !blocking) blocking = m.title;
       }
@@ -555,8 +557,36 @@ export class Store {
         openMisconceptions: misconceptions.filter((m) => m.concept_id === r.id).map((m) => m.description),
         placed: placed.has(r.id),
         gatedBy,
+        optional: !!(r as unknown as { optional: number }).optional,
       };
     });
+  }
+
+  /**
+   * Lower a goal's target (G2b): the chosen concepts become optional, and the target changes. Nothing
+   * is deleted; optional concepts keep their evidence and can be made required again by raising it.
+   */
+  lowerTarget(goalId: string, targetLevel: TargetLevel, targetNote: string | null, conceptIds: string[]): Goal {
+    return this.db.tx(() => {
+      const before = this.getGoal(goalId);
+      const mine = new Set(this.db.all<{ id: string }>("SELECT id FROM concepts WHERE goal_id = ?", goalId).map((r) => r.id));
+      for (const id of conceptIds) {
+        if (!mine.has(id)) throw new StateError("invalid", "Only this goal's concepts can be made optional.");
+        this.db.run("UPDATE concepts SET optional = 1 WHERE id = ?", id);
+      }
+      this.db.run("UPDATE goals SET target_level = ?, target_note = ?, updated_at = ? WHERE id = ?", targetLevel, targetNote, this.iso(), goalId);
+      this.addJournal(
+        goalId,
+        "plan",
+        `Target lowered from ${before.targetLevel} to ${targetLevel}: ${conceptIds.length} concept${conceptIds.length === 1 ? "" : "s"} now optional (kept, with their progress).`,
+      );
+      return this.getGoal(goalId);
+    });
+  }
+
+  /** Titles of the goal's optional concepts. */
+  optionalTitles(goalId: string): Set<string> {
+    return new Set(this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND optional = 1", goalId).map((r) => r.title));
   }
 
   // ---------- evidence → mastery ----------
@@ -769,8 +799,10 @@ export class Store {
     if (!view) return undefined;
     const goal = this.getGoal(goalId);
     const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots")?.m ?? 0;
+    const optional = this.optionalTitles(goalId);
     view.plan.timeFit = timeFit({
-      studyHours: view.plan.draft.concepts.reduce((sum, c) => sum + c.estHours, 0),
+      // Optional concepts (beyond a lowered target) aren't part of the required roadmap.
+      studyHours: view.plan.draft.concepts.filter((c) => !optional.has(c.title)).reduce((sum, c) => sum + c.estHours, 0),
       weeklyHours: goal.weeklyHours,
       deadline: goal.deadline,
       profileWeeklyHours: profileMinutes / 60,
@@ -881,13 +913,15 @@ export class Store {
         for (const k of m.conceptKeys) this.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES (?, ?)", mid, idOf.get(k)!);
       });
       this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify({ ...plan.plan, draft: merged }), approved.id);
+      // A higher target needs everything below it: concepts made optional by an earlier lowering are required again.
+      const restored = this.db.run("UPDATE concepts SET optional = 0 WHERE goal_id = ? AND optional = 1", goalId).changes;
       const before = this.getGoal(goalId);
       this.db.run("UPDATE goals SET target_level = ?, target_note = ?, updated_at = ? WHERE id = ?", view.targetLevel, view.targetNote, this.iso(), goalId);
       this.db.run("UPDATE plan_extensions SET status = 'approved', approved_at = ? WHERE id = ?", this.iso(), id);
       this.addJournal(
         goalId,
         "plan",
-        `Target raised from ${before.targetLevel} to ${view.targetLevel}: ${ext.concepts.length} concepts in ${ext.milestones.length} milestones added (about ${view.addedHours} hours).`,
+        `Target raised from ${before.targetLevel} to ${view.targetLevel}: ${ext.concepts.length} concepts in ${ext.milestones.length} milestones added (about ${view.addedHours} hours)${restored ? `; ${restored} optional concept${restored === 1 ? " is" : "s are"} required again` : ""}.`,
       );
       return this.extensionById(goalId, id)!;
     });

@@ -506,4 +506,9 @@ export const MIGRATIONS: readonly string[] = [
     approved_at   TEXT
   );
   `,
+  // 22 — lowering the target (G2b, DESIGN D47): concepts beyond the new level become optional. They
+  // keep their evidence and can still be studied, but leave the required roadmap.
+  `
+  ALTER TABLE concepts ADD COLUMN optional INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

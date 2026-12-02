@@ -168,6 +168,8 @@ export interface ConceptView {
   placed?: boolean;
   /** Strict mode: waiting for this earlier milestone's checkpoint. */
   gatedBy?: string | null;
+  /** Beyond the goal's target since it was lowered: kept and studiable, not required (G2b). */
+  optional?: boolean;
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
 }
@@ -293,6 +295,16 @@ export async function extendPlan(
     else if (name === "error") onEvent({ type: "error", ...(data as { message: string; problems?: string[] }) });
   });
 }
+
+/** Lowering the target (G2b): what the lower level doesn't need. Nothing changes until applied. */
+export interface LowerSuggestion {
+  summary: string;
+  beyond: { conceptId: string; title: string; reason: string }[];
+}
+export const suggestLowering = (slug: string, targetLevel: GoalInput["targetLevel"], targetNote: string | null) =>
+  send<LowerSuggestion>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/lower`, { targetLevel, targetNote });
+export const lowerTarget = (slug: string, targetLevel: GoalInput["targetLevel"], targetNote: string | null, conceptIds: string[]) =>
+  send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/lower/apply`, { targetLevel, targetNote, conceptIds });
 
 /** Append the additions and raise the goal's target. */
 export const approveExtension = (slug: string, id: number) => send<{ extension: ExtensionView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/extend/${id}/approve`, {});

@@ -142,7 +142,7 @@ export function placeProven(store: Store, subfieldId: string, conceptIds: readon
       // A milestone whose every concept is now placed or mastered counts as passed (as after a starting-point check).
       const after = new Map(store.concepts(goalId).map((c) => [c.id, c]));
       for (const m of store.milestones(goalId)) {
-        if (!m.passedAt && m.conceptIds.length && m.conceptIds.every((id) => after.get(id)?.status === "mastered")) {
+        if (!m.passedAt && m.conceptIds.length && m.conceptIds.every((id) => after.get(id)?.status === "mastered" || after.get(id)?.optional)) {
           db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now.toISOString(), m.id);
         }
       }

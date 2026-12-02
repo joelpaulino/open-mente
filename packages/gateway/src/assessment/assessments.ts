@@ -112,7 +112,8 @@ export class Assessments {
    * the milestone's concepts. Only concepts with a practice pack can be tested.
    */
   pick(goal: Goal, kind: AssessmentKind, milestoneId: string | null): ConceptView[] {
-    const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c));
+    // Optional concepts (beyond a lowered target) aren't tested.
+    const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c) && !c.optional);
     if (kind === "diagnostic") return spread(concepts.filter((c) => c.status !== "mastered"), MAX_CONCEPTS);
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) throw new StateError("not_found", "Milestone not found.");
@@ -124,7 +125,7 @@ export class Assessments {
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) return false;
     // Only what can be tested counts: a "general" concept can't hold a checkpoint shut.
-    const concepts = this.#d.store.concepts(goal.id).filter((c) => m.conceptIds.includes(c.id) && packFor(c));
+    const concepts = this.#d.store.concepts(goal.id).filter((c) => m.conceptIds.includes(c.id) && packFor(c) && !c.optional);
     if (concepts.length === 0) return false;
     return goal.mode === "relaxed" || concepts.every((c) => c.status === "mastered");
   }
@@ -255,7 +256,7 @@ export class Assessments {
         // A milestone whose every concept is placed or mastered counts as passed (skipping ahead, §10).
         const after = new Map(store.concepts(goal.id).map((c) => [c.id, c]));
         for (const m of store.milestones(goal.id)) {
-          if (!m.passedAt && m.conceptIds.length && m.conceptIds.every((c) => after.get(c)?.status === "mastered")) {
+          if (!m.passedAt && m.conceptIds.length && m.conceptIds.every((c) => after.get(c)?.status === "mastered" || after.get(c)?.optional)) {
             store.db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now, m.id);
           }
         }

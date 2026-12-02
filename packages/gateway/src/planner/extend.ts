@@ -85,7 +85,7 @@ Rules:
 - capstone: a task that proves the new level (or null to keep the current one).
 - masteryCriteria must be checkable. Write in the learner's language.`;
 
-export function extendUserPrompt(goal: Goal, base: Draft, target: Goal["targetLevel"], targetNote: string | null, mastered: Set<string>): string {
+export function extendUserPrompt(goal: Goal, base: Draft, target: Goal["targetLevel"], targetNote: string | null, mastered: Set<string>, optional: Set<string> = new Set()): string {
   return [
     `Goal: ${goal.statement}`,
     `Kind: ${goal.kind}`,
@@ -93,8 +93,8 @@ export function extendUserPrompt(goal: Goal, base: Draft, target: Goal["targetLe
     `New target level: ${TARGET[target]}${targetNote ? ` — ${targetNote}` : ""}`,
     `Learner's language: ${goal.language}`,
     "",
-    "The roadmap so far (key: title — mastery criteria; * = already mastered):",
-    ...base.concepts.map((c) => `- ${c.key}: ${c.title}${mastered.has(c.title) ? " *" : ""} — ${c.masteryCriteria}`),
+    "The roadmap so far (key: title — mastery criteria; * = already mastered; (optional) = set aside when the target was lowered, and required again at the new level, so don't add it again):",
+    ...base.concepts.map((c) => `- ${c.key}: ${c.title}${mastered.has(c.title) ? " *" : ""}${optional.has(c.title) ? " (optional)" : ""} — ${c.masteryCriteria}`),
     "",
     "Milestones so far:",
     ...base.milestones.map((m, i) => `${i + 1}. ${m.title}: ${m.conceptKeys.join(", ")}`),
@@ -122,6 +122,8 @@ export interface ExtendOptions {
   targetNote: string | null;
   /** Titles of concepts already mastered, so the planner knows where the learner is. */
   mastered: Set<string>;
+  /** Titles of optional concepts: they become required again with the higher target. */
+  optional?: Set<string>;
   feedback?: string | null;
   /** The proposal the feedback is about, so the planner can change it rather than start over. */
   previous?: Extension | null;
@@ -148,7 +150,7 @@ export function generateExtension(opts: ExtendOptions): Promise<ExtensionResult>
 
 async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> {
   const progress = opts.onProgress ?? (() => {});
-  const first = extendUserPrompt(opts.goal, opts.base, opts.target, opts.targetNote, opts.mastered);
+  const first = extendUserPrompt(opts.goal, opts.base, opts.target, opts.targetNote, opts.mastered, opts.optional);
   const earlier = opts.previous ? `\n\nYour earlier proposal:\n${JSON.stringify(opts.previous)}` : "";
   const withFeedback = opts.feedback?.trim() ? `${first}${earlier}\n\nThe learner reviewed it and asked for these changes: ${opts.feedback.trim()}` : first;
   let prompt = withFeedback;

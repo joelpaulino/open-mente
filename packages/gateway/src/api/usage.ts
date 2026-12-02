@@ -61,7 +61,7 @@ function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: 
   if (!plan || plan.status === "discarded") return null;
   const total = plan.plan.timeFit.totalHours;
   if (plan.status === "draft") return { hours: total, planStatus: "draft" };
-  const concepts = store.concepts(goal.id);
+  const concepts = store.concepts(goal.id).filter((c) => !c.optional);
   const all = concepts.reduce((s, c) => s + (c.estHours ?? 1), 0);
   const left = concepts.filter((c) => c.status !== "mastered").reduce((s, c) => s + (c.estHours ?? 1), 0);
   return { hours: all > 0 ? (total * left) / all : 0, planStatus: "approved" };
