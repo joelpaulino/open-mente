@@ -362,7 +362,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                       </li>
                       {(redo.info.impact.attempts > 0 || redo.info.impact.cards > 0) && (
                         <li>
-                          {redo.info.impact.attempts} practice answers and {redo.info.impact.cards} flashcards go with them
+                          {redo.info.impact.attempts} practice answer{redo.info.impact.attempts === 1 ? "" : "s"} and {redo.info.impact.cards} flashcard{redo.info.impact.cards === 1 ? "" : "s"} go with them
                           {redo.info.impact.sessions > 0 ? `, and ${redo.info.impact.sessions} session${redo.info.impact.sessions === 1 ? "" : "s"}` : ""}.
                         </li>
                       )}
