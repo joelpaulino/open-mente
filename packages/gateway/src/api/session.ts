@@ -1,4 +1,4 @@
-import { audienceFor, gradeTeachBack, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
+import { audienceFor, gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, SIMPLIFY_RUBRIC, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
 import { tutorBrief, type Transcript } from "../standing/transcript.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -57,12 +57,20 @@ interface TeachAttempt {
   explanation: string;
   questions: string[];
   answers?: string[];
-  result?: { score: number; feedback: string; gaps: TeachGap[]; misconception: string | null; model: string | null; /** The session's first graded attempt: the one that counts as evidence. */ counted: boolean };
+  result?: { score: number; feedback: string; gaps: TeachGap[]; misconception: string | null; /** Terms used without explaining (F3). */ jargon?: string[]; model: string | null; /** The session's first graded attempt: the one that counts as evidence. */ counted: boolean };
   /** A second opinion on the counted attempt (one): it already replaced the score and feedback. */
   appeal?: { originalScore: number; model: string | null } | null;
 }
 const teachOf = (s: SessionRow) => ((s.progress.teach as TeachAttempt[] | undefined) ?? []);
 const TeachSchema = z.strictObject({ explanation: z.string().trim().min(20, "Explain it in a few sentences at least.").max(6000) });
+/** The simplify pass (F3): at most three sentences, and an analogy. Practice only. */
+interface TeachSimplify {
+  short: string;
+  analogy: string;
+  score: number;
+  feedback: string;
+}
+const TeachSimplifySchema = z.strictObject({ short: z.string().trim().min(10).max(1200), analogy: z.string().trim().min(10).max(1200) });
 const TeachAnswerSchema = z.strictObject({ answers: z.array(z.string().trim().max(2000)).max(3) });
 
 /** Places a teach-back gap can point back to: today's lesson sections, then the learner's sources for the concept. */
@@ -124,7 +132,9 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     // Teach-back (F1): who to explain to, the rubric, and the attempts so far. Only with a lesson.
     teach: (() => {
       const focus = (s.blueprint as Blueprint).focus;
-      return assets.lesson && focus ? { audience: audienceSafe(store, focus.conceptId), rubric: TEACH_RUBRIC, attempts: teachOf(s) } : null;
+      return assets.lesson && focus
+        ? { audience: audienceSafe(store, focus.conceptId), rubric: TEACH_RUBRIC, attempts: teachOf(s), simplify: (s.progress.teachSimplify as TeachSimplify | undefined) ?? null, simplifyRubric: SIMPLIFY_RUBRIC }
+        : null;
     })(),
     progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
     messages: store.tutorMessages(s.id),
@@ -143,7 +153,7 @@ function toHttp(err: unknown): never {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|ask|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|complete)$/.exec(path);
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
@@ -304,7 +314,9 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       store.recordEvidence(focus.conceptId, { kind: "explain", score: g.score, grader: "llm", note: "teach-back", artifactRef: `teach:${s.id}` });
       if (g.misconception) store.addMisconception(focus.conceptId, g.misconception);
     }
-    const done: TeachAttempt = { ...attempt, result: { score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception, model: g.model, counted } };
+    const done: TeachAttempt = { ...attempt, result: { score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception, jargon: g.jargon, model: g.model, counted } };
+    // The best explanation of each concept is kept (F4), whether or not this attempt counted.
+    keepExplanation(store, focus.conceptId, attempt.explanation, g.score, "teach");
     s = store.updateSession(s.id, { progress: { ...s.progress, teach: [...teachOf(s).filter((a) => a.result), done] } });
     await writeGoalWorkspace(store, home, goal.id);
     return done;
@@ -342,6 +354,23 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     return true;
   }
 
+  // POST /teach-simplify — F3: boil it down to three sentences and an analogy. Graded, shown, never evidence.
+  if (action === "teach-simplify") {
+    const body = TeachSimplifySchema.parse(await readJsonBody(req));
+    if (!assets.lesson || !bp.focus || !teachOf(s).some((a) => a.result)) throw new HttpError(409, "conflict", "Explain it in full first; then simplify.");
+    const n = sentenceCount(body.short);
+    if (n > 3) throw new HttpError(400, "too_long", `That's ${n} sentences. The short version is three at most.`);
+    const focus = bp.focus;
+    const g = await withUsage(teachUsage, () =>
+      gradeSimplify(llm, goal, { concept: store.conceptWithGoal(focus.conceptId).concept, audience: audienceSafe(store, focus.conceptId), keyIdeas: assets.lesson!.keyIdeas, short: body.short, analogy: body.analogy }),
+    ).catch(modelError);
+    const simplify: TeachSimplify = { short: body.short, analogy: body.analogy, score: g.score, feedback: g.feedback };
+    s = store.session(s.id);
+    s = store.updateSession(s.id, { progress: { ...s.progress, teachSimplify: simplify } });
+    sendJson(res, 200, { simplify });
+    return true;
+  }
+
   // POST /teach-appeal — one second opinion, on the attempt that counted.
   if (action === "teach-appeal") {
     const counted = teachOf(s).find((a) => a.result?.counted);
@@ -367,7 +396,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (!target?.result || target.appeal) throw new HttpError(409, "conflict", "This teach-back already has a second opinion.");
     const updated: TeachAttempt = {
       ...target,
-      result: { ...target.result, score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception },
+      result: { ...target.result, score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception, jargon: g.jargon },
       appeal: { originalScore: target.result.score, model: g.model },
     };
     store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", g.score, focus.conceptId, `teach:${s.id}`);
@@ -378,6 +407,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       if (m) store.resolveMisconception(m.id);
     }
     if (g.misconception && g.misconception !== target.result.misconception) store.addMisconception(focus.conceptId, g.misconception);
+    // The kept explanation (F4) carries this attempt's grade when it is this attempt's text: keep it in step.
+    store.db.run("UPDATE explanations SET score = ? WHERE concept_id = ? AND text = ?", g.score, focus.conceptId, target.explanation);
     s = store.updateSession(s.id, { progress: { ...s.progress, teach: now.map((a) => (a === target ? updated : a)) } });
     store.addJournal(goal.id, "session", `Second opinion on a teach-back: ${Math.round(target.result.score * 100)}% → ${Math.round(g.score * 100)}%.`);
     await writeGoalWorkspace(store, home, goal.id);

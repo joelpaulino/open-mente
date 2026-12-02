@@ -11,7 +11,8 @@ import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { SessionPreparer } from "./prepare.ts";
-import { audienceFor, gradeTeachBack, studentQuestions, TEACH_RUBRIC } from "./teachback.ts";
+import { readFile } from "node:fs/promises";
+import { audienceFor, gradeTeachBack, keepExplanation, keptExplanations, sentenceCount, studentQuestions, TEACH_RUBRIC } from "./teachback.ts";
 
 let home: string;
 let store: Store;
@@ -199,6 +200,73 @@ describe("teach-back in a session", () => {
     expect(store.db.get<{ score: number }>("SELECT score FROM evidence")!.score).toBe(0.85);
     // The clean second grade cleared the misconception the first one noted.
     expect(store.concepts(s.goal.id)[0]!.openMisconceptions).toEqual([]);
+    // The kept explanation follows the second opinion's grade.
+    expect(store.db.get<{ score: number }>("SELECT score FROM explanations")!.score).toBe(0.85);
     expect((await s.post("teach-appeal")).status).toBe(409); // once
+  });
+
+  it("simplifies: lists unexplained terms, then grades three sentences and an analogy as practice only (F3)", async () => {
+    const s = await session(model({ questions: [], grades: [{ score: 0.7, feedback: "Good.", gaps: [], jargon: ["open cover", "Open Cover", 7, " subcover "] }, { score: 0.8, feedback: "Tight, and the analogy holds." }] }));
+    expect((await s.post("teach-simplify", { short: "It is small enough to handle.", analogy: "Like packing a suitcase with finitely many bags." })).status).toBe(409); // explain in full first
+    const done = (await (await s.post("teach", { explanation: EXPLANATION })).json()) as { attempt: { result: { jargon: string[] } } };
+    expect(done.attempt.result.jargon).toEqual(["open cover", "subcover"]);
+    const long = await s.post("teach-simplify", { short: "One. Two. Three. Four.", analogy: "Like packing a suitcase with finitely many bags." });
+    expect(long.status).toBe(400);
+    expect(((await long.json()) as { message: string }).message).toMatch(/4 sentences/);
+    const ok = (await (await s.post("teach-simplify", { short: "A compact set can always be covered by finitely many small pieces. That makes limits behave.", analogy: "Like a room you can light with finitely many lamps, however small each lamp's reach." })).json()) as { simplify: { score: number } };
+    expect(ok.simplify.score).toBe(0.8);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence")!.n).toBe(1); // only the teach-back itself
+    const view = (await (await fetch(`${s.base}/api/goals/${s.goal.slug}/session`)).json()) as { session: { teach: { simplify: { score: number }; simplifyRubric: string[] } } };
+    expect(view.session.teach.simplify.score).toBe(0.8);
+    expect(view.session.teach.simplifyRubric).toHaveLength(4);
+  });
+
+  it("keeps your best explanation, and counts a re-explanation from memory once a day (F4)", async () => {
+    const s = await session(model({ questions: [], grades: [{ score: 0.6, feedback: "ok", gaps: [] }, { score: 0.9, feedback: "From memory, and better.", gaps: [{ gap: "no example", place: 1 }] }, { score: 0.4, feedback: "Weaker.", gaps: [] }] }));
+    const post = (path: string, body: unknown) => fetch(`${s.base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await post(`/api/explanations/${s.concept}/review`, { explanation: EXPLANATION })).status).toBe(409); // nothing kept yet
+    await s.post("teach", { explanation: EXPLANATION });
+    let kept = (await (await fetch(`${s.base}/api/goals/${s.goal.slug}/explanations`)).json()) as { explanations: { text: string; score: number; due: boolean }[] };
+    expect(kept.explanations).toMatchObject([{ text: EXPLANATION, score: 0.6, due: false }]);
+
+    const better = "Compact means every open cover has a finite subcover, so you can always get by with finitely many pieces; a closed interval is the standard example.";
+    const r1 = (await (await post(`/api/explanations/${s.concept}/review`, { explanation: better })).json()) as { result: { score: number; counted: boolean; gaps: { place: { label: string } | null }[] }; previous: { text: string; score: number }; explanations: { text: string; score: number }[] };
+    expect(r1.result).toMatchObject({ score: 0.9, counted: true });
+    expect(r1.result.gaps[0]!.place).toBeNull(); // no library source for this concept, so nowhere to point
+    expect(r1.previous).toEqual({ text: EXPLANATION, score: 0.6 }); // shown only after writing from memory
+    expect(r1.explanations[0]).toMatchObject({ text: better, score: 0.9 }); // the better one is kept
+    // Again the same day: graded, not counted; a weaker one doesn't replace the best.
+    const r2 = (await (await post(`/api/explanations/${s.concept}/review`, { explanation: "It is when the set is small, more or less, I think." })).json()) as { result: { score: number; counted: boolean }; explanations: { text: string; score: number }[] };
+    expect(r2.result).toMatchObject({ score: 0.4, counted: false });
+    expect(r2.explanations[0]).toMatchObject({ text: better, score: 0.9 });
+    expect(store.db.all<{ artifact_ref: string }>("SELECT artifact_ref FROM evidence ORDER BY id").map((e) => e.artifact_ref.split(":")[0])).toEqual(["teach", "reexplain"]);
+    expect(await readFile(join(home, "workspace", "goals", s.goal.slug, "EXPLANATIONS.md"), "utf8")).toContain(better);
+    // Usage: re-explanations are billed to the feature and the goal.
+    await s.ledger.flush();
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM model_calls WHERE feature = 'teach_back' AND goal_id = ?", s.goal.id)!.n).toBe(4);
+  });
+});
+
+describe("teach-back helpers (F3–F4)", () => {
+  it("counts sentences by code", () => {
+    expect(sentenceCount("One. Two! Three?")).toBe(3);
+    expect(sentenceCount("The slope is $f'(x) = 2.5x$. That is all")).toBe(2);
+    expect(sentenceCount("No full stop")).toBe(1);
+    expect(sentenceCount("   ")).toBe(0);
+    // Abbreviations and list numbers aren't sentence ends; line breaks and CJK stops are.
+    expect(sentenceCount("A limit, e.g. of 1/x, is a value approached, i.e. never necessarily reached. It is used vs. direct substitution. Dr. Smith agrees.")).toBe(3);
+    expect(sentenceCount("One\nTwo\nThree\nFour")).toBe(4);
+    expect(sentenceCount("极限是一个值。函数趋近它。不必达到。还有一句。")).toBe(4);
+  });
+
+  it("marks an explanation due after two weeks, and keeps only a better one", () => {
+    const t = setup();
+    const day = (n: number) => new Date(Date.UTC(2026, 11, 1 + n));
+    keepExplanation(store, t.concept, "first", 0.7, "teach", day(0));
+    keepExplanation(store, t.concept, "worse", 0.5, "review", day(3));
+    expect(keptExplanations(store, t.goal.id, day(10))).toMatchObject([{ text: "first", score: 0.7, due: false }]); // explained 7 days ago
+    expect(keptExplanations(store, t.goal.id, day(17))[0]!.due).toBe(true); // 14 days since the last explanation
+    keepExplanation(store, t.concept, "better", 0.7, "review", day(18)); // as good or better replaces it
+    expect(keptExplanations(store, t.goal.id, day(18))).toMatchObject([{ text: "better", due: false }]);
   });
 });

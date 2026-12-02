@@ -480,4 +480,16 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE model_calls ADD COLUMN feature TEXT;
   CREATE INDEX model_calls_by_feature ON model_calls (feature, ts);
   `,
+  // 20 — explanations you keep (F4, DESIGN §13c): the learner's best explanation of each concept, from
+  // teach-backs and re-explanations. last_explained_at drives "explain it again from memory".
+  `
+  CREATE TABLE explanations (
+    concept_id         TEXT PRIMARY KEY REFERENCES concepts(id) ON DELETE CASCADE,
+    text               TEXT NOT NULL,
+    score              REAL NOT NULL CHECK (score BETWEEN 0 AND 1),
+    source             TEXT NOT NULL CHECK (source IN ('teach','review')),
+    updated_at         TEXT NOT NULL,
+    last_explained_at  TEXT NOT NULL
+  );
+  `,
 ];

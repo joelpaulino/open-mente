@@ -85,6 +85,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D40 | 2026-12-01 | The map (N5) | Read-only: `GET /api/map` assembles what the other parts recorded (confirmed sources and their concept links, every goal's concepts, the syllabus entries at least one concept covers with their coverage, and one best-scored proven link per pair). Entries nothing covers are counted per subfield, not drawn: a full ladder is thirty-odd entries per subfield and would bury the learner's own network. Drawn as inline SVG in three columns with no graph library; mastery marks follow standing's rule (graded evidence). Hover or keyboard focus dims everything a node isn't connected to. |
 | D41 | 2026-12-02 | Usage by feature (U2) | Joel: all of these constructs must track their tokens and cost. Every call was already in the ledger, but under its kind of job (a standing exam writes questions and grades answers like any practice), so the cost of a feature couldn't be read. `model_calls.feature` (migration 19) is set by the outermost usage scope of each feature and survives the inner job's own scope; NULL is core learning. Features: fields, standing_exam, original_work, connections, transcript, library, vetting, source_check. Answers inside a standing exam or original work are billed to that feature at grading time; ordinary practice answers, which had no goal attached, are now billed to their goal. Totals per feature are sums over the ledger (`usage/features.ts`), shown where the feature lives; estimates reuse the per-job token profiles (D21) with call counts fixed per action. An estimate that can't be computed never blocks a page. The tutor's brief adds tokens to lessons and replies; those stay under lessons and tutor questions. |
 | D42 | 2026-12-02 | Teach-back (F1–F2) | Lives in the session's check step, beside the explain questions, and is optional. State is `progress.teach` (a list of attempts: explanation, the student's questions, answers, result); one open attempt at a time. The audience is read from standing at request time, not stored in the blueprint, so a prepared session needs no rebuild. The student's questions come from the tutor model (purpose tutor); the grade from the grader model with the fixed five-point rubric, the lesson's key ideas and a numbered list of places (lesson section headings, then the session's sources); the model returns a place number per gap and code maps it, so a gap can't point somewhere that doesn't exist. Evidence: kind `explain`, artifact `teach:<session>`, first graded attempt only; a misconception found there is recorded like any other. One second opinion replaces that attempt's score and its evidence. No brief in grading; no persona for the student. |
+| D43 | 2026-12-02 | Simplify pass and kept explanations (F3–F4) | Built under Joel's standing instruction to finish the backlog (he had agreed to the Feynman proposal). Unexplained terms come back with the teach-back grade (no extra call), deduplicated and capped at six. The three-sentence limit is enforced by code before any model call; the simplify grade is stored in `progress.teachSimplify` and is never evidence, because it restates what the teach-back already evidenced. Kept explanations live in `explanations` (migration 20, one row per concept): a new explanation replaces the kept one only when it scores at least as well, and always refreshes `last_explained_at`. A re-explanation is graded with the teach-back grader (no questions, places = the concept's library sources), bills to `teach_back`, and counts as `explain` evidence once per concept per UTC day (`reexplain:<concept>:<date>`), so repeating it can't inflate mastery. Due = 14 days since last explained. |
 
 ## 4. Architecture
 
@@ -573,7 +574,7 @@ Display only.
 suggest sources and the learner confirms each. A connection answer is evidence for the link only.
 N3–N5 followed the same day ("build all five now").
 
-## 13c. Teach-back: the Feynman technique (F1–F4; F1–F2 built, F3–F4 proposed)
+## 13c. Teach-back: the Feynman technique (F1–F4)
 
 **Request (2026-12-02):** incorporate the Feynman technique: pick a concept, explain it simply to a
 beginner, notice where the explanation breaks and go back to the source, then simplify and try
@@ -604,13 +605,21 @@ follow-up questions; feedback that says *where* to re-read; and the loop.
 - The learner re-reads and explains again. The second explanation is graded and shown, so the
   improvement is visible, but **only the session's first graded attempt is evidence**.
 
-### Simplify pass (F3, proposed)
-The app lists terms used without being explained, then asks for a three-sentence version and an
-analogy.
+### Simplify pass (F3, built)
+- The teach-back's grade lists up to six terms the learner used that the listener wouldn't know and
+  that were never explained.
+- "Now simplify it" then asks for a version of at most three sentences (counted by code) and an
+  analogy of the learner's own, graded against a fixed rubric: still correct; no unknown terms; the
+  analogy maps; it says where the analogy stops working. Practice only: shown, never evidence.
 
-### Explanations you keep (F4, proposed)
-The learner's best explanation per concept is saved in the workspace, and reviews of mastered
-concepts can ask for a re-explanation in place of a flashcard.
+### Explanations you keep (F4, built)
+- The learner's best explanation of each concept is kept (from teach-backs and re-explanations),
+  shown on the goal page and written to `EXPLANATIONS.md`.
+- "Explain it again" asks for it from memory; the earlier explanation shows only afterwards. It is
+  graded like a teach-back without the student's questions, and its gaps point to the learner's
+  sources. The first re-explanation of a concept each day is evidence; one not explained for two
+  weeks is marked due. (Offering it inside a session's warm-up in place of a flashcard is not built
+  yet.)
 
 ### Rules
 - A teach-back is ordinary explanation evidence for that one concept, at model-graded weight, with

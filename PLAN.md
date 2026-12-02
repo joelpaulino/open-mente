@@ -14,6 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
+| [#52](https://github.com/joelpaulino/open-mente/pull/52) | `feat/f3-f4-simplify-keep` | F3–F4: the simplify pass, and explanations you keep | 🔍 |
 
 ## MVP roadmap
 
@@ -56,8 +57,8 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | U2 | **Usage by feature** (DESIGN D41): every model call made for standing and connected learning is tagged with its feature — sorting and syllabi, standing exams, original work, connection questions, the tutor's notes, suggesting sources, assessing sources, checking questions against sources — whatever kind of job it is. The Usage page gains a "By feature" breakdown; the Standing page and each goal's library show their own tokens and cost so far; and every button that spends tokens there shows an estimate first (exam, original work, connection question, sorting, suggesting sources, assessing a source). Practice answers are now billed to their goal | "Model use for standing… so far: 13k tokens · $0.004" | ✅ | [#49](https://github.com/joelpaulino/open-mente/pull/49) |
 | F1 | **Teach-back with an audience** (the Feynman technique; DESIGN §13c, D42): in a session's check step, explain today's concept to someone one rung below your standing (a curious newcomer when you hold no rung yet). A student at that level asks up to 3 questions and never explains or corrects; the exchange is graded against a fixed five-point rubric (correct, key ideas, plain language, your own example, answers the questions). Counts as explanation evidence, first attempt only; one second opinion. Usage feature "Teach-back" | "Explain compactness to a talented high-school student" → 3 questions → a grade | ✅ | [#50](https://github.com/joelpaulino/open-mente/pull/50) |
 | F2 | **Gaps that point back**: the grade lists up to 4 gaps, each tied by code to a lesson section or one of your sources (with its locator); re-read, then explain again — the second explanation is graded and shown, not counted | "Go back to: the lesson, 'Finite subcovers'" | ✅ | [#50](https://github.com/joelpaulino/open-mente/pull/50) |
-| F3 | **Simplify pass** (proposed): list the terms you used without explaining, then ask for a three-sentence version and an analogy | "You used 'open cover' without saying what it is" | 📋 | |
-| F4 | **Explanations you keep** (proposed): your best explanation per concept saved in the workspace; reviews of mastered concepts can ask you to re-explain in place of a flashcard | A re-explanation as a review | 📋 | |
+| F3 | **Simplify pass** (DESIGN §13c, D43): a teach-back's grade lists the terms you used without explaining; then "Now simplify it" asks for a version of at most three sentences (counted by code) and an analogy of your own, graded against a four-point rubric. Practice only: shown, never evidence | "Terms you used without explaining: open cover" · "60%: the analogy holds, but say where it breaks" | 🔍 | [#52](https://github.com/joelpaulino/open-mente/pull/52) |
+| F4 | **Explanations you keep**: your best explanation of each concept (from teach-backs and re-explanations) is kept, shown on the goal page and written to `EXPLANATIONS.md`. "Explain it again" asks for it from memory, shows the earlier one only afterwards, and grades it with gaps that point to your sources; the first re-explanation of a concept each day counts as evidence, and one not explained for two weeks is marked due | "Your explanations: Limits — 40% · due" | 🔍 | [#52](https://github.com/joelpaulino/open-mente/pull/52) |
 
 ## Done in landed/open work (highlights)
 
@@ -101,6 +102,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 | Rebuilding a roadmap detaches library sources from its concepts (the sources stay; their locators and assigned readings are lost) | Re-attaching by hand after a rebuild | With history-preserving re-planning (later) |
 | Connection questions only pair concepts that are matched to a syllabus entry; language and cost follow the first concept's goal | Some mastered concepts are never offered; a pair across two languages is asked in one | With N3–N5 |
 | Estimates for a connection question and an original-work problem are priced at the drill model, though those calls use the tutor and planner models | Those two estimates can be off when the roles use differently priced models | With the next estimate re-measurement |
+| Re-explaining a kept explanation is offered on the goal page, not yet inside a session's warm-up in place of a flashcard | You have to go looking for the reviews that are due | With the next session-flow change |
 | Unsigned builds; macOS only | Gatekeeper warning; no Windows/Linux | Post-MVP desktop track |
 | API keys in a 0600 file, not the OS keychain | Weaker at-rest protection | Post-MVP desktop track |
 | Subscription sign-in (Claude/Codex/Copilot); Claude subscription tokens are currently rejected | Needs per-provider terms review | Unscheduled |
