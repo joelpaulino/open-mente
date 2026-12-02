@@ -8,12 +8,14 @@ import { Fragment, type ReactNode } from "react";
  * only KaTeX's own output is.
  */
 /**
- * Models sometimes escape a command twice ("\\lim" for "\lim"), which KaTeX reads as a line break
- * followed by text. A double backslash directly before a letter is never meant that way in our
- * content, so it becomes one.
+ * Models sometimes escape every command twice ("\\lim_{x\\to a}" for "\lim_{x\to a}"), which KaTeX
+ * reads as line breaks followed by text. Only a formula with no single-backslash command at all is
+ * treated as double-escaped: "\\" is also TeX's row break ("x&=1\\y&=2" in aligned or a matrix),
+ * and those formulas always have a real command (\begin) to tell them apart.
  */
 export function unescapeTex(tex: string): string {
-  return tex.replace(/\\\\(?=[a-zA-Z])/g, "\\");
+  if (/(^|[^\\])\\[a-zA-Z]/.test(tex)) return tex;
+  return tex.replace(/(?<!\\)\\\\(?=[a-zA-Z])/g, "\\");
 }
 
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
@@ -24,7 +26,8 @@ function renderMath(tex: string, display: boolean, key: string): ReactNode {
 function inline(text: string, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
   // $...$ math, `code`, **bold** — in order of appearance.
-  const re = /\$([^$\n]+?)\$|`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+  // Bold may contain math with a "*" in it ("**Minimize $x^*$**").
+  const re = /\$([^$\n]+?)\$|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;

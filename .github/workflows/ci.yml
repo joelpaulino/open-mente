@@ -20,7 +20,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @openmente/gateway --filter @openmente/web typecheck
-      - run: pnpm --filter @openmente/gateway test
+      - run: pnpm --filter @openmente/gateway --filter @openmente/web test
       - run: pnpm --filter @openmente/web build
 
   desktop:
