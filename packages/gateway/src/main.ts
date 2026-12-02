@@ -6,6 +6,8 @@ import { createFields, createTranscript } from "./api/standing.ts";
 import { StandingExams } from "./standing/exams.ts";
 import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
+import { Indexer } from "./search/index.ts";
+import { LocalEmbedder } from "./search/embedder.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -54,11 +56,15 @@ const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
 );
 const fields = createFields(store, streamer, home);
+// Search by meaning, computed on this computer (RD1b). The model loads the first time it's needed.
+const indexer = new Indexer(store, new LocalEmbedder());
 const exams = new StandingExams({ store, streamer, verifier, art });
-const server = createGateway({ streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+const server = createGateway({ streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, indexer, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 scheduler.start();
+// Anything saved while the app was closed (or before search existed) gets indexed now, in the background.
+setTimeout(() => indexer.kick(), 3000).unref();
 // Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();
@@ -69,6 +75,7 @@ function shutdown(reason: string): void {
   console.error(`[gateway] shutting down (${reason})`);
   server.close(() => {
     scheduler.stop();
+    indexer.stop();
     reminders.stop();
     void verifier.close();
     void ledger.flush().finally(() => {

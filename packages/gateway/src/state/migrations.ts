@@ -569,4 +569,21 @@ export const MIGRATIONS: readonly string[] = [
     words         INTEGER NOT NULL
   );
   `,
+  // 27 — search (RD1b): passages of saved copies and notes, each with a vector from the local model
+  // (NULL until it's computed). `hash` tells a changed passage from an unchanged one; `model` names
+  // the model the vector came from (another model's vectors aren't comparable and are recomputed).
+  `
+  CREATE TABLE search_passages (
+    id       INTEGER PRIMARY KEY,
+    kind     TEXT NOT NULL CHECK (kind IN ('snapshot','note')),
+    ref_id   INTEGER NOT NULL,
+    seq      INTEGER NOT NULL,
+    heading  TEXT,
+    text     TEXT NOT NULL,
+    hash     TEXT NOT NULL,
+    model    TEXT,
+    vector   BLOB
+  );
+  CREATE INDEX search_passages_by_ref ON search_passages (kind, ref_id);
+  `,
 ];

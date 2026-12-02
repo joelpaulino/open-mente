@@ -109,6 +109,8 @@ function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
       OPENMENTE_PORT: "0",
       OPENMENTE_WEB_DIR: join(root, "apps", "web", "dist"),
       OPENMENTE_PYODIDE_CACHE: pyCache,
+      // The search model (118 MB) is downloaded once and kept between runs.
+      OPENMENTE_EMBED_CACHE: join(root, "e2e", ".embed-cache"),
       OPENMENTE_EXIT_ON_STDIN_CLOSE: "1",
     },
     stdio: ["pipe", "pipe", "pipe"],
@@ -901,6 +903,23 @@ try {
   await page.locator(".notebooks-main .quote-card").waitFor({ timeout: 5_000 });
   await shot(page, "13-notebooks");
   log("notebooks: search found the note; its formatting, formula and quote are there");
+
+  // Search (RD1b): a question in other words than the article's finds its passage, by meaning, on this
+  // computer; the result opens the reader at that passage.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Search" }).waitFor({ timeout: 10_000 });
+  await page.getByLabel("Search your resources and notes").fill("what number does a function get close to near some input?");
+  const hit = page.locator(".search-results .note-list button", { hasText: "Limits, gently" }).first();
+  // The model loads and reads the passages the first time: give it a while.
+  await hit.waitFor({ timeout: 180_000 });
+  if (await hit.getByText("matches your words").count()) throw new Error("the article was found by its words, not by meaning");
+  await shot(page, "14-search");
+  await hit.click();
+  await page.getByRole("heading", { level: 1, name: "Limits, gently" }).waitFor({ timeout: 10_000 });
+  await page.locator(".reader-body .reader-found").waitFor({ timeout: 10_000 });
+  log("search: found the saved article's passage by meaning and opened it in the reader");
+  await page.getByRole("button", { name: "← Back" }).click();
+  await page.getByRole("heading", { level: 1, name: "Search" }).waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
   for (const job of ["Building roadmaps", "Writing lessons"]) {
