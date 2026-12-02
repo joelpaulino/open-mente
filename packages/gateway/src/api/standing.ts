@@ -81,21 +81,28 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
 
   // What the next action would cost, with the learner's models (U2). Never blocks the page.
   const estimates = async (view: ReturnType<typeof standingView>) => {
-    try {
+    const compute = async () => {
       const ctx = { db: store.db, config: await loadConfig(home), openrouter: deps.openrouterPrices };
       if (!ctx.config.models.primary) return null;
-      const exam: Record<string, Awaited<ReturnType<typeof estimateExam>>> = {};
-      for (const s of view.flatMap((f) => f.subfields)) {
+      const ready = view.flatMap((f) => f.subfields).flatMap((s) => {
         const r = exams.ready(s);
-        if (r.rung !== null) exam[s.id] = r.originalWork ? await estimateOriginalWork(ctx) : await estimateExam(ctx, exams.questions(s));
-      }
+        return r.rung === null ? [] : [{ s, r }];
+      });
       const p = fields.pending();
       const jobs = store.db.get<{ n: number }>("SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL")!.n + p.noSyllabus + (p.unmapped > 0 ? 1 : 0);
-      return { exam, sorting: jobs > 0 ? await estimateSorting(ctx, jobs) : null };
-    } catch (err) {
+      // Together, not one after another: a slow price lookup is paid once.
+      const [examList, sorting] = await Promise.all([
+        Promise.all(ready.map(({ s, r }) => (r.originalWork ? estimateOriginalWork(ctx) : estimateExam(ctx, exams.questions(s))))),
+        jobs > 0 ? estimateSorting(ctx, jobs) : null,
+      ]);
+      return { exam: Object.fromEntries(ready.map(({ s }, i) => [s.id, examList[i]!])), sorting };
+    };
+    // An estimate is a courtesy: if prices are slow to arrive (a live price list that isn't answering), the page goes without.
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), 1500).unref());
+    return Promise.race([compute(), timeout]).catch((err: unknown) => {
       console.error(`standing: estimates skipped: ${(err as Error).message}`);
       return null;
-    }
+    });
   };
   const body = async () => {
     const view = standingView(store);

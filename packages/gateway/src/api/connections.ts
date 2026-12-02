@@ -47,7 +47,8 @@ export async function handleConnections(deps: ConnectionsApiDeps, req: IncomingM
     if (!m[1] && method === "GET") {
       // With what the next question would cost (U2); the estimate never blocks the list.
       const config = await loadConfig(home);
-      const estimate = config.models.primary ? await estimateConnection({ db: store.db, config, openrouter: deps.openrouterPrices }).catch(() => null) : null;
+      const slow = new Promise<null>((r) => setTimeout(() => r(null), 1500).unref());
+      const estimate = config.models.primary ? await Promise.race([estimateConnection({ db: store.db, config, openrouter: deps.openrouterPrices }), slow]).catch(() => null) : null;
       sendJson(res, 200, { ...connections.list(), estimate, usage: featureUsage(store.db, ["connections"]).total });
       return true;
     }

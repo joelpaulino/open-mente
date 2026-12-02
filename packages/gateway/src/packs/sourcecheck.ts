@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { CancelledError } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
-import { withUsage } from "../usage/scope.ts";
+// Inside a feature that already bills its calls (a standing exam writing its questions), the check is part of that feature's cost.
+import { currentUsageScope, withUsage } from "../usage/scope.ts";
 import type { PackContext } from "./types.ts";
 
 /**
@@ -61,7 +62,7 @@ export async function checkAgainstSources(ctx: PackContext, items: { prompt: str
       "Reply with the JSON only.",
     ].join("\n\n");
     try {
-      const { value } = await withUsage({ feature: "source_check" }, () => jsonCall(
+      const { value } = await withUsage({ feature: currentUsageScope().feature ?? "source_check" }, () => jsonCall(
         { streamer: ctx.streamer, config: ctx.config, ...(ctx.resolve ? { resolve: ctx.resolve } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) },
         "grader",
         "answer_check",

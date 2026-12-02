@@ -14,7 +14,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { estimateConnection, estimateExam, featureUsage, LIBRARY_FEATURES, STANDING_FEATURES } from "./features.ts";
 import { UsageLedger } from "./ledger.ts";
-import { setUsageRecorder, withUsage } from "./scope.ts";
+import { setUsageRecorder } from "./scope.ts";
 
 let home: string;
 let store: Store;
@@ -98,8 +98,9 @@ describe("usage by feature (U2)", () => {
     expect(report.byFeature.map((g) => g.key).sort()).toEqual(["connections", "fields", "source_check"]);
   });
 
-  it("leaves core learning untagged, and an inner job keeps the outer feature", async () => {
-    await withUsage({ feature: "vetting" }, () => withUsage({ purpose: "grade", role: "grader" }, () => ledger.record({ provider: "anthropic", model: "claude-haiku-5-5", input: 10, output: 5, cacheRead: 0, cacheWrite: 0, durationMs: 1, status: "ok", fallback: false, feature: "vetting", purpose: "grade" })));
+  it("leaves core learning untagged and groups it under the empty key", async () => {
+    // (Scope merging itself — an inner job keeping the outer feature — is what the first test shows with real calls.)
+    await ledger.record({ provider: "anthropic", model: "claude-haiku-5-5", input: 10, output: 5, cacheRead: 0, cacheWrite: 0, durationMs: 1, status: "ok", fallback: false, feature: "vetting", purpose: "grade" });
     await ledger.record({ provider: "anthropic", model: "claude-haiku-5-5", input: 10, output: 5, cacheRead: 0, cacheWrite: 0, durationMs: 1, status: "ok", fallback: false, purpose: "lesson" });
     expect(store.db.all<{ feature: string | null }>("SELECT feature FROM model_calls ORDER BY id").map((r) => r.feature)).toEqual(["vetting", null]);
     expect(ledger.summary("2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z").byFeature.map((g) => [g.key, g.calls])).toEqual(expect.arrayContaining([["vetting", 1], ["", 1]]));

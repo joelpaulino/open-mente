@@ -59,9 +59,10 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
         const config = await loadConfig(deps.home ?? openmenteHome());
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
         const estimates = config.models.primary
-          ? await Promise.all([estimateSuggestSources(ctx), estimateVetting(ctx)])
-              .then(([suggest, vet]) => ({ suggest, vet }))
-              .catch(() => null)
+          ? await Promise.race([
+              Promise.all([estimateSuggestSources(ctx), estimateVetting(ctx)]).then(([suggest, vet]) => ({ suggest, vet })),
+              new Promise<null>((r) => setTimeout(() => r(null), 1500).unref()),
+            ]).catch(() => null)
           : null;
         sendJson(res, 200, { ...body(store, goal.id), usage: featureUsage(store.db, LIBRARY_FEATURES, goal.id), estimates });
         return true;
