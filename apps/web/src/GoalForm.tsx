@@ -278,7 +278,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
           <label className={`card-choice ${mode === "relaxed" ? "selected" : ""}`}>
             <input type="radio" name="mode" checked={mode === "relaxed"} onChange={() => setMode("relaxed")} />
             <span className="option-label">Relaxed</span>
-            <span className="option-hint">Checkpoints and reviews are advice. You can skip ahead.</span>
+            <span className="option-hint">Skip around: study or practise any concept, any time. Checkpoints and reviews are advice.</span>
           </label>
           <label className={`card-choice ${mode === "strict" ? "selected" : ""}`}>
             <input type="radio" name="mode" checked={mode === "strict"} onChange={() => setMode("strict")} />

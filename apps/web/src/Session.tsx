@@ -322,11 +322,15 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
 interface Props {
   slug: string;
   goalStatement: string;
+  /** Study this concept (chosen on the roadmap) instead of the next one. */
+  conceptId?: string | null;
+  /** Its title, while its session is being prepared. */
+  conceptTitle?: string | null;
   onExit: () => void;
 }
 
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
-export function Session({ slug, goalStatement, onExit }: Props) {
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, onExit }: Props) {
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
   const [preparing, setPreparing] = useState(false);
@@ -365,7 +369,10 @@ export function Session({ slug, goalStatement, onExit }: Props) {
     }
   }
 
-  async function prepare(regenerate = false) {
+  // Partway through a session on another concept when the learner chose one to study.
+  const [switchFrom, setSwitchFrom] = useState<SessionView | null>(null);
+
+  async function prepare(regenerate = false, chosen: string | null = null) {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -393,6 +400,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
         },
         ctrl.signal,
         regenerate,
+        chosen,
       );
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -425,7 +433,13 @@ export function Session({ slug, goalStatement, onExit }: Props) {
       .then((st) => {
         setLoaded(true);
         setDueCards(st.dueCards);
-        if (usable(st.session)) adopt(st.session!);
+        const current = usable(st.session) ? st.session! : null;
+        const focus = current?.blueprint.focus?.conceptId ?? null;
+        if (conceptId && focus !== conceptId) {
+          // Started but not finished: ask before replacing it. Otherwise prepare the chosen concept.
+          if (current?.status === "active") setSwitchFrom(current);
+          else void prepare(false, conceptId);
+        } else if (current) adopt(current);
         else void prepare();
         // While new material is prepared, the warm-up reviews keep the learner busy.
         if (st.dueCards.length && st.session?.status !== "active") setStepState("warmup");
@@ -550,6 +564,37 @@ export function Session({ slug, goalStatement, onExit }: Props) {
           </ol>
         )}
       </div>
+
+      {switchFrom && (
+        <div className="panel confirm" role="alertdialog" aria-label="Switch sessions">
+          <p>
+            You're partway through a session on <strong>{switchFrom.blueprint.focus?.title ?? "another concept"}</strong>. What you've answered there is
+            already counted.
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setSwitchFrom(null);
+                void prepare(false, conceptId);
+              }}
+            >
+              Study {conceptTitle ?? "this concept"} instead
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                adopt(switchFrom);
+                setSwitchFrom(null);
+              }}
+            >
+              Continue that session
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && <p className="alert error" role="alert">{error}</p>}
 

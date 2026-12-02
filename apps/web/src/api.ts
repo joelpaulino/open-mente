@@ -655,12 +655,15 @@ export type PrepareEvent =
   | { type: "cancelled" }
   | { type: "error"; message: string };
 
-/** Prepare (or with `regenerate`, replace) the goal's session; progress arrives over SSE. */
-export async function prepareSession(slug: string, onEvent: (e: PrepareEvent) => void, signal?: AbortSignal, regenerate = false) {
+/**
+ * Prepare (or with `regenerate`, replace) the goal's session; progress arrives over SSE. With
+ * `conceptId`, the session is about that concept (the learner chose to study it).
+ */
+export async function prepareSession(slug: string, onEvent: (e: PrepareEvent) => void, signal?: AbortSignal, regenerate = false, conceptId: string | null = null) {
   const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(regenerate ? { regenerate: true } : {}),
+    body: JSON.stringify({ ...(regenerate ? { regenerate: true } : {}), ...(conceptId ? { conceptId } : {}) }),
     ...(signal ? { signal } : {}),
   });
   await readEvents(res, (name, data) => {

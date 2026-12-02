@@ -75,7 +75,7 @@ function difficultyFor(estimate: number | null): number {
  */
 export class SessionPreparer {
   readonly #deps: PreparerDeps;
-  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController }>();
+  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController; chosenId: string | null }>();
 
   constructor(deps: PreparerDeps) {
     this.#deps = deps;
@@ -91,7 +91,9 @@ export class SessionPreparer {
 
   /** Is this prepared session still right for the learner's current state? */
   isFresh(session: SessionRow): boolean {
-    const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now());
+    // A session on a concept the learner picked stays about that concept.
+    const prepared = session.blueprint as Blueprint;
+    const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now(), prepared.chosen ? prepared.focus?.conceptId : null);
     return inputsHash(this.#deps.store, bp) === session.inputsHash;
   }
 
@@ -99,8 +101,20 @@ export class SessionPreparer {
    * Return a fresh ready/active session, preparing (or re-preparing a stale one) if needed.
    * With `regenerate`, throw away the current unfinished session (even an active one) and make a new one.
    */
-  async ensure(goalId: string, onProgress?: (p: PrepareProgress) => void, regenerate = false): Promise<SessionRow> {
+  async ensure(goalId: string, onProgress?: (p: PrepareProgress) => void, regenerate = false, chosenId: string | null = null): Promise<SessionRow> {
     const current = this.#deps.store.currentSession(goalId);
+    if (chosenId) {
+      // "Study" a concept: keep a session already about it, else replace whatever is unfinished.
+      const focus = (current?.blueprint as Blueprint | undefined)?.focus?.conceptId;
+      if (current && focus === chosenId && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
+      if (this.#inflight.has(goalId) && this.#inflight.get(goalId)!.chosenId !== chosenId) this.cancel(goalId);
+      await this.#inflight.get(goalId)?.promise.catch(() => {});
+      const now = this.#deps.store.currentSession(goalId);
+      if (now && now.status !== "done" && (now.blueprint as Blueprint | undefined)?.focus?.conceptId !== chosenId) {
+        this.#deps.store.updateSession(now.id, { status: "discarded" });
+      }
+      return this.prepare(goalId, onProgress, chosenId);
+    }
     if (regenerate) {
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       // Let a cancelled run record its "discarded" status before replacing it.
@@ -131,7 +145,7 @@ export class SessionPreparer {
     await this.#inflight.get(goalId)?.promise.catch(() => {});
   }
 
-  prepare(goalId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
+  prepare(goalId: string, onProgress?: (p: PrepareProgress) => void, chosenId: string | null = null): Promise<SessionRow> {
     const running = this.#inflight.get(goalId);
     if (running) {
       if (onProgress) running.listeners.add(onProgress);
@@ -140,17 +154,17 @@ export class SessionPreparer {
     const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
     const emit = (p: PrepareProgress) => listeners.forEach((l) => l(p));
     const abort = new AbortController();
-    const promise = this.#run(goalId, emit, abort.signal).finally(() => this.#inflight.delete(goalId));
-    this.#inflight.set(goalId, { promise, listeners, abort });
+    const promise = this.#run(goalId, emit, abort.signal, chosenId).finally(() => this.#inflight.delete(goalId));
+    this.#inflight.set(goalId, { promise, listeners, abort, chosenId });
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
     if (!config.models.primary) throw new Error("Connect a model first.");
-    const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now());
+    const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now(), chosenId);
     const hash = inputsHash(store, blueprint);
     store.discardUnstartedSessions(goalId);
     const id = store.createSession(goalId, hash, blueprint);

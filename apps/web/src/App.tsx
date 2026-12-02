@@ -121,6 +121,8 @@ export function App() {
   const [view, setView] = useState<View>("loading");
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
+  // A concept the learner chose to study (a session about it), or null for the roadmap's next one.
+  const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
   const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
   const [standingExam, setStandingExam] = useState<StandingExamStart | null>(null);
@@ -252,7 +254,16 @@ export function App() {
           />
         ) : null;
       case "session":
-        return goal ? <Session key={goal.goal.id} slug={goal.goal.slug} goalStatement={goal.goal.statement} onExit={() => void load(goal.goal.slug)} /> : null;
+        return goal ? (
+          <Session
+            key={`${goal.goal.id}-${studyConcept?.id ?? "next"}`}
+            slug={goal.goal.slug}
+            goalStatement={goal.goal.statement}
+            conceptId={studyConcept?.id ?? null}
+            conceptTitle={studyConcept?.title ?? null}
+            onExit={() => void load(goal.goal.slug)}
+          />
+        ) : null;
       case "practice":
         return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
       case "assessment":
@@ -288,7 +299,14 @@ export function App() {
               setPracticeConcept(id);
               setView("practice");
             }}
-            onSession={() => setView("session")}
+            onSession={() => {
+              setStudyConcept(null);
+              setView("session");
+            }}
+            onStudy={(c) => {
+              setStudyConcept(c);
+              setView("session");
+            }}
             onAssessment={(start) => {
               setAssessment(start);
               setView("assessment");
