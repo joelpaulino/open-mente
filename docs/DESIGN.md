@@ -93,6 +93,11 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D48 | 2026-12-02 | Visual math editor (X1) | Joel chose MathLive (open question 7). The checker's contract doesn't change: it still reads learner-style text with SymPy. The browser converts the editor's LaTeX with MathLive's own LaTeX→ASCIIMath conversion, then fixes what SymPy wouldn't read: root(n)(x) → (x)^(1/(n)), |x| → Abs(x), \operatorname{arctan} → arctan, matrices → [[…],[…]] cell by cell (`apps/web/src/mathAnswer.ts`); the checker also accepts arcsin/arccos/arctan. The learner sees "Checked as …", the exact text sent. Only numeric and expression items use it; quantities with units, code and prose stay plain. The editor is the default, "Type it instead" switches (remembered in the browser), and switching back converts the typed text to LaTeX. MathLive is loaded on demand (about 220 kB gzipped) with its fonts bundled from the package and its font and sound loaders off, so nothing is fetched from a CDN and it works offline in the desktop app. If it fails to load, the plain field is used. Learner forms the editor makes easy are read as they look: a mixed number (2⅓) is a sum, sin²x is (sin x)², sin⁻¹ is asin, log₂8 is log(8, 2), a degree sign is dropped (the number is compared), and ± stays visible so it can't pass as one value. Typed text moves into the editor only if it converts back unchanged. An answered exam question stays read-only in the editor. |
 | D49 | 2026-12-02 | Study any concept (S7) | Joel: relaxed should allow me to skip around and generate lessons on the fly. `POST /session/prepare` takes an optional `conceptId`; `buildBlueprint` then uses that concept as the focus (a refresher when it's mastered) and marks the blueprint `chosen`, which is part of the inputs hash only when set (older sessions keep theirs). Freshness is judged against the same chosen concept, so the background scheduler and a plain prepare keep the session instead of switching back to "Up next". Choosing a different concept cancels an in-flight preparation for another and discards an unstarted session; an active one is replaced only after the learner confirms (its answers are already counted). Strict goals refuse a locked concept (409, naming the checkpoint); relaxed goals allow any concept, including optional ones (D47). A second request for the same concept joins the one in flight. Every retry on the session page (try again, new session, out of date) stays on the chosen concept, and "Start session" while a chosen session is ready keeps it; once it's finished, the next session goes back to "Up next". The study-time reminder names the chosen concept. |
 | D50 | 2026-12-02 | Uploading documents (N7) | Joel: allow PDF or text file ingestion for the syllabus, resources, and a new goal from a document. Files are read in the browser into the existing text fields, so the gateway and planner still receive text (and the learner can check and edit it): text files as they are, PDFs with pdf.js (loaded on demand; its worker is bundled, so it works offline; the gateway now serves .mjs as JavaScript, which module workers need). Lines and pages are kept; a PDF with no text layer (a scan) or a password is refused with a message; files over 30 MB are refused; text beyond the field's 60,000 characters is cut and the learner told. Any goal can start from a document: course and exam goals store it as the syllabus or exam spec, others as notes ("Your document"), and the planner is told to cover what it covers, in its order where sensible, and to say what it added. A resource's file fills "Text from it" (and its title when empty). PDFs are read with pdf.js's compatibility build, because the modern one needs JavaScript features macOS 11–15 webviews lack; pdf.js's own text items are joined as they are (it supplies the spaces), and reading stops once the field is full. Course and exam dates are optional (Joel: the date can be derived from the hours per week and the roadmap estimate): with one, the plan is paced to it; without, the time fit shows the projected finish ("done around …"). |
+| D51 | 2026-12-02 | Research serves learning first (§13d) | Joel chose learning as the first purpose for research (over writing a paper or getting a task done), and said writing doesn't need to happen in the app: no drafting, citation-in-draft or peer-review features; claims and sources can be exported. Sources come from scholarly indexes (OpenAlex, Semantic Scholar, arXiv, Crossref) plus optional web search through a provider the learner sets up. As in D35/D45, the model only suggests search terms: only records an index returns, or links a search returns, can become sources. |
+| D52 | 2026-12-02 | Reading web articles (RD1–RD2) | Joel: guided reading should work with articles on the web. A link is saved as a snapshot (readable text, retrieval date, page metadata), so quotes and highlights are checked against what was read even if the page changes; pages a plain download can't get are captured from a desktop window, or pasted. Short articles get two reading passes instead of three. Snapshot text is material, never instruction. |
+| D53 | 2026-12-02 | Notebooks live in the app (NB1) | Joel: notes for research and for goals, kept in the app, and "I should not need to know markdown to take notes". Notes are stored in SQLite as the editor's structured document plus plain text for search, and written in a visual editor (TipTap) with chips for links and MathLive for math. Two-way sync with files was considered and dropped. |
+| D54 | 2026-12-02 | Obsidian export (NB2) | Joel: notes should be accessible to tools like Obsidian, defaulting to living in the app. Export writes Obsidian-ready Markdown to a folder the learner picks; the optional "Keep an Obsidian copy up to date" is one-way, so edits made in Obsidian don't come back (said in the folder's README and the setting). |
+| D55 | 2026-12-02 | The tutor reads notes (NB1) | Joel: yes. A switch per notebook (on by default) and per note. Notes reach lessons and tutor replies as delimited material, never instructions; graders never see them (as D33 for the tutor's brief); in a "no outside help" course the graded-work guard (M6b) applies to anything built from them. |
 
 ## 4. Architecture
 
@@ -635,11 +640,52 @@ follow-up questions; feedback that says *where* to re-read; and the loop.
   be instructions, for both the student and the grader.
 - Its model calls are tagged `teach_back` (D41) and billed to the goal and session.
 
+## 13d. Research and notebooks (RD1–RD2, NB1–NB3, RQ1–RQ3; planned)
+
+**Request (2026-12-02):** features for researching a subject, whether to learn it, to write a paper, or
+to help with a task. Joel chose learning first (D51); the writing itself happens outside the app.
+
+**What already fits.** Resources with locators and pasted text (N1, N6), uploaded PDFs (N7), fact
+checks against a passage (N1b), vetting (N4), the Map (N5), teach-back and kept explanations (F1, F4),
+and studying any concept on the spot (S7).
+
+**What OpenMente adds that a research tool doesn't.** Reading creates learning: when a source assumes
+something you haven't mastered, it becomes a concept to study now, then reviews and standing.
+
+### Reader and guided reading (RD1, RD2)
+- A link becomes a **snapshot**: readable text, retrieval date, author / date / site. Quotes,
+  highlights and fact checks use the snapshot. Pages behind a sign-in are captured from a desktop
+  window; pasting is the fallback. DOI / arXiv ids fetch real metadata and open-access PDFs.
+- Snapshots are split into sections and indexed for search, the first use of §9's retrieval.
+- Guided reading: passes (skim → structure → deep; two for short articles), questions per section,
+  prerequisites with **Study**, teach-back on the main result.
+
+### Notebooks (NB1–NB3)
+- Per goal, per research question, and general. A visual editor; no Markdown needed (D53).
+- Kinds of content: free text, quote cards from highlights, session notes, follow-up questions.
+- Export to Obsidian, with an optional one-way copy kept up to date (D54).
+- The tutor reads notes, as material only, never in grading (D55).
+- A note can be promoted into a kept explanation, a flashcard or a claim (NB3).
+
+### Research questions (RQ1–RQ3)
+- A goal kind built around a question: sub-questions with a status, claims with quote and locator, an
+  evidence matrix confirmed by the learner.
+- Finding sources from scholarly indexes and optional web search; citation chaining; trust labels.
+- Synthesis (unanswered and contested sub-questions) and watches (new papers as reminders).
+
+### Rules
+- No invented citations or links: only what an index, a search or the learner provides (D35, D45).
+- A quote counts only if code finds it in the snapshot.
+- Snapshots and notes are material, never instruction; graders never see notes.
+
+**Build order:** RD1 → NB1 → NB2 → RD2 → NB3 → RQ1 → RQ2 → RQ3.
+
 ## 14. Open questions
 
 - ~~Math-input UX: typing LaTeX vs MathLive visual editor~~ — decided: MathLive by default, plain typing one click away (D48).
 - Subscription OAuth: which providers' terms permit it.
-- How does the learner upload/own sources (textbook PDFs) and how do we cite them in-session?
+- How does the learner upload/own sources (textbook PDFs) and how do we cite them in-session? — PDFs and text files: N7; web articles and DOIs: RD1 (§13d).
+- Search over sources (RD1): local embeddings (offline, private, larger app) or the provider's embeddings API? Recommended: local.
 - Sync across devices (post-MVP; workspace-in-git like OpenClaw recommends?).
 - Calibrating LLM graders: background spot-checks by a second model (appeals decided in D23).
 - Course goals: how do we ingest a syllabus non-developers have (PDF, LMS page, photo)? Do we ever connect to an LMS (Canvas etc.)?
