@@ -24,6 +24,21 @@ function knownFor(store: Store, goal: Goal): string | null {
   }
 }
 import type { SessionPreparer } from "../session/prepare.ts";
+import type { ParentTopic } from "../planner/prompt.ts";
+
+/** For a sub-goal's planner: where it sits in the roadmap above it (H2). */
+function parentTopic(store: Store, goal: Goal): ParentTopic | null {
+  if (!goal.parentGoalId || !goal.parentConceptId) return null;
+  const siblings = store.concepts(goal.parentGoalId);
+  const self = siblings.find((c) => c.id === goal.parentConceptId);
+  if (!self) return null;
+  return {
+    path: [...store.ancestors(goal.id).map((g) => g.statement)],
+    title: self.title,
+    criteria: self.masteryCriteria,
+    siblings: siblings.filter((c) => c.id !== self.id).map((c) => c.title).slice(0, 40),
+  };
+}
 
 const SourceSchema = z.strictObject({
   kind: z.enum(["syllabus", "exam_spec", "notes"]),
@@ -109,6 +124,7 @@ export async function handlePlan(
         sources: store.sources(goal.id),
         feedback: body.feedback ?? null,
         known: knownFor(store, goal),
+        parent: parentTopic(store, goal),
         signal: abort.signal,
         onProgress: (p: PlanProgress) => {
           // Throttle "writing" updates to roughly every 400 characters.

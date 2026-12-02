@@ -2,7 +2,7 @@ import type { Config } from "../config.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import type { Goal, Profile } from "../state/store.ts";
 import { DraftSchema, extractJson, validateDraft, type Draft } from "./draft.ts";
-import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type Source } from "./prompt.ts";
+import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type ParentTopic, type Source } from "./prompt.ts";
 import { timeFit, type TimeFit } from "./timefit.ts";
 import { z } from "zod";
 import { withUsage } from "../usage/scope.ts";
@@ -59,6 +59,8 @@ export interface PlanOptions {
   feedback?: string | null;
   /** What the learner has already proven, from their standing (K5). */
   known?: string | null;
+  /** A sub-goal (H2): the larger goal and the roadmap item this one expands. */
+  parent?: ParentTopic | null;
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;

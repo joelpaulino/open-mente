@@ -210,6 +210,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       if (conceptId) {
         const c = concepts.find((x) => x.id === conceptId);
         if (!c) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
+        if (c.subgoal) throw new HttpError(409, "has_roadmap", `"${c.title}" has its own roadmap: study it there.`);
         if (goal.mode === "strict" && c.status === "locked") {
           throw new HttpError(409, "locked", c.gatedBy ? `Pass the "${c.gatedBy}" checkpoint first (strict mode).` : "Master what it builds on first (strict mode).");
         }

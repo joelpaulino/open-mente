@@ -117,6 +117,8 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     workspaceDisplay: displayPath(workspace),
     milestones: store.milestones(goal.id),
     plan: store.currentPlan(goal.id) ?? null,
+    /** A sub-goal's place (H2): the goals above it, top first, and the concept it expands. */
+    ancestors: store.ancestors(goal.id).map((g) => ({ slug: g.slug, statement: g.statement })),
     /** Additions proposed for a higher target, waiting for review (G2). */
     extension: store.pendingExtension(goal.id) ?? null,
     /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
@@ -167,7 +169,10 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
   if (path === "/api/goals") {
     const store = requireStore(deps);
     if (method === "GET") {
-      sendJson(res, 200, { goals: store.listGoals() });
+      // Sub-goals carry their parent's slug, so lists can nest them.
+      const all = store.listGoals();
+      const slugOf = new Map(all.map((g) => [g.id, g.slug]));
+      sendJson(res, 200, { goals: all.map((g) => ({ ...g, parentSlug: g.parentGoalId ? (slugOf.get(g.parentGoalId) ?? null) : null })) });
       return true;
     }
     if (method === "POST") {
@@ -202,6 +207,25 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     return true;
   }
 
+  // POST /api/concepts/:id/subgoal — break a concept down into its own roadmap (H2). No model call:
+  // the sub-goal's roadmap is planned on its page, like any goal's.
+  const sub = /^\/api\/concepts\/([A-Za-z0-9-]+)\/subgoal$/.exec(path);
+  if (sub && method === "POST") {
+    const store = requireStore(deps);
+    const body = z.strictObject({ context: z.string().trim().max(1000).optional().nullable() }).parse(await readJsonBody(req));
+    try {
+      const goal = store.createSubgoal(sub[1]!, body.context ?? null);
+      // A session prepared for the parent may be about this concept: it's studied in its own roadmap now.
+      if (goal.parentGoalId) store.discardUnstartedSessions(goal.parentGoalId);
+      const workspace = await writeGoalWorkspace(store, home, goal.id);
+      if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);
+      sendJson(res, 201, goalSummary(store, goal.id, workspace));
+    } catch (err) {
+      stateToHttp(err);
+    }
+    return true;
+  }
+
   const match = /^\/api\/goals\/([A-Za-z0-9-]+)$/.exec(path);
 
   // PATCH /api/goals/:id — edit settings. The plan's time fit is recomputed on the next read; the goal, target and
@@ -224,14 +248,19 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
   if (match && method === "DELETE") {
     const store = requireStore(deps);
     try {
+      // Its sub-goals go with it (the database cascades); their folders move to the trash too.
+      const below = store.descendants(store.getGoal(match[1]!).id);
       const goal = store.deleteGoal(match[1]!);
-      const dir = goalDir(home, goal.slug);
       let trashedTo: string | null = null;
-      if (await stat(dir).catch(() => null)) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      for (const g of [goal, ...below]) {
+        const dir = goalDir(home, g.slug);
+        if (!(await stat(dir).catch(() => null))) continue;
         const trash = join(home, "trash");
         await mkdir(trash, { recursive: true, mode: 0o700 });
-        trashedTo = join(trash, `${goal.slug}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-        await rename(dir, trashedTo);
+        const to = join(trash, `${g.slug}-${stamp}`);
+        await rename(dir, to);
+        if (g.id === goal.id) trashedTo = to;
       }
       sendJson(res, 200, { ok: true, trashedTo: trashedTo ? displayPath(trashedTo) : null });
     } catch (err) {

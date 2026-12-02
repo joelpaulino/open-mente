@@ -73,6 +73,22 @@ interface ShellProps {
   children: ReactNode;
 }
 
+/** Goals with their sub-goals right under them, each with its depth (H2). */
+function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G[]): { g: G; depth: number }[] {
+  const slugs = new Set(goals.map((g) => g.slug));
+  const out: { g: G; depth: number }[] = [];
+  const add = (parent: string | null, depth: number) => {
+    for (const g of goals) {
+      const p = g.parentSlug && slugs.has(g.parentSlug) ? g.parentSlug : null;
+      if (p !== parent) continue;
+      out.push({ g, depth });
+      if (depth < 6) add(g.slug, depth + 1);
+    }
+  };
+  add(null, 0);
+  return out;
+}
+
 function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, onMap, children }: ShellProps) {
   return (
     <div className="app">
@@ -81,8 +97,8 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
         <nav>
           <div className="nav-label">Goals</div>
           <ul className="nav">
-            {goals.map((g) => (
-              <li key={g.id}>
+            {nested(goals).map(({ g, depth }) => (
+              <li key={g.id} style={depth ? { paddingLeft: depth * 12 } : undefined}>
                 <button type="button" className={g.slug === activeSlug ? "active" : ""} onClick={() => onOpenGoal(g.slug)}>
                   <span className="nav-title">{g.statement}</span>
                   <span className="mini-bar" aria-hidden="true">
@@ -115,7 +131,7 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
 export function App() {
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [goals, setGoals] = useState<Goal[]>([]);
+  const [goals, setGoals] = useState<(Goal & { parentSlug?: string | null })[]>([]);
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [view, setView] = useState<View>("loading");
@@ -302,6 +318,7 @@ export function App() {
               setPracticeConcept(id);
               setView("practice");
             }}
+            onOpenGoal={(slug) => void load(slug)}
             onSession={(context) => {
               setStudyConcept(null);
               setSessionContext(context?.trim() || null);

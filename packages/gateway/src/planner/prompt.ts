@@ -78,6 +78,17 @@ Rules:
 export const UNKNOWN_START =
   "The learner didn't say where they're starting. Don't assume any background the goal statement doesn't state. Open with short review concepts (1–3 hours each) for the foundations this goal depends on, so a prepared learner gets through them quickly and an unprepared one isn't lost. Say what you assumed in assumptions.";
 
+/** A sub-goal's place in the roadmap above it (H2). */
+export interface ParentTopic {
+  /** The goals above, top goal first. */
+  path: string[];
+  /** The roadmap item this goal expands, and what mastering it means there. */
+  title: string;
+  criteria: string;
+  /** The other items of that roadmap: they have their own place, so this plan doesn't cover them. */
+  siblings: string[];
+}
+
 export function plannerUserPrompt(opts: {
   goal: Goal;
   profile: Profile | null;
@@ -85,6 +96,7 @@ export function plannerUserPrompt(opts: {
   feedback?: string | null;
   /** What the learner has already proven, from their standing (K5). */
   known?: string | null;
+  parent?: ParentTopic | null;
 }): string {
   const { goal, profile, sources } = opts;
   const lines = [
@@ -99,6 +111,18 @@ export function plannerUserPrompt(opts: {
     KIND_RULES[goal.kind],
     goal.selfEstimate ? null : UNKNOWN_START,
   ];
+  if (opts.parent) {
+    const p = opts.parent;
+    lines.push(
+      "",
+      `This goal is one topic of a larger goal: ${p.path.join(" › ")}. In that roadmap it is the item "${p.title}", mastered when: ${p.criteria}`,
+      "Plan this topic only, in the depth the larger goal needs: it was too big for a few sessions, so break it into concepts of session size. A concept that is itself a whole subject may stay large (up to 40 hours); it can get its own roadmap later.",
+      p.siblings.length ? `Other items of that roadmap, which have their own place (don't cover them here; you may assume the earlier ones): ${p.siblings.join("; ")}` : "",
+    );
+  }
+  if (opts.goal.context?.trim()) {
+    lines.push("", `The learner said this about what it should cover (their words; a request about scope and emphasis): "${opts.goal.context.trim()}"`);
+  }
   if (opts.known?.trim()) lines.push("", opts.known.trim());
   if (sources.some((s) => s.kind === "notes")) {
     lines.push(

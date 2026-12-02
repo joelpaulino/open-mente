@@ -581,6 +581,32 @@ try {
     await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
   }
 
+  // H2: break a concept down into its own roadmap (a sub-goal), plan it there, and see it on the parent.
+  const big = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
+  if (await big.count()) {
+    const topic = (await big.locator(".title").innerText()).trim();
+    await big.getByRole("button", { name: "Break down" }).click();
+    await big.getByLabel(/What should it cover/).fill("Keep it short: three or four concepts");
+    await shot(page, "08a3-break-down");
+    await big.getByRole("button", { name: "Give it its own roadmap" }).click();
+    await page.getByRole("heading", { level: 1, name: topic }).waitFor({ timeout: 30_000 });
+    await page.locator(".breadcrumb").getByRole("button", { name: GOAL.statement }).waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Build my roadmap" }).click();
+    await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
+    await page.getByRole("button", { name: "Approve roadmap" }).first().click();
+    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+    await shot(page, "08a4-subgoal");
+    await page.locator(".breadcrumb").getByRole("button", { name: GOAL.statement }).click();
+    await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 30_000 });
+    const row = page.locator("ol.concepts > li", { hasText: topic }).first();
+    await row.getByText(/0 of \d+ in its roadmap/).waitFor({ timeout: 10_000 });
+    await row.getByRole("button", { name: "Open roadmap" }).waitFor({ timeout: 5_000 });
+    await row.scrollIntoViewIfNeeded();
+    await shot(page, "08a5-parent-with-subgoal");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    log(`broke "${topic}" down into its own roadmap`);
+  }
+
   // D44: once started, the goal, target and starting point are fixed; time and mode still change.
   await page.getByRole("button", { name: "Edit goal" }).click();
   await page.getByText("To learn something else, create a new goal.").waitFor({ timeout: 10_000 });
