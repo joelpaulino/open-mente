@@ -14,6 +14,8 @@ import { handleAssessments, type AssessmentDeps } from "./api/assessments.ts";
 import { handleStanding, type StandingDeps } from "./api/standing.ts";
 import { handleLibrary } from "./api/library.ts";
 import { handleNotes } from "./api/notes.ts";
+import { handleSearch } from "./api/search.ts";
+import type { Indexer } from "./search/index.ts";
 import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 
@@ -22,6 +24,8 @@ export const VERSION = "0.1.0";
 export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps, ArtDeps, AssessmentDeps, StandingDeps, ConnectionsApiDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
+  /** Keeps the search index current (RD1b). Without one, search finds nothing. */
+  indexer?: Indexer;
   /** How the reader downloads a page (RD1); tests replace it. */
   fetchPage?: import("./library/reader.ts").Fetch;
 }
@@ -104,6 +108,11 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
   if (url.pathname.startsWith("/api/")) {
     const blocked = checkLocalRequest(req);
     if (blocked) throw blocked;
+    // A change to resources or notes (or a goal going away) changes what can be searched: catch up afterwards.
+    if (opts.indexer && req.method !== "GET" && /^\/api\/(notes|notebooks|library)(\/|$)|^\/api\/goals\/[^/]+(\/library(\/.*)?)?$/.test(url.pathname)) {
+      res.once("finish", () => res.statusCode < 400 && opts.indexer?.kick());
+    }
+    if (await handleSearch(opts, req, res, url)) return;
     if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;

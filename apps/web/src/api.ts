@@ -1314,3 +1314,29 @@ export const getSnapshot = (sourceId: number) => call<{ source: { id: number; ti
 export const refreshSnapshot = (sourceId: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, {}).then(lib);
 /** Use pasted text as a resource's saved copy (for pages that can't be downloaded). */
 export const pasteSnapshot = (sourceId: number, text: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, { text }).then(lib);
+
+// Search (RD1b): passages of saved copies and notes, found by meaning on this computer.
+export interface SearchHit {
+  kind: "resource" | "note";
+  /** The resource's id, or the note's. */
+  id: number;
+  title: string;
+  /** The section of the resource, or the notebook. */
+  where: string | null;
+  passage: string;
+  goalSlug: string | null;
+  notebookId: number | null;
+  /** 0–1: how close the passage is to the question. */
+  score: number;
+  by: "meaning" | "words";
+}
+export interface SearchStatus {
+  passages: number;
+  /** Passages the model hasn't read yet (found by their words meanwhile). */
+  pending: number;
+  /** Why search by meaning isn't available, when it isn't. */
+  problem: string | null;
+}
+export const search = (q: string, goalSlug: string | null) =>
+  call<{ hits: SearchHit[]; by: "meaning" | "words"; status: SearchStatus }>(`/api/search?q=${encodeURIComponent(q)}${goalSlug ? `&goal=${encodeURIComponent(goalSlug)}` : ""}`);
+export const searchStatus = () => call<{ status: SearchStatus }>("/api/search/status").then((r) => r.status);

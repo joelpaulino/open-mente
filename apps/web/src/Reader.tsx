@@ -55,7 +55,7 @@ function marked(text: string, spans: [number, number][] | undefined): ReactNode 
  * card in the goal's notebook, linked to this resource; the gateway keeps it only if the passage is
  * really in the copy.
  */
-export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; onBack: () => void; onNotebooks: () => void }) {
+export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceId: number; /** A passage to scroll to and point out (a search result). */ find?: string | null; onBack: () => void; onNotebooks: () => void }) {
   const [data, setData] = useState<{ source: { id: number; title: string; url: string | null; goalSlug: string }; snapshot: Snapshot } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notebookId, setNotebookId] = useState<number | null>(null);
@@ -109,6 +109,24 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
       window.removeEventListener("scroll", hide, true);
     };
   }, []);
+  // Opened from a search result: bring the passage into view and point it out for a moment.
+  // The passage starts at a block, or partway into one: look for as much of its first line as possible
+  // before settling for less (a short start like "Example" is in many blocks).
+  const found = (() => {
+    if (!data || !find) return -1;
+    const lines = find.split("\n").filter((l) => l.trim());
+    for (const probe of [lines[0]?.slice(0, 200), lines[0]?.slice(0, 60), lines[1]?.slice(0, 200)]) {
+      if (!probe || probe.length < 12) continue;
+      const at = data.snapshot.blocks.findIndex((b) => b.text.includes(probe));
+      if (at >= 0) return at;
+    }
+    return lines[0] ? data.snapshot.blocks.findIndex((b) => b.text.includes(lines[0]!)) : -1;
+  })();
+  useEffect(() => {
+    if (found < 0) return;
+    const el = body.current?.children[found];
+    el?.scrollIntoView({ block: "center" });
+  }, [found]);
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 6000);
@@ -152,6 +170,7 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
   const { source, snapshot } = data;
   const marks = placeMarks(snapshot.blocks, highlights.map((h) => squash(h.quote ?? "")));
   const when = published(snapshot.published);
+  const at = (i: number) => (i === found ? "reader-found" : undefined);
   return (
     <section className="page reader">
       <div className="page-head">
@@ -175,11 +194,11 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
       <div className="panel reader-body" ref={body}>
         {snapshot.blocks.map((b, i) => {
           const text = marked(b.text, marks.get(i));
-          if (b.type === "heading") return <h2 key={i}>{text}</h2>;
-          if (b.type === "quote") return <blockquote key={i}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i}>{text}</pre>;
-          if (b.type === "item") return <p key={i} className="reader-item">{text}</p>;
-          return <p key={i}>{text}</p>;
+          if (b.type === "heading") return <h2 key={i} className={at(i)}>{text}</h2>;
+          if (b.type === "quote") return <blockquote key={i} className={at(i)}>{text}</blockquote>;
+          if (b.type === "code") return <pre key={i} className={at(i)}>{text}</pre>;
+          if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`}>{text}</p>;
+          return <p key={i} className={at(i)}>{text}</p>;
         })}
       </div>
       {pick && notebookId && (

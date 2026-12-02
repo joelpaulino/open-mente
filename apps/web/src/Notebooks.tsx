@@ -274,10 +274,10 @@ export function NotebookPane({
 }
 
 /** The Notebooks page: every notebook, search across them, and the one that's open. */
-export function Notebooks({ startSlug = null }: { startSlug?: string | null }) {
+export function Notebooks({ startSlug = null, startNote = null }: { startSlug?: string | null; /** A note to open straight away (a search result). */ startNote?: { notebookId: number; noteId: number } | null }) {
   const [books, setBooks] = useState<Notebook[] | null>(null);
-  const [openId, setOpenId] = useState<number | null>(null);
-  const [noteId, setNoteId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(startNote?.notebookId ?? null);
+  const [noteId, setNoteId] = useState<number | null>(startNote?.noteId ?? null);
   // Counts the asks to open a note, so asking for the same one twice opens it twice.
   const [openSeq, setOpenSeq] = useState(0);
   const [query, setQuery] = useState("");
