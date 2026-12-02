@@ -7,8 +7,17 @@ import { Fragment, type ReactNode } from "react";
  * code`, **bold**, and $inline$ / $$display$$ math via KaTeX. Text is never injected as HTML;
  * only KaTeX's own output is.
  */
+/**
+ * Models sometimes escape a command twice ("\\lim" for "\lim"), which KaTeX reads as a line break
+ * followed by text. A double backslash directly before a letter is never meant that way in our
+ * content, so it becomes one.
+ */
+export function unescapeTex(tex: string): string {
+  return tex.replace(/\\\\(?=[a-zA-Z])/g, "\\");
+}
+
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
-  const html = katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
+  const html = katex.renderToString(unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
   return <span key={key} className={display ? "math-display" : "math-inline"} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -24,7 +33,8 @@ function inline(text: string, keyBase: string): ReactNode[] {
     const key = `${keyBase}-${i++}`;
     if (m[1] !== undefined) out.push(renderMath(m[1], false, key));
     else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
-    else out.push(<strong key={key}>{m[3]}</strong>);
+    // Bold can hold math or code ("**What does $\lim f(x)$ mean?**"): parse inside it too.
+    else out.push(<strong key={key}>{inline(m[3]!, key)}</strong>);
     last = re.lastIndex;
   }
   if (last < text.length) out.push(text.slice(last));
