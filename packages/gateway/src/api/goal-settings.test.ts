@@ -94,6 +94,52 @@ describe("editing a goal", () => {
   });
 });
 
+describe("editing the goal a roadmap was planned for", () => {
+  async function approved() {
+    const { goal } = await (await call("POST", "/api/goals", GOAL)).json();
+    const tf = timeFit({ studyHours: 104, weeklyHours: 2, deadline: "2027-02-25", profileWeeklyHours: 2, today: new Date("2026-12-01T12:00:00Z") });
+    const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: tf, model: "ollama/qwen3:8b", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    return goal;
+  }
+
+  it("rebuilds an unstarted roadmap only when asked, and changes settings that don't shape it freely", async () => {
+    const goal = await approved();
+    const refused = await call("PATCH", `/api/goals/${goal.slug}`, { statement: "Learn Spanish" });
+    expect(refused.status).toBe(409);
+    expect(store.getGoal(goal.id).statement).toBe("Learn linear algebra");
+    expect(store.concepts(goal.id)).toHaveLength(3);
+
+    // Hours, deadline, mode and why don't touch the roadmap.
+    expect((await call("PATCH", `/api/goals/${goal.slug}`, { weeklyHours: 5, why: "work", statement: "Learn linear algebra" })).status).toBe(200);
+    expect(store.concepts(goal.id)).toHaveLength(3);
+
+    const res = await call("PATCH", `/api/goals/${goal.slug}`, { targetLevel: "expert", rebuild: true });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.goal.targetLevel).toBe("expert");
+    expect(body.concepts).toHaveLength(0);
+    expect(body.plan.status).toBe("draft");
+    const journal = store.journal(goal.id).map((j) => j.text);
+    expect(journal.some((t) => t.includes("target level"))).toBe(true);
+    expect(journal.some((t) => t.includes("Roadmap reopened"))).toBe(true);
+  });
+
+  it("keeps the goal, target and starting point once there's progress", async () => {
+    const goal = await approved();
+    const [first] = store.concepts(goal.id);
+    store.recordEvidence(first!.id, { kind: "practice", score: 1, grader: "deterministic" });
+    for (const patch of [{ statement: "Learn Spanish" }, { targetLevel: "expert" }, { selfEstimate: "rusty" }, { targetNote: "papers" }]) {
+      const res = await call("PATCH", `/api/goals/${goal.slug}`, { ...patch, rebuild: true });
+      expect(res.status).toBe(409);
+    }
+    expect(store.getGoal(goal.id)).toMatchObject({ statement: "Learn linear algebra", targetLevel: "working", selfEstimate: null });
+    expect(store.concepts(goal.id)).toHaveLength(3);
+    // Everything else still changes.
+    expect((await call("PATCH", `/api/goals/${goal.slug}`, { weeklyHours: 4, mode: "strict", deadline: "2027-06-01" })).status).toBe(200);
+  });
+});
+
 describe("deleting a goal", () => {
   it("removes it from the database and moves its files to the trash", async () => {
     const { goal, workspace } = await (await call("POST", "/api/goals", GOAL)).json();

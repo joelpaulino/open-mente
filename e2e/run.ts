@@ -196,6 +196,15 @@ try {
   if ((await page.locator(".concept-label", { hasText: /^Up next$/ }).count()) !== 1) throw new Error('expected exactly one "Up next" concept');
   await shot(page, "03-goal-home");
 
+  // D44: before any study, changing what the roadmap was planned for offers a rebuild (cancelled here; R1 rebuilds below).
+  await page.getByRole("button", { name: "Edit goal" }).click();
+  await page.getByLabel("Your goal").fill("Become competent at linear algebra and its proofs");
+  await page.getByRole("button", { name: "Save and rebuild roadmap" }).waitFor({ timeout: 10_000 });
+  await page.getByText("Saving sends it back to a draft").scrollIntoViewIfNeeded();
+  await shot(page, "03d-edit-unstarted");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+
   // R1: rebuild the roadmap before any study → back to the draft → approve again (no model calls).
   await page.getByRole("button", { name: "Rebuild roadmap…" }).click();
   await page.getByRole("button", { name: "Rebuild roadmap", exact: true }).click();
@@ -432,6 +441,14 @@ try {
 
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
+  await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+
+  // D44: once started, the goal, target and starting point are fixed; time and mode still change.
+  await page.getByRole("button", { name: "Edit goal" }).click();
+  await page.getByText("To learn something else, create a new goal.").waitFor({ timeout: 10_000 });
+  if (await page.getByLabel("Your goal").count()) throw new Error("a started goal's statement is still editable");
+  await shot(page, "08b1-edit-started");
+  await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
 
   // Explanations you keep (F4): the teach-back's explanation is kept; explain it again from memory.

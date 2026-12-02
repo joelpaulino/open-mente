@@ -296,7 +296,8 @@ export async function generatePlan(slug: string, feedback: string | null, onEven
   });
 }
 
-export const updateGoal = (slug: string, patch: Partial<Omit<GoalInput, "kind" | "sourceText">>) =>
+/** `rebuild`: changing the goal, target or starting point of an unstarted roadmap reopens it as a draft. */
+export const updateGoal = (slug: string, patch: Partial<Omit<GoalInput, "kind" | "sourceText">> & { rebuild?: boolean }) =>
   fetch(`/api/goals/${encodeURIComponent(slug)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) }).then(
     async (res) => {
       const data = (await res.json().catch(() => ({}))) as GoalSummary & { message?: string };
