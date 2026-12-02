@@ -64,8 +64,11 @@ try {
   for (const f of pngs) cpSync(join(run, f), join(dest, f));
   const g = (...a: string[]) => execFileSync("git", a, { cwd: wt, encoding: "utf8" }).trim();
   g("add", ".");
-  g("commit", "-q", "-m", `Screenshots for #${pr} (${runId})\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`);
-  g("push", "-q", "origin", "pr-assets");
+  // The same shots may already be there (a re-run after editing the PR text): then there's nothing to commit.
+  if (g("status", "--porcelain")) {
+    g("commit", "-q", "-m", `Screenshots for #${pr} (${runId})`);
+    g("push", "-q", "origin", "pr-assets");
+  }
 } finally {
   try {
     git("worktree", "remove", "--force", wt);
