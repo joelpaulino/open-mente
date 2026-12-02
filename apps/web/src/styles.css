@@ -745,7 +745,3 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 
 /* Research has its own place in the sidebar, under the goals */
 .nav-section { margin-top: 18px; }
-.segmented { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); width: fit-content; }
-.segmented button { padding: 6px 14px; border: none; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
-.segmented button:hover { color: var(--fg); }
-.segmented button.active { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); font-weight: 600; }

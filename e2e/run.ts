@@ -1104,19 +1104,26 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     const kept = (await (await fetch(`${url}/api/goals/${spaceSlug}/notebook`)).json()) as { notes: { kind: string; title: string; text: string; answered: boolean }[] };
     const kinds = new Set(kept.notes.map((n) => n.kind));
-    if (!["explanation", "note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold your explanation, the kept reply and your question, got: ${[...kinds].join(",")}`);
-    if (!kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
+    if (!["note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold the kept reply and your question, got: ${[...kinds].join(",")}`);
+    // An answer is kept as your explanation only when it was mostly right (0.6 or more): go by the grade it got.
+    const graded = (await (await fetch(`${url}/api/goals/${spaceSlug}/session`)).json()) as { session?: { progress?: { checks?: { score: number }[] } } };
+    const score = graded.session?.progress?.checks?.[0]?.score ?? 0;
+    const explained = score >= 0.6;
+    if (kinds.has("explanation") !== explained) throw new Error(`an answer graded ${Math.round(score * 100)}% should ${explained ? "" : "not "}be kept as your explanation`);
+    if (explained && !kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
 
     // The page you leave with is built from that notebook.
     await page.getByRole("button", { name: /^← / }).first().click();
     const summaryPanel = page.locator(".space-summary");
     await summaryPanel.getByText("Still open (1)").waitFor({ timeout: 15_000 });
     await summaryPanel.getByText("Does a short nap count as sleep here?").waitFor({ timeout: 5_000 });
-    await summaryPanel.getByText("In your words").waitFor({ timeout: 5_000 });
-    await summaryPanel.getByText(/replay what it took in/).waitFor({ timeout: 5_000 });
+    if (explained) {
+      await summaryPanel.getByText("In your words").waitFor({ timeout: 5_000 });
+      await summaryPanel.getByText(/replay what it took in/).waitFor({ timeout: 5_000 });
+    }
     await summaryPanel.scrollIntoViewIfNeeded();
     await shot(page, "16b-space-summary");
-    log("space notebook: a question beside the reader, a kept tutor reply, a written answer kept as your explanation, and the summary built from them");
+    log(`space notebook: a question beside the reader, a kept tutor reply, a written answer graded ${Math.round(score * 100)}% (${explained ? "kept as your explanation" : "not kept"}), and the summary built from them`);
   }
 } catch (err) {
   failed = true;
