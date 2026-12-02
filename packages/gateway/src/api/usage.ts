@@ -10,6 +10,7 @@ import { usageTotals, type UsageLedger } from "../usage/ledger.ts";
 import { BUILTIN_PRICES_AS_OF, resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { estimateActions, quickEstimate } from "../usage/features.ts";
+import { secondOpinionConfig } from "./practice.ts";
 import { RANGES, rangeBounds } from "../usage/ranges.ts";
 
 export { rangeBounds } from "../usage/ranges.ts";
@@ -102,7 +103,11 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
         return true;
       }
       const c = ctx(config);
-      const actions = await quickEstimate(async () => ({ ...(await estimateActions(c)), session: await estimateSession(c), plan: await estimatePlan(c) }));
+      const second = secondOpinionConfig(config, chainFor(config, "grader")[0] ?? null).config;
+      const actions = await quickEstimate(async () => {
+        const [act, session, plan] = await Promise.all([estimateActions(c, second), estimateSession(c), estimatePlan(c)]);
+        return { ...act, session, plan };
+      });
       sendJson(res, 200, { actions });
       return true;
     }

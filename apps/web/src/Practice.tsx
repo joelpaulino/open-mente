@@ -179,8 +179,8 @@ function SecondOpinion({ item, onUpdate }: { item: PracticeItem; onUpdate: (i: P
       <span className="hint">A different model grades your answer again from scratch. Its grade replaces this one, even if it's lower.</span>
       <div className="actions">
         <button type="button" className="btn secondary small" disabled={busy} onClick={() => void ask()}>{busy ? "Getting a second opinion…" : "Get a second opinion"}</button>
-        <button type="button" className="btn ghost small" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
         <ActionCost estimate={costs?.appeal} />
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>

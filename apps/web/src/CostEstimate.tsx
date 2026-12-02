@@ -86,7 +86,12 @@ export function useActionEstimates(): ActionEstimates | null {
   useEffect(() => {
     let live = true;
     if (!actionsCache || Date.now() - actionsCache.at > 60_000) {
-      actionsCache = { at: Date.now(), promise: api.getActionEstimates().catch(() => null) };
+      const promise = api.getActionEstimates().catch(() => null);
+      actionsCache = { at: Date.now(), promise };
+      // Nothing known (no model yet, or too slow to work out): ask again next time rather than for a minute.
+      void promise.then((a) => {
+        if (!a && actionsCache?.promise === promise) actionsCache = null;
+      });
     }
     void actionsCache.promise.then((a) => live && setActions(a));
     return () => {
@@ -94,6 +99,11 @@ export function useActionEstimates(): ActionEstimates | null {
     };
   }, []);
   return actions;
+}
+
+/** After the models change, estimates are worked out again. */
+export function invalidateActionEstimates(): void {
+  actionsCache = null;
 }
 
 /** The estimate for one action, or nothing while it's unknown. */

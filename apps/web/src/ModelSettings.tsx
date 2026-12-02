@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { AvailableModel, Estimate, Role } from "./api.ts";
-import { costText, modelsText } from "./CostEstimate.tsx";
+import { costText, invalidateActionEstimates, modelsText } from "./CostEstimate.tsx";
 
 const ROLES: { role: Role; label: string; hint: string; advice: string }[] = [
   {
@@ -67,6 +67,7 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
     setSaved(false);
     try {
       await api.saveRoles(Object.fromEntries(ROLES.map(({ role }) => [role, roles[role] ?? null])));
+      invalidateActionEstimates();
       setSaved(true);
     } catch (e) {
       setError((e as Error).message);
