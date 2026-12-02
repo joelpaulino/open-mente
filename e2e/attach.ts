@@ -35,6 +35,10 @@ const run =
       .sort()
       .at(-1)!,
   );
+if (args.includes("--only") && !flag("--only")) {
+  console.error("--only needs a value, e.g. --only 12-start-over,08a3");
+  process.exit(2);
+}
 const only = (flag("--only") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 const pngs = readdirSync(run)
   .filter((f) => f.endsWith(".png") && !f.startsWith("zz-"))

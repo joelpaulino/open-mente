@@ -173,17 +173,24 @@ export async function handlePlan(
     z.strictObject({ confirm: z.literal(true) }).parse(await readJsonBody(req));
     // Nothing should be preparing for a roadmap that's about to go.
     if (deps.preparer?.cancel(goal.id)) await deps.preparer.settled(goal.id);
+    for (const g of store.descendants(goal.id)) if (deps.preparer?.cancel(g.id)) await deps.preparer.settled(g.id);
     try {
       const below = store.redoRoadmap(goal.id);
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       for (const g of below) {
-        if (deps.preparer?.cancel(g.id)) await deps.preparer.settled(g.id);
-        const dir = goalDir(home, g.slug);
-        if (!(await stat(dir).catch(() => null))) continue;
-        await mkdir(join(home, "trash"), { recursive: true, mode: 0o700 });
-        await rename(dir, join(home, "trash", `${g.slug}-${stamp}`));
+        // The roadmap is already gone: a folder that can't be moved is logged, not a failed request.
+        try {
+          const dir = goalDir(home, g.slug);
+          if (!(await stat(dir).catch(() => null))) continue;
+          await mkdir(join(home, "trash"), { recursive: true, mode: 0o700 });
+          await rename(dir, join(home, "trash", `${g.slug}-${stamp}`));
+        } catch (err) {
+          console.error(`[gateway] couldn't move ${g.slug} to the trash: ${(err as Error).message}`);
+        }
       }
       await writeGoalWorkspace(store, home, goal.id);
+      // A sub-goal started over: its parent's PLAN.md says so.
+      if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);
       sendJson(res, 200, { ok: true, removedSubgoals: below.length });
     } catch (err) {
       if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);

@@ -1171,14 +1171,18 @@ export class Store {
 
   /** What starting a roadmap over would remove: shown before the learner confirms. */
   redoImpact(goalId: string): { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[] } {
-    const ids = "SELECT id FROM concepts WHERE goal_id = ?";
-    const n = (sql: string, ...args: string[]) => this.db.get<{ n: number }>(sql, ...args)!.n;
+    // This goal and every roadmap below it: their progress goes too.
+    const below = this.descendants(goalId);
+    const goals = [goalId, ...below.map((g) => g.id)];
+    const marks = goals.map(() => "?").join(",");
+    const ids = `SELECT id FROM concepts WHERE goal_id IN (${marks})`;
+    const n = (sql: string) => this.db.get<{ n: number }>(sql, ...goals)!.n;
     return {
-      concepts: n(`SELECT COUNT(*) AS n FROM concepts WHERE goal_id = ?`, goalId),
-      withProgress: n(`SELECT COUNT(DISTINCT concept_id) AS n FROM evidence WHERE concept_id IN (${ids})`, goalId),
-      attempts: n(`SELECT COUNT(*) AS n FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${ids})`, goalId),
-      cards: n(`SELECT COUNT(*) AS n FROM cards WHERE concept_id IN (${ids})`, goalId),
-      sessions: n("SELECT COUNT(*) AS n FROM sessions WHERE goal_id = ? AND started_at IS NOT NULL", goalId),
+      concepts: n(`SELECT COUNT(*) AS n FROM concepts WHERE goal_id IN (${marks})`),
+      withProgress: n(`SELECT COUNT(DISTINCT concept_id) AS n FROM evidence WHERE concept_id IN (${ids})`),
+      attempts: n(`SELECT COUNT(*) AS n FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${ids})`),
+      cards: n(`SELECT COUNT(*) AS n FROM cards WHERE concept_id IN (${ids})`),
+      sessions: n(`SELECT COUNT(*) AS n FROM sessions WHERE goal_id IN (${marks}) AND started_at IS NOT NULL`),
       subgoals: this.descendants(goalId).map((g) => g.statement),
     };
   }
@@ -1200,7 +1204,8 @@ export class Store {
       this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status IN ('approved','draft')", goalId);
       this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
-      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ? AND status IN ('preparing','open')", goalId);
+      // Every check of the old roadmap goes, finished ones too: the new roadmap gets its own starting-point check.
+      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ?", goalId);
       this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
       // Sub-goals go first (explicitly: their rows hang on these concepts), then the concepts and all recorded on them.
       for (const g of [...below].reverse()) this.db.run("DELETE FROM goals WHERE id = ?", g.id);

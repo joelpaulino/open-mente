@@ -823,12 +823,16 @@ try {
 
   // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
   await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
-  await page.getByRole("button", { name: "Start the roadmap over…" }).click();
-  await page.getByText(/concepts are removed/).waitFor({ timeout: 15_000 });
-  const redoPanel = page.getByRole("alertdialog", { name: "Start the roadmap over" });
+  await page.getByRole("button", { name: "Start the roadmap over…" }).click(); // the refresh icon by "Edit goal"
+  const redoPanel = page.getByRole("dialog", { name: "Start the roadmap over?" });
+  await redoPanel.getByText(/concepts? (is|are) removed/).waitFor({ timeout: 15_000 });
   if (!(await redoPanel.getByText(/^≈ \$/).count())) throw new Error("starting over shows no estimate for the new roadmap");
-  await redoPanel.scrollIntoViewIfNeeded();
   await shot(page, "12-start-over");
+  // Escape keeps the roadmap.
+  await page.keyboard.press("Escape");
+  await redoPanel.waitFor({ state: "detached", timeout: 5_000 });
+  await page.getByRole("button", { name: "Start the roadmap over…" }).click();
+  await redoPanel.getByText(/concepts? (is|are) removed/).waitFor({ timeout: 15_000 });
   await redoPanel.getByRole("button", { name: "Delete progress and start over" }).click();
   await page.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 30_000 });
   await shot(page, "12b-started-over");

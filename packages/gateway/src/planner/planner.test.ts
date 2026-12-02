@@ -507,7 +507,7 @@ describe("plan API and approval", () => {
     expect((await post(`/api/goals/${goal.slug}`, { statement: "Learn Spanish", rebuild: true }, "PATCH")).status).toBe(409);
 
     const info = await (await fetch(`${base}/api/goals/${goal.slug}/plan/redo`)).json();
-    expect(info.impact).toMatchObject({ concepts: 3, withProgress: 1, subgoals: ["Matrices"] });
+    expect(info.impact).toMatchObject({ concepts: 4, withProgress: 1, subgoals: ["Matrices"] }); // the sub-goal's concept counts
     expect(info.estimate.tokens[1]).toBeGreaterThan(0);
     expect((await post(`/api/goals/${goal.slug}/plan/redo`, {})).status).toBe(400); // must be confirmed
 
@@ -515,7 +515,7 @@ describe("plan API and approval", () => {
     expect(store.concepts(goal.id)).toHaveLength(0);
     expect(store.currentPlan(goal.id)).toBeUndefined();
     expect(store.listGoals().map((g) => g.statement)).toEqual([GOAL.statement]); // the sub-goal went with it
-    expect(store.journal(goal.id).some((j) => j.text.startsWith("Roadmap started over: 3 concepts removed (1 with graded work"))).toBe(true);
+    expect(store.journal(goal.id).some((j) => j.text.startsWith("Roadmap started over: 4 concepts removed (1 with graded work"))).toBe(true);
     // Back to no roadmap: every setting can change, and the next roadmap is planned from them.
     expect((await post(`/api/goals/${goal.slug}`, { statement: "Learn Spanish", targetLevel: "expert" }, "PATCH")).status).toBe(200);
     expect((await post(`/api/goals/${goal.slug}/plan`, {})).status).toBe(200);
