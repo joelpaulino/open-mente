@@ -749,7 +749,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           )}
         </div>
       ) : !active ? (
-        <div className="panel next">
+        <div className="panel next stacked">
           <div>
             <h2>Today's session · about {bp!.minutes} minutes</h2>
             <ul className="rubric">
@@ -767,7 +767,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
               {busy ? "Starting…" : "Start"}
             </button>
-            <button type="button" className="btn ghost small" disabled={busy} onClick={() => setDifferent(!different)}>
+            <button type="button" className="link push-end" disabled={busy} onClick={() => setDifferent(!different)}>
               Make a different session…
             </button>
           </div>

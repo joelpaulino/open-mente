@@ -572,3 +572,15 @@ input[type="date"].unset { color: var(--faint); }
 /* A "next" panel with a form in it: the content takes the full width and the action sits under it */
 .panel.next.stacked { grid-template-columns: 1fr; }
 .panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
+
+/* Tables in lessons and solutions */
+.md-table-wrap { overflow-x: auto; margin: 10px 0; }
+.md-table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+.md-table th, .md-table td { border: 1px solid var(--line-strong); padding: 7px 10px; text-align: left; vertical-align: top; }
+.md-table th { background: var(--surface-2); font-weight: 600; }
+/* In a stacked panel's action row: the secondary action sits at the far end */
+.panel.next.stacked .cta { border-top: 1px solid var(--line); padding-top: 14px; }
+.panel.next.stacked .cta .push-end { margin-left: auto; }
+/* Lists in lessons and worked solutions: one step per item, with room between them */
+.md-list { margin: 8px 0; padding-left: 26px; display: grid; gap: 8px; }
+.md-list li { padding-left: 2px; }
