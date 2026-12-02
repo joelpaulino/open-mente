@@ -363,6 +363,8 @@ export async function handlePlan(
         goal,
         // Topics with their own roadmap aren't offered: setting one aside would leave that roadmap running.
         concepts: concepts.filter((c) => !c.optional && !c.subgoal),
+        // They stay required, so nothing they build on can be set aside either.
+        kept: concepts.filter((c) => !c.optional && c.subgoal),
         target: body.targetLevel,
         targetNote: body.targetNote ?? null,
         signal: abort.signal,
