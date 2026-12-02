@@ -649,7 +649,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         </div>
       )}
 
-      {error && <p className="alert error" role="alert">{error}</p>}
+      {/* When no session could be prepared, the panel below says why: once is enough. */}
+      {error && (usable(session) || preparing) && <p className="alert error" role="alert">{error}</p>}
       {focusNote && active && !summary && (
         <p className="alert muted-alert" role="status">
           You're partway through this session, so your focus wasn't applied. Use "New session…" to start one with it.

@@ -4,6 +4,7 @@ import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
+import { optionalText, text as clipped } from "../lenient.ts";
 
 /**
  * The learner's library (N1, DESIGN §13b): the sources they actually learn from — texts, papers,
@@ -268,8 +269,8 @@ const SuggestSchema = z.object({
     .array(
       z.object({
         kind: z.enum(SOURCE_KINDS).catch("text"),
-        title: z.string().trim().min(2).max(300),
-        note: z.string().trim().max(400).nullish(),
+        title: clipped(300, 2),
+        note: optionalText(400),
         // Lenient: one odd entry mustn't lose the whole reply.
         concepts: z
           .array(z.unknown())
@@ -278,7 +279,7 @@ const SuggestSchema = z.object({
         locator: z.string().trim().max(120).nullish().catch(null),
       }),
     )
-    .max(6)
+    .transform((a) => a.slice(0, 6))
     .default([]),
 });
 
