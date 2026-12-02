@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { FileTextButton } from "./FileTextButton.tsx";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 
 const PACK_LABEL: Record<string, string> = {
@@ -283,7 +284,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   return (
     <>
       {!plan && (
-        <div className="panel next">
+        <div className={`panel next ${anchored && !hasSource ? "stacked" : ""}`}>
           <div>
             <h2>Next: build your roadmap</h2>
             <p className="muted">
@@ -293,8 +294,9 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
             {anchored && !hasSource && (
               <label className="field" style={{ marginTop: 14 }}>
                 <span>
-                  {goal.kind === "exam" ? "Paste the exam outline" : "Paste your syllabus"} <em>— strongly recommended; the plan follows it exactly</em>
+                  {goal.kind === "exam" ? "Upload or paste the exam outline" : "Upload or paste your syllabus"} <em>strongly recommended: the plan follows it exactly</em>
                 </span>
+                <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} />
                 <textarea rows={5} value={sourceText} maxLength={60000} placeholder="Weeks, units, readings, exam dates…" onChange={(e) => setSourceText(e.target.value)} />
               </label>
             )}

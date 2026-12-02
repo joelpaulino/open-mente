@@ -555,8 +555,7 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 /* A focus for a session, in the learner's words (H1) */
 .focus-box { margin-top: 10px; }
 .different-session { margin-top: 12px; }
-.panel.next { flex-wrap: wrap; }
-.different-session { flex-basis: 100%; }
+.different-session { grid-column: 1 / -1; }
 
 /* Sub-goals (H2) */
 .breadcrumb { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -569,3 +568,7 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .date-row input { flex: 1; min-width: 0; }
 input[type="date"].unset { color: var(--faint); }
 .field > .date-row + .hint { font-weight: 400; font-size: 12.5px; }
+
+/* A "next" panel with a form in it: the content takes the full width and the action sits under it */
+.panel.next.stacked { grid-template-columns: 1fr; }
+.panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
