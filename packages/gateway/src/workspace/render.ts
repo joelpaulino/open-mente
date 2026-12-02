@@ -130,7 +130,7 @@ export function renderPlan(goal: Goal, concepts: ConceptView[], plan?: PlanView,
     for (const c of g.items) {
       n++;
       const needs = c.prereqs.map(titleOf).join(", ") || "—";
-      out += `| ${n} | ${cell(c.title)} | ${c.estHours ?? "—"} | ${STATUS_LABEL[c.status]}${c.optional ? " (optional)" : ""} | ${cell(needs)} |\n`;
+      out += `| ${n} | ${cell(c.title)} | ${c.estHours ?? "—"} | ${STATUS_LABEL[c.status]}${c.optional ? " (optional)" : ""}${c.subgoal ? ` — own roadmap${c.subgoal.planned ? `: ${c.subgoal.mastered} of ${c.subgoal.total}` : ", not planned yet"}` : ""} | ${cell(needs)} |\n`;
     }
     if (g.checkpoint) out += `\n**Checkpoint:** ${g.checkpoint}\n`;
     out += "\n";

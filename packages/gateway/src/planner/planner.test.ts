@@ -14,6 +14,7 @@ import { DraftSchema, extractJson, orderedConcepts, validateDraft, type Draft } 
 import { generatePlan, PlannerError } from "./planner.ts";
 import { ExtensionSchema, headroom, validateExtension } from "./extend.ts";
 import { plannerUserPrompt } from "./prompt.ts";
+import { buildBlueprint } from "../session/blueprint.ts";
 import { timeFit } from "./timefit.ts";
 
 const DRAFT: Draft = DraftSchema.parse({
@@ -358,6 +359,84 @@ describe("plan API and approval", () => {
     expect(byTitle("Eigenvalues").optional).toBe(false);
     expect(store.milestones(goal.id).find((m) => m.title === "Spectral")!.passedAt).toBeNull();
     expect(store.journal(goal.id).some((j) => j.text.includes("1 optional concept is required again"))).toBe(true);
+  });
+
+  it("breaks a concept down into a sub-goal whose roadmap carries the concept's progress (H2)", async () => {
+    const goal = store.createGoal({ ...GOAL, mode: "relaxed" });
+    const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const of = (t: string) => store.concepts(goal.id).find((c) => c.title === t)!;
+
+    const res = await post(`/api/concepts/${of("Matrices").id}/subgoal`, { context: "Lean on NumPy" });
+    expect(res.status).toBe(201);
+    const sub = (await res.json()) as { goal: { id: string; slug: string; statement: string; context: string; mode: string; targetNote: string }; ancestors: { statement: string }[] };
+    expect(sub.goal).toMatchObject({ statement: "Matrices", context: "Lean on NumPy", mode: "relaxed", targetNote: "Multiply and invert" });
+    expect(sub.ancestors.map((a) => a.statement)).toEqual([GOAL.statement]);
+    expect((await post(`/api/concepts/${of("Matrices").id}/subgoal`, {})).status).toBe(409); // one per concept
+    // Not planned yet: the concept waits as before, and shows where it's studied.
+    expect(of("Matrices")).toMatchObject({ status: "locked", subgoal: { statement: "Matrices", planned: false, total: 0 } });
+    // The parent now has something that can't be rebuilt away, and can't be studied in its own sessions.
+    expect(store.hasProgress(goal.id)).toBe(true);
+
+    // The sub-goal gets its own roadmap (two concepts, 9 hours).
+    const subDraft = DraftSchema.parse({
+      summary: "Matrix arithmetic, then inverses and what they mean.",
+      capstone: { description: "Solve a system three ways.", rubric: ["Correct", "Explained"] },
+      concepts: [
+        { key: "mult", title: "Matrix multiplication", masteryCriteria: "Multiply matrices", estHours: 4, pack: "math" },
+        { key: "inv", title: "Inverses", masteryCriteria: "Invert 2x2 and 3x3", estHours: 5, pack: "math", prereqs: ["mult"] },
+        { key: "apps", title: "Systems as matrices", masteryCriteria: "Write a system as Ax = b", estHours: 3, pack: "math", prereqs: ["mult"] },
+      ],
+      milestones: [{ title: "Matrices", conceptKeys: ["mult", "inv", "apps"], checkpoint: "Multiply, invert, solve" }],
+    });
+    const sp = store.saveDraftPlan(sub.goal.id, { draft: subDraft, timeFit: timeFit({ studyHours: 12, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(sub.goal.id, sp.id);
+    expect(of("Matrices").subgoal).toMatchObject({ planned: true, mastered: 0, total: 3 });
+    // The parent's time counts the sub-goal's hours (12) in place of the concept's estimate (5): 3 + 12 + 6.
+    expect(store.currentPlan(goal.id)!.plan.timeFit.studyHours).toBe(21);
+
+    // Progress rolls up: in progress with some mastered, mastered when all are; then what builds on it opens.
+    const master = (id: string) => {
+      for (let i = 0; i < 4; i++) store.recordEvidence(id, { kind: "problem", score: 1, grader: "deterministic" });
+    };
+    master(of("Vectors").id);
+    const subConcepts = store.concepts(sub.goal.id);
+    master(subConcepts[0]!.id);
+    expect(of("Matrices").status).toBe("in_progress");
+    expect(of("Eigenvalues").status).toBe("locked");
+    // The frontier is inside the sub-goal: the parent's own sessions don't skip ahead, and the sub-goal's teach it.
+    expect(buildBlueprint(store, goal.id, new Date()).focus).toBeNull();
+    expect(buildBlueprint(store, goal.id, new Date(), of("Matrices").id).focus).toBeNull(); // not studied here
+    expect(buildBlueprint(store, sub.goal.id, new Date()).focus?.title).toBe("Inverses");
+    for (const c of subConcepts.slice(1)) master(c.id);
+    expect(of("Matrices")).toMatchObject({ status: "mastered", subgoal: { mastered: 3, total: 3 } });
+    expect(of("Eigenvalues").status).toBe("ready");
+
+    // A mastered concept doesn't get a roadmap of its own.
+    expect(() => store.createSubgoal(of("Vectors").id, null)).toThrow(/mastered/);
+    // Nesting stops at three levels below the top goal.
+    let at = sub.goal.id;
+    let topic = store.addConcept(at, { title: "Level 1 topic", pack: "math", masteryCriteria: "Do it well" });
+    for (let depth = 2; depth <= 3; depth++) {
+      at = store.createSubgoal(topic, null).id;
+      topic = store.addConcept(at, { title: `Level ${depth} topic`, pack: "math", masteryCriteria: "Do it well" });
+    }
+    expect(() => store.createSubgoal(topic, null)).toThrow(/3 levels/);
+
+    // Deleting the top goal takes its sub-goals with it.
+    expect((await post(`/api/goals/${goal.slug}`, {}, "DELETE")).status).toBe(200);
+    expect(store.listGoals()).toHaveLength(0);
+  });
+
+  it("tells a sub-goal's planner where it sits and what the learner asked for (H2)", () => {
+    const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "", context: "Lean on NumPy" };
+    const p = plannerUserPrompt({ goal, profile: null, sources: [], parent: { path: ["Become a quant"], title: "Calculus for quants", criteria: "Optimize in several variables", earlier: ["Probability"], later: ["Python"] } });
+    expect(p).toContain("one topic of a larger goal: Become a quant");
+    expect(p).toContain('the item "Calculus for quants", mastered when: Optimize in several variables');
+    expect(p).toContain("come before it in that roadmap (assume the learner has them; don't re-teach them): Probability");
+    expect(p).toContain("don't cover them): Python");
+    expect(p).not.toContain("Don't assume any background");
+    expect(p).toContain('"Lean on NumPy"');
   });
 
   it("stores a syllabus as the goal's anchor", async () => {

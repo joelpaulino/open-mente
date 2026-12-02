@@ -511,4 +511,13 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE concepts ADD COLUMN optional INTEGER NOT NULL DEFAULT 0;
   `,
+  // 23 — sub-goals (H2, DESIGN D57): a goal can expand one concept of another goal. It is a full goal
+  // (own roadmap, sessions, checkpoints); the parent concept's progress is read from it. `context` is
+  // what the learner said the topic should cover, for its planner. One sub-goal per concept.
+  `
+  ALTER TABLE goals ADD COLUMN parent_goal_id TEXT REFERENCES goals(id) ON DELETE CASCADE;
+  ALTER TABLE goals ADD COLUMN parent_concept_id TEXT REFERENCES concepts(id) ON DELETE CASCADE;
+  ALTER TABLE goals ADD COLUMN context TEXT;
+  CREATE UNIQUE INDEX one_subgoal_per_concept ON goals (parent_concept_id) WHERE parent_concept_id IS NOT NULL;
+  `,
 ];

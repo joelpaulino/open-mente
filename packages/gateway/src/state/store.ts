@@ -79,7 +79,15 @@ export interface Goal extends Required<Omit<GoalInput, "integrity">> {
   status: "active" | "paused" | "done" | "maintenance";
   createdAt: string;
   updatedAt: string;
+  /** A sub-goal (H2): the goal and the concept of it that this goal expands. */
+  parentGoalId?: string | null;
+  parentConceptId?: string | null;
+  /** What the learner said this topic should cover, when they broke it down. */
+  context?: string | null;
 }
+
+/** Sub-goals nest this deep below a top goal (D57). */
+export const MAX_SUBGOAL_DEPTH = 3;
 
 export interface ConceptInput {
   title: string;
@@ -104,6 +112,8 @@ export interface ConceptView {
   placed: boolean;
   /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
   gatedBy: string | null;
+  /** Broken down into its own roadmap (H2): studied there, and mastered when that roadmap is. */
+  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
   /** Beyond the goal's target since it was lowered (G2b): kept and studiable, but not required. */
   optional: boolean;
 }
@@ -229,6 +239,9 @@ interface GoalRow {
   status: Goal["status"];
   created_at: string;
   updated_at: string;
+  parent_goal_id: string | null;
+  parent_concept_id: string | null;
+  context: string | null;
 }
 
 const toGoal = (r: GoalRow): Goal => ({
@@ -249,6 +262,9 @@ const toGoal = (r: GoalRow): Goal => ({
   status: r.status,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  parentGoalId: r.parent_goal_id ?? null,
+  parentConceptId: r.parent_concept_id ?? null,
+  context: r.context ?? null,
 });
 
 export class StateError extends Error {
@@ -411,6 +427,65 @@ export class Store {
     return goal;
   }
 
+  // ---------- sub-goals (H2) ----------
+
+  /** The goals above this one, top goal first. */
+  ancestors(goalId: string): Goal[] {
+    const out: Goal[] = [];
+    let g = this.getGoal(goalId);
+    while (g.parentGoalId && out.length < 10) {
+      g = this.getGoal(g.parentGoalId);
+      out.unshift(g);
+    }
+    return out;
+  }
+
+  /** Every goal below this one, at any depth. */
+  descendants(goalId: string): Goal[] {
+    const out: Goal[] = [];
+    const walk = (id: string) => {
+      for (const r of this.db.all<GoalRow>("SELECT * FROM goals WHERE parent_goal_id = ? ORDER BY created_at", id)) {
+        out.push(toGoal(r));
+        walk(r.id);
+      }
+    };
+    walk(goalId);
+    return out;
+  }
+
+  /**
+   * Break a concept down into its own roadmap: a sub-goal named after the concept, inheriting the
+   * parent's settings (mode, integrity, language, target, hours). Its roadmap is planned on its own
+   * page, with the parent's context; nothing in the parent changes except where the concept is studied.
+   */
+  createSubgoal(conceptId: string, context: string | null): Goal {
+    return this.db.tx(() => {
+      const { goal: parent, concept } = this.conceptWithGoal(conceptId);
+      if (this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", conceptId)) throw new StateError("conflict", "This concept already has its own roadmap.");
+      // Its progress would be replaced by an empty roadmap's, and what builds on it would lock again.
+      if (concept.status === "mastered") throw new StateError("conflict", "You've mastered this concept: it doesn't need its own roadmap.");
+      if (this.ancestors(parent.id).length + 1 > MAX_SUBGOAL_DEPTH) {
+        throw new StateError("conflict", `Roadmaps nest ${MAX_SUBGOAL_DEPTH} levels deep at most. Study this one in sessions.`);
+      }
+      const goal = this.createGoal({
+        kind: parent.kind === "maintenance" ? "maintenance" : parent.kind === "skill" ? "skill" : "competence",
+        statement: concept.title,
+        why: `Part of "${parent.statement}".`,
+        deadline: null, // time is the top goal's (D57)
+        weeklyHours: parent.weeklyHours,
+        selfEstimate: null,
+        targetLevel: parent.targetLevel,
+        targetNote: concept.masteryCriteria.slice(0, 500),
+        mode: parent.mode,
+        integrity: parent.integrity,
+        language: parent.language,
+      });
+      this.db.run("UPDATE goals SET parent_goal_id = ?, parent_concept_id = ?, context = ? WHERE id = ?", parent.id, conceptId, context?.trim() || null, goal.id);
+      this.addJournal(parent.id, "plan", `"${concept.title}" now has its own roadmap.`);
+      return this.getGoal(goal.id);
+    });
+  }
+
   listGoals(): Goal[] {
     return this.db.all<GoalRow>("SELECT * FROM goals ORDER BY created_at").map(toGoal);
   }
@@ -506,7 +581,20 @@ export class Store {
     );
     const statusOf = new Map<string, ConceptStatus>();
     const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
-    const isMastered = (id: string) => conceptStatus(mastery.get(id), true, placed.has(id)) === "mastered";
+    // Concepts broken down into sub-goals (H2): their progress is the sub-goal's required concepts.
+    const subOf = new Map<string, NonNullable<ConceptView["subgoal"]>>();
+    for (const g of this.db.all<{ id: string; slug: string; statement: string; parent_concept_id: string }>(
+      "SELECT id, slug, statement, parent_concept_id FROM goals WHERE parent_goal_id = ? AND parent_concept_id IS NOT NULL",
+      goalId,
+    )) {
+      const required = this.concepts(g.id).filter((c) => !c.optional);
+      subOf.set(g.parent_concept_id, { slug: g.slug, statement: g.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length });
+    }
+    const subMastered = (id: string) => {
+      const sub = subOf.get(id)!;
+      return sub.total > 0 && sub.mastered === sub.total;
+    };
+    const isMastered = (id: string) => (subOf.has(id) ? subMastered(id) : conceptStatus(mastery.get(id), true, placed.has(id)) === "mastered");
 
     // Strict mode (DESIGN §10): a milestone's concepts wait for every earlier checkpoint to be passed.
     const goal = this.getGoal(goalId);
@@ -541,6 +629,9 @@ export class Store {
     return order.map((r) => {
       const prereqs = prereqsOf.get(r.id)!;
       let status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered), placed.has(r.id));
+      const sub = subOf.get(r.id);
+      // A broken-down concept: mastered when its roadmap is; in progress once that has any mastery; else as its prerequisites allow.
+      if (sub) status = subMastered(r.id) ? "mastered" : sub.mastered > 0 ? "in_progress" : prereqs.every(isMastered) ? "ready" : "locked";
       const gatedBy = status === "ready" ? (gateOf.get(r.id) ?? null) : null;
       if (gatedBy) status = "locked";
       statusOf.set(r.id, status);
@@ -558,6 +649,7 @@ export class Store {
         placed: placed.has(r.id),
         gatedBy,
         optional: !!(r as unknown as { optional: number }).optional,
+        ...(sub ? { subgoal: sub } : {}),
       };
     });
   }
@@ -802,9 +894,20 @@ export class Store {
     const goal = this.getGoal(goalId);
     const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots")?.m ?? 0;
     const optional = this.optionalTitles(goalId);
+    // A concept broken down into a sub-goal counts with that roadmap's hours once it's approved (H2).
+    const expanded = new Map<string, number>();
+    if (view.status === "approved") {
+      for (const g of this.db.all<{ id: string; title: string }>(
+        "SELECT g.id, c.title FROM goals g JOIN concepts c ON c.id = g.parent_concept_id WHERE g.parent_goal_id = ?",
+        goalId,
+      )) {
+        const sub = this.currentPlan(g.id);
+        if (sub?.status === "approved") expanded.set(g.title, sub.plan.timeFit.studyHours);
+      }
+    }
     view.plan.timeFit = timeFit({
       // Optional concepts (beyond a lowered target) aren't part of the required roadmap.
-      studyHours: view.plan.draft.concepts.filter((c) => !optional.has(c.title)).reduce((sum, c) => sum + c.estHours, 0),
+      studyHours: view.plan.draft.concepts.filter((c) => !optional.has(c.title)).reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
       weeklyHours: goal.weeklyHours,
       deadline: goal.deadline,
       profileWeeklyHours: profileMinutes / 60,
@@ -995,7 +1098,9 @@ export class Store {
       `SELECT 1 WHERE EXISTS (SELECT 1 FROM evidence WHERE concept_id IN (${concepts}))
          OR EXISTS (SELECT 1 FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${concepts}))
          OR EXISTS (SELECT 1 FROM review_log r JOIN cards c ON c.id = r.card_id WHERE c.concept_id IN (${concepts}))
-         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND started_at IS NOT NULL)`,
+         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND started_at IS NOT NULL)
+         OR EXISTS (SELECT 1 FROM goals WHERE parent_goal_id = ?)`,
+      goalId,
       goalId,
       goalId,
       goalId,

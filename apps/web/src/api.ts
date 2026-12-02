@@ -170,6 +170,8 @@ export interface ConceptView {
   gatedBy?: string | null;
   /** Beyond the goal's target since it was lowered: kept and studiable, not required (G2b). */
   optional?: boolean;
+  /** Broken down into its own roadmap (H2): studied there, mastered when that roadmap is. */
+  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
 }
@@ -185,6 +187,8 @@ export interface GoalSummary {
   plan: PlanView | null;
   /** The roadmap is approved but nothing has been studied, so it can still be rebuilt. */
   canRebuild: boolean;
+  /** A sub-goal's place (H2): the goals above it, top goal first. */
+  ancestors?: { slug: string; statement: string }[];
   /** Additions proposed for a higher target, waiting for review (G2). */
   extension?: ExtensionView | null;
   /** Study times missed in the last two weeks (strict goals get a nudge). */
@@ -333,7 +337,10 @@ export interface ReminderSettings {
 export const getReminders = () => call<{ reminders: ReminderSettings }>("/api/settings/reminders").then((r) => r.reminders);
 export const saveReminders = (r: Partial<ReminderSettings>) => send<{ reminders: ReminderSettings }>("PUT", "/api/settings/reminders", r).then((x) => x.reminders);
 export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);
-export const listGoals = () => call<{ goals: Goal[] }>("/api/goals").then((r) => r.goals);
+export const listGoals = () => call<{ goals: (Goal & { parentSlug?: string | null })[] }>("/api/goals").then((r) => r.goals);
+/** Break a concept down into its own roadmap (a sub-goal); its roadmap is planned on its page. */
+export const createSubgoal = (conceptId: string, context: string | null) =>
+  send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/subgoal`, { context });
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);
 export const revealGoal = (slug: string) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/reveal`, {});

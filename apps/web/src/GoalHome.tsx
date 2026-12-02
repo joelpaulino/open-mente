@@ -20,6 +20,11 @@ export function conceptLabel(
   byId: Map<string, ConceptView>,
   mode: "relaxed" | "strict",
 ): { label: string; badge: string; title?: string } {
+  if (c.subgoal && c.status !== "mastered") {
+    return c.subgoal.planned
+      ? { label: `${c.subgoal.mastered} of ${c.subgoal.total} in its roadmap`, badge: "soft", title: "This topic has its own roadmap; it's mastered when that roadmap is" }
+      : { label: "Own roadmap, not planned yet", badge: "soft" };
+  }
   if (c.optional && c.status !== "mastered") return { label: "Optional", badge: "muted", title: "Beyond your target since you lowered it. Study it any time; it's not required." };
   if (c.status === "mastered") return c.placed ? { label: "Placed out", badge: "ok", title: "You showed you know this in the starting-point check" } : { label: "Mastered", badge: "ok" };
   if (c.status === "locked" && c.gatedBy) return { label: `After checkpoint: ${c.gatedBy}`, badge: "muted", title: `Pass the "${c.gatedBy}" checkpoint first (strict mode)` };
@@ -50,6 +55,8 @@ interface Props {
   onEdit: () => void;
   onEditStudyTimes: () => void;
   onPractice: (conceptId: string) => void;
+  /** Open another goal (a sub-goal, or one above this). */
+  onOpenGoal: (slug: string) => void;
   /** Start a session about this concept: a lesson, a check and practice, on the spot. */
   onStudy: (concept: { id: string; title: string }) => void;
   /** Start the next session, optionally with what it should focus on (H1). */
@@ -57,7 +64,7 @@ interface Props {
   onAssessment: (start: AssessmentStart) => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onStudy, onSession, onAssessment }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -68,6 +75,18 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [revealError, setRevealError] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  // "Break this down": the concept being given its own roadmap, and what the learner says it should cover.
+  const [breaking, setBreaking] = useState<{ id: string; context: string; busy: boolean; error: string | null } | null>(null);
+  async function breakDown() {
+    if (!breaking) return;
+    setBreaking({ ...breaking, busy: true, error: null });
+    try {
+      const sub = await api.createSubgoal(breaking.id, breaking.context.trim() || null);
+      onOpenGoal(sub.goal.slug);
+    } catch (e) {
+      setBreaking((b) => (b ? { ...b, busy: false, error: (e as Error).message } : b));
+    }
+  }
   const [focus, setFocus] = useState("");
   const [rebuilding, setRebuilding] = useState(false);
   const [rebuildError, setRebuildError] = useState<string | null>(null);
@@ -95,11 +114,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // Optional concepts (beyond a lowered target) aren't tested, counted or suggested next.
   const required = concepts.filter((c) => !c.optional);
   const optionalCount = concepts.length - required.length;
-  const testable = required.some((c) => c.practice && c.status !== "mastered");
+  const testable = required.some((c) => c.practice && !c.subgoal && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
-  const next = required.find((c) => c.status === "in_progress") ?? required.find((c) => c.status === "ready");
+  // This goal's own next concept first; a topic with its own roadmap only when nothing here is open.
+  const own = required.filter((c) => !c.subgoal);
+  const next =
+    own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? required.find((c) => c.subgoal && c.status === "in_progress") ?? required.find((c) => c.subgoal && c.status === "ready");
 
   async function reveal() {
     setRevealError(null);
@@ -122,6 +144,16 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           </div>
           <button type="button" className="btn ghost small" onClick={onEdit}>Edit goal</button>
         </div>
+        {summary.ancestors && summary.ancestors.length > 0 && (
+          <nav className="breadcrumb" aria-label="Part of">
+            {summary.ancestors.map((a) => (
+              <span key={a.slug}>
+                <button type="button" className="link" onClick={() => onOpenGoal(a.slug)}>{a.statement}</button>
+                <span aria-hidden="true"> › </span>
+              </span>
+            ))}
+          </nav>
+        )}
         <h1>{goal.statement}</h1>
         {goal.why && <p className="lede">{goal.why}</p>}
       </div>
@@ -170,7 +202,20 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </p>
           )}
 
-          {next && (
+          {next?.subgoal ? (
+            <div className="panel next">
+              <div>
+                <h2>Up next: {next.title}</h2>
+                <p className="muted">
+                  This topic has its own roadmap{next.subgoal.planned ? ` (${next.subgoal.mastered} of ${next.subgoal.total} concepts mastered)` : ", which isn't planned yet"}. It's
+                  studied there, and counts here once that roadmap is mastered.
+                </p>
+              </div>
+              <div className="cta">
+                <button type="button" className="btn" onClick={() => onOpenGoal(next.subgoal!.slug)}>{next.subgoal.planned ? "Open its roadmap" : "Plan its roadmap"}</button>
+              </div>
+            </div>
+          ) : next && (
             <div className="panel next">
               <div>
                 <h2>Up next: {next.title}</h2>
@@ -279,7 +324,20 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         const l = conceptLabel(c, next, byId, goal.mode);
                         return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
                       })()}
-                      {(c.status !== "locked" || goal.mode === "relaxed") && (
+                      {c.subgoal && (
+                        <button type="button" className="btn ghost small" onClick={() => onOpenGoal(c.subgoal!.slug)}>Open roadmap</button>
+                      )}
+                      {!c.subgoal && c.status !== "mastered" && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          title="Too big for a few sessions? Give this topic its own roadmap"
+                          onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}
+                        >
+                          Break down
+                        </button>
+                      )}
+                      {!c.subgoal && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button
                           type="button"
                           className="btn ghost small"
@@ -289,10 +347,36 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           Study
                         </button>
                       )}
-                      {c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {!c.subgoal && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
                     </span>
+                    {breaking?.id === c.id && (
+                      <div className="break-down">
+                        <p className="muted">
+                          <strong>{c.title}</strong> gets its own roadmap: its own concepts, sessions and checkpoints, planned when you open it. It counts
+                          here once that roadmap is mastered. Nothing else on this roadmap changes.
+                        </p>
+                        <label className="field">
+                          <span>What should it cover? <em>optional: your planner reads this</em></span>
+                          <textarea
+                            rows={2}
+                            value={breaking.context}
+                            maxLength={1000}
+                            placeholder="e.g. I know single-variable calculus; I need multivariable optimization and Taylor expansions for finance"
+                            onChange={(e) => setBreaking({ ...breaking, context: e.target.value })}
+                          />
+                        </label>
+                        {breaking.error && <p className="error-text" role="alert">{breaking.error}</p>}
+                        <div className="actions">
+                          <button type="button" className="btn secondary small" disabled={breaking.busy} onClick={() => void breakDown()}>
+                            {breaking.busy ? "Creating…" : "Give it its own roadmap"}
+                          </button>
+                          <button type="button" className="btn ghost small" disabled={breaking.busy} onClick={() => setBreaking(null)}>Cancel</button>
+                          <span className="hint">Free to create; planning it shows its estimate on the next page.</span>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ol>

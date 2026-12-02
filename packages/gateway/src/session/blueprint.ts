@@ -96,14 +96,20 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   const goal = store.getGoal(goalId);
   const profile = store.getProfile();
   const all = store.concepts(goal.id);
-  const chosen = chosenId ? (all.find((c) => c.id === chosenId) ?? null) : null;
+  const chosen = chosenId ? (all.find((c) => c.id === chosenId && !c.subgoal) ?? null) : null;
   // Optional concepts (beyond a lowered target) are studied only when the learner picks them.
-  const concepts = all.filter((c) => !c.optional);
+  // Concepts broken down into their own roadmap (H2) are studied there, not in this goal's sessions.
+  const concepts = all.filter((c) => !c.optional && !c.subgoal);
   // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
-  const frontier = chosen ? null : goal.kind === "maintenance" ? null : pickFocus(concepts, goal.mode);
+  // When the roadmap's frontier is inside a sub-goal (a broken-down concept that's open), this goal has
+  // nothing of its own to teach next: relaxed mode doesn't skip past it to something locked.
+  const insideSubgoal = all.some((c) => c.subgoal && !c.optional && (c.status === "ready" || c.status === "in_progress"));
+  const open = concepts.some((c) => c.status === "ready" || c.status === "in_progress");
+  const frontier = chosen ? null : goal.kind === "maintenance" ? null : insideSubgoal && !open ? null : pickFocus(concepts, goal.mode);
   const refresh = chosen
     ? chosen.status === "mastered"
-    : concepts.length > 0 && (goal.kind === "maintenance" || concepts.every((c) => c.status === "mastered"));
+    : // A refresher only once everything required is mastered, topics with their own roadmap included.
+      concepts.length > 0 && (goal.kind === "maintenance" || all.filter((c) => !c.optional).every((c) => c.status === "mastered"));
   const focus = chosen ?? frontier ?? (refresh ? pickStale(store, concepts) : null);
   const slot = nextSlot(profile, now);
   const minutes = slot?.minutes ?? DEFAULT_MINUTES;
