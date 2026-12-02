@@ -11,14 +11,21 @@ export function tokenRange([lo, hi]: [number, number]): string {
 }
 
 /**
- * The short cost text shown next to an action (D21: inline but small).
- * "≈ $0.03–0.09", "free on this computer", or tokens only when a price is unknown.
+ * The short estimate shown next to an action (D21: inline but small), for the models that would do it:
+ * "~20k–60k tokens, ≈ $0.03–0.09" with priced models; tokens only with models on this computer
+ * (they cost nothing) or when a price is unknown.
  */
 export function costText(e: Estimate, per = ""): string {
   const each = per ? ` ${per}` : "";
   if (!e.costUsd) return `${tokenRange(e.tokens)}${each} (no price for ${e.unpriced.join(", ")})`;
-  if (e.costUsd[1] === 0) return `${tokenRange(e.tokens)}${each}, free on this computer`;
-  return `≈ ${formatUsdRange(e.costUsd)}${each}`;
+  if (e.costUsd[1] === 0) return `${tokenRange(e.tokens)}${each}`;
+  return `${tokenRange(e.tokens)}, ≈ ${formatUsdRange(e.costUsd)}${each}`;
+}
+
+/** "With anthropic/claude-haiku-5-5": which models an estimate is for (a tooltip). */
+export function modelsText(e: Estimate): string {
+  const refs = [...new Set(Object.values(e.models).filter(Boolean))];
+  return refs.length ? `With ${refs.join(", ")}` : "";
 }
 
 /** A goal's estimates; reloads when `version` changes (e.g. after a plan is built). */
@@ -45,7 +52,7 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
   return (
     <p className="hint roadmap-cost">
       {remaining ? "Finishing this plan" : "Completing this plan"}: {tokenRange(r.tokens)} over about {sessions} sessions
-      {r.costUsd ? (r.costUsd[1] === 0 ? ", free with models on this computer" : <>, <strong>{costText(r)}</strong> with your models</>) : ` (no price for ${r.unpriced.join(", ")})`}.
+      {r.costUsd ? (r.costUsd[1] === 0 ? "" : <>, <strong>≈ {formatUsdRange(r.costUsd)}</strong> with your models</>) : ` (no price for ${r.unpriced.join(", ")})`}.
       {!r.calibrated && " A rough first estimate; it sharpens as you study."}
     </p>
   );

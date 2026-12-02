@@ -45,12 +45,20 @@ const ClassifySchema = z.object({
   ),
 });
 
+/** Shorten an over-long syllabus entry at a word boundary rather than lose the whole syllabus over it. */
+const entryText = (t: string) => {
+  if (t.length <= 160) return t;
+  const cut = [...t].slice(0, 159).join(""); // whole characters, not UTF-16 halves
+  const atWord = cut.replace(/\s+\S*$/, "");
+  return `${atWord.length >= 80 ? atWord : cut}…`;
+};
+
 const SyllabusSchema = z.object({
   rungs: z.array(
     z.object({
       rung: z.coerce.number().int().min(1),
       capability: z.string().trim().min(10).max(300),
-      entries: z.array(z.string().trim().min(2).max(160)).min(1).max(10),
+      entries: z.array(z.string().trim().min(2).max(2000).transform(entryText)).min(1).max(10),
     }),
   ),
 });
@@ -81,7 +89,7 @@ const SYLLABUS_SYSTEM = `You write rung syllabi for OpenMente, a personal tutor 
 
 For each rung, write:
 - "capability": one sentence on what someone at this rung can do in the subfield, concrete enough to check ("could follow a first graduate course in topology").
-- "entries": the concepts and capabilities this rung adds beyond the rungs below (3–8 short items), anchored to real curricula: standard textbooks, university syllabi, exam specifications, CEFR descriptors, graded-exam requirements. Name things as a syllabus would ("Compactness and the Heine–Borel theorem").
+- "entries": the concepts and capabilities this rung adds beyond the rungs below (3–8 short items, each under 120 characters), anchored to real curricula: standard textbooks, university syllabi, exam specifications, CEFR descriptors, graded-exam requirements. Name things as a syllabus would ("Compactness and the Heine–Borel theorem").
 
 Rules:
 - Entries are cumulative: a rung's entries are what it adds; holding a rung means the rungs below too.
