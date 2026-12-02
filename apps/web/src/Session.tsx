@@ -265,10 +265,13 @@ function TutorDrawer({
   quote,
   onClearQuote,
   onRestoreQuote,
+  onKeep,
 }: {
   session: SessionView;
   open: boolean;
   onClose: () => void;
+  /** Keep a reply in the notebook, under the question it answered. */
+  onKeep?: (question: string, reply: string, about: string | null) => Promise<void>;
   quote: string | null;
   onClearQuote: () => void;
   onRestoreQuote: (q: string) => void;
@@ -285,6 +288,25 @@ function TutorDrawer({
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Replies kept in the notebook, by their place in the conversation.
+  const [kept, setKept] = useState<Set<number>>(new Set());
+  async function keep(i: number) {
+    const reply = messages[i];
+    const asked = messages[i - 1];
+    if (!reply?.text || !onKeep) return;
+    setKept((k) => new Set(k).add(i));
+    try {
+      const q = asked?.role === "user" ? quoted(asked.text) : { rest: "", quote: null };
+      await onKeep(q.rest, reply.text, q.quote);
+    } catch (e) {
+      setKept((k) => {
+        const next = new Set(k);
+        next.delete(i);
+        return next;
+      });
+      setError(`Couldn't keep it in your notebook: ${(e as Error).message}`);
+    }
+  }
   const endRef = useRef<HTMLDivElement | null>(null);
   // A block body: newer browsers return a Promise from scrollIntoView, and an effect must return
   // nothing or a cleanup function (React crashes on anything else).
@@ -323,6 +345,8 @@ function TutorDrawer({
     } catch (e) {
       setError((e as Error).message);
       setMessages(messages);
+      // The reply that failed is gone, and with it anything said about keeping it.
+      setKept((k) => new Set([...k].filter((n) => n < messages.length)));
       // Nothing was sent: put the question and the passage back.
       setQuestion(typed);
       if (about) onRestoreQuote(about);
@@ -350,7 +374,15 @@ function TutorDrawer({
                   <blockquote className="asked-about"><MathText text={quoted(m.text).quote!} /></blockquote>
                 </>
               ) : (
-                <MathText text={m.text} />
+                <>
+                  <MathText text={m.text} />
+                  {/* Only a reply that has finished: one still being written would be kept as a fragment. */}
+                  {m.role === "assistant" && onKeep && i > 0 && !(busy && i === messages.length - 1) && (
+                    <button type="button" className="link keep-reply" disabled={kept.has(i)} onClick={() => void keep(i)}>
+                      {kept.has(i) ? "Kept in your notebook" : "Keep in notebook"}
+                    </button>
+                  )}
+                </>
               )
             ) : (
               <span className="muted thinking">{checking ? "Checking the reply" : "Thinking"}</span>
@@ -456,6 +488,19 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     const t = setTimeout(() => setAdded(null), 6000);
     return () => clearTimeout(t);
   }, [added]);
+  /** Keep a tutor reply as a note, titled with the question it answered and linked to this session. */
+  async function keepReply(question: string, reply: string, about: string | null) {
+    if (!notebookId || !session) return;
+    const focus = session.blueprint.focus;
+    await api.addNote(notebookId, {
+      title: (question || "From your tutor").replace(/\s+/g, " ").slice(0, 200),
+      doc: api.textToDoc(reply),
+      // The passage the question was about travels with the answer; the note says these are the tutor's words.
+      ...(about ? { quote: about.slice(0, 4000) } : {}),
+      origin: { kind: "session", label: focus?.title ?? goalStatement, sessionId: session.id, by: "tutor", ...(focus ? { conceptId: focus.conceptId } : {}) },
+    });
+    setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
+  }
   async function addHighlight(text: string) {
     if (!notebookId || !session) return;
     const focus = session.blueprint.focus;
@@ -1048,7 +1093,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </div>
         </aside>
       )}
-      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} />}
+      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
   );
 }

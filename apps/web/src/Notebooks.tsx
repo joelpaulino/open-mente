@@ -163,10 +163,10 @@ export function NotebookPane({
     if (refresh > 0) void flush().then(readList).catch(() => {});
   }, [refresh]);
 
-  async function create() {
+  async function create(kind: "note" | "question" = "note") {
     await flush();
     try {
-      const made = await api.addNote(notebookId, {});
+      const made = await api.addNote(notebookId, kind === "question" ? { kind } : {});
       const { doc: _doc, ...summary } = made;
       setNotes((list) => [summary, ...list]);
       setFresh(made.id);
@@ -223,7 +223,23 @@ export function NotebookPane({
             <button type="button" className="btn ghost small" onClick={() => void open(null)}>← All notes</button>
             <span className="muted note-saved" aria-live="polite">{saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : saving === "failed" ? "Not saved" : ""}</span>
           </div>
-          <input className="note-title" value={note.title} maxLength={200} placeholder="Title" aria-label="Title" onChange={(e) => edit(note.id, { title: e.target.value })} />
+          {note.kind === "question" && (
+            <div className="note-kind">
+              <span className={`badge ${note.answered ? "soft" : ""}`}>{note.answered ? "Question · answered" : "Open question"}</span>
+              <Switch on={note.answered} label="I can answer this now" hint="An open question is the first thing your tutor sees in your notes." onChange={(on) => edit(note.id, { answered: on })} />
+            </div>
+          )}
+          {note.kind === "explanation" && (
+            <p className="hint note-kind">Your explanation{note.origin ? `, from your answer in a session on ${note.origin.label}` : ""}. You can improve it here; answering that question again replaces it. Grading doesn't read it back.</p>
+          )}
+          <input
+            className="note-title"
+            value={note.title}
+            maxLength={200}
+            placeholder={note.kind === "question" ? "What do you want to understand?" : "Title"}
+            aria-label={note.kind === "question" ? "Your question" : "Title"}
+            onChange={(e) => edit(note.id, { title: e.target.value })}
+          />
           {note.quote && (
             <figure className="quote-card">
               <blockquote>{note.quote}</blockquote>
@@ -233,9 +249,15 @@ export function NotebookPane({
           <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
             <NoteEditor key={note.id} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
           </Suspense>
+          {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a session on ${note.origin.label}` : ""}.</p>}
           <div className="note-foot">
             <Switch on={note.tutorReads} label="Your tutor reads this note" hint="Off: your tutor skips this note." onChange={(on) => edit(note.id, { tutorReads: on })} />
             <span className="row-end">
+              {note.kind !== "explanation" && (
+                <button type="button" className="btn ghost small" onClick={() => edit(note.id, { kind: note.kind === "question" ? "note" : "question" })}>
+                  {note.kind === "question" ? "Make it a plain note" : "Make it a question"}
+                </button>
+              )}
               {others.length > 0 && (
                 <select aria-label="Move to another notebook" value="" onChange={(e) => e.target.value && void move(note, Number(e.target.value))}>
                   <option value="">Move to…</option>
@@ -248,7 +270,10 @@ export function NotebookPane({
         </div>
       ) : (
         <>
-          <div className="actions"><button type="button" className="btn" onClick={() => void create()}>New note</button></div>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void create()}>New note</button>
+            <button type="button" className="btn secondary" onClick={() => void create("question")} title="Something you still want to understand: your tutor sees it first and comes back to it">New question</button>
+          </div>
           {notes.length === 0 ? (
             <p className="muted">No notes yet. Write one, or highlight something in a session and choose <strong>Add to notebook</strong>.</p>
           ) : (
@@ -258,7 +283,7 @@ export function NotebookPane({
                   <button type="button" onClick={() => void open(n.id)}>
                     <span className="note-name">{nameOf(n)}</span>
                     <span className="muted">
-                      {n.quote ? "Highlight · " : ""}
+                      {n.kind === "question" ? (n.answered ? "Question, answered · " : "Open question · ") : n.kind === "explanation" ? "Your explanation · " : n.origin?.by === "tutor" ? "From your tutor · " : n.quote ? "Highlight · " : ""}
                       {day(n.updatedAt)}
                       {!n.tutorReads ? " · not read by your tutor" : ""}
                     </span>
