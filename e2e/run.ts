@@ -213,6 +213,11 @@ try {
     if (!docText.includes("3. The chain rule")) throw new Error(`the PDF's text didn't reach the field: ${JSON.stringify(docText)}`);
     log("goal starts from a PDF read in the browser");
   }
+  // A deadline can be set and cleared again; empty, the form says the finish date is worked out.
+  await page.locator("#goal-deadline").fill("2030-06-01");
+  await page.locator(".date-row").getByRole("button", { name: "Clear" }).click();
+  await page.getByText(/No date set: your finish date comes from/).waitFor({ timeout: 5_000 });
+  if (await page.locator("#goal-deadline").inputValue()) throw new Error("Clear didn't empty the deadline");
   await shot(page, "01-goal-form");
   await page.getByRole("button", { name: "Create goal" }).click();
   await page.getByRole("heading", { name: GOAL.statement }).waitFor({ timeout: 15_000 });

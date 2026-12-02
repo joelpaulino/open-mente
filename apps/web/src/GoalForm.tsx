@@ -240,13 +240,18 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
       <div className="section">
         <h2>Time</h2>
         <div className="grid-2">
-          <label className="field">
-            <span>
-              {dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"}{" "}
-              <em>optional: without one, your finish date comes from your hours per week and the roadmap's estimate</em>
+          <div className="field">
+            <label htmlFor="goal-deadline">
+              <span>{dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"} <em>optional</em></span>
+            </label>
+            <div className="date-row">
+              <input id="goal-deadline" type="date" className={deadline ? "" : "unset"} value={deadline} {...(editing ? {} : { min: today })} onChange={(e) => setDeadline(e.target.value)} />
+              {deadline && <button type="button" className="btn ghost small" onClick={() => setDeadline("")}>Clear</button>}
+            </div>
+            <span className="hint">
+              {deadline ? "The plan is paced to this date." : "No date set: your finish date comes from your hours per week and the roadmap's estimate."}
             </span>
-            <input type="date" value={deadline} min={today} onChange={(e) => setDeadline(e.target.value)} />
-          </label>
+          </div>
           <label className="field">
             <span>Hours per week</span>
             <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
