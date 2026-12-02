@@ -9,6 +9,8 @@ import { estimatePlan, estimateSession, sessionsFor, type Estimate } from "../us
 import { usageTotals, type UsageLedger } from "../usage/ledger.ts";
 import { BUILTIN_PRICES_AS_OF, resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { estimateActions, quickEstimate } from "../usage/features.ts";
+import { secondOpinionConfig } from "./practice.ts";
 import { RANGES, rangeBounds } from "../usage/ranges.ts";
 
 export { rangeBounds } from "../usage/ranges.ts";
@@ -89,6 +91,24 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
   switch (route) {
     case "GET /api/goals/:id/usage": {
       sendJson(res, 200, { totals: usageTotals(store.db, { goalId: goal().id }) });
+      return true;
+    }
+
+    // What each kind of action costs with the configured models: tutor replies, grading, second
+    // opinions, teach-back, finishing a session… shown next to every button that calls a model.
+    case "GET /api/usage/actions": {
+      const config = await loadConfig(home);
+      if (!config.models.primary) {
+        sendJson(res, 200, { actions: null });
+        return true;
+      }
+      const c = ctx(config);
+      const second = secondOpinionConfig(config, chainFor(config, "grader")[0] ?? null).config;
+      const actions = await quickEstimate(async () => {
+        const [act, session, plan] = await Promise.all([estimateActions(c, second), estimateSession(c), estimatePlan(c)]);
+        return { ...act, session, plan };
+      });
+      sendJson(res, 200, { actions });
       return true;
     }
 

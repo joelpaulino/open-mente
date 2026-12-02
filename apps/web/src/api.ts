@@ -790,6 +790,9 @@ export interface BudgetStatus {
   backgroundAllowed: boolean;
 }
 
+/** What each kind of action (tutor reply, grading, second opinion, …) costs with the configured models. */
+export const getActionEstimates = () =>
+  call<{ actions: import("./CostEstimate.tsx").ActionEstimates | null }>("/api/usage/actions").then((r) => r.actions);
 export const getEstimate = (slug: string) => call<GoalEstimate>(`/api/goals/${encodeURIComponent(slug)}/estimate`);
 export const previewEstimate = (roles: Partial<Record<Role, string | null>>) => call<{ plan: Estimate; session: Estimate }>("/api/usage/estimate", { roles });
 export const getBudget = () => call<BudgetStatus>("/api/usage/budget");

@@ -81,7 +81,7 @@ function ExamRow({ s, ready, latest, estimate, onExam }: { s: StandingSubfield; 
             ? `Confirm ${ready.name}: one open problem that needs original work, with a week to hand it in.`
             : `Confirm ${ready.name}: a timed, closed-book exam over this rung's syllabus.`}
         </span>
-        <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: ready.name, originalWork: ready.originalWork })}>
+        <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: ready.name, originalWork: ready.originalWork, estimate: estimate ?? null })}>
           {ready.originalWork ? "Start the original work" : "Take the standing exam"}
         </button>
         <EstimateNote estimate={estimate} />

@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathAnswer } from "./MathAnswer.tsx";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 
 const TYPE_HINT: Record<PracticeItem["type"], string> = {
@@ -131,6 +132,7 @@ const pct = (s: number) => `${Math.round(s * 100)}%`;
  * grade replaces the first one (up or down). One per answer.
  */
 function SecondOpinion({ item, onUpdate }: { item: PracticeItem; onUpdate: (i: PracticeItem) => void }) {
+  const costs = useActionEstimates();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,6 +179,7 @@ function SecondOpinion({ item, onUpdate }: { item: PracticeItem; onUpdate: (i: P
       <span className="hint">A different model grades your answer again from scratch. Its grade replaces this one, even if it's lower.</span>
       <div className="actions">
         <button type="button" className="btn secondary small" disabled={busy} onClick={() => void ask()}>{busy ? "Getting a second opinion…" : "Get a second opinion"}</button>
+        <ActionCost estimate={costs?.appeal} />
         <button type="button" className="btn ghost small" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
@@ -226,7 +229,11 @@ function progressText(p: PracticeProgress | null): string {
   return "Dropped a problem that failed its check…";
 }
 
+/** Answers a model grades (the rest are checked by code, at no cost). */
+const MODEL_GRADED = new Set<PracticeItem["type"]>(["short", "essay", "revise", "analysis", "task"]);
+
 export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
+  const costs = useActionEstimates();
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
   const [artistGuess, setArtistGuess] = useState("");
@@ -387,6 +394,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         >
           {busy ? (item.exam ? "Saving…" : "Checking…") : item.exam ? (attempted ? "Answer recorded" : "Submit answer") : attempted ? "Check again" : "Check"}
         </button>
+        {!item.exam && MODEL_GRADED.has(item.type) && <ActionCost estimate={costs?.grade} />}
         {!item.exam && item.hints.length > hints && !item.solution && (
           <button type="button" className="btn ghost small" onClick={() => setHints(hints + 1)}>Hint</button>
         )}

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { AssessmentView, PracticeItem } from "./api.ts";
+import { CostHint } from "./CostEstimate.tsx";
+import type { Estimate } from "./api.ts";
 import { ItemCard } from "./Practice.tsx";
 
 export type AssessmentStart = { id: string } | { kind: "diagnostic" } | { kind: "checkpoint"; milestoneId: string };
@@ -21,9 +23,18 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
   // A new assessment starts only when the learner says so (with a pledge where required, M6b).
   const [go, setGo] = useState("id" in start);
   const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
+  const [startCost, setStartCost] = useState<Estimate | null>(null);
   const [pledge, setPledge] = useState(false);
   useEffect(() => {
-    if (!("id" in start)) api.listAssessments(slug).then((r) => setPledgeRequired(r.pledgeRequired)).catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
+    if (!("id" in start))
+      api
+        .listAssessments(slug)
+        .then((r) => {
+          setPledgeRequired(r.pledgeRequired);
+          // What writing (and grading) these questions takes, as shown on the goal page.
+          setStartCost((start.kind === "diagnostic" ? r.estimates?.diagnostic : r.estimates?.checkpoints[start.milestoneId]) ?? null);
+        })
+        .catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
   }, [slug, start]);
 
   useEffect(() => {
@@ -108,7 +119,10 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
             )}
             <p className="hint">{pledgeRequired ? "This goal is strict (or its course allows no outside help), so assessments start with this pledge." : "Take it when you have about 10 quiet minutes."}</p>
           </div>
-          <button type="button" className="btn" disabled={pledgeRequired === null || (pledgeRequired && !pledge)} onClick={() => setGo(true)}>Start</button>
+          <div className="cta">
+            <button type="button" className="btn" disabled={pledgeRequired === null || (pledgeRequired && !pledge)} onClick={() => setGo(true)}>Start</button>
+            {startCost && <CostHint estimate={startCost} />}
+          </div>
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 
 const PACK_LABEL: Record<string, string> = {
@@ -43,6 +44,7 @@ export interface FitActionsProps {
 
 /** Plain-language verdict on whether the roadmap fits, with one-click fixes. */
 export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; approved?: boolean; actions?: FitActionsProps }) {
+  const costs = useActionEstimates();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const tone = tf.fit === "infeasible" ? "error" : tf.fit === "tight" ? "warn" : "ok";
@@ -72,7 +74,7 @@ export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; appr
     }
   }
 
-  const buttons: { label: string; run: () => Promise<void> | void }[] = [];
+  const buttons: { label: string; run: () => Promise<void> | void; cost?: boolean }[] = [];
   if (actions && (tf.fit === "infeasible" || tf.fit === "tight") && neededHours && neededHours > tf.weeklyHours && neededHours <= 80) {
     buttons.push({ label: `Use ${neededHours} h/week`, run: () => actions.onApply({ weeklyHours: neededHours }) });
   }
@@ -83,6 +85,7 @@ export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; appr
     const keep = fixedDate ? ", but keep every syllabus unit and everything the exams test" : "";
     buttons.push({
       label: "Narrow the plan to fit",
+      cost: true,
       run: () =>
         actions.onNarrow!(
           `Fit the plan into about ${availableStudyHours} hours of study (what ${tf.weeksAvailable} weeks at ${tf.weeklyHours} h/week allows before practice and reviews). Merge or cut lower-priority concepts${keep}.`,
@@ -108,9 +111,12 @@ export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; appr
       {buttons.length > 0 && (
         <div className="fit-actions">
           {buttons.map((b) => (
-            <button key={b.label} type="button" className="btn secondary small" disabled={busy !== null} onClick={() => void run(b.label, b.run)}>
-              {busy === b.label ? "Applying…" : b.label}
-            </button>
+            <span key={b.label} className="row-end">
+              <button type="button" className="btn secondary small" disabled={busy !== null} onClick={() => void run(b.label, b.run)}>
+                {busy === b.label ? "Applying…" : b.label}
+              </button>
+              {b.cost && <ActionCost estimate={costs?.plan} />}
+            </span>
           ))}
         </div>
       )}
@@ -202,6 +208,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}`);
+  const costs = useActionEstimates();
   const [feedback, setFeedback] = useState("");
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -328,9 +335,12 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
               </p>
               <RoadmapCost estimate={estimate} />
             </div>
-            <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
-              {approving ? "Approving…" : "Approve roadmap"}
-            </button>
+            <div className="cta">
+              <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
+                {approving ? "Approving…" : "Approve roadmap"}
+              </button>
+              <ActionCost estimate={costs?.sorting} per="afterwards" />
+            </div>
           </div>
           <DraftReview
             plan={plan}
@@ -357,9 +367,11 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
               <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
+              {estimate && <CostHint estimate={estimate.plan} />}
               <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
+              <ActionCost estimate={costs?.sorting} per="afterwards, sorting its concepts into fields" />
             </div>
           </div>
         </>

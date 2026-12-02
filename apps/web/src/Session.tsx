@@ -4,6 +4,7 @@ import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
 import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
@@ -150,6 +151,7 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
 // ---------- check understanding ----------
 
 function CheckQuestion({ sessionId, index, question, initial }: { sessionId: string; index: number; question: string; initial: CheckResult | undefined }) {
+  const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
   const [rubric, setRubric] = useState<string[] | null>(null);
@@ -195,6 +197,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
           {busy ? "Reading your answer…" : result ? "Submit again" : "Submit"}
         </button>
         <span className="hint">Graded by your grader model against a rubric.</span>
+        <ActionCost estimate={costs?.grade} />
       </div>
       {result && (
         <div className={`fit ${result.score >= 0.8 ? "ok" : result.score >= 0.5 ? "warn" : "error"}`}>
@@ -221,6 +224,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
           <span className="hint">A different model grades your answer again from scratch. Its grade replaces this one, even if it's lower.</span>
           <div className="actions">
             <button type="button" className="btn secondary small" disabled={busy} onClick={() => void appeal()}>{busy ? "Getting a second opinion…" : "Get a second opinion"}</button>
+            <ActionCost estimate={costs?.appeal} />
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAppealing(false)}>Cancel</button>
           </div>
         </div>
@@ -233,6 +237,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
 // ---------- ask the tutor ----------
 
 function TutorDrawer({ session, open, onClose }: { session: SessionView; open: boolean; onClose: () => void }) {
+  const costs = useActionEstimates();
   const [messages, setMessages] = useState(session.messages);
   const [question, setQuestion] = useState("");
   const [graded, setGraded] = useState(false);
@@ -307,6 +312,7 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
         />
         <button type="button" className="btn small" disabled={busy || !question.trim()} onClick={() => void ask()}>Send</button>
       </div>
+      <ActionCost estimate={costs?.tutor} per="a reply" />
       <label className="check graded-switch">
         <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
         <span>
@@ -331,6 +337,7 @@ interface Props {
 
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
 export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, onExit }: Props) {
+  const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
   const [preparing, setPreparing] = useState(false);
@@ -586,6 +593,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             >
               Study {conceptTitle ?? "this concept"} instead
             </button>
+            <ActionCost estimate={costs?.session} />
             <button
               type="button"
               className="btn ghost"
@@ -610,6 +618,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </p>
           <div className="actions">
             <button type="button" className="btn" onClick={() => void prepare(true)}>Make a new session</button>
+            <ActionCost estimate={costs?.session} />
             <button type="button" className="btn ghost" onClick={() => setConfirmNew(false)}>Keep going</button>
           </div>
         </div>
@@ -674,7 +683,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 <h2>Session preparation cancelled</h2>
                 <p className="muted">Nothing was saved. Generate a session whenever you're ready.</p>
               </div>
-              <button type="button" className="btn" onClick={() => void prepare()}>Generate session</button>
+              <div className="cta">
+                <button type="button" className="btn" onClick={() => void prepare()}>Generate session</button>
+                <ActionCost estimate={costs?.session} />
+              </div>
             </>
           ) : (
             <>
@@ -682,7 +694,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 <h2>Couldn't prepare a session</h2>
                 <p className="muted">{error ?? session?.error ?? "Something went wrong."}</p>
               </div>
-              <button type="button" className="btn" onClick={() => void prepare()}>Try again</button>
+              <div className="cta">
+                <button type="button" className="btn" onClick={() => void prepare()}>Try again</button>
+                <ActionCost estimate={costs?.session} />
+              </div>
             </>
           )}
         </div>
@@ -707,6 +722,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => void prepare(true)}>
               Make a different session
             </button>
+            <ActionCost estimate={costs?.session} />
           </div>
         </div>
       ) : step === "learn" && session!.lesson ? (
@@ -753,6 +769,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </label>
           <div className="actions">
             <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Wrapping up…" : "Finish session"}</button>
+            <ActionCost estimate={costs?.finish} />
           </div>
         </div>
       )}
