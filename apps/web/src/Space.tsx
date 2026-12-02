@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
-import { CostHint } from "./CostEstimate.tsx";
+import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
+import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { useJobs } from "./jobs.tsx";
 
@@ -9,15 +9,21 @@ const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { 
 const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 
 /**
- * Start a research space (RS1): give it a link, or a PDF or text file. The material is saved and
- * mapped on this computer; no model is called until you choose a depth and build the path.
+ * Start a research space (RS1) from whatever you want to understand: a link, a file, or text you
+ * paste. The material is saved and mapped on this computer; no model is called until you choose a
+ * depth and build the path.
  */
 export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
+  const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
-  const [doc, setDoc] = useState<{ title: string; text: string } | null>(null);
+  // Each way in keeps what was put there: switching by mistake loses nothing.
+  const [file, setFile] = useState<{ title: string; text: string; truncated: number } | null>(null);
+  const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const doc = how === "file" ? file : how === "text" ? pasted : null;
+  const setTitle = (title: string) => (how === "file" ? setFile((f) => (f ? { ...f, title } : f)) : setPasted((p) => ({ ...p, title })));
   async function create() {
     setBusy(true);
     setError(null);
@@ -25,22 +31,21 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
       const { slug } = await api.createSpace(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
       onCreated(slug);
     } catch (e) {
-      // On this page a PDF link has a better answer than the reader's own.
+      // Here a PDF link has a better answer than the reader's own.
       const message = (e as Error).message;
-      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then choose the file below instead." : message);
+      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then add it as a file instead." : message);
       setBusy(false);
     }
   }
   const tooShort = !!doc && doc.text.trim().length < 400;
-  const ready = doc ? doc.title.trim().length >= 2 && doc.text.trim().length >= 400 : url.trim().length > 0;
+  const unnamed = !!doc && !tooShort && doc.title.trim().length < 2;
+  const ready = doc ? !tooShort && !unnamed : url.trim().length > 0;
 
   return (
     <section className="page space-new">
       <div className="page-head">
-        <h1>Research a link or PDF</h1>
-        <p className="muted">
-          Give it something you want to understand: an article, a paper, a chapter. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it.
-        </p>
+        <h1>New research space</h1>
+        <p className="muted">Start with something you want to understand. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it.</p>
       </div>
       <form
         className="panel"
@@ -49,30 +54,69 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
           if (ready && !busy) void create();
         }}
       >
-        {!doc && (
+        <div className="field">
+          <span>What do you want to understand?</span>
+          <div className="segmented" role="tablist" aria-label="How to add it">
+            {(
+              [
+                ["link", "A link"],
+                ["file", "A file"],
+                ["text", "Pasted text"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={how === id}
+                className={how === id ? "active" : ""}
+                onClick={() => {
+                  setHow(id);
+                  setError(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {how === "link" && (
           <label className="field">
-            <span>A link <em>the page's text and figures are saved so you can read it here</em></span>
-            <input type="url" value={url} maxLength={2000} placeholder="https://arxiv.org/html/1706.03762v7" autoFocus onChange={(e) => setUrl(e.target.value)} />
+            <span>Link <em>the page's text and figures are saved so you can read it here</em></span>
+            <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
           </label>
         )}
-        {!url.trim() && (
+        {how === "file" && (
           <div className="field">
-            <span>{doc ? "Your document" : "Or a document"} <em>a PDF or text file; it's read on this computer</em></span>
-            {!doc && <FileTextButton maxChars={600000} onText={(text, name) => setDoc({ title: name, text })} />}
-            {doc && (
-              <>
-                <p className="hint" role="status">Read {doc.text.length.toLocaleString()} characters. {tooShort ? "That's too little text to study: a scanned PDF has no text to read." : "You can read and check it in the space."}</p>
-                <label className="field">
-                  <span>What to call it</span>
-                  <input value={doc.title} maxLength={300} onChange={(e) => setDoc({ ...doc, title: e.target.value })} />
-                </label>
-                <button type="button" className="link" onClick={() => setDoc(null)}>Use a link instead</button>
-              </>
+            <span>File <em>a PDF or text file; it's read on this computer</em></span>
+            {!file ? (
+              <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0 })} />
+            ) : (
+              <p className="hint" role="status">
+                Read {file.text.length.toLocaleString()} characters
+                {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
+                {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : "You can read and check it in the space."}{" "}
+                <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
+              </p>
             )}
           </div>
         )}
+        {how === "text" && (
+          <label className="field">
+            <span>Text <em>notes, a chapter, a transcript, anything you can paste</em></span>
+            <textarea rows={8} value={pasted.text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setPasted((p) => ({ ...p, text: e.target.value }))} />
+            {tooShort && pasted.text.trim().length > 0 && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
+          </label>
+        )}
+        {doc && (
+          <label className="field">
+            <span>What to call it</span>
+            <input value={doc.title} maxLength={300} placeholder="A short name for this material" onChange={(e) => setTitle(e.target.value)} />
+            {unnamed && <span className="hint">Give it a name of at least two characters.</span>}
+          </label>
+        )}
         {error && <p className="error-text" role="alert">{error}</p>}
-        <p className="hint">Saving and mapping the material costs nothing: no model is called until you choose how deeply to study it.</p>
+        <p className="hint">Saving and mapping it costs nothing: no model is called until you choose how deeply to study it.</p>
         <div className="actions">
           <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : "Create the space"}</button>
           <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
@@ -82,23 +126,38 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
   );
 }
 
-/** One depth to choose: what you'll be able to do, how long the path is, and what it costs. */
-function DepthOption({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; onChoose: () => void }) {
+/** Two estimates as one: what the whole thing comes to. Unpriced if either part is. */
+function total(a: Estimate, b: Estimate): Estimate {
+  return {
+    tokens: [a.tokens[0] + b.tokens[0], a.tokens[1] + b.tokens[1]],
+    costUsd: a.costUsd && b.costUsd ? [a.costUsd[0] + b.costUsd[0], a.costUsd[1] + b.costUsd[1]] : null,
+    unpriced: [...new Set([...a.unpriced, ...b.unpriced])],
+    calibrated: a.calibrated && b.calibrated,
+    models: { ...a.models, ...b.models },
+  };
+}
+
+/**
+ * One depth, as a card to pick: its name, what you'll be able to do, and two facts side by side
+ * (how many sessions, what it comes to in all). The radio button itself is there for the keyboard
+ * and screen readers; the whole card is the target.
+ */
+function DepthCard({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; onChoose: () => void }) {
+  const all = d.estimate ? total(d.estimate.plan, d.estimate.sessions) : null;
   return (
-    <label className={`depth-option ${chosen ? "chosen" : ""}`}>
-      <input type="radio" name="depth" checked={chosen} onChange={onChoose} />
-      <span className="depth-text">
-        <strong>{d.label}</strong>
-        <span>You'll be able to {d.can}.</span>
-        <span className="muted">
-          About {range(d.concepts)} short sessions.
-          {d.estimate && (
-            <>
-              {" "}
-              <CostHint estimate={d.estimate.plan} per="to plan the path" />, then <CostHint estimate={d.estimate.sessions} per="for its sessions" />.
-            </>
-          )}
+    <label className={`depth-card ${chosen ? "chosen" : ""}`}>
+      <input type="radio" name="depth" className="visually-hidden" checked={chosen} onChange={onChoose} />
+      <span className="depth-name">
+        {d.label}
+        <span className="depth-check" aria-hidden="true">{chosen ? "✓" : ""}</span>
+      </span>
+      <span className="depth-can">You'll be able to {d.can}.</span>
+      <span className="depth-facts">
+        <span>
+          <strong>{range(d.concepts)}</strong> short {d.concepts[1] === 1 ? "session" : "sessions"}
         </span>
+        {/* In a card there's room for one short figure: the cost, or the tokens when a model has no price (which model is on hover and by the button). */}
+        {all && <span className="hint" title={modelsText(all) || "With your models"}>{all.costUsd ? costText(all) : tokenRange(all.tokens)}</span>}
       </span>
     </label>
   );
@@ -181,16 +240,28 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
       </div>
 
       <div className="panel space-depth">
-        <h2>How deeply do you want to understand it?</h2>
-        <p className="muted">Your path is planned from the material for the depth you choose: each step is a reading pass over a few sections, with questions and your own explanation. You can go deeper later.</p>
-        <div className="depth-options" role="radiogroup" aria-label="Depth">
+        <div>
+          <h2>How deeply do you want to understand it?</h2>
+          <p className="muted">Pick one. Each step of your path is a short reading from the material, a few questions, and your own explanation.</p>
+        </div>
+        <div className="depth-cards" role="radiogroup" aria-label="Depth">
           {space.depths.map((d) => (
-            <DepthOption key={d.id} d={d} chosen={d.id === depth} onChoose={() => setDepth(d.id)} />
+            <DepthCard key={d.id} d={d} chosen={d.id === depth} onChoose={() => setDepth(d.id)} />
           ))}
         </div>
         {error && <p className="error-text" role="alert">{error}</p>}
+        <div className="depth-go">
+          <button type="button" className="btn" disabled={busy || otherJob || !space.model || space.material.length === 0} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => void build()}>
+            {busy ? "Starting…" : `Build my ${chosen ? chosen.label.toLowerCase() : ""} path`}
+          </button>
+          {chosen?.estimate && (
+            <span className="muted depth-cost">
+              <CostHint estimate={chosen.estimate.plan} per="to plan it now" />, then <CostHint estimate={chosen.estimate.sessions} per="as you study" />.
+            </span>
+          )}
+        </div>
         {space.model ? (
-          <p className="hint">
+          <p className="hint depth-where">
             {space.model.local
               ? `Planning, teaching and grading use ${space.model.refs.join(", ")}, on this computer: your material stays here.`
               : `Planning, teaching and grading use ${space.model.refs.join(", ")}: the passages each step needs are sent to ${space.model.refs.length === 1 ? "that provider" : "those providers"}. Reading, the section map, search and your notes stay on this computer.`}
@@ -198,12 +269,6 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         ) : (
           <p className="hint">Connect a model to build the path.</p>
         )}
-        <div className="actions">
-          <button type="button" className="btn" disabled={busy || otherJob || !space.model || space.material.length === 0} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => void build()}>
-            {busy ? "Starting…" : `Build my ${chosen ? chosen.label.toLowerCase() : ""} path`}
-          </button>
-          {chosen?.estimate && <CostHint estimate={chosen.estimate.plan} />}
-        </div>
       </div>
     </>
   );

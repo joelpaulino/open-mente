@@ -706,15 +706,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .section-map li { padding-left: 2px; }
 .section-map li > span:first-child { margin-right: 10px; }
 .section-map .muted { font-size: 13px; white-space: nowrap; }
-.space-depth { display: grid; gap: 12px; }
-.depth-options { display: grid; gap: 8px; }
-.depth-option { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
-.depth-option:hover { border-color: var(--line-strong); }
-.depth-option.chosen { border-color: var(--accent); background: var(--accent-soft); }
-.depth-option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
-.depth-option .depth-text { flex: 1; min-width: 0; }
-.depth-text { display: grid; gap: 2px; }
-.depth-text .muted { font-size: 13.5px; }
 
 /* The notebook at the centre of a space (RS2) */
 .note-kind { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
@@ -729,3 +720,28 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .summary-idea { display: grid; gap: 6px; margin-bottom: 12px; }
 .summary-explanation { display: grid; gap: 2px; padding-left: 12px; border-left: 3px solid var(--line-strong); }
 .summary-explanation .muted { font-size: 13.5px; }
+.space-depth { display: grid; gap: 16px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Four cards side by side; two by two on a narrow window; one column on a phone. */
+.depth-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) { .depth-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .depth-cards { grid-template-columns: 1fr; } }
+.depth-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px 14px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; transition: border-color 0.12s, background 0.12s, box-shadow 0.12s; }
+.depth-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.depth-card.chosen { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.depth-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.depth-name { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; }
+.depth-check { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line-strong); font-size: 13px; line-height: 1; color: var(--accent-fg); }
+.depth-card.chosen .depth-check { background: var(--accent); border-color: var(--accent); }
+.depth-can { flex: 1; font-size: 14.5px; line-height: 1.45; color: var(--fg); }
+.depth-facts { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
+/* Where color-mix isn't known (older webviews) the divider keeps its ordinary colour. */
+@supports (color: color-mix(in srgb, red, blue)) { .depth-card.chosen .depth-facts { border-top-color: color-mix(in srgb, var(--accent) 35%, transparent); } }
+.depth-facts strong { color: var(--fg); font-size: 15px; }
+.depth-facts .hint { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.depth-go { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.depth-cost { font-size: 13.5px; }
+.depth-where { margin: 0; }
+
+/* Research has its own place in the sidebar, under the goals */
+.nav-section { margin-top: 18px; }

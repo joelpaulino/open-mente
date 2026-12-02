@@ -1020,18 +1020,24 @@ try {
     });
     await new Promise<void>((r) => paper.listen(0, "127.0.0.1", r));
     try {
-      await page.getByRole("button", { name: "+ Research a link or PDF" }).click();
-      await page.getByRole("heading", { level: 1, name: "Research a link or PDF" }).waitFor({ timeout: 10_000 });
+      await page.getByRole("button", { name: "+ New research space" }).click();
+      await page.getByRole("heading", { level: 1, name: "New research space" }).waitFor({ timeout: 10_000 });
+      await shot(page, "15a-space-new");
       await page.locator(".space-new input[type=url]").fill(`http://127.0.0.1:${(paper.address() as { port: number }).port}/sleep`);
       await page.getByRole("button", { name: "Create the space" }).click();
       await page.getByRole("heading", { name: "How deeply do you want to understand it?" }).waitFor({ timeout: 20_000 });
     } finally {
       paper.close();
     }
+    // Research has its own place in the sidebar: the space is listed there (by its material's name), not among the goals.
+    const research = page.locator("nav .nav-label", { hasText: "Research" });
+    await research.waitFor({ timeout: 10_000 });
+    if (!(await page.locator("nav .nav-section + ul.nav").getByRole("button", { name: "Sleep and Memory: A Short Review" }).count())) throw new Error("the space isn't listed under Research in the sidebar");
+    if (await page.locator("nav .nav-label + ul.nav").first().getByRole("button", { name: /Sleep and Memory/ }).count()) throw new Error("the space is still listed among the goals");
     // The map is the material's own sections.
     if ((await page.locator(".section-map li").count()) !== 5) throw new Error("the space's map doesn't list the paper's five sections");
     // Each depth says what it costs before anything is built; the page says where the material goes.
-    const depths = page.locator(".depth-option");
+    const depths = page.locator(".depth-card");
     if ((await depths.count()) !== 4) throw new Error("the space doesn't offer its four depths");
     await depths.first().getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
     await page.getByText(/the passages each step needs are sent to that provider|runs on this computer/).waitFor({ timeout: 5_000 });
@@ -1098,19 +1104,28 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     const kept = (await (await fetch(`${url}/api/goals/${spaceSlug}/notebook`)).json()) as { notes: { kind: string; title: string; text: string; answered: boolean }[] };
     const kinds = new Set(kept.notes.map((n) => n.kind));
-    if (!["explanation", "note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold your explanation, the kept reply and your question, got: ${[...kinds].join(",")}`);
-    if (!kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
+    if (!["note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold the kept reply and your question, got: ${[...kinds].join(",")}`);
+    // An answer is kept as your explanation only when it was mostly right (0.6 or more): go by the grade it got.
+    const graded = (await (await fetch(`${url}/api/goals/${spaceSlug}/session`)).json()) as { session?: { progress?: { checks?: { score: number }[] } } };
+    const answered = graded.session?.progress?.checks?.[0];
+    if (!answered) throw new Error("the session doesn't report the check answer that was just graded");
+    const score = answered.score;
+    const explained = score >= 0.6;
+    if (kinds.has("explanation") !== explained) throw new Error(`an answer graded ${Math.round(score * 100)}% should ${explained ? "" : "not "}be kept as your explanation`);
+    if (explained && !kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
 
     // The page you leave with is built from that notebook.
     await page.getByRole("button", { name: /^← / }).first().click();
     const summaryPanel = page.locator(".space-summary");
     await summaryPanel.getByText("Still open (1)").waitFor({ timeout: 15_000 });
     await summaryPanel.getByText("Does a short nap count as sleep here?").waitFor({ timeout: 5_000 });
-    await summaryPanel.getByText("In your words").waitFor({ timeout: 5_000 });
-    await summaryPanel.getByText(/replay what it took in/).waitFor({ timeout: 5_000 });
+    if (explained) {
+      await summaryPanel.getByText("In your words").waitFor({ timeout: 5_000 });
+      await summaryPanel.getByText(/replay what it took in/).waitFor({ timeout: 5_000 });
+    }
     await summaryPanel.scrollIntoViewIfNeeded();
     await shot(page, "16b-space-summary");
-    log("space notebook: a question beside the reader, a kept tutor reply, a written answer kept as your explanation, and the summary built from them");
+    log(`space notebook: a question beside the reader, a kept tutor reply, a written answer graded ${Math.round(score * 100)}% (${explained ? "kept as your explanation" : "not kept"}), and the summary built from them`);
   }
 } catch (err) {
   failed = true;
