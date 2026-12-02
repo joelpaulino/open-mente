@@ -209,7 +209,7 @@ try {
     const pdf = makePdf(["My reading list", "1. Limits and continuity", "2. The derivative as a rate of change", "3. The chain rule"]);
     await page.locator(".file-text input[type=file]").first().setInputFiles({ name: "reading-list.pdf", mimeType: "application/pdf", buffer: pdf });
     await page.getByText(/Read \d+ characters from 1 page of reading-list\.pdf/).waitFor({ timeout: 20_000 });
-    const docText = await page.locator(".section textarea").nth(1).inputValue();
+    const docText = await page.getByPlaceholder("Or paste it here").inputValue();
     if (!docText.includes("3. The chain rule")) throw new Error(`the PDF's text didn't reach the field: ${JSON.stringify(docText)}`);
     log("goal starts from a PDF read in the browser");
   }

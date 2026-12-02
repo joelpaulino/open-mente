@@ -17,31 +17,48 @@ export interface FileText {
   pages?: number;
 }
 
-/** Text in reading order: words on a line joined by spaces, lines by newlines, pages by a blank line. */
-async function pdfText(data: ArrayBuffer): Promise<{ text: string; pages: number }> {
-  const [pdfjs, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
+/** Cut at most `max` characters without splitting a character made of two UTF-16 units. */
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
+/**
+ * Text in reading order: pdf.js's own items joined as they are (it emits the spaces itself, and
+ * splits words where the font changes, so adding spaces would give "H 2 O"), lines by newlines,
+ * pages by a blank line. Stops once `maxChars` is reached. Uses pdf.js's compatibility ("legacy")
+ * build: the modern one needs JavaScript features older macOS webviews (11–15) don't have.
+ */
+async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: string; pages: number }> {
+  const [pdfjs, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const task = pdfjs.getDocument({ data });
-  const doc = await task.promise;
-  const pages: string[] = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n);
-    const content = await page.getTextContent();
-    let line = "";
-    const lines: string[] = [];
-    for (const item of content.items) {
-      if (!("str" in item)) continue;
-      line += item.str;
-      if (item.hasEOL) {
-        lines.push(line.trimEnd());
-        line = "";
-      } else if (item.str && !line.endsWith(" ")) line += " ";
+  try {
+    const doc = await task.promise;
+    const pages: string[] = [];
+    let total = 0;
+    for (let n = 1; n <= doc.numPages && total <= maxChars; n++) {
+      const content = await (await doc.getPage(n)).getTextContent();
+      let line = "";
+      const lines: string[] = [];
+      for (const item of content.items) {
+        if (!("str" in item)) continue;
+        line += item.str;
+        if (item.hasEOL) {
+          lines.push(line.trimEnd());
+          line = "";
+        }
+      }
+      if (line.trim()) lines.push(line.trimEnd());
+      const page = lines.join("\n").replace(/[ \t]+\n/g, "\n").trim();
+      pages.push(page);
+      total += page.length + 2;
     }
-    if (line.trim()) lines.push(line.trimEnd());
-    pages.push(lines.join("\n").replace(/[ \t]+\n/g, "\n").trim());
+    return { text: pages.filter(Boolean).join("\n\n"), pages: doc.numPages };
+  } finally {
+    await task.destroy();
   }
-  await task.destroy();
-  return { text: pages.filter(Boolean).join("\n\n"), pages: doc.numPages };
 }
 
 export async function readFileText(file: File, maxChars: number): Promise<FileText> {
@@ -51,7 +68,7 @@ export async function readFileText(file: File, maxChars: number): Promise<FileTe
   let pages: number | undefined;
   if (pdf) {
     try {
-      ({ text, pages } = await pdfText(await file.arrayBuffer()));
+      ({ text, pages } = await pdfText(await file.arrayBuffer(), maxChars));
     } catch (err) {
       if ((err as Error).name === "PasswordException") throw new FileTextError("That PDF is password-protected.");
       throw new FileTextError("That PDF couldn't be read.");
@@ -63,5 +80,5 @@ export async function readFileText(file: File, maxChars: number): Promise<FileTe
   }
   text = text.replace(/\r\n?/g, "\n").trim();
   const truncated = Math.max(0, text.length - maxChars);
-  return { text: truncated ? text.slice(0, maxChars) : text, truncated, ...(pages ? { pages } : {}) };
+  return { text: cut(text, maxChars), truncated, ...(pages ? { pages } : {}) };
 }

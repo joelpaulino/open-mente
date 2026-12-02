@@ -93,6 +93,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | E2E runs in headless Chrome (Chromium); the app's macOS webview is WebKit, Windows WebView2 | Rendering can differ | Before Windows/Linux builds |
 | Scanned PDFs and photos of a syllabus can't be read (no OCR); PDFs and text files can (N7) | Some syllabi only exist as scans | Later |
+| A goal's document (notes, N7) can't be seen or replaced after the goal is created; the roadmap draft only offers a syllabus for courses and exams | Fixing a misread PDF means a new goal | With the next goal-page change |
 | Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
 | Practice exists for every pack except "general" | Concepts in no pack get lessons and checks only | Later |
 | New visual-art practice needs internet (museum APIs); images already downloaded work offline. Museum search quality varies by concept | No new art practice offline; occasional thin results | Learner uploads fill gaps |
