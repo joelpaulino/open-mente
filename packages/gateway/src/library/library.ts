@@ -75,7 +75,7 @@ export const SourceInputSchema = z.strictObject({
   note: line(600).nullish(),
   excerpt: text(60_000).nullish(),
   concepts: z
-    .array(z.strictObject({ conceptId: z.string().min(1).max(80), locator: line(120).nullish(), assign: z.boolean().optional() }))
+    .array(z.strictObject({ conceptId: z.string().min(1).max(80), locator: line(400).nullish(), assign: z.boolean().optional() }))
     .max(80)
     .default([]),
 });

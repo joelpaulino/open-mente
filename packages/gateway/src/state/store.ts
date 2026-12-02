@@ -276,7 +276,8 @@ const toGoal = (r: GoalRow): Goal => ({
   parentConceptId: r.parent_concept_id ?? null,
   context: r.context ?? null,
   space: !!r.space,
-  depth: r.depth ?? null,
+  // Chosen once; after that it is whatever the target says (Edit goal can change the target, so they can't disagree).
+  depth: r.depth ? ({ familiar: "gist", working: "conversational", proficient: "working", expert: "expert" } as const)[r.target_level] : null,
 });
 
 export class StateError extends Error {

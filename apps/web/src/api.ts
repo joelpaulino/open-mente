@@ -1380,7 +1380,7 @@ export interface SpaceView {
   depth: SpaceDepth["id"] | null;
   depths: SpaceDepth[];
   /** The model that plans and teaches, and whether it runs on this computer. */
-  model: { ref: string; local: boolean } | null;
+  model: { ref: string; refs: string[]; local: boolean } | null;
 }
 /** Start a space from a link, or from a document's text. No model is called. */
 export const createSpace = (input: { url: string } | { title: string; text: string }) => send<{ slug: string }>("POST", "/api/spaces", input);

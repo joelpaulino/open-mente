@@ -3,8 +3,9 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
+import { chainFor } from "../models/runtime.ts";
 import { extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, saveSnapshot, type Fetch } from "../library/reader.ts";
-import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, spaceMaterial } from "../space/space.ts";
+import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial } from "../space/space.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimatePlan, estimateSession } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -55,7 +56,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       } else {
         article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
       }
-      const weekly = Math.round(((profile?.slots ?? []).reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
+      // Never more than the learner's study times add up to (rounded down to the half hour).
+      const weekly = Math.floor(((profile?.slots ?? []).reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
       const slug = store.db.tx(() => {
         const goal = store.createGoal({
           kind: "competence",
@@ -79,12 +81,14 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       if (!goal.space) throw new HttpError(404, "not_found", "This goal isn't a research space.");
       if (!one[2] && method === "GET") {
         const config = await loadConfig(home);
-        const model = config.models.roles?.planner ?? config.models.primary ?? null;
+        // Every model the work can reach: the planner, the tutor and the grader, with what each falls back to.
+        const models = [...new Set((["planner", "tutor", "grader", "drill"] as const).flatMap((role) => chainFor(config, role)))];
+        const model = models[0] ?? null;
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-        // What the path would cost at each depth: planning it once, then a session a concept.
+        // What the path would cost at each depth: planning it once from this material, then a session a concept.
         const estimates = model
           ? await quickEstimate(async () => {
-              const plan = await estimatePlan(ctx);
+              const plan = await estimatePlan(ctx, planningChars(store, goal));
               return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
             })
           : null;
@@ -96,8 +100,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
             const e = estimates?.find((x) => x.depth === d);
             return { ...info, estimate: e ? { plan: e.plan, sessions: e.sessions } : null };
           }),
-          // Which model does the work, and whether what it reads leaves this computer.
-          model: model ? { ref: model, local: resolveProvider(model.split("/")[0] ?? "")?.kind === "local" } : null,
+          // Which models do the work, and whether what they read leaves this computer: only when every one of them runs here.
+          model: model ? { ref: model, refs: models, local: models.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
         });
         return true;
       }
