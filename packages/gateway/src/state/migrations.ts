@@ -586,4 +586,15 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX search_passages_by_ref ON search_passages (kind, ref_id);
   `,
+  // 28 — figures of a saved copy (RS0, DESIGN §13e): the images an article shows, kept with the copy
+  // so the reader never loads anything from the web. A figure block names its image by `seq`.
+  `
+  CREATE TABLE snapshot_images (
+    source_id  INTEGER NOT NULL REFERENCES library_sources(id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,
+    type       TEXT NOT NULL,
+    data       BLOB NOT NULL,
+    PRIMARY KEY (source_id, seq)
+  );
+  `,
 ];

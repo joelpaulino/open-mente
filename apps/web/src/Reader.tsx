@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import katex from "katex";
 import * as api from "./api.ts";
+import { selectionText } from "./selection.ts";
 import type { NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -21,32 +23,81 @@ function placeMarks(blocks: Snapshot["blocks"], quotes: string[]): Map<number, [
   for (const q of quotes) {
     if (q.length < 3) continue;
     for (let i = 0; i < blocks.length; i++) {
-      const from = blocks[i]!.text.indexOf(q);
-      if (from < 0) continue;
-      at.set(i, [...(at.get(i) ?? []), [from, from + q.length]]);
+      const block = blocks[i]!;
+      // Beside formulas a plain dollar sign is stored as "\$" and shown (so selected) as "$".
+      const stored = block.math ? q.replace(/(^|[^\\$])\$(?=\d)/g, "$1\\$") : q;
+      const found = [q, stored].map((t) => ({ t, from: block.text.indexOf(t) })).find((x) => x.from >= 0);
+      if (!found) continue;
+      at.set(i, [...(at.get(i) ?? []), [found.from, found.from + found.t.length]]);
       break;
     }
   }
   return at;
 }
 
-/** A block's text with its marked spans; overlapping ones run together. */
-function marked(text: string, spans: [number, number][] | undefined): ReactNode {
-  if (!spans?.length) return text;
+/** Formulas in a block's text: `$$…$$` on their own line, `$…$` inline. "\$" is a dollar sign. */
+// An escaped dollar is matched first and left alone, so no lookbehind is needed (older webviews lack it).
+const FORMULA = /(\\\$)|(\$\$[^$]+\$\$|\$(?:\\.|[^$\\\n])+\$)/g;
+
+function Formula({ tex, display }: { tex: string; display: boolean }) {
+  let html = "";
+  try {
+    html = katex.renderToString(tex, { throwOnError: false, displayMode: display });
+  } catch {
+    html = "";
+  }
+  // What can't be typeset is shown as it was written.
+  return html ? <span className={display ? "reader-formula" : undefined} dangerouslySetInnerHTML={{ __html: html }} /> : <code>{tex}</code>;
+}
+
+/**
+ * A block's text with its marked spans (overlapping ones run together) and, in a block that has
+ * formulas, each formula typeset. Spans are positions in the stored text, so a mark can cover text,
+ * a formula, or both.
+ */
+function rendered(block: Snapshot["blocks"][number], spans: [number, number][] | undefined, typeset = true): ReactNode {
+  const text = block.text;
   const merged: [number, number][] = [];
-  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
+  for (const [from, to] of [...(spans ?? [])].sort((a, b) => a[0] - b[0])) {
     const last = merged[merged.length - 1];
     if (last && from <= last[1]) last[1] = Math.max(last[1], to);
     else merged.push([from, to]);
   }
+  const math = typeset && !!block.math;
+  // The text in pieces: plain runs and formulas, each with where it starts.
+  const pieces: { at: number; text: string; formula: boolean }[] = [];
+  if (math) {
+    let pos = 0;
+    for (const m of text.matchAll(FORMULA)) {
+      if (m[1]) continue;
+      if (m.index > pos) pieces.push({ at: pos, text: text.slice(pos, m.index), formula: false });
+      pieces.push({ at: m.index, text: m[0], formula: true });
+      pos = m.index + m[0].length;
+    }
+    if (pos < text.length) pieces.push({ at: pos, text: text.slice(pos), formula: false });
+  } else pieces.push({ at: 0, text, formula: false });
+
+  const plain = (t: string) => (math ? t.replaceAll("\\$", "$") : t);
   const out: ReactNode[] = [];
-  let pos = 0;
-  for (const [from, to] of merged) {
-    if (from > pos) out.push(text.slice(pos, from));
-    out.push(<mark key={from}>{text.slice(from, to)}</mark>);
-    pos = to;
+  for (const p of pieces) {
+    const end = p.at + p.text.length;
+    if (p.formula) {
+      const display = p.text.startsWith("$$");
+      const node = <Formula key={p.at} tex={p.text.slice(display ? 2 : 1, display ? -2 : -1)} display={display} />;
+      out.push(merged.some(([from, to]) => from < end && to > p.at) ? <mark key={`f${p.at}`}>{node}</mark> : node);
+      continue;
+    }
+    let pos = p.at;
+    for (const [from, to] of merged) {
+      if (to <= pos || from >= end) continue;
+      const a = Math.max(from, pos);
+      const b = Math.min(to, end);
+      if (a > pos) out.push(plain(text.slice(pos, a)));
+      out.push(<mark key={`m${a}`}>{plain(text.slice(a, b))}</mark>);
+      pos = b;
+    }
+    if (pos < end) out.push(plain(text.slice(pos, end)));
   }
-  if (pos < text.length) out.push(text.slice(pos));
   return out;
 }
 
@@ -96,7 +147,8 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
       if (!inside(range.startContainer) && !inside(range.endContainer)) return setPick(null);
       if (!inside(range.startContainer)) range.setStart(body.current, 0);
       if (!inside(range.endContainer)) range.setEnd(body.current, body.current.childNodes.length);
-      const text = squash(range.toString());
+      // A formula in the selection is kept as its TeX, as the copy has it.
+      const text = squash(selectionText(range));
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       setPick({ text: text.slice(0, 4000), x: Math.min(Math.max(8, r.left + r.width / 2 - 70), window.innerWidth - 160), y: Math.max(8, r.top - 40) });
@@ -193,10 +245,18 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="panel reader-body" ref={body}>
         {snapshot.blocks.map((b, i) => {
-          const text = marked(b.text, marks.get(i));
+          const text = rendered(b, marks.get(i));
+          if (b.type === "figure") {
+            return (
+              <figure key={i} className={at(i)}>
+                {b.image !== undefined && <img src={api.snapshotImageUrl(source.id, b.image, snapshot.retrievedAt)} alt={b.text || "Figure"} loading="lazy" />}
+                {b.text && <figcaption className="muted">{b.text}</figcaption>}
+              </figure>
+            );
+          }
           if (b.type === "heading") return <h2 key={i} className={at(i)}>{text}</h2>;
           if (b.type === "quote") return <blockquote key={i} className={at(i)}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i} className={at(i)}>{text}</pre>;
+          if (b.type === "code") return <pre key={i} className={at(i)}>{rendered(b, marks.get(i), false)}</pre>;
           if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`}>{text}</p>;
           return <p key={i} className={at(i)}>{text}</p>;
         })}

@@ -174,7 +174,9 @@ export function updateSource(store: Store, id: number, input: SourceInput): Libr
     );
     setLinks(store, id, current.goalId, input.concepts);
     // A different link is a different page: a copy downloaded from the old one isn't it (RD1). Pasted text stays.
-    if ((input.url ?? null) !== current.url) store.db.run("DELETE FROM snapshots WHERE source_id = ? AND via = 'link'", id);
+    if ((input.url ?? null) !== current.url && store.db.run("DELETE FROM snapshots WHERE source_id = ? AND via = 'link'", id).changes) {
+      store.db.run("DELETE FROM snapshot_images WHERE source_id = ?", id);
+    }
     // A different title or kind is a different thing to judge: the old assessment (N4) no longer applies.
     if (input.title !== current.title || input.kind !== current.kind) store.db.run("DELETE FROM source_assessments WHERE source_id = ?", id);
     return getSource(store, id);

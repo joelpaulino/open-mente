@@ -1284,9 +1284,17 @@ export const searchNotes = (q: string) => call<{ hits: NoteHit[] }>(`/api/notes?
 
 // The reader (RD1): a saved copy of a web article, to read and highlight in.
 export interface SnapshotBlock {
-  type: "heading" | "paragraph" | "quote" | "code" | "item";
+  /** "figure": an image saved with the copy; its text is how the page describes it (often nothing). */
+  type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure";
   text: string;
+  /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
+  math?: true;
+  /** A figure's image, by its number among the copy's saved images. */
+  image?: number;
 }
+/** Where a saved figure is served from (this computer; nothing is loaded from the web). */
+/** `version` (when the copy was saved) keeps a new copy's figures from being shown as the old one's. */
+export const snapshotImageUrl = (sourceId: number, image: number, version: string) => `/api/library/${sourceId}/snapshot/image/${image}?v=${encodeURIComponent(version)}`;
 export interface Snapshot {
   sourceId: number;
   url: string | null;

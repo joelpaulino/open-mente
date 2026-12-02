@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "../library/vetting.ts";
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
-import { addFromLink, getSnapshot, pasteSnapshot, ReaderError, refreshSnapshot, snapshotInfos, type Fetch } from "../library/reader.ts";
+import { addFromLink, getSnapshot, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, type Fetch } from "../library/reader.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateSuggestSources, estimateVetting, featureUsage, LIBRARY_FEATURES } from "../usage/features.ts";
@@ -53,10 +53,26 @@ const MAX_BODY = 400 * 1024;
 export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/library(\/suggest|\/link)?$/.exec(path);
   const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot))?$/.exec(path);
-  if (!goalRoute && !one) return false;
+  const image = /^\/api\/library\/(\d+)\/snapshot\/image\/(\d+)$/.exec(path);
+  if (!goalRoute && !one && !image) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
   const method = req.method ?? "GET";
+  // GET /api/library/:id/snapshot/image/:n — a figure saved with the copy. Served as an image and nothing
+  // else: it can't run scripts or load anything, even when opened on its own (an SVG, say).
+  if (image) {
+    const img = method === "GET" ? snapshotImage(store, Number(image[1]), Number(image[2])) : null;
+    if (!img) throw new HttpError(404, "not_found", "That image isn't saved.");
+    res.writeHead(200, {
+      "content-type": img.type,
+      "content-length": img.data.length,
+      "cache-control": "private, max-age=3600",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    });
+    res.end(img.data);
+    return true;
+  }
   try {
     if (goalRoute) {
       const goal = store.getGoal(goalRoute[1]!);
