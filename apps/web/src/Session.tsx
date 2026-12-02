@@ -1,3 +1,4 @@
+import { TeachBack } from "./TeachBack.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
@@ -624,6 +625,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
           {session!.lesson.checkQuestions.map((q, i) => (
             <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
           ))}
+          {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>
         </>
       ) : step === "practice" ? (

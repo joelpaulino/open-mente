@@ -1,3 +1,4 @@
+import { audienceFor, gradeTeachBack, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
 import { tutorBrief, type Transcript } from "../standing/transcript.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -51,8 +52,38 @@ interface CheckResult {
   appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
 }
 
+/** One teach-back attempt (F1): the explanation, the student's questions, the answers, and the grade once given. */
+interface TeachAttempt {
+  explanation: string;
+  questions: string[];
+  answers?: string[];
+  result?: { score: number; feedback: string; gaps: TeachGap[]; misconception: string | null; model: string | null; /** The session's first graded attempt: the one that counts as evidence. */ counted: boolean };
+  /** A second opinion on the counted attempt (one): it already replaced the score and feedback. */
+  appeal?: { originalScore: number; model: string | null } | null;
+}
+const teachOf = (s: SessionRow) => ((s.progress.teach as TeachAttempt[] | undefined) ?? []);
+const TeachSchema = z.strictObject({ explanation: z.string().trim().min(20, "Explain it in a few sentences at least.").max(6000) });
+const TeachAnswerSchema = z.strictObject({ answers: z.array(z.string().trim().max(2000)).max(3) });
+
+/** Places a teach-back gap can point back to: today's lesson sections, then the learner's sources for the concept. */
+function placesOf(assets: SessionAssets): Place[] {
+  return [
+    ...(assets.lesson?.sections ?? []).map((x) => ({ kind: "lesson" as const, label: x.heading })),
+    ...(assets.sources ?? []).map((x) => ({ kind: "source" as const, label: `${x.title}${x.locator ? `, ${x.locator}` : ""}` })),
+  ];
+}
+
 const assetsOf = (s: SessionRow) => (s.assets ?? { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 }) as SessionAssets;
 const checksOf = (s: SessionRow) => ((s.progress.checks as CheckResult[] | undefined) ?? []);
+
+/** The audience for a teach-back; if standing can't be read, a newcomer (the page must still load). */
+function audienceSafe(store: Store, conceptId: string): Audience {
+  try {
+    return audienceFor(store, conceptId);
+  } catch {
+    return { label: "a curious friend who hasn't studied this", knows: "nothing about this subject; ordinary school knowledge only" };
+  }
+}
 
 /** What the browser sees. Check-question rubrics stay hidden until that question is answered. */
 function sessionView(store: Store, s: SessionRow, fresh: boolean) {
@@ -90,6 +121,11 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     // The learner's own sources for this concept, and the reading this session assigned (N1).
     sources: assets.sources ?? [],
     reading: assets.reading ?? null,
+    // Teach-back (F1): who to explain to, the rubric, and the attempts so far. Only with a lesson.
+    teach: (() => {
+      const focus = (s.blueprint as Blueprint).focus;
+      return assets.lesson && focus ? { audience: audienceSafe(store, focus.conceptId), rubric: TEACH_RUBRIC, attempts: teachOf(s) } : null;
+    })(),
     progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
     messages: store.tutorMessages(s.id),
     summary: s.summary,
@@ -107,7 +143,7 @@ function toHttp(err: unknown): never {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|ask|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|ask|complete)$/.exec(path);
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
@@ -238,6 +274,103 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, { result, counted: first, rubric: q.rubric });
+    return true;
+  }
+
+  // ----- Teach-back (F1–F2, the Feynman technique): explain it to someone below your level -----
+  const teachUsage = { goalId: goal.id, sessionId: s.id, feature: "teach_back" as const };
+  const modelError = (err: unknown): never => {
+    const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
+    throw new HttpError(502, "grader", msg);
+  };
+  /** Grade an attempt and store it. The session's first graded attempt is evidence; later ones show the improvement only. */
+  const gradeAttempt = async (attempt: TeachAttempt): Promise<TeachAttempt> => {
+    const focus = bp.focus!;
+    const concept = store.conceptWithGoal(focus.conceptId).concept;
+    const g = await withUsage(teachUsage, () =>
+      gradeTeachBack(llm, goal, {
+        concept,
+        audience: audienceSafe(store, focus.conceptId),
+        keyIdeas: assets.lesson!.keyIdeas,
+        places: placesOf(assets),
+        explanation: attempt.explanation,
+        questions: attempt.questions,
+        answers: attempt.answers ?? [],
+      }),
+    ).catch(modelError);
+    s = store.session(s.id); // another request may have written meanwhile
+    const counted = !teachOf(s).some((a) => a.result);
+    if (counted) {
+      store.recordEvidence(focus.conceptId, { kind: "explain", score: g.score, grader: "llm", note: "teach-back", artifactRef: `teach:${s.id}` });
+      if (g.misconception) store.addMisconception(focus.conceptId, g.misconception);
+    }
+    const done: TeachAttempt = { ...attempt, result: { score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception, model: g.model, counted } };
+    s = store.updateSession(s.id, { progress: { ...s.progress, teach: [...teachOf(s).filter((a) => a.result), done] } });
+    await writeGoalWorkspace(store, home, goal.id);
+    return done;
+  };
+
+  // POST /teach — the learner's explanation; a student at the audience's level asks up to 3 questions.
+  if (action === "teach") {
+    const { explanation } = TeachSchema.parse(await readJsonBody(req));
+    if (!assets.lesson || !bp.focus) throw new HttpError(404, "not_found", "This session has no lesson to teach back.");
+    const concept = store.conceptWithGoal(bp.focus.conceptId).concept;
+    const { questions } = await withUsage(teachUsage, () => studentQuestions(llm, goal, concept, audienceSafe(store, bp.focus!.conceptId), explanation)).catch(modelError);
+    let attempt: TeachAttempt = { explanation, questions };
+    if (questions.length === 0) attempt = await gradeAttempt(attempt); // nothing to ask: grade it as it stands
+    else {
+      s = store.session(s.id);
+      // One open attempt at a time: a new explanation replaces an unanswered one.
+      s = store.updateSession(s.id, { progress: { ...s.progress, teach: [...teachOf(s).filter((a) => a.result), attempt] } });
+    }
+    sendJson(res, 200, { attempt, attempts: teachOf(s) });
+    return true;
+  }
+
+  // POST /teach-answer — answers to the student's questions; then the whole exchange is graded.
+  if (action === "teach-answer") {
+    const { answers } = TeachAnswerSchema.parse(await readJsonBody(req));
+    const open = teachOf(s).find((a) => !a.result);
+    if (!open || !assets.lesson || !bp.focus) throw new HttpError(409, "conflict", "Explain it first.");
+    const attempt = await gradeAttempt({ ...open, answers: open.questions.map((_, i) => answers[i] ?? "") });
+    sendJson(res, 200, { attempt, attempts: teachOf(s) });
+    return true;
+  }
+
+  // POST /teach-appeal — one second opinion, on the attempt that counted.
+  if (action === "teach-appeal") {
+    const counted = teachOf(s).find((a) => a.result?.counted);
+    if (!counted?.result || !assets.lesson || !bp.focus) throw new HttpError(409, "conflict", "There's no graded teach-back to look at again.");
+    if (counted.appeal) throw new HttpError(409, "conflict", "This teach-back already has a second opinion.");
+    const second = secondOpinionConfig(config, counted.result.model ?? null);
+    if (!second.model) throw new HttpError(409, "no_model", "Connect a model first.");
+    const focus = bp.focus;
+    const g = await withUsage(teachUsage, () =>
+      gradeTeachBack({ ...llm, config: second.config }, goal, {
+        concept: store.conceptWithGoal(focus.conceptId).concept,
+        audience: audienceSafe(store, focus.conceptId),
+        keyIdeas: assets.lesson!.keyIdeas,
+        places: placesOf(assets),
+        explanation: counted.explanation,
+        questions: counted.questions,
+        answers: counted.answers ?? [],
+      }),
+    ).catch(modelError);
+    s = store.session(s.id);
+    const now = teachOf(s);
+    const target = now.find((a) => a.result?.counted);
+    if (!target?.result || target.appeal) throw new HttpError(409, "conflict", "This teach-back already has a second opinion.");
+    const updated: TeachAttempt = {
+      ...target,
+      result: { ...target.result, score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception },
+      appeal: { originalScore: target.result.score, model: g.model },
+    };
+    store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", g.score, focus.conceptId, `teach:${s.id}`);
+    store.recomputeMastery(focus.conceptId);
+    s = store.updateSession(s.id, { progress: { ...s.progress, teach: now.map((a) => (a === target ? updated : a)) } });
+    store.addJournal(goal.id, "session", `Second opinion on a teach-back: ${Math.round(target.result.score * 100)}% → ${Math.round(g.score * 100)}%.`);
+    await writeGoalWorkspace(store, home, goal.id);
+    sendJson(res, 200, { attempt: updated, attempts: teachOf(s), differentModel: !!g.model && g.model !== target.result.model });
     return true;
   }
 

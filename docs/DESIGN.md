@@ -84,6 +84,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D39 | 2026-12-01 | Vetting sources (N4) | The question and the four-point rubric are fixed in code: one standard for every source and no model call to ask. Only kept sources can be assessed. The answer is graded by the open-answer grader (no tutor brief, D33), one second opinion replaces the grade (D23), and assessing again replaces the record (`source_assessments`, migration 18, one row per source). It is evidence for no concept: §13b's "evidence when the goal has a concept about assessing sources" is not built, because nothing maps a goal concept to this activity yet; the syllabus prompt now puts reading and assessing the literature into graduate-and-above rungs of new academic syllabi, so such concepts can be studied and examined in the ordinary way. The tutor's "may ask" is a flag on assigned readings that haven't been assessed, never a gate. |
 | D40 | 2026-12-01 | The map (N5) | Read-only: `GET /api/map` assembles what the other parts recorded (confirmed sources and their concept links, every goal's concepts, the syllabus entries at least one concept covers with their coverage, and one best-scored proven link per pair). Entries nothing covers are counted per subfield, not drawn: a full ladder is thirty-odd entries per subfield and would bury the learner's own network. Drawn as inline SVG in three columns with no graph library; mastery marks follow standing's rule (graded evidence). Hover or keyboard focus dims everything a node isn't connected to. |
 | D41 | 2026-12-02 | Usage by feature (U2) | Joel: all of these constructs must track their tokens and cost. Every call was already in the ledger, but under its kind of job (a standing exam writes questions and grades answers like any practice), so the cost of a feature couldn't be read. `model_calls.feature` (migration 19) is set by the outermost usage scope of each feature and survives the inner job's own scope; NULL is core learning. Features: fields, standing_exam, original_work, connections, transcript, library, vetting, source_check. Answers inside a standing exam or original work are billed to that feature at grading time; ordinary practice answers, which had no goal attached, are now billed to their goal. Totals per feature are sums over the ledger (`usage/features.ts`), shown where the feature lives; estimates reuse the per-job token profiles (D21) with call counts fixed per action. An estimate that can't be computed never blocks a page. The tutor's brief adds tokens to lessons and replies; those stay under lessons and tutor questions. |
+| D42 | 2026-12-02 | Teach-back (F1–F2) | Lives in the session's check step, beside the explain questions, and is optional. State is `progress.teach` (a list of attempts: explanation, the student's questions, answers, result); one open attempt at a time. The audience is read from standing at request time, not stored in the blueprint, so a prepared session needs no rebuild. The student's questions come from the tutor model (purpose tutor); the grade from the grader model with the fixed five-point rubric, the lesson's key ideas and a numbered list of places (lesson section headings, then the session's sources); the model returns a place number per gap and code maps it, so a gap can't point somewhere that doesn't exist. Evidence: kind `explain`, artifact `teach:<session>`, first graded attempt only; a misconception found there is recorded like any other. One second opinion replaces that attempt's score and its evidence. No brief in grading; no persona for the student. |
 
 ## 4. Architecture
 
@@ -571,6 +572,52 @@ Display only.
 **Decided (Joel, 2026-12-01):** don't wait for M7; build N1 and N2 now, N3–N5 later. The tutor may
 suggest sources and the learner confirms each. A connection answer is evidence for the link only.
 N3–N5 followed the same day ("build all five now").
+
+## 13c. Teach-back: the Feynman technique (F1–F4; F1–F2 built, F3–F4 proposed)
+
+**Request (2026-12-02):** incorporate the Feynman technique: pick a concept, explain it simply to a
+beginner, notice where the explanation breaks and go back to the source, then simplify and try
+again.
+
+**What already fit.** Sessions ask "explain in your own words" questions graded by rubric;
+mistakes found there become misconceptions and tutor notes; the library says which source to go
+back to.
+
+**What was missing.** An audience (the learner explained to a grader, not to a beginner);
+follow-up questions; feedback that says *where* to re-read; and the loop.
+
+### Teach-back with an audience (F1, built)
+- In a session's check step the learner can explain today's concept to a listener **one rung
+  below the rung they hold** in the concept's subfield (§13a). With no rung yet, or on the first,
+  the listener is a curious friend who hasn't studied it. Code picks the audience.
+- A model plays a student at that level and asks up to three questions about whatever is vague,
+  skipped or unexplained. It only asks: it never explains, corrects or hints. A clear explanation
+  gets fewer questions, or none (then it is graded as it stands).
+- The whole exchange is graded against a rubric fixed in code: correct; covers the key ideas;
+  plain language for that listener; an example or analogy of the learner's own; answers the
+  questions.
+- The student has a level and nothing else: no persona (as decided for tutors, §13a).
+
+### Gaps that point back (F2, built)
+- The grade comes with up to four gaps. Each is tied by code to a place the session has: a
+  section of today's lesson, or one of the learner's sources for the concept with its locator.
+- The learner re-reads and explains again. The second explanation is graded and shown, so the
+  improvement is visible, but **only the session's first graded attempt is evidence**.
+
+### Simplify pass (F3, proposed)
+The app lists terms used without being explained, then asks for a three-sentence version and an
+analogy.
+
+### Explanations you keep (F4, proposed)
+The learner's best explanation per concept is saved in the workspace, and reviews of mastered
+concepts can ask for a re-explanation in place of a flashcard.
+
+### Rules
+- A teach-back is ordinary explanation evidence for that one concept, at model-graded weight, with
+  one second opinion on the attempt that counted. It never replaces problem practice.
+- Graders never see the tutor's brief (D33). The learner's text is delimited and declared not to
+  be instructions, for both the student and the grader.
+- Its model calls are tagged `teach_back` (D41) and billed to the goal and session.
 
 ## 14. Open questions
 

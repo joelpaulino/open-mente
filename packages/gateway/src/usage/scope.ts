@@ -10,7 +10,7 @@ export type Purpose = (typeof PURPOSES)[number];
  * grades answers like any practice does; the feature is what lets Usage say what the exam cost.
  * Unset = core learning (plans, sessions, practice, assessments).
  */
-export const FEATURES = ["fields", "standing_exam", "original_work", "connections", "transcript", "library", "vetting", "source_check"] as const;
+export const FEATURES = ["fields", "standing_exam", "original_work", "connections", "transcript", "library", "vetting", "source_check", "teach_back"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** Attribution for the model calls made inside `withUsage`. Nested scopes merge over outer ones. */

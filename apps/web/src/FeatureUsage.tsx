@@ -12,6 +12,7 @@ export const FEATURE_LABEL: Record<string, string> = {
   library: "Suggesting sources",
   vetting: "Assessing sources",
   source_check: "Checking questions against your sources",
+  teach_back: "Teach-back",
 };
 
 const amount = (t: UsageTotals) =>

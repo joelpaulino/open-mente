@@ -298,6 +298,25 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
     await shot(page, "06-check");
+
+    // Teach-back (F1–F2): explain the concept to someone below your level; a student asks; the grade
+    // comes with gaps that point back to where to re-read.
+    const teach = page.locator(".teach-back");
+    await teach.locator("textarea").first().fill(
+      "Imagine two machines in a row: the first changes your number, the second changes what the first hands it. To know how fast the final result changes, you multiply how fast the second machine reacts by how fast the first one does. That is the chain rule: the rate of the outside times the rate of the inside. For example, if the first machine triples its input and the second squares what it gets, a small nudge is tripled and then scaled by the square's own rate.",
+    );
+    await teach.getByRole("button", { name: "Explain it", exact: true }).click();
+    await teach.locator(".teach-questions, .teach-result").first().waitFor({ timeout: 180_000 });
+    const asked = await teach.locator(".teach-questions textarea").count();
+    log(`teach-back: the student asked ${asked} question(s)`);
+    if (asked) {
+      for (const box of await teach.locator(".teach-questions textarea").all()) await box.fill("Because each machine scales the change it receives, the two scalings multiply rather than add.");
+      await teach.getByRole("button", { name: "Answer and get my grade" }).click();
+    }
+    await teach.locator(".teach-result .badge").first().waitFor({ timeout: 180_000 });
+    log(`teach-back graded: ${await teach.locator(".teach-result .badge").first().innerText()}, ${await teach.locator(".teach-gaps li").count()} gap(s) pointed back`);
+    await teach.scrollIntoViewIfNeeded();
+    await shot(page, "06b-teach-back");
     if (assess) {
       // A second opinion on an explanation (S1).
       await page.getByRole("button", { name: "This grade looks wrong" }).first().click();
