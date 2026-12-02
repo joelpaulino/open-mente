@@ -1293,7 +1293,8 @@ export interface SnapshotBlock {
   image?: number;
 }
 /** Where a saved figure is served from (this computer; nothing is loaded from the web). */
-export const snapshotImageUrl = (sourceId: number, image: number) => `/api/library/${sourceId}/snapshot/image/${image}`;
+/** `version` (when the copy was saved) keeps a new copy's figures from being shown as the old one's. */
+export const snapshotImageUrl = (sourceId: number, image: number, version: string) => `/api/library/${sourceId}/snapshot/image/${image}?v=${encodeURIComponent(version)}`;
 export interface Snapshot {
   sourceId: number;
   url: string | null;
