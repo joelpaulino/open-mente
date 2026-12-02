@@ -356,6 +356,14 @@ export const setSource = (slug: string, kind: "syllabus" | "exam_spec", text: st
 
 export const approvePlan = (slug: string, planId: number) =>
   send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/approve`, {});
+/** What starting the roadmap over would remove, and what building a new one would take. */
+export interface RedoImpact {
+  impact: { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[] };
+  estimate: Estimate | null;
+}
+export const getRedoImpact = (slug: string) => call<RedoImpact>(`/api/goals/${encodeURIComponent(slug)}/plan/redo`);
+/** Start the roadmap over (destructive, any time): the goal is back to having no roadmap. */
+export const redoRoadmap = (slug: string) => send<{ ok: true; removedSubgoals: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/redo`, { confirm: true });
 /** Back to draft review: only while nothing has been studied (summary.canRebuild). */
 export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});
 

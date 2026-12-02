@@ -24,6 +24,12 @@ function knownFor(store: Store, goal: Goal): string | null {
   }
 }
 import type { SessionPreparer } from "../session/prepare.ts";
+import { mkdir, rename, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { estimatePlan } from "../usage/estimate.ts";
+import { quickEstimate } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
+import { goalDir } from "../workspace/write.ts";
 import type { ParentTopic } from "../planner/prompt.ts";
 
 /** For a sub-goal's planner: where it sits in the roadmap above it (H2). */
@@ -73,7 +79,7 @@ export async function handlePlan(
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply)$/.exec(path);
+  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo)$/.exec(path);
   if (!m) return false;
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
@@ -152,6 +158,37 @@ export async function handlePlan(
       }
     }
     res.end();
+    return true;
+  }
+
+  // GET /plan/redo — what starting the roadmap over would remove, and what a new one costs.
+  // POST /plan/redo { confirm: true } — do it (destructive, any time; D58).
+  if (m[2] === "plan/redo" && method === "GET") {
+    const config = await loadConfig(home);
+    const estimate = config.models.primary ? await quickEstimate(() => estimatePlan({ db: store.db, config, openrouter: (deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices })) : null;
+    sendJson(res, 200, { impact: store.redoImpact(goal.id), estimate });
+    return true;
+  }
+  if (m[2] === "plan/redo" && method === "POST") {
+    z.strictObject({ confirm: z.literal(true) }).parse(await readJsonBody(req));
+    // Nothing should be preparing for a roadmap that's about to go.
+    if (deps.preparer?.cancel(goal.id)) await deps.preparer.settled(goal.id);
+    try {
+      const below = store.redoRoadmap(goal.id);
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      for (const g of below) {
+        if (deps.preparer?.cancel(g.id)) await deps.preparer.settled(g.id);
+        const dir = goalDir(home, g.slug);
+        if (!(await stat(dir).catch(() => null))) continue;
+        await mkdir(join(home, "trash"), { recursive: true, mode: 0o700 });
+        await rename(dir, join(home, "trash", `${g.slug}-${stamp}`));
+      }
+      await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, { ok: true, removedSubgoals: below.length });
+    } catch (err) {
+      if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
+      throw err;
+    }
     return true;
   }
 

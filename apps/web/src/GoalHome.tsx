@@ -76,6 +76,27 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [revealError, setRevealError] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  // "Start the roadmap over" (destructive): what it would remove and cost, shown before confirming.
+  const [redo, setRedo] = useState<{ info: api.RedoImpact | null; busy: boolean; error: string | null } | null>(null);
+  async function openRedo() {
+    setRedo({ info: null, busy: false, error: null });
+    try {
+      const info = await api.getRedoImpact(goal.slug);
+      setRedo((r) => (r ? { ...r, info } : r));
+    } catch (e) {
+      setRedo((r) => (r ? { ...r, error: (e as Error).message } : r));
+    }
+  }
+  async function startOver() {
+    setRedo((r) => (r ? { ...r, busy: true, error: null } : r));
+    try {
+      await api.redoRoadmap(goal.slug);
+      setRedo(null);
+      onChanged();
+    } catch (e) {
+      setRedo((r) => (r ? { ...r, busy: false, error: (e as Error).message } : r));
+    }
+  }
   // "Break this down": the concept being given its own roadmap, and what the learner says it should cover.
   const [breaking, setBreaking] = useState<{ id: string; context: string; busy: boolean; error: string | null } | null>(null);
   // A big topic that's up next: plan its roadmap (with what the learner says it should cover), or study it as one concept.
@@ -322,6 +343,58 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 </button>
                 {!openOf("diagnostic") && <EstimateNote estimate={assess?.estimates?.diagnostic} />}
               </div>
+            </div>
+          )}
+
+          {!summary.canRebuild && concepts.length > 0 && (
+            <div className={`panel rebuild ${redo ? "confirm" : ""}`} {...(redo ? { role: "alertdialog", "aria-label": "Start the roadmap over" } : {})}>
+              {redo ? (
+                <>
+                  <p>
+                    <strong>This deletes your progress on this roadmap and can't be undone.</strong> A new roadmap is then planned from the goal's
+                    settings as they are now (you can change them first: goal, target, starting point, document).
+                  </p>
+                  {redo.info ? (
+                    <ul className="rubric">
+                      <li>
+                        {redo.info.impact.concepts} concepts are removed
+                        {redo.info.impact.withProgress > 0 ? `, ${redo.info.impact.withProgress} of them with graded work` : ""}.
+                      </li>
+                      {(redo.info.impact.attempts > 0 || redo.info.impact.cards > 0) && (
+                        <li>
+                          {redo.info.impact.attempts} practice answers and {redo.info.impact.cards} flashcards go with them
+                          {redo.info.impact.sessions > 0 ? `, and ${redo.info.impact.sessions} session${redo.info.impact.sessions === 1 ? "" : "s"}` : ""}.
+                        </li>
+                      )}
+                      {redo.info.impact.subgoals.length > 0 && (
+                        <li>
+                          {redo.info.impact.subgoals.length === 1 ? "A topic's own roadmap is" : `${redo.info.impact.subgoals.length} topics' own roadmaps are`} deleted too:{" "}
+                          {redo.info.impact.subgoals.join("; ")}.
+                        </li>
+                      )}
+                      <li>Kept: the goal, its journal, your resources (their links to concepts are lost), and what you've spent.</li>
+                      <li>
+                        Building the new roadmap: {redo.info.estimate ? <CostHint estimate={redo.info.estimate} /> : "an estimate isn't available"}. Its lessons and
+                        practice are made again as you study.
+                      </li>
+                    </ul>
+                  ) : (
+                    <p className="muted thinking">Checking what would be removed</p>
+                  )}
+                  {redo.error && <p className="error-text" role="alert">{redo.error}</p>}
+                  <div className="actions">
+                    <button type="button" className="btn danger" disabled={!redo.info || redo.busy} onClick={() => void startOver()}>
+                      {redo.busy ? "Deleting…" : "Delete progress and start over"}
+                    </button>
+                    <button type="button" className="btn ghost" disabled={redo.busy} onClick={() => setRedo(null)}>Keep my roadmap</button>
+                  </div>
+                </>
+              ) : (
+                <div className="head-row">
+                  <p className="muted">Want a different roadmap? You can start this one over from the goal's settings. Your progress on it is deleted.</p>
+                  <button type="button" className="btn ghost small" onClick={() => void openRedo()}>Start the roadmap over…</button>
+                </div>
+              )}
             </div>
           )}
 
