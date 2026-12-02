@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { search, type Indexer } from "../search/index.ts";
+import { search, syncPassages, type Indexer } from "../search/index.ts";
 import type { Store } from "../state/store.ts";
 import { HttpError, sendJson } from "./http.ts";
 
@@ -27,7 +27,8 @@ export async function handleSearch(deps: { store?: Store; indexer?: Indexer }, r
       throw new HttpError(404, "not_found", "That goal doesn't exist.");
     }
   }
-  // Anything saved a moment ago is in the index before it's searched (by its words, until its vector is ready).
+  // Anything saved since the last catch-up joins the index now (found by its words until its vector is ready).
+  if (indexer && indexer.status().pending === 0) syncPassages(store);
   indexer?.kick();
   const found = await search(store, indexer?.embedder ?? null, url.searchParams.get("q") ?? "", { goalId });
   sendJson(res, 200, { ...found, status: indexer?.status() ?? status });

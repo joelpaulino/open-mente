@@ -29,6 +29,13 @@ import { notifyLine, Reminders } from "./session/reminders.ts";
  * Prints exactly one line `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once listening.
  * The desktop shell waits for that line before showing the UI.
  */
+// Started again by itself as the search model's helper process (see search/embedder.ts): do only that.
+if (process.env.OPENMENTE_EMBED_CHILD === "1") {
+  const { runEmbedChild } = await import("./search/embed-child.ts");
+  await runEmbedChild();
+  process.exit(0);
+}
+
 const port = Number(process.env.OPENMENTE_PORT ?? 18790);
 const webDir = process.env.OPENMENTE_WEB_DIR || undefined;
 
@@ -57,7 +64,8 @@ const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
 );
 const fields = createFields(store, streamer, home);
 // Search by meaning, computed on this computer (RD1b). The model loads the first time it's needed.
-const indexer = new Indexer(store, new LocalEmbedder());
+const embedder = new LocalEmbedder();
+const indexer = new Indexer(store, embedder);
 const exams = new StandingExams({ store, streamer, verifier, art });
 const server = createGateway({ streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, indexer, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
@@ -76,6 +84,7 @@ function shutdown(reason: string): void {
   server.close(() => {
     scheduler.stop();
     indexer.stop();
+    embedder.close();
     reminders.stop();
     void verifier.close();
     void ledger.flush().finally(() => {

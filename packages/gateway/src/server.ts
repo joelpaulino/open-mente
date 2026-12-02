@@ -109,7 +109,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     const blocked = checkLocalRequest(req);
     if (blocked) throw blocked;
     // A change to resources or notes (or a goal going away) changes what can be searched: catch up afterwards.
-    if (opts.indexer && req.method !== "GET" && /^\/api\/(notes|notebooks|library|goals\/[^/]+(\/library.*)?)(\/|$)/.test(url.pathname)) {
+    if (opts.indexer && req.method !== "GET" && /^\/api\/(notes|notebooks|library)(\/|$)|^\/api\/goals\/[^/]+(\/library(\/.*)?)?$/.test(url.pathname)) {
       res.once("finish", () => res.statusCode < 400 && opts.indexer?.kick());
     }
     if (await handleSearch(opts, req, res, url)) return;

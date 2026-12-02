@@ -82,7 +82,13 @@ export function syncPassages(store: Store): { added: number; removed: number } {
   const want = new Map<string, Passage>();
   const key = (p: { kind: string; refId: number; seq: number }, hash: string) => `${p.kind}:${p.refId}:${p.seq}:${hash}`;
   for (const s of db.all<{ source_id: number; blocks: string }>("SELECT sn.source_id, sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.status = 'active'")) {
-    for (const p of snapshotPassages(s.source_id, JSON.parse(s.blocks) as Block[])) want.set(key(p, hashOf(p)), p);
+    let blocks: Block[];
+    try {
+      blocks = JSON.parse(s.blocks) as Block[];
+    } catch {
+      continue; // one unreadable copy doesn't stop everything else from being indexed
+    }
+    for (const p of snapshotPassages(s.source_id, blocks)) want.set(key(p, hashOf(p)), p);
   }
   for (const n of db.all<{ id: number; title: string; quote: string | null; text: string }>("SELECT id, title, quote, text FROM notes")) {
     for (const p of notePassages(n)) want.set(key(p, hashOf(p)), p);
@@ -147,8 +153,9 @@ export interface SearchHit {
 /** Similarity (cosine) of unrelated text, of text on the same subject, the least that counts, and how far behind the best a hit may be. */
 const SIM_UNRELATED = 0.76;
 const SIM_SAME = 0.92;
-const SIM_FLOOR = 0.79;
-const SIM_SPREAD = 0.08;
+const SIM_FLOOR = 0.8;
+/** Wide enough that the same thing in another language (about 0.1 below its same-language twin) still shows. */
+const SIM_SPREAD = 0.11;
 
 const fold = (t: string) => t.normalize("NFKC").toLocaleLowerCase();
 const wordsOf = (t: string) => fold(t).match(/[\p{L}\p{N}]{2,}/gu) ?? [];
@@ -174,8 +181,9 @@ export async function search(store: Store, embedder: Embedder | null, query: str
   }
   const qWords = [...new Set(wordsOf(q))];
   const rated = rows.map((r) => {
-    const text = fold(`${r.heading ?? ""} ${r.text}`);
-    const shared = qWords.length ? qWords.filter((w) => text.includes(w)).length / qWords.length : 0;
+    // A word counts when a word of the passage starts with it: "limit" finds "limits", "art" doesn't find "start".
+    const words = [...new Set(wordsOf(`${r.heading ?? ""} ${r.text}`))];
+    const shared = qWords.length ? qWords.filter((w) => words.some((x) => x.startsWith(w))).length / qWords.length : 0;
     let dot: number | null = null;
     if (qv && r.vector && r.model === embedder!.model) {
       const v = fromBlob(r.vector);
@@ -194,7 +202,9 @@ export async function search(store: Store, embedder: Embedder | null, query: str
     .map(({ r, shared, dot }) => {
       if (dot !== null) {
         const meaning = Math.min(1, Math.max(0, (dot - SIM_UNRELATED) / (SIM_SAME - SIM_UNRELATED)));
-        return { r, score: Math.min(1, meaning * 0.85 + shared * 0.15), by: "meaning" as const, keep: dot >= floor || shared === 1 };
+        // Kept for its words alone (too far in meaning): say so, as for a passage without a vector.
+        if (dot < floor) return { r, score: shared * 0.6, by: "words" as const, keep: shared === 1 };
+        return { r, score: Math.min(1, meaning * 0.85 + shared * 0.15), by: "meaning" as const, keep: true };
       }
       return { r, score: shared * 0.6, by: "words" as const, keep: shared === 1 };
     })
@@ -252,6 +262,7 @@ export class Indexer {
   #running: Promise<void> | null = null;
   #again = false;
   #stopped = false;
+  #problem: string | null = null;
 
   constructor(store: Store, embedder: Embedder & { problem?: string | null }) {
     this.#store = store;
@@ -265,8 +276,13 @@ export class Indexer {
       this.#again = true;
       return;
     }
+    this.#problem = null;
     this.#running = this.#run()
-      .catch((err) => console.error(`[search] indexing stopped: ${(err as Error).message}`))
+      .catch((err) => {
+        // Whatever stopped it (the model, a bad row) is why passages are still waiting: the page says so instead of "reading…".
+        this.#problem = (err as Error).message;
+        console.error(`[search] indexing stopped: ${this.#problem}`);
+      })
       .finally(() => {
         this.#running = null;
         if (this.#again && !this.#stopped) {
@@ -293,7 +309,7 @@ export class Indexer {
   }
 
   status(): IndexStatus {
-    return indexStatus(this.#store, this.embedder.model, this.embedder.problem ?? null);
+    return indexStatus(this.#store, this.embedder.model, this.#running ? null : (this.#problem ?? null));
   }
 
   stop(): void {

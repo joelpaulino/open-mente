@@ -12,9 +12,14 @@ const snippet = (t: string) => {
  * Search (RD1b): find a passage in what you saved and wrote, by what it means, not only its words.
  * It runs on this computer: no model provider is called and nothing leaves it, so there's no cost.
  */
+/** The last question, kept while the app is open: coming Back from a result returns to its results. */
+const last = { query: "", onlyGoal: false };
+
 export function Search({ goal, onRead, onNote }: { goal: { slug: string; statement: string } | null; onRead: (sourceId: number, passage: string) => void; onNote: (notebookId: number, noteId: number) => void }) {
-  const [query, setQuery] = useState("");
-  const [onlyGoal, setOnlyGoal] = useState(false);
+  const [query, setQuery] = useState(last.query);
+  const [onlyGoal, setOnlyGoal] = useState(last.onlyGoal);
+  last.query = query;
+  last.onlyGoal = onlyGoal;
   const [found, setFound] = useState<{ hits: SearchHit[]; by: "meaning" | "words"; q: string } | null>(null);
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,6 +36,7 @@ export function Search({ goal, onRead, onNote }: { goal: { slug: string; stateme
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) {
+      asked.current++; // an answer still on its way is for a question that's gone
       setFound(null);
       setBusy(false);
       return;

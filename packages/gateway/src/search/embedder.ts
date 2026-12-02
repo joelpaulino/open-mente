@@ -3,7 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * Local embeddings (RD1b, question 18: local): text is turned into vectors on this computer, so
@@ -42,7 +44,12 @@ export interface LocalEmbedderOptions {
 type Ort = typeof import("onnxruntime-web");
 type Session = Awaited<ReturnType<Ort["InferenceSession"]["create"]>>;
 
-export class LocalEmbedder implements Embedder {
+/**
+ * The model itself, in whatever thread creates it. It holds several hundred MB once loaded and each
+ * passage takes a few hundred milliseconds of solid computing, so the gateway never uses this
+ * directly: `LocalEmbedder` runs it in a helper process.
+ */
+export class ModelEmbedder implements Embedder {
   readonly model = EMBED_MODEL;
   readonly #opts: LocalEmbedderOptions;
   #ready: Promise<{ ort: Ort; session: Session; encode: (text: string) => number[] }> | null = null;
@@ -61,9 +68,10 @@ export class LocalEmbedder implements Embedder {
     await mkdir(dir, { recursive: true });
     for (const f of MODEL_FILES) {
       const dest = join(dir, f.name);
+      // A file that's there was checked when it was written (it's renamed into place only after its checksum matched).
       if (existsSync(dest)) continue;
       // Only the model's public files are fetched; nothing about the learner is sent.
-      const res = await fetch(modelUrl(f.path));
+      const res = await fetch(modelUrl(f.path), { signal: AbortSignal.timeout(10 * 60_000) });
       if (!res.ok) throw new Error(`The search model couldn't be downloaded (${res.status}).`);
       const buf = Buffer.from(await res.arrayBuffer());
       if (createHash("sha256").update(buf).digest("hex") !== f.sha256) throw new Error(`The search model's file ${f.name} isn't the expected one.`);
@@ -119,9 +127,131 @@ export class LocalEmbedder implements Embedder {
       norm = Math.sqrt(norm) || 1;
       for (let d = 0; d < dim; d++) v[d]! /= norm;
       out.push(v);
-      // Each one takes tens of milliseconds: let the gateway answer other requests in between.
-      await new Promise((r) => setImmediate(r));
     }
     return out;
+  }
+}
+
+/** How long the model stays loaded after its last use. Loading it again takes about a second. */
+const IDLE_MS = 90_000;
+
+/**
+ * The embedder the gateway uses: the model runs in a helper process (see embed-child.ts), so reading
+ * passages never holds up a lesson or a reply, and the helper is let go after a while without work,
+ * which gives all of its memory back.
+ */
+export class LocalEmbedder implements Embedder {
+  readonly model = EMBED_MODEL;
+  readonly #opts: LocalEmbedderOptions;
+  readonly #idleMs: number;
+  #child: ChildProcess | null = null;
+  #jobs = new Map<number, { resolve: (v: Float32Array[]) => void; reject: (e: Error) => void }>();
+  #nextId = 1;
+  #idle: ReturnType<typeof setTimeout> | null = null;
+  /** Why it can't be used, once that's known (no model and no way to get it, or the model failed). */
+  problem: string | null = null;
+
+  constructor(opts: LocalEmbedderOptions & { idleMs?: number } = {}) {
+    this.#opts = opts;
+    this.#idleMs = opts.idleMs ?? IDLE_MS;
+  }
+
+  #start(): ChildProcess {
+    if (this.#child) return this.#child;
+    // The packaged gateway starts itself again as the helper (main.ts sees OPENMENTE_EMBED_CHILD);
+    // from source, the helper's own file is run. It gets where the model is, and nothing else: no keys.
+    const packaged = "Bun" in globalThis && import.meta.url.includes("$bunfs");
+    const dir = this.#opts.dir ?? process.env.OPENMENTE_EMBED_DIR;
+    const cache = this.#opts.cacheDir ?? process.env.OPENMENTE_EMBED_CACHE;
+    const child = spawn(process.execPath, packaged ? [] : [fileURLToPath(new URL("./embed-child.ts", import.meta.url))], {
+      env: {
+        OPENMENTE_EMBED_CHILD: "1",
+        ...(dir ? { OPENMENTE_EMBED_DIR: dir } : {}),
+        ...(cache ? { OPENMENTE_EMBED_CACHE: cache } : {}),
+        ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
+        ...(process.env.USERPROFILE ? { USERPROFILE: process.env.USERPROFILE } : {}),
+        ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
+        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      },
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    const failAll = (err: Error) => {
+      for (const j of this.#jobs.values()) j.reject(err);
+      this.#jobs.clear();
+      if (this.#child === child) this.#child = null;
+    };
+    createInterface({ input: child.stdout! }).on("line", (line) => {
+      if (!line.startsWith("EMB ")) return;
+      let m: { id: number; vectors?: string[]; error?: string };
+      try {
+        m = JSON.parse(line.slice(4));
+      } catch {
+        return;
+      }
+      const job = this.#jobs.get(m.id);
+      if (!job) return;
+      this.#jobs.delete(m.id);
+      if (m.error !== undefined || !m.vectors) {
+        this.problem = m.error ?? "The search model gave no answer.";
+        job.reject(new Error(this.problem));
+      } else {
+        this.problem = null;
+        job.resolve(
+          m.vectors.map((b64) => {
+            const buf = Buffer.from(b64, "base64");
+            return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+          }),
+        );
+      }
+      this.#rest();
+    });
+    child.on("error", (err) => {
+      this.problem = `The search model couldn't start: ${err.message}`;
+      failAll(new Error(this.problem));
+    });
+    child.on("exit", () => {
+      // Let go on purpose (idle) leaves no jobs; anything still waiting was cut short.
+      if (this.#jobs.size > 0) this.problem = "The search model stopped unexpectedly.";
+      failAll(new Error("The search model stopped."));
+    });
+    child.stdin!.on("error", () => {}); // a helper that died is reported by its exit
+    this.#child = child;
+    return child;
+  }
+
+  /** Nothing waiting: let the helper (and its memory) go after a while. */
+  #rest(): void {
+    if (this.#idle) clearTimeout(this.#idle);
+    this.#idle = null;
+    if (this.#jobs.size > 0) return;
+    this.#idle = setTimeout(() => this.close(), this.#idleMs);
+    this.#idle.unref();
+  }
+
+  embed(texts: string[], kind: "query" | "passage"): Promise<Float32Array[]> {
+    if (this.#idle) clearTimeout(this.#idle);
+    this.#idle = null;
+    let child: ChildProcess;
+    try {
+      child = this.#start();
+    } catch (err) {
+      this.problem = (err as Error).message;
+      return Promise.reject(err as Error);
+    }
+    const id = this.#nextId++;
+    return new Promise((resolve, reject) => {
+      this.#jobs.set(id, { resolve, reject });
+      child.stdin!.write(`${JSON.stringify({ id, texts, kind })}\n`);
+    });
+  }
+
+  /** Let the model go now (it loads again on the next use). */
+  close(): void {
+    if (this.#idle) clearTimeout(this.#idle);
+    this.#idle = null;
+    const child = this.#child;
+    this.#child = null;
+    child?.kill();
   }
 }

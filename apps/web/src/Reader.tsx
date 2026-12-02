@@ -110,7 +110,18 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
     };
   }, []);
   // Opened from a search result: bring the passage into view and point it out for a moment.
-  const found = data && find ? data.snapshot.blocks.findIndex((b) => b.text.includes(find.split("\n")[0]!.slice(0, 60))) : -1;
+  // The passage starts at a block, or partway into one: look for as much of its first line as possible
+  // before settling for less (a short start like "Example" is in many blocks).
+  const found = (() => {
+    if (!data || !find) return -1;
+    const lines = find.split("\n").filter((l) => l.trim());
+    for (const probe of [lines[0]?.slice(0, 200), lines[0]?.slice(0, 60), lines[1]?.slice(0, 200)]) {
+      if (!probe || probe.length < 12) continue;
+      const at = data.snapshot.blocks.findIndex((b) => b.text.includes(probe));
+      if (at >= 0) return at;
+    }
+    return lines[0] ? data.snapshot.blocks.findIndex((b) => b.text.includes(lines[0]!)) : -1;
+  })();
   useEffect(() => {
     if (found < 0) return;
     const el = body.current?.children[found];
