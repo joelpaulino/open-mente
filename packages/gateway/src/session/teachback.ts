@@ -87,7 +87,7 @@ export async function studentQuestions(deps: LlmDeps, goal: Goal, concept: { tit
     `Learner's language: ${goal.language}`,
     `You are: ${audience.label}. You know: ${audience.knows}.`,
     `The concept being explained to you: ${concept.title}`,
-    `The explanation:\n<<<explanation\n${explanation.replace(/[<>]{2,}/g, " ").slice(0, 6000)}\nexplanation>>>`,
+    `The explanation:\n<<<explanation\n${explanation.replace(/[<>]{3,}/g, " ").slice(0, 6000)}\nexplanation>>>`,
     "Reply with the JSON only.",
   ].join("\n\n");
   const { value, model } = await jsonCall(deps, "tutor", "tutor", STUDENT_SYSTEM, user, QuestionsSchema, { maxTokens: 1500 });
@@ -127,7 +127,7 @@ export async function gradeTeachBack(
   goal: Goal,
   x: { concept: { title: string; masteryCriteria: string }; audience: Audience; keyIdeas: string[]; places: Place[]; explanation: string; questions: string[]; answers: string[] },
 ): Promise<TeachGrade> {
-  const clean = (t: string, max: number) => t.replace(/[<>]{2,}/g, " ").slice(0, max);
+  const clean = (t: string, max: number) => t.replace(/[<>]{3,}/g, " ").slice(0, max);
   const user = [
     `Learner's language: ${goal.language}`,
     `Concept: ${x.concept.title}. Mastery means: ${x.concept.masteryCriteria}`,
