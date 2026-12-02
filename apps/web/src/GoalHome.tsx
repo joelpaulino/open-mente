@@ -121,7 +121,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           <div>
             <h2>Additions for a higher target are ready</h2>
             <p className="muted">
-              {summary.extension.extension.concepts.length} new concepts (about {summary.extension.addedHours} hours) to reach {summary.extension.targetLevel}. Nothing changes until you
+              {summary.extension.extension.concepts.length} new concepts (about {summary.extension.addedHours} hours) to reach {summary.extension.targetLevel[0]!.toUpperCase() + summary.extension.targetLevel.slice(1)}. Nothing changes until you
               approve them.
             </p>
           </div>

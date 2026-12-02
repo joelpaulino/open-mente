@@ -13,6 +13,16 @@ import { repairPrompt, TARGET } from "./prompt.ts";
  * the existing ones, and optionally a new capstone. Nothing already in the roadmap changes, so the
  * learner's progress and history stay exactly as they are.
  */
+/** The roadmap's size limits (DraftSchema): an extension must fit in what's left. */
+export const MAX_CONCEPTS = 60;
+export const MAX_MILESTONES = 16;
+
+/** Room left for additions, or null when the roadmap is too full to extend usefully. */
+export function headroom(base: Draft): { concepts: number; milestones: number } | null {
+  const room = { concepts: MAX_CONCEPTS - base.concepts.length, milestones: MAX_MILESTONES - base.milestones.length };
+  return room.concepts >= 3 && room.milestones >= 1 ? room : null;
+}
+
 export const ExtensionSchema = z.object({
   summary: z.string().trim().min(10).max(1000),
   concepts: z.array(ConceptDraftSchema).min(1).max(30),
@@ -38,7 +48,10 @@ export function validateExtension(base: Draft, ext: Extension): string[] {
   const problems: string[] = [];
   const keys = new Set(base.concepts.map((c) => c.key));
   const titles = new Set(base.concepts.map((c) => c.title.toLowerCase()));
+  const seen = new Set<string>();
   for (const c of ext.concepts) {
+    if (seen.has(c.title.toLowerCase())) problems.push(`"${c.title}" appears twice in your additions.`);
+    seen.add(c.title.toLowerCase());
     if (keys.has(c.key)) problems.push(`"${c.key}" is already a concept in the roadmap: new concepts need new keys.`);
     if (titles.has(c.title.toLowerCase())) problems.push(`"${c.title}" is already in the roadmap: add only what the higher level needs beyond it.`);
   }
@@ -86,6 +99,10 @@ export function extendUserPrompt(goal: Goal, base: Draft, target: Goal["targetLe
     "Milestones so far:",
     ...base.milestones.map((m, i) => `${i + 1}. ${m.title}: ${m.conceptKeys.join(", ")}`),
     "",
+    ...(() => {
+      const room = headroom(base);
+      return room ? [`Room left: at most ${room.concepts} new concepts and ${room.milestones} new milestones.`, ""] : [];
+    })(),
     "Propose the additions now. Reply with the JSON only.",
   ].join("\n");
 }
@@ -106,6 +123,8 @@ export interface ExtendOptions {
   /** Titles of concepts already mastered, so the planner knows where the learner is. */
   mastered: Set<string>;
   feedback?: string | null;
+  /** The proposal the feedback is about, so the planner can change it rather than start over. */
+  previous?: Extension | null;
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
@@ -130,7 +149,8 @@ export function generateExtension(opts: ExtendOptions): Promise<ExtensionResult>
 async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> {
   const progress = opts.onProgress ?? (() => {});
   const first = extendUserPrompt(opts.goal, opts.base, opts.target, opts.targetNote, opts.mastered);
-  const withFeedback = opts.feedback?.trim() ? `${first}\n\nThe learner reviewed an earlier proposal and asked for these changes: ${opts.feedback.trim()}` : first;
+  const earlier = opts.previous ? `\n\nYour earlier proposal:\n${JSON.stringify(opts.previous)}` : "";
+  const withFeedback = opts.feedback?.trim() ? `${first}${earlier}\n\nThe learner reviewed it and asked for these changes: ${opts.feedback.trim()}` : first;
   let prompt = withFeedback;
   let lastProblems: string[] = [];
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {

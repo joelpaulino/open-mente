@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
-import { generateExtension } from "../planner/extend.ts";
+import { generateExtension, headroom } from "../planner/extend.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -157,6 +157,10 @@ export async function handlePlan(
     if (LEVELS.indexOf(body.targetLevel) <= LEVELS.indexOf(goal.targetLevel)) {
       throw new HttpError(400, "invalid_request", "Choose a level above the current target.");
     }
+    // Checked before any model call: a full roadmap would fail every attempt and cost each one.
+    if (!headroom(base.plan.draft)) {
+      throw new HttpError(409, "plan_full", "This roadmap is at its size limit (60 concepts, 16 milestones), so it can't take more. Start a new goal for the next level.");
+    }
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
@@ -175,6 +179,7 @@ export async function handlePlan(
         targetNote: body.targetNote ?? null,
         mastered,
         feedback: body.feedback ?? null,
+        previous: body.feedback ? (store.pendingExtension(goal.id)?.extension ?? null) : null,
         signal: abort.signal,
         onProgress: (p: PlanProgress) => {
           if (p.stage === "writing") {

@@ -12,7 +12,7 @@ import { statePath } from "../state/db.ts";
 import { Store, type GoalInput } from "../state/store.ts";
 import { DraftSchema, extractJson, orderedConcepts, validateDraft, type Draft } from "./draft.ts";
 import { generatePlan, PlannerError } from "./planner.ts";
-import { ExtensionSchema, validateExtension } from "./extend.ts";
+import { ExtensionSchema, headroom, validateExtension } from "./extend.ts";
 import { plannerUserPrompt } from "./prompt.ts";
 import { timeFit } from "./timefit.ts";
 
@@ -105,6 +105,15 @@ describe("extension validation (G2)", () => {
     const bad3 = structuredClone(EXTENSION);
     bad3.concepts[1]!.prereqs = ["nope"];
     expect(validateExtension(DRAFT, bad3).some((p) => p.includes('"nope"'))).toBe(true);
+  });
+
+  it("rejects a title twice within the additions, and a roadmap too full to extend", () => {
+    const dup = structuredClone(EXTENSION);
+    dup.concepts[1]!.title = "abstract vector spaces";
+    expect(validateExtension(DRAFT, dup).some((p) => p.includes("appears twice"))).toBe(true);
+    expect(headroom(DRAFT)).toEqual({ concepts: 57, milestones: 14 });
+    const full = { ...DRAFT, concepts: Array.from({ length: 58 }, (_, i) => ({ ...DRAFT.concepts[1]!, key: `c${i}`, title: `C${i}`, prereqs: [] })) };
+    expect(headroom(full)).toBeNull();
   });
 });
 

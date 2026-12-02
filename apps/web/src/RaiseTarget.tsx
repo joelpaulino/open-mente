@@ -18,10 +18,10 @@ const labelOf = (l: Level) => LEVELS.find((x) => x.value === l)?.label ?? l;
  * what the higher level adds; the learner reviews it, and approving appends it and raises the
  * target. Everything already in the roadmap, and all progress on it, stays as it is.
  */
-export function RaiseTarget({ goal, pending, onApproved }: { goal: Goal; pending: ExtensionView | null; onApproved: () => void }) {
+export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Goal; pending: ExtensionView | null; onApproved: () => void; onChanged: () => void }) {
   const higher = LEVELS.slice(LEVELS.findIndex((l) => l.value === goal.targetLevel) + 1);
   const [level, setLevel] = useState<Level | null>(pending?.targetLevel ?? null);
-  const [note, setNote] = useState(pending?.targetNote ?? "");
+  const [note, setNote] = useState(pending?.targetNote ?? goal.targetNote ?? "");
   const [proposal, setProposal] = useState<ExtensionView | null>(pending);
   const [feedback, setFeedback] = useState("");
   const [progress, setProgress] = useState<PlanProgress | null>(null);
@@ -51,6 +51,7 @@ export function RaiseTarget({ goal, pending, onApproved }: { goal: Goal; pending
         else if (e.type === "done") {
           setProposal(e.extension);
           setFeedback("");
+          onChanged();
         } else setError(e.message);
       }, ctrl.signal);
     } catch (e) {
@@ -80,6 +81,7 @@ export function RaiseTarget({ goal, pending, onApproved }: { goal: Goal; pending
     try {
       await api.discardExtension(goal.slug, proposal.id);
       setProposal(null);
+      onChanged();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -92,6 +94,7 @@ export function RaiseTarget({ goal, pending, onApproved }: { goal: Goal; pending
       <div className="panel raise-target" aria-live="polite">
         <h3>Planning what {labelOf(level!)} adds</h3>
         <p className="muted thinking">{progressText(progress)}</p>
+        <p className="hint">Stay on this page until it's ready: leaving it cancels the proposal. Once it's saved, you can review it any time.</p>
         <button type="button" className="btn ghost small" onClick={() => abortRef.current?.abort()}>Cancel</button>
       </div>
     );

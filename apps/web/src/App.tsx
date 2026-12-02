@@ -244,6 +244,7 @@ export function App() {
             roadmap={goal.concepts.length === 0 ? "none" : goal.canRebuild ? "unstarted" : "started"}
             extension={goal.extension ?? null}
             onRaised={() => void load(goal.goal.slug)}
+            onProposalChanged={() => void api.getGoal(goal.goal.slug).then(setGoal).catch(() => {})}
             onCreated={(g) => void load(g.goal.slug)}
             onDeleted={() => void load()}
             onCancel={() => setView("goal")}

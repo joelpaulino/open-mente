@@ -818,7 +818,8 @@ export class Store {
       model: body.model,
       addedHours,
       timeFit: timeFit({
-        studyHours: (base?.concepts ?? []).reduce((sum, c) => sum + c.estHours, 0) + addedHours,
+        // Once approved, the additions are already part of the plan.
+        studyHours: (base?.concepts ?? []).reduce((sum, c) => sum + c.estHours, 0) + (row.status === "approved" ? 0 : addedHours),
         weeklyHours: goal.weeklyHours,
         deadline: goal.deadline,
         profileWeeklyHours: profileMinutes / 60,
