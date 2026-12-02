@@ -656,7 +656,7 @@ something you haven't mastered, it becomes a concept to study now, then reviews 
 - A link becomes a **snapshot**: readable text, retrieval date, author / date / site. Quotes,
   highlights and fact checks use the snapshot. Pages behind a sign-in are captured from a desktop
   window; pasting is the fallback. DOI / arXiv ids fetch real metadata and open-access PDFs.
-- Snapshots are split into sections and indexed for search, the first use of §9's retrieval.
+- Snapshots are split into sections and indexed for search (embeddings: see §14).
 - Guided reading: passes (skim → structure → deep; two for short articles), questions per section,
   prerequisites with **Study**, teach-back on the main result.
 
