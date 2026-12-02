@@ -183,6 +183,8 @@ export interface GoalSummary {
   plan: PlanView | null;
   /** The roadmap is approved but nothing has been studied, so it can still be rebuilt. */
   canRebuild: boolean;
+  /** Additions proposed for a higher target, waiting for review (G2). */
+  extension?: ExtensionView | null;
   /** Study times missed in the last two weeks (strict goals get a nudge). */
   missed?: { missed: number; scheduled: number; nudge: boolean };
   sources: { id: number; kind: "syllabus" | "exam_spec" | "notes"; title: string; chars: number }[];
@@ -247,6 +249,57 @@ export type PlanProgress =
   | { stage: "writing"; chars: number }
   | { stage: "checking" }
   | { stage: "repairing"; attempt: number; problems: string[] };
+
+/** Additions proposed for a higher target (G2), waiting for the learner's review. */
+export interface ExtensionView {
+  id: number;
+  status: "draft" | "approved" | "discarded";
+  targetLevel: GoalInput["targetLevel"];
+  targetNote: string | null;
+  extension: {
+    summary: string;
+    concepts: ConceptDraft[];
+    milestones: { title: string; conceptKeys: string[]; checkpoint: string }[];
+    capstone?: { description: string; rubric: string[] } | null;
+    assumptions: string[];
+  };
+  model: string;
+  addedHours: number;
+  timeFit: TimeFit;
+  createdAt: string;
+}
+
+export type ExtensionEvent =
+  | { type: "progress"; progress: PlanProgress }
+  | { type: "done"; extension: ExtensionView }
+  | { type: "error"; message: string; problems?: string[] };
+
+/** Raise the target: the planner proposes additions (saved for review; nothing changes yet). */
+export async function extendPlan(
+  slug: string,
+  body: { targetLevel: GoalInput["targetLevel"]; targetNote: string | null; feedback?: string | null },
+  onEvent: (e: ExtensionEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/plan/extend`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as PlanProgress });
+    else if (name === "done") onEvent({ type: "done", extension: (data as { extension: ExtensionView }).extension });
+    else if (name === "error") onEvent({ type: "error", ...(data as { message: string; problems?: string[] }) });
+  });
+}
+
+/** Append the additions and raise the goal's target. */
+export const approveExtension = (slug: string, id: number) => send<{ extension: ExtensionView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/extend/${id}/approve`, {});
+export const discardExtension = (slug: string, id: number) =>
+  fetch(`/api/goals/${encodeURIComponent(slug)}/plan/extend/${id}`, { method: "DELETE" }).then((r) => {
+    if (!r.ok) throw new ApiError(`Request failed (${r.status}).`);
+  });
 
 export type PlanEvent =
   | { type: "progress"; progress: PlanProgress }

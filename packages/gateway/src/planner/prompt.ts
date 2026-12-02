@@ -7,7 +7,7 @@ export interface Source {
   text: string;
 }
 
-const TARGET: Record<Goal["targetLevel"], string> = {
+export const TARGET: Record<Goal["targetLevel"], string> = {
   familiar: "Familiar: can follow explanations and recognize the key ideas",
   working: "Working: can handle standard questions and tasks",
   proficient: "Proficient: can apply it to situations not seen before",

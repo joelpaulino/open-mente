@@ -15,7 +15,7 @@ const PACK_LABEL: Record<string, string> = {
 
 const formatDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
-function progressText(p: PlanProgress | null): string {
+export function progressText(p: PlanProgress | null): string {
   if (!p) return "Starting…";
   switch (p.stage) {
     case "thinking":

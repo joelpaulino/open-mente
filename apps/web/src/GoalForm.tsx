@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as api from "./api.ts";
-import type { Goal, GoalInput, GoalKind, GoalSummary } from "./api.ts";
+import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary } from "./api.ts";
+import { RaiseTarget } from "./RaiseTarget.tsx";
 
 const KINDS: { value: GoalKind; label: string; hint: string }[] = [
   { value: "competence", label: "Get good at something", hint: "Build real competence, at your own pace" },
@@ -65,13 +66,19 @@ interface Props {
   editing?: Goal;
   /** The editing goal's roadmap: none approved yet, approved but unstarted (can be rebuilt), or started. */
   roadmap?: "none" | "unstarted" | "started";
+  /** Additions proposed for a higher target, waiting for review (started goals). */
+  extension?: ExtensionView | null;
+  /** The target was raised: reload the goal. */
+  onRaised?: () => void;
+  /** Additions were proposed or discarded: refresh the goal without leaving this page. */
+  onProposalChanged?: () => void;
   onCreated: (g: GoalSummary) => void;
   onDeleted?: () => void;
   onCancel?: () => void;
 }
 
 /** Onboarding step 3, "New goal", and "Edit goal": what you want to learn, why, and how far. */
-export function GoalForm({ first, weeklyHours, editing, roadmap = "none", onCreated, onDeleted, onCancel }: Props) {
+export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extension = null, onRaised, onProposalChanged, onCreated, onDeleted, onCancel }: Props) {
   const [kind, setKind] = useState<GoalKind>(editing?.kind ?? "competence");
   const [statement, setStatement] = useState(editing?.statement ?? "");
   const [why, setWhy] = useState(editing?.why ?? "");
@@ -237,6 +244,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", onCrea
             Target: <strong>{TARGETS.find((t) => t.value === editing!.targetLevel)?.label}</strong>
             {editing!.targetNote ? ` (${editing!.targetNote})` : ""}. Your roadmap was planned for this level.
           </p>
+          <RaiseTarget goal={editing!} pending={extension} onApproved={() => onRaised?.()} onChanged={() => onProposalChanged?.()} />
           <p className="hint">Where you started no longer applies: your roadmap now goes by what you've shown in practice and checks.</p>
         </div>
       ) : (

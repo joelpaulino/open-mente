@@ -12,6 +12,7 @@ import { statePath } from "../state/db.ts";
 import { Store, type GoalInput } from "../state/store.ts";
 import { DraftSchema, extractJson, orderedConcepts, validateDraft, type Draft } from "./draft.ts";
 import { generatePlan, PlannerError } from "./planner.ts";
+import { ExtensionSchema, headroom, validateExtension } from "./extend.ts";
 import { plannerUserPrompt } from "./prompt.ts";
 import { timeFit } from "./timefit.ts";
 
@@ -71,6 +72,48 @@ describe("draft validation", () => {
       milestones: [{ ...DRAFT.milestones[0]!, conceptKeys: ["vectors", "matrices"] }, { ...DRAFT.milestones[1]!, conceptKeys: ["eigen"] }],
     });
     expect(d.concepts[0]).toMatchObject({ key: "eigen", estHours: 6, pack: "general" });
+  });
+});
+
+const EXTENSION = ExtensionSchema.parse({
+  summary: "Proofs and abstract vector spaces, on top of the computational core.",
+  concepts: [
+    { key: "spaces", title: "Abstract vector spaces", masteryCriteria: "Prove a set is a subspace", estHours: 6, pack: "math", prereqs: ["matrices"] },
+    { key: "svd", title: "Singular value decomposition", masteryCriteria: "Derive and apply the SVD", estHours: 8, pack: "math", prereqs: ["eigen", "spaces"] },
+  ],
+  milestones: [{ title: "Beyond computation", conceptKeys: ["spaces", "svd"], checkpoint: "Prove and apply SVD facts" }],
+  capstone: { description: "Prove the spectral theorem and use the SVD for PCA.", rubric: ["Correct proof", "Working PCA"] },
+});
+
+describe("extension validation (G2)", () => {
+  it("accepts additions that build on existing concepts", () => {
+    expect(validateExtension(DRAFT, EXTENSION)).toEqual([]);
+  });
+
+  it("rejects reused keys or titles, existing concepts in new milestones, and unknown prerequisites", () => {
+    const bad = structuredClone(EXTENSION);
+    bad.concepts[0]!.key = "vectors";
+    bad.concepts[1]!.title = "Eigenvalues";
+    const problems = validateExtension(DRAFT, bad);
+    expect(problems.some((p) => p.includes('"vectors" is already a concept'))).toBe(true);
+    expect(problems.some((p) => p.includes('"Eigenvalues" is already in the roadmap'))).toBe(true);
+
+    const bad2 = structuredClone(EXTENSION);
+    bad2.milestones[0]!.conceptKeys.push("eigen");
+    expect(validateExtension(DRAFT, bad2).some((p) => p.includes("an existing concept"))).toBe(true);
+
+    const bad3 = structuredClone(EXTENSION);
+    bad3.concepts[1]!.prereqs = ["nope"];
+    expect(validateExtension(DRAFT, bad3).some((p) => p.includes('"nope"'))).toBe(true);
+  });
+
+  it("rejects a title twice within the additions, and a roadmap too full to extend", () => {
+    const dup = structuredClone(EXTENSION);
+    dup.concepts[1]!.title = "abstract vector spaces";
+    expect(validateExtension(DRAFT, dup).some((p) => p.includes("appears twice"))).toBe(true);
+    expect(headroom(DRAFT)).toEqual({ concepts: 57, milestones: 14 });
+    const full = { ...DRAFT, concepts: Array.from({ length: 58 }, (_, i) => ({ ...DRAFT.concepts[1]!, key: `c${i}`, title: `C${i}`, prereqs: [] })) };
+    expect(headroom(full)).toBeNull();
   });
 });
 
@@ -221,6 +264,53 @@ describe("plan API and approval", () => {
     // A goal with a roadmap can't be re-planned or re-approved (yet).
     expect((await post(`/api/goals/${goal.slug}/plan`, {})).status).toBe(409);
     expect((await post(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {})).status).toBe(409);
+  });
+
+  it("raises the target of a started goal: proposes additions, then appends them and keeps history (G2)", async () => {
+    const goal = store.createGoal(GOAL);
+    const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const vectors = store.concepts(goal.id).find((c) => c.title === "Vectors")!;
+    store.recordEvidence(vectors.id, { kind: "problem", score: 1, grader: "deterministic" });
+
+    // Only a higher target.
+    expect((await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "working" })).status).toBe(400);
+
+    replies.splice(0, replies.length, JSON.stringify(EXTENSION), JSON.stringify(EXTENSION));
+    // A proposal can be discarded; nothing changes.
+    const first = JSON.parse(/event: done\ndata: (.*)\n/.exec(await (await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert" })).text())![1]!).extension;
+    expect((await post(`/api/goals/${goal.slug}/plan/extend/${first.id}`, {}, "DELETE")).status).toBe(200);
+    expect((await (await fetch(`${base}/api/goals/${goal.slug}`)).json()).extension).toBeNull();
+    expect((await post(`/api/goals/${goal.slug}/plan/extend/${first.id}/approve`, {})).status).toBe(409);
+
+    const sse = await (await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert", targetNote: "prove things" })).text();
+    const { extension } = JSON.parse(/event: done\ndata: (.*)\n/.exec(sse)![1]!);
+    expect(extension).toMatchObject({ status: "draft", targetLevel: "expert", addedHours: 14 });
+    // Nothing changes until it's approved.
+    const pending = await (await fetch(`${base}/api/goals/${goal.slug}`)).json();
+    expect(pending.extension.id).toBe(extension.id);
+    expect(pending.goal.targetLevel).toBe("proficient");
+    expect(store.concepts(goal.id)).toHaveLength(3);
+
+    expect((await post(`/api/goals/${goal.slug}/plan/extend/${extension.id}/approve`, {})).status).toBe(200);
+    const concepts = store.concepts(goal.id);
+    expect(concepts.map((c) => c.title)).toEqual(["Vectors", "Matrices", "Eigenvalues", "Abstract vector spaces", "Singular value decomposition"]);
+    expect(concepts[0]!.id).toBe(vectors.id);
+    expect(concepts[0]!.mastery.evidenceCount).toBe(1);
+    expect(store.milestones(goal.id).map((m) => m.title)).toEqual(["Foundations", "Spectral", "Beyond computation"]);
+    expect(store.getGoal(goal.id)).toMatchObject({ targetLevel: "expert", targetNote: "prove things" });
+    const merged = store.currentPlan(goal.id)!.plan;
+    expect(merged.draft.concepts).toHaveLength(5);
+    expect(merged.draft.capstone.description).toContain("spectral theorem");
+    expect(merged.timeFit.studyHours).toBe(28);
+    // SVD needs Eigenvalues (existing) and Abstract vector spaces (new).
+    const svd = concepts.find((c) => c.title === "Singular value decomposition")!;
+    expect(svd.status).toBe("locked");
+    const summary = await (await fetch(`${base}/api/goals/${goal.slug}`)).json();
+    expect(summary.extension).toBeNull();
+    expect(store.journal(goal.id).some((j) => j.text.startsWith("Target raised from proficient to expert"))).toBe(true);
+    expect(await readFile(join(home, "workspace", "goals", goal.slug, "PLAN.md"), "utf8")).toContain("Beyond computation");
+    expect((await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert" })).status).toBe(400); // already expert
   });
 
   it("stores a syllabus as the goal's anchor", async () => {
