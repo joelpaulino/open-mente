@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { z } from "zod";
 import { loadConfig, openmenteHome, saveConfig } from "../config.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { planBuildsFor } from "../planner/builds.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
 import { join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -267,7 +268,11 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     const store = requireStore(deps);
     try {
       // Its sub-goals go with it (the database cascades); their folders move to the trash too.
-      const below = store.descendants(store.getGoal(match[1]!).id);
+      const doomed = store.getGoal(match[1]!);
+      const below = store.descendants(doomed.id);
+      // A roadmap being built for it (or below it) has nowhere to go: stop the planner.
+      const builds = planBuildsFor(store);
+      for (const g of [doomed, ...below]) if (builds.cancel(g.id)) await builds.settled(g.id);
       const goal = store.deleteGoal(match[1]!);
       let trashedTo: string | null = null;
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");

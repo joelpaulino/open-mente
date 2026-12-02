@@ -43,20 +43,57 @@ afterAll(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-describe("cancelling roadmap building", () => {
-  it("closing the request aborts the planner's model call, skips the fallback, and saves nothing", async () => {
+const json = { "content-type": "application/json" };
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("roadmap building belongs to the gateway (D59)", () => {
+  it("a closed request (a reload) doesn't stop it; the page can ask and listen again; Cancel stops it, skips the fallback and saves nothing", async () => {
     const goal = store.createGoal({ kind: "competence", statement: "Learn statistics", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
-    const req = request({ host: "127.0.0.1", port, method: "POST", path: `/api/goals/${goal.slug}/plan`, headers: { "content-type": "application/json", host: `127.0.0.1:${port}` } });
+    const base = `http://127.0.0.1:${port}/api/goals/${goal.slug}`;
+    const req = request({ host: "127.0.0.1", port, method: "POST", path: `/api/goals/${goal.slug}/plan`, headers: { ...json, host: `127.0.0.1:${port}` } });
     req.on("error", () => {});
     req.end("{}");
-    await new Promise((r) => setTimeout(r, 100));
+    await wait(100);
     expect(modelCalls).toBe(1);
 
-    req.destroy(); // what the browser does when the learner presses Cancel
-    await new Promise((r) => setTimeout(r, 100));
+    req.destroy(); // what the browser does on a reload
+    await wait(100);
+    expect(aborted).toBe(0);
+    expect((await (await fetch(`${base}/plan`)).json()).build).toMatchObject({ building: true, last: null });
+
+    // Back after the reload: the same build is joined, not a second one started.
+    const again = await fetch(`${base}/plan`, { method: "POST", headers: json, body: "{}" });
+    await wait(100);
+    expect(modelCalls).toBe(1);
+
+    expect(await (await fetch(`${base}/plan/cancel`, { method: "POST", headers: json, body: "{}" })).json()).toEqual({ cancelled: true });
+    expect(await again.text()).toContain("event: cancelled");
     expect(aborted).toBe(1);
     expect(modelCalls).toBe(1); // the fallback model was never asked
     expect(store.currentPlan(goal.id)).toBeUndefined();
     expect(store.journal(goal.id).some((j) => j.kind === "plan")).toBe(false);
+    expect((await (await fetch(`${base}/plan`)).json()).build).toEqual({ building: false, progress: null, last: { state: "cancelled" } });
+    expect(await (await fetch(`${base}/plan/cancel`, { method: "POST", headers: json, body: "{}" })).json()).toEqual({ cancelled: false });
+    // Listening again after it ended never starts a build.
+    expect(await (await fetch(`${base}/plan`, { method: "POST", headers: json, body: JSON.stringify({ join: true }) })).text()).toContain("event: cancelled");
+    expect(modelCalls).toBe(1);
+  });
+
+  it("a build nothing is known of (the gateway restarted) is reported, not started again; deleting a goal stops its build", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Learn topology", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const base = `http://127.0.0.1:${port}/api/goals/${goal.slug}`;
+    const calls = modelCalls;
+    const joined = await (await fetch(`${base}/plan`, { method: "POST", headers: json, body: JSON.stringify({ join: true }) })).text();
+    expect(joined).toContain("event: error");
+    expect(joined).toContain("interrupted");
+    expect(modelCalls).toBe(calls);
+
+    const stopped = aborted;
+    const building = fetch(`${base}/plan`, { method: "POST", headers: json, body: "{}" });
+    await wait(100);
+    expect(modelCalls).toBe(calls + 1);
+    expect((await fetch(base, { method: "DELETE", headers: json, body: "{}" })).status).toBe(200);
+    expect(aborted).toBe(stopped + 1);
+    expect(await (await building).text()).toContain("event: cancelled");
   });
 });
