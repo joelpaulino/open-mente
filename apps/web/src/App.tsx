@@ -12,11 +12,12 @@ import { progressText } from "./PlanBuilder.tsx";
 import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
+import { Notebooks } from "./Notebooks.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -72,6 +73,7 @@ interface ShellProps {
   onUsage: () => void;
   onStanding: () => void;
   onMap: () => void;
+  onNotebooks: () => void;
   children: ReactNode;
 }
 
@@ -91,7 +93,7 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
   return out;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, onMap, children }: ShellProps) {
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
@@ -117,6 +119,7 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
         <div className="sidebar-foot">
           <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
           <button type="button" className="btn ghost small" onClick={onMap}>Map</button>
+          <button type="button" className="btn ghost small" onClick={onNotebooks}>Notebooks</button>
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
           <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
           <button type="button" className="model-chip" onClick={onModel} title="Change model">
@@ -523,6 +526,8 @@ export function App() {
         ) : null;
       case "map":
         return <LearningMap />;
+      case "notebooks":
+        return <Notebooks startSlug={goal?.goal.slug ?? null} />;
       case "standing":
         return (
           <Standing
@@ -582,6 +587,7 @@ export function App() {
         onUsage={() => setView("usage")}
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
+        onNotebooks={() => setView("notebooks")}
       >
         {job && (
           <JobToast

@@ -238,7 +238,7 @@ export function searchNotes(store: Store, query: string, limit = 30): NoteHit[] 
   return rows.map((r) => {
     const body = [r.quote, r.text].filter(Boolean).join("\n");
     const at = Math.max(0, body.toLowerCase().indexOf(words[0]!));
-    const from = Math.max(0, at - 60);
+    const from = Math.max(0, at - 24);
     return {
       id: r.id,
       notebookId: r.notebook_id,

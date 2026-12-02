@@ -1218,3 +1218,61 @@ type TeachReply = { attempt: TeachAttempt; attempts: TeachAttempt[] };
 export const teachExplain = (sessionId: string, explanation: string) => send<TeachReply>("POST", `/api/sessions/${sessionId}/teach`, { explanation });
 export const teachAnswer = (sessionId: string, answers: string[]) => send<TeachReply>("POST", `/api/sessions/${sessionId}/teach-answer`, { answers });
 export const teachAppeal = (sessionId: string) => send<TeachReply>("POST", `/api/sessions/${sessionId}/teach-appeal`, {});
+
+// Notebooks (NB1): the learner's notes, kept in the app.
+export interface Notebook {
+  id: number;
+  /** "kept": the notes of a goal that was deleted. */
+  kind: "general" | "goal" | "kept";
+  title: string;
+  goalSlug: string | null;
+  /** The tutor may read this notebook. */
+  tutorReads: boolean;
+  notes: number;
+  updatedAt: string | null;
+}
+export interface NoteOrigin {
+  kind: "session" | "resource";
+  label: string;
+  sessionId?: string;
+  conceptId?: string;
+  resourceId?: number;
+}
+export interface Note {
+  id: number;
+  notebookId: number;
+  title: string;
+  /** The editor's document. */
+  doc: Record<string, unknown>;
+  text: string;
+  /** A passage the learner highlighted, and where. */
+  quote: string | null;
+  origin: NoteOrigin | null;
+  tutorReads: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface NoteHit {
+  id: number;
+  notebookId: number;
+  notebook: string;
+  title: string;
+  snippet: string;
+  updatedAt: string;
+}
+export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId">> & { quote?: string; origin?: NoteOrigin };
+
+async function sendAs<T>(method: "PUT" | "POST" | "PATCH" | "DELETE", path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  return data as T;
+}
+export const listNotebooks = () => call<{ notebooks: Notebook[] }>("/api/notebooks").then((r) => r.notebooks);
+export const getNotebook = (id: number) => call<{ notebook: Notebook; notes: Note[] }>(`/api/notebooks/${id}`);
+export const getGoalNotebook = (slug: string) => call<{ notebook: Notebook; notes: Note[] }>(`/api/goals/${encodeURIComponent(slug)}/notebook`);
+export const setNotebookTutorReads = (id: number, tutorReads: boolean) => sendAs<{ notebook: Notebook }>("PATCH", `/api/notebooks/${id}`, { tutorReads }).then((r) => r.notebook);
+export const addNote = (notebookId: number, input: NoteInput) => sendAs<{ note: Note }>("POST", `/api/notebooks/${notebookId}/notes`, input).then((r) => r.note);
+export const updateNote = (id: number, input: NoteInput) => sendAs<{ note: Note }>("PUT", `/api/notes/${id}`, input).then((r) => r.note);
+export const deleteNote = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/notes/${id}`, {});
+export const searchNotes = (q: string) => call<{ hits: NoteHit[] }>(`/api/notes?q=${encodeURIComponent(q)}`).then((r) => r.hits);
