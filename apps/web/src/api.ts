@@ -1090,6 +1090,8 @@ export interface LibrarySource {
   needsVetting: boolean;
   /** The question that vets this source. */
   vettingQuestion: string;
+  /** Its saved copy to read in the app (RD1), if it has one. */
+  snapshot?: Pick<Snapshot, "site" | "retrievedAt" | "words" | "via"> | null;
 }
 export type SourceInput = Pick<LibrarySource, "kind" | "title" | "url" | "note" | "excerpt"> & { concepts: { conceptId: string; locator?: string | null; assign?: boolean }[] };
 /** A source as a session shows it. */
@@ -1279,3 +1281,36 @@ export const addNote = (notebookId: number, input: NoteInput) => sendAs<{ note: 
 export const updateNote = (id: number, input: NoteInput) => sendAs<{ note: Note }>("PUT", `/api/notes/${id}`, input).then((r) => r.note);
 export const deleteNote = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/notes/${id}`, {});
 export const searchNotes = (q: string) => call<{ hits: NoteHit[] }>(`/api/notes?q=${encodeURIComponent(q)}`).then((r) => r.hits);
+
+// The reader (RD1): a saved copy of a web article, to read and highlight in.
+export interface SnapshotBlock {
+  type: "heading" | "paragraph" | "quote" | "code" | "item";
+  text: string;
+}
+export interface Snapshot {
+  sourceId: number;
+  url: string | null;
+  title: string;
+  byline: string | null;
+  site: string | null;
+  published: string | null;
+  retrievedAt: string;
+  /** Downloaded from its link, or text you pasted. */
+  via: "link" | "paste";
+  blocks: SnapshotBlock[];
+  words: number;
+}
+export interface SavedArticle {
+  sourceId: number;
+  title: string;
+  words: number;
+  site: string | null;
+  retrievedAt: string;
+}
+/** Save a web article as a resource, with a copy to read. No model is called. */
+export const addFromLink = (slug: string, url: string) => send<{ sources: LibrarySource[]; saved: SavedArticle }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/link`, { url });
+export const getSnapshot = (sourceId: number) => call<{ source: { id: number; title: string; url: string | null; goalSlug: string }; snapshot: Snapshot }>(`/api/library/${sourceId}/snapshot`);
+/** Download a resource's link (again) as its saved copy. */
+export const refreshSnapshot = (sourceId: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, {}).then(lib);
+/** Use pasted text as a resource's saved copy (for pages that can't be downloaded). */
+export const pasteSnapshot = (sourceId: number, text: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, { text }).then(lib);

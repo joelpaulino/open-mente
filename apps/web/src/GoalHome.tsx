@@ -64,9 +64,11 @@ interface Props {
   /** Start the next session, optionally with what it should focus on (H1). */
   onSession: (context?: string) => void;
   onAssessment: (start: AssessmentStart) => void;
+  /** Open a resource's saved copy in the reader (RD1). */
+  onRead: (sourceId: number) => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment, onRead }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -547,7 +549,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       )}
 
       {plan?.status === "approved" && <Explanations slug={goal.slug} />}
-      {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} />}
+      {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
 
       <div className="panel">
         <div>

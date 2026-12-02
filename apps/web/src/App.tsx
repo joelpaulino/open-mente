@@ -13,11 +13,12 @@ import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
 import { Notebooks } from "./Notebooks.tsx";
+import { Reader } from "./Reader.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -178,6 +179,8 @@ export function App() {
   viewRef.current = view;
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
+  // The resource open in the reader (RD1).
+  const [reading, setReading] = useState<number | null>(null);
   // A concept the learner chose to study (a session about it), or null for the roadmap's next one.
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
@@ -526,6 +529,8 @@ export function App() {
         ) : null;
       case "map":
         return <LearningMap />;
+      case "reader":
+        return reading ? <Reader sourceId={reading} onBack={() => setView("goal")} onNotebooks={() => setView("notebooks")} /> : null;
       case "notebooks":
         return <Notebooks startSlug={goal?.goal.slug ?? null} />;
       case "standing":
@@ -559,6 +564,10 @@ export function App() {
             onOpenGoal={(slug) => void load(slug)}
             onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
             onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
+            onRead={(id) => {
+              setReading(id);
+              setView("reader");
+            }}
             onAssessment={(start) => {
               setAssessment(start);
               setView("assessment");

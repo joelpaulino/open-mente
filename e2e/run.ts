@@ -22,6 +22,7 @@
  * Output: screenshots + the generated workspace files in e2e/results/<run>/ (git-ignored).
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -313,6 +314,38 @@ try {
   }
   await page.locator(".library").scrollIntoViewIfNeeded();
   await shot(page, "03b2-library");
+
+  // The reader (RD1): save a web article from its link (a page served here, so the run needs no outside
+  // site), read the saved copy, and highlight a passage into the goal's notebook.
+  {
+    const para = (n: number) => `Paragraph ${n}. A limit describes the value a function approaches as its input approaches a point, whether or not the function is defined there, which is why limits come before derivatives.`;
+    const article = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><html><head><title>Limits, gently</title><meta name="author" content="Ada Writer"></head><body><nav><a href="/">Home</a></nav><article><h1>Limits, gently</h1>${[1, 2, 3, 4, 5].map((n) => `<p>${para(n)}</p>`).join("")}<script>document.title = "ran a script"</script></article></body></html>`);
+    });
+    await new Promise<void>((r) => article.listen(0, "127.0.0.1", r));
+    try {
+      await page.locator(".add-link input").fill(`http://127.0.0.1:${(article.address() as { port: number }).port}/limits`);
+      await page.getByRole("button", { name: "Save article" }).click();
+      await page.getByText(/Saved \d+ words from 127\.0\.0\.1, retrieved /).waitFor({ timeout: 20_000 });
+    } finally {
+      article.close();
+    }
+    await page.locator(".library").scrollIntoViewIfNeeded();
+    await shot(page, "03d-article-saved");
+    await page.locator(".library").getByRole("button", { name: "Read", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Limits, gently" }).waitFor({ timeout: 10_000 });
+    if ((await page.locator(".reader-body p").count()) !== 5) throw new Error("the saved copy doesn't have the article's five paragraphs");
+    await page.locator(".reader-body p").nth(1).click({ clickCount: 3 });
+    await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+    await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+    await page.locator(".reader-body mark").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: /1 highlight in your notebook/ }).waitFor({ timeout: 5_000 });
+    await shot(page, "03e-reader");
+    log("reader: article saved from its link, read, and a passage highlighted into the notebook");
+    await page.getByRole("button", { name: "← Back" }).click();
+    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 15_000 });
+  }
   await page.evaluate(() => window.scrollTo(0, 0));
 
   // Estimates next to model actions, for the models that would do them: tokens and, for priced models, cost.
