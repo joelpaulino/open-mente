@@ -60,7 +60,10 @@ export class Reminders {
         const time = new Intl.DateTimeFormat(profile.language || "en", { timeZone: profile.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(slot.start));
         // What the session will actually teach (maintenance goals refresh the stalest concept).
         const next = goals.flatMap((g) => {
-          const focus = buildBlueprint(this.#store, g.id, now).focus;
+          // A session the learner chose to study ("Study") is what's coming, not the roadmap's next concept.
+          const current = this.#store.currentSession(g.id);
+          const prepared = current && (current.status === "ready" || current.status === "active") ? (current.blueprint as { chosen?: boolean; focus?: { title: string } | null }) : null;
+          const focus = prepared?.chosen ? (prepared.focus ?? null) : buildBlueprint(this.#store, g.id, now).focus;
           return focus ? [`${focus.title} (${g.statement})`] : [];
         });
         out.push({

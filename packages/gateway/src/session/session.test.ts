@@ -271,7 +271,14 @@ describe("studying a concept of your choosing", () => {
     store.addPrereq(first, later);
     expect(store.concepts(relaxed.id).find((c) => c.id === later)!.status).toBe("locked"); // "Not yet"
 
+    // Two requests at once (a double click, a remount) build one session, not two.
+    const before = calls.length;
+    const [x, y] = await Promise.all([1, 2].map(async () => sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: later })).text()).session));
+    expect(x.id).toBe(y.id);
+    const lessonCalls = calls.slice(before).length;
     const { session } = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: later })).text());
+    expect(session.id).toBe(x.id);
+    expect(calls.length - before).toBe(lessonCalls); // the third request reused it
     expect(session.blueprint.focus.conceptId).toBe(later);
     expect(session.blueprint.chosen).toBe(true);
     expect(session.lesson).not.toBeNull();

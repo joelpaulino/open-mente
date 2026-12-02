@@ -584,6 +584,8 @@ export interface SessionView {
   error: string | null;
   blueprint: {
     focus: { conceptId: string; title: string; pack: string; masteryCriteria: string } | null;
+    /** The learner chose this concept ("Study") instead of the roadmap's next one. */
+    chosen?: boolean;
     remediation: string[];
     minutes: number;
     plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };

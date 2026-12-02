@@ -107,9 +107,12 @@ export class SessionPreparer {
       // "Study" a concept: keep a session already about it, else replace whatever is unfinished.
       const focus = (current?.blueprint as Blueprint | undefined)?.focus?.conceptId;
       if (current && focus === chosenId && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
-      if (this.#inflight.has(goalId) && this.#inflight.get(goalId)!.chosenId !== chosenId) this.cancel(goalId);
+      // Already being made for this concept (a second click, a remount): join it, with progress.
+      if (this.#inflight.get(goalId)?.chosenId === chosenId) return this.prepare(goalId, onProgress, chosenId);
+      if (this.#inflight.has(goalId)) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       const now = this.#deps.store.currentSession(goalId);
+      if (now?.status === "ready" && (now.blueprint as Blueprint | undefined)?.focus?.conceptId === chosenId && this.isFresh(now)) return now;
       if (now && now.status !== "done" && (now.blueprint as Blueprint | undefined)?.focus?.conceptId !== chosenId) {
         this.#deps.store.updateSession(now.id, { status: "discarded" });
       }

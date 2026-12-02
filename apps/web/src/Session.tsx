@@ -360,6 +360,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   function adopt(s: SessionView) {
     setSession(s);
+    if (s.blueprint.chosen && s.blueprint.focus) chosenRef.current = s.blueprint.focus.conceptId;
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
     if (s.status === "active") {
@@ -371,8 +372,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   // Partway through a session on another concept when the learner chose one to study.
   const [switchFrom, setSwitchFrom] = useState<SessionView | null>(null);
+  // The concept this page is about when the learner chose it ("Study"): every retry, "new session"
+  // and regenerate stays on it rather than falling back to the roadmap's next concept.
+  const chosenRef = useRef<string | null>(conceptId);
 
-  async function prepare(regenerate = false, chosen: string | null = null) {
+  async function prepare(regenerate = false, chosen: string | null = chosenRef.current) {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -438,7 +442,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         if (conceptId && focus !== conceptId) {
           // Started but not finished: ask before replacing it. Otherwise prepare the chosen concept.
           if (current?.status === "active") setSwitchFrom(current);
-          else void prepare(false, conceptId);
+          else void prepare();
         } else if (current) adopt(current);
         else void prepare();
         // While new material is prepared, the warm-up reviews keep the learner busy.
@@ -651,7 +655,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             </p>
           )}
         </>
-      ) : !loaded ? (
+      ) : switchFrom ? null : !loaded ? (
         <p className="muted thinking">Loading your session</p>
       ) : !usable(session) ? (
         <div className="panel next working" aria-live="polite">
