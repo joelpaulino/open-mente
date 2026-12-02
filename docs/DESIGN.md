@@ -762,6 +762,24 @@ your notebook at the centre.
 - Not yet: the notebook's place in the space (RS2), several materials, the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
 
+### As built (RS2): the notebook at the centre
+- A note has a kind (`notes.kind`, migration 30): a plain note, a **question** (open until you mark
+  it "I can answer this now"), or an **explanation**. You can turn a note into a question and back;
+  explanations are made by the app and stay explanations.
+- **Beside the reader:** a Notes button opens the goal's notebook next to the saved copy; a
+  highlight shows up in it at once.
+- **Keep in notebook** on a tutor reply saves it as a note titled with the question it answered,
+  linked to the session, with its formulas as formulas.
+- **Written answers are kept:** in a space, each answer you write to a lesson's check question is
+  kept as your explanation of it (one note per question of a session, replaced if you answer again).
+  It's yours to edit; grading never reads it back.
+- **The tutor** sees open questions first in your notes (labelled as open, to answer when it fits or
+  lead you to), then notes on today's idea; explanations and answered questions are labelled too.
+- **What you understand so far** on the space's page is built from the notebook with no model call:
+  your explanations under the idea each is about, the passages you kept, and what is still open.
+- Not yet: the path steering itself by your open questions (the tutor sees them; the planner
+  doesn't), promoting a note to a flashcard (NB3), exporting the page.
+
 ### Reading papers (RS0)
 Formulas are kept as TeX (`$…$`, `$$…$$`) from the page's MathML and typeset in the reader; figures
 are saved with the copy (a bounded number and size) and shown with their captions; a highlight that
