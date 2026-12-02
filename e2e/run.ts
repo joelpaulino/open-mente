@@ -1049,7 +1049,7 @@ try {
     const lib = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { concepts: { locator: string | null; assign: boolean }[] }[] };
     const readings = lib.sources.flatMap((x) => x.concepts);
     if (readings.length !== 3 || !readings.every((r) => r.assign)) throw new Error("each concept of the path should have the material as its reading");
-    if (!readings.some((r) => r.locator)) throw new Error("no concept's reading names the sections that teach it");
+    if (!readings.every((r) => r.locator)) throw new Error("a concept's reading doesn't name the sections that teach it");
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, "15b-space-path");
     log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${readings.map((r) => r.locator ?? "the whole material").join(" / ")}`);

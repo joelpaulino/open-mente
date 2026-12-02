@@ -25,10 +25,13 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
       const { slug } = await api.createSpace(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
       onCreated(slug);
     } catch (e) {
-      setError((e as Error).message);
+      // On this page a PDF link has a better answer than the reader's own.
+      const message = (e as Error).message;
+      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then choose the file below instead." : message);
       setBusy(false);
     }
   }
+  const tooShort = !!doc && doc.text.trim().length < 400;
   const ready = doc ? doc.title.trim().length >= 2 && doc.text.trim().length >= 400 : url.trim().length > 0;
 
   return (
@@ -55,9 +58,10 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
         {!url.trim() && (
           <div className="field">
             <span>{doc ? "Your document" : "Or a document"} <em>a PDF or text file; it's read on this computer</em></span>
-            <FileTextButton maxChars={600000} onText={(text, name) => setDoc({ title: name, text })} />
+            {!doc && <FileTextButton maxChars={600000} onText={(text, name) => setDoc({ title: name, text })} />}
             {doc && (
               <>
+                <p className="hint" role="status">Read {doc.text.length.toLocaleString()} characters. {tooShort ? "That's too little text to study: a scanned PDF has no text to read." : "You can read and check it in the space."}</p>
                 <label className="field">
                   <span>What to call it</span>
                   <input value={doc.title} maxLength={300} onChange={(e) => setDoc({ ...doc, title: e.target.value })} />
@@ -188,8 +192,8 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         {space.model ? (
           <p className="hint">
             {space.model.local
-              ? `Planning and teaching use ${space.model.ref}, which runs on this computer: your material stays here.`
-              : `Planning and teaching use ${space.model.ref}: the passages each step needs are sent to that provider. Reading, the section map, search and your notes stay on this computer.`}
+              ? `Planning, teaching and grading use ${space.model.refs.join(", ")}, on this computer: your material stays here.`
+              : `Planning, teaching and grading use ${space.model.refs.join(", ")}: the passages each step needs are sent to ${space.model.refs.length === 1 ? "that provider" : "those providers"}. Reading, the section map, search and your notes stay on this computer.`}
           </p>
         ) : (
           <p className="hint">Connect a model to build the path.</p>

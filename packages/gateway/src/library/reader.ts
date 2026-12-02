@@ -246,7 +246,11 @@ export function pastedBlocks(text: string): Block[] {
     .map((p) => clean(p))
     .filter(Boolean)
     .slice(0, MAX_BLOCKS)
-    .map((p) => ({ type: "paragraph" as const, text: p }));
+    // A line written as a Markdown heading ("## Results") is a heading.
+    .map((p): Block => {
+      const h = /^#{1,6}\s+(\S.{0,200})$/.exec(p);
+      return h ? { type: "heading", text: h[1]!.replace(/\s+#+$/, "") } : { type: "paragraph", text: p };
+    });
 }
 
 /** A response's body, or null when it is larger than `max` (the rest isn't read). */

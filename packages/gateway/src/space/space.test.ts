@@ -11,7 +11,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { sectionsOf, sectionText } from "./space.ts";
+import { checkPath, planningChars, planningSources, sectionsOf, sectionText } from "./space.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
 const PAPER = `<!doctype html><html><head><title>Attention Is Enough</title></head><body><article><h1>Attention Is Enough</h1>
@@ -91,7 +91,7 @@ describe("research spaces (RS1)", () => {
       ["expert", "expert", [10, 20]],
     ]);
     // The page says which model would do the work and that it runs on this computer.
-    expect(space.model).toEqual({ ref: "ollama/test", local: true });
+    expect(space.model).toEqual({ ref: "ollama/test", refs: ["ollama/test"], local: true });
     expect(JSON.stringify(space.depths)).not.toContain("Exactly 3 small concepts"); // the planner's rules aren't the learner's text
 
     // A link with nothing to read leaves nothing behind; an ordinary goal isn't a space.
@@ -139,6 +139,10 @@ describe("research spaces (RS1)", () => {
     expect(reading("What it showed").excerpt).toContain("results paragraph 1");
     expect(sourceTextsFor(store, concepts.find((c) => c.title === "Why attention alone")!.id)[0]!.excerpt).not.toContain("self-attention paragraph");
 
+    // Depth is what the target says: changing the target (Edit goal) can't leave the two disagreeing.
+    store.db.run("UPDATE goals SET target_level = 'proficient' WHERE id = ?", goal.id);
+    expect(store.getGoal(slug).depth).toBe("working");
+    store.db.run("UPDATE goals SET target_level = 'familiar' WHERE id = ?", goal.id);
     // With a path, the depth is the goal's target: changed like any goal's, not here.
     expect((await post(`/api/goals/${slug}/space/depth`, { depth: "working" })).status).toBe(409);
   });
@@ -152,6 +156,37 @@ describe("research spaces (RS1)", () => {
     expect(space.material[0]).toMatchObject({ title: "My PDF", url: null });
     expect(space.material[0].sections.map((s: { heading: string }) => s.heading)).toEqual(["Opening"]);
     expect((await post("/api/spaces", { title: "Tiny", text: "too short" })).status).toBe(400);
+
+    // A long document without headings (most PDFs) is studied in parts, each named by how it starts, and the
+    // planner is given all of it within its room, not only the beginning. Markdown headings are headings.
+    const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of the long report. ${"It goes on at some length about its subject. ".repeat(40)}`).join("\n\n");
+    const big = await (await post("/api/spaces", { title: "Long report", text: long })).json();
+    const bigSpace = await (await fetch(`${base}/api/goals/${big.slug}/space`)).json();
+    const partNames = bigSpace.material[0].sections.map((x: { heading: string }) => x.heading);
+    expect(partNames.length).toBeGreaterThan(8);
+    expect(partNames[0]).toMatch(/^Part 1: Paragraph 1 of the long report/);
+    const bigGoal = store.getGoal(big.slug);
+    const sources = planningSources(store, bigGoal);
+    expect(sources[0]!.text.length).toBeLessThan(60_000);
+    // Its last part is there too (each part cut to its share), not only the beginning.
+    expect(sources[0]!.text).toContain(`## ${partNames.at(-1)}`);
+    expect(sources[0]!.text).toContain("(the section goes on)");
+    expect(planningChars(store, bigGoal)).toBe(sources[0]!.text.length);
+    expect(checkPath(store, bigGoal)).toBeTypeOf("function");
+    const md = await (await post("/api/spaces", { title: "Notes", text: `# One\n\n${"alpha ".repeat(60)}\n\n## Two; and more\n\n${"beta ".repeat(60)}\n\n## Empty parent\n\n### Child\n\n${"gamma ".repeat(60)}` })).json();
+    const mdSpace = await (await fetch(`${base}/api/goals/${md.slug}/space`)).json();
+    // A heading with nothing under it but another heading isn't offered as a section.
+    expect(mdSpace.material[0].sections.map((x: { heading: string }) => x.heading)).toEqual(["One", "Two; and more", "Child"]);
+    const mdSource = store.db.get<{ id: number }>("SELECT s.id FROM library_sources s JOIN goals g ON g.id = s.goal_id WHERE g.slug = ?", md.slug)!.id;
+    // A heading with a ";" of its own is still found from the locator that names it.
+    expect(sectionText(store, mdSource, "Two; and more; Child", 2000)).toContain("beta beta");
+    expect(sectionText(store, mdSource, "Two; and more; Child", 2000)).toContain("gamma gamma");
+    expect(sectionText(store, mdSource, "Empty parent", 2000)).toBeNull();
+    // The path a planner must give: sections that are real, or the draft goes back.
+    const check = checkPath(store, store.getGoal(md.slug))!;
+    const concept = (sections: unknown) => ({ ...PATH.concepts[0]!, sections }) as never;
+    expect(check({ ...PATH, concepts: [concept(["one"])] } as never)).toEqual([]);
+    expect(check({ ...PATH, concepts: [concept(["Empty parent"])] } as never)[0]).toContain('needs "sections"');
 
     const blocks = [
       { type: "heading" as const, text: "A" },

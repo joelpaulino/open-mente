@@ -90,6 +90,8 @@ export interface EstimateContext {
 export interface Part {
   purpose: Exclude<Purpose, "test">;
   calls: [number, number];
+  /** Input tokens each call carries on top of the job's usual prompt (material it is given to read). */
+  extraInput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. */
@@ -140,7 +142,9 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const role = ROLE_FOR[part.purpose];
     const ref = role ? chainFor(ctx.config, role)[0] : undefined;
     if (role && ref) models[role] = ref;
-    const { profile, calibrated: c } = profileFor(ctx, part.purpose, ref);
+    const usual = profileFor(ctx, part.purpose, ref);
+    const profile = { ...usual.profile, input: usual.profile.input + (part.extraInput ?? 0) };
+    const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
     const per = profile.input + profile.output + profile.cacheRead;
@@ -175,9 +179,10 @@ export function estimateCalls(ctx: EstimateContext, parts: Part[]): Promise<Esti
   return estimateParts(ctx, parts);
 }
 
-/** Building (or rebuilding) a roadmap once. */
-export function estimatePlan(ctx: EstimateContext): Promise<Estimate> {
-  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS }]);
+/** Building (or rebuilding) a roadmap once. `materialChars`: text the planner is given to plan from (a research space's material). */
+export function estimatePlan(ctx: EstimateContext, materialChars = 0): Promise<Estimate> {
+  // About four characters a token; a path through material often needs one repair (the sections each concept names).
+  return estimateParts(ctx, [{ purpose: "plan", calls: materialChars ? [1, 3] : PLAN_CALLS, ...(materialChars ? { extraInput: Math.ceil(materialChars / 4) } : {}) }]);
 }
 
 /**
