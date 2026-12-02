@@ -61,6 +61,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | G1 | **Editing a goal that has a roadmap** (D44): the goal, target and starting point are what the roadmap was planned from. Before any study, changing them saves as "Save and rebuild roadmap" (back to a draft); once started they are read-only ("To learn something else, create a new goal"). Time, mode, why and graded-work settings change any time | Edit goal on a started goal shows "Your goal: …" with no text box | ✅ | [#54](https://github.com/joelpaulino/open-mente/pull/54) |
 | G2 | **Changing the target of a started goal**: raising it extends the roadmap with later concepts, keeping progress; lowering it marks concepts beyond the new target optional (evidence kept). First step of history-preserving re-planning | "Target raised to Proficient: 4 concepts added" | ⏳ | |
 | S6 | **Step back in a session**: the stepper's finished steps are links (Learn ← Check ← Practice), and the furthest step reached stays one click away (`progress.reached`), across reloads | Click "Learn" from Check, then "Check" to return | 🔄 | |
+| N6 | **Resources, linked** (D45): the library is called **Resources** in the app. A resource with a link you added opens it; one without (every tutor suggestion) gets a "find it ↗" web search built from its title, never a model-written URL. "Covers" groups concepts that share a locator instead of repeating it | Suggested: "Gilbert Strang, Introduction to Linear Algebra find it ↗" | 🔄 | |
 
 ## Done in landed/open work (highlights)
 

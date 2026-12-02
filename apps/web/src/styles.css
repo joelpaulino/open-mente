@@ -464,6 +464,8 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .library .source-list li.editing { display: block; }
 .library .source-list .tag { margin-left: 0; }
 .library .source-covers { display: block; font-size: 13px; }
+.find-link { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.find-link:hover { color: var(--fg); }
 .library .suggested { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .library .suggested h3 { font-size: 15px; }
 .source-form { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }

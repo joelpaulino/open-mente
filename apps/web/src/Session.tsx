@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
 import { MathText } from "./MathText.tsx";
+import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ItemCard } from "./Practice.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
@@ -79,7 +80,7 @@ function SourceLine({ s }: { s: NonNullable<SessionView["sources"]>[number] }) {
   return (
     <>
       <span className="tag">{SOURCE_KIND[s.kind] ?? s.kind}</span>{" "}
-      {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a> : <strong>{s.title}</strong>}
+      <ResourceTitle title={s.title} url={s.url} />
       {s.locator ? `, ${s.locator}` : ""}
     </>
   );
@@ -93,12 +94,12 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         <div className="panel reading">
           <h3>Read first</h3>
           <p><SourceLine s={reading} /></p>
-          <p className="muted">This lesson is a guide to that reading, from your own library. Read it, then come back for the questions.</p>
+          <p className="muted">This lesson is a guide to that reading, from your resources. Read it, then come back for the questions.</p>
         </div>
       )}
       {others.length > 0 && (
         <p className="muted lesson-sources">
-          From your library:{" "}
+          From your resources:{" "}
           {others.map((s, i) => (
             <span key={s.id}>{i > 0 ? " · " : ""}<SourceLine s={s} /></span>
           ))}
