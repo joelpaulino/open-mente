@@ -61,6 +61,8 @@ export interface PlanOptions {
   known?: string | null;
   /** A sub-goal (H2): the larger goal and the roadmap item this one expands. */
   parent?: ParentTopic | null;
+  /** A research space (RS1): the rules for planning a path through the material given as `sources`. */
+  material?: string | null;
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;

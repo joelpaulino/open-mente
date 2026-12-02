@@ -597,4 +597,10 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (source_id, seq)
   );
   `,
+  // 29 — research spaces (RS1, DESIGN §13e, D62): a goal that owns its material. `depth` is how deeply
+  // the learner chose to understand it (it sets the target the path is planned for).
+  `
+  ALTER TABLE goals ADD COLUMN space INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE goals ADD COLUMN depth TEXT CHECK (depth IN ('gist','conversational','working','expert'));
+  `,
 ];

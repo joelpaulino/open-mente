@@ -4,6 +4,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
 import { planBuildsFor, type BuildEvent } from "../planner/builds.ts";
+import { linkPath, planningRules, planningSources } from "../space/space.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -155,7 +156,9 @@ export async function handlePlan(
           config,
           goal,
           profile: store.getProfile(),
-          sources: store.sources(goal.id),
+          // A research space is planned from its material, at the depth chosen (RS1).
+          sources: goal.space ? planningSources(store, goal) : store.sources(goal.id),
+          material: planningRules(store, goal),
           feedback: body.feedback ?? null,
           known: knownFor(store, goal),
           parent: parentTopic(store, goal),
@@ -407,6 +410,8 @@ export async function handlePlan(
   if (m[3] && method === "POST") {
     try {
       const plan = store.approvePlan(goal.id, Number(m[3]));
+      // In a research space each concept's reading is the material's sections that teach it.
+      linkPath(store, goal, plan.plan.draft);
       await writeGoalWorkspace(store, home, goal.id);
       // A sub-goal's roadmap changes what its parent's PLAN.md says about the topic.
       if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);

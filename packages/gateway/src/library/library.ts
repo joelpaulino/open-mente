@@ -3,6 +3,7 @@ import type { Config } from "../config.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
+import { sectionText } from "../space/space.ts";
 import { withUsage } from "../usage/scope.ts";
 import { optionalText, text as clipped } from "../lenient.ts";
 
@@ -206,6 +207,7 @@ export interface LessonSource {
 }
 
 const EXCERPT_FOR_LESSON = 6000;
+const EXCERPT_FOR_SECTIONS = 9000;
 
 /** The learner's confirmed sources for a concept, and the one assigned as this concept's reading (if any). */
 export function sourcesFor(store: Store, conceptId: string): { sources: LessonSource[]; reading: LessonSource | null } {
@@ -221,7 +223,9 @@ export function sourcesFor(store: Store, conceptId: string): { sources: LessonSo
     url: r.url,
     locator: r.locator,
     note: r.note,
-    excerpt: r.excerpt ? r.excerpt.slice(0, EXCERPT_FOR_LESSON) : null,
+    // The sections the locator names, when the resource has a saved copy with those headings (a research
+    // space's readings do): the lesson is told what the learner is actually reading, and only that is sent.
+    excerpt: sectionText(store, r.id, r.locator, EXCERPT_FOR_SECTIONS) ?? (r.excerpt ? r.excerpt.slice(0, EXCERPT_FOR_LESSON) : null),
   }));
   const assigned = rows.findIndex((r) => r.assign);
   return { sources, reading: assigned >= 0 ? sources[assigned]! : null };
@@ -229,11 +233,14 @@ export function sourcesFor(store: Store, conceptId: string): { sources: LessonSo
 
 /** Passages the learner pasted from confirmed sources attached to a concept: what facts are checked against (N1b). */
 export function sourceTextsFor(store: Store, conceptId: string): { title: string; excerpt: string }[] {
-  return store.db.all<{ title: string; excerpt: string }>(
-    `SELECT s.title, s.excerpt FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
-     WHERE sc.concept_id = ? AND s.status = 'active' AND s.excerpt IS NOT NULL AND length(s.excerpt) >= 40 ORDER BY sc.assign DESC, s.created_at, s.id`,
-    conceptId,
-  );
+  return store.db
+    .all<{ id: number; title: string; excerpt: string; locator: string | null }>(
+      `SELECT s.id, s.title, s.excerpt, sc.locator FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
+       WHERE sc.concept_id = ? AND s.status = 'active' AND s.excerpt IS NOT NULL AND length(s.excerpt) >= 40 ORDER BY sc.assign DESC, s.created_at, s.id`,
+      conceptId,
+    )
+    // Facts are checked against the sections the concept reads, when its locator names them.
+    .map((r) => ({ title: r.title, excerpt: sectionText(store, r.id, r.locator, 12_000) ?? r.excerpt }));
 }
 
 const KIND_LABEL: Record<SourceKind, string> = { text: "book or text", paper: "paper", video: "video", site: "website", person: "person", tool: "tool or simulation" };

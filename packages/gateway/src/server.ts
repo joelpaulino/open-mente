@@ -15,6 +15,7 @@ import { handleStanding, type StandingDeps } from "./api/standing.ts";
 import { handleLibrary } from "./api/library.ts";
 import { handleNotes } from "./api/notes.ts";
 import { handleSearch } from "./api/search.ts";
+import { handleSpace } from "./api/space.ts";
 import type { Indexer } from "./search/index.ts";
 import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
@@ -109,7 +110,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     const blocked = checkLocalRequest(req);
     if (blocked) throw blocked;
     // A change to resources or notes (or a goal going away) changes what can be searched: catch up afterwards.
-    if (opts.indexer && req.method !== "GET" && /^\/api\/(notes|notebooks|library)(\/|$)|^\/api\/goals\/[^/]+(\/library(\/.*)?)?$/.test(url.pathname)) {
+    if (opts.indexer && req.method !== "GET" && /^\/api\/(notes|notebooks|library|spaces)(\/|$)|^\/api\/goals\/[^/]+(\/library(\/.*)?)?$/.test(url.pathname)) {
       res.once("finish", () => res.statusCode < 400 && opts.indexer?.kick());
     }
     if (await handleSearch(opts, req, res, url)) return;
@@ -121,6 +122,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleArt(opts, req, res, url.pathname)) return;
     if (await handleAssessments(opts, req, res, url.pathname)) return;
     if (await handleStanding(opts, req, res, url.pathname)) return;
+    if (await handleSpace(opts, req, res, url.pathname)) return;
     if (await handleLibrary(opts, req, res, url.pathname)) return;
     if (await handleNotes(opts, req, res, url)) return;
     if (await handleExplanations(opts, req, res, url.pathname)) return;
