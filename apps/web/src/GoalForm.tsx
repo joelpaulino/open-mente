@@ -242,7 +242,8 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         <div className="grid-2">
           <label className="field">
             <span>
-              {dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"} <em>optional{dated ? ": with it, the plan is paced to the date" : ""}</em>
+              {dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"}{" "}
+              <em>optional: without one, your finish date comes from your hours per week and the roadmap's estimate</em>
             </span>
             <input type="date" value={deadline} min={today} onChange={(e) => setDeadline(e.target.value)} />
           </label>
