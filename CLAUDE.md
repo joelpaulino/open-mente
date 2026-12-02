@@ -66,6 +66,6 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## Project instructions
 
-OpenMente's PR workflow and working rules:
+OpenMente's PR workflow and working rules (these take precedence; the `PLAN.md` update is always in scope):
 
 @AGENTS.md
