@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, ExtensionView, Goal, GoalInput, PlanProgress } from "./api.ts";
-import { costText, modelsText } from "./CostEstimate.tsx";
+import { CostHint } from "./CostEstimate.tsx";
 import { FitBanner, progressText } from "./PlanBuilder.tsx";
 
 type Level = GoalInput["targetLevel"];
@@ -159,7 +159,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
           <input value={note} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setNote(e.target.value)} />
           <div className="actions">
             <button type="button" className="btn secondary" onClick={() => void propose(null)}>Propose additions</button>
-            {estimate && <span className="hint estimate-note" title={modelsText(estimate)}>{costText(estimate)}</span>}
+            {estimate && <CostHint estimate={estimate} />}
           </div>
         </>
       )}
