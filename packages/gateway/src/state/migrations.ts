@@ -525,4 +525,32 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE concepts ADD COLUMN big INTEGER NOT NULL DEFAULT 0;
   `,
+  // 25 — notebooks (NB1, DESIGN D53/D55): the learner's notes, kept in the app. One notebook per goal
+  // and a general one. A note is the editor's document plus its plain text (search, the tutor). A
+  // deleted goal's notebook stays (goal_id becomes NULL) so its notes aren't lost.
+  `
+  CREATE TABLE notebooks (
+    id           INTEGER PRIMARY KEY,
+    general      INTEGER NOT NULL DEFAULT 0,
+    goal_id      TEXT REFERENCES goals(id) ON DELETE SET NULL,
+    title        TEXT NOT NULL,
+    tutor_reads  INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX one_general_notebook ON notebooks (general) WHERE general = 1;
+  CREATE UNIQUE INDEX one_notebook_per_goal ON notebooks (goal_id) WHERE goal_id IS NOT NULL;
+  CREATE TABLE notes (
+    id           INTEGER PRIMARY KEY,
+    notebook_id  INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    title        TEXT NOT NULL DEFAULT '',
+    doc          TEXT NOT NULL,   -- the editor's document (JSON)
+    text         TEXT NOT NULL,   -- its plain text
+    quote        TEXT,            -- a highlighted passage (quote card)
+    origin       TEXT,            -- { kind, label, sessionId?, conceptId?, resourceId? }
+    tutor_reads  INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+  );
+  CREATE INDEX notes_by_notebook ON notes (notebook_id, updated_at);
+  `,
 ];

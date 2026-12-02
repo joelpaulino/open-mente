@@ -15,7 +15,7 @@ const prefersEditor = () => {
 
 let loading: Promise<MathLive> | null = null;
 /** MathLive is large: load it (and its fonts, bundled, so it works offline) the first time it's needed. */
-function loadMathLive(): Promise<MathLive> {
+export function loadMathLive(): Promise<MathLive> {
   loading ??= Promise.all([import("mathlive"), import("mathlive/fonts.css")]).then(([ml]) => {
     // Fonts come from the bundled stylesheet; no sounds. Nothing is fetched from a CDN.
     ml.MathfieldElement.fontsDirectory = null;

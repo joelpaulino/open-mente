@@ -6,6 +6,7 @@ import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
+import { NotebookPane } from "./Notebooks.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
@@ -446,6 +447,40 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
   const [tutorOpen, setTutorOpen] = useState(false);
+  // The goal's notebook beside the session (NB1): write notes while studying; a highlight can be
+  // added as a quote card. One side panel at a time: the notes or the tutor.
+  // `openSeq` asks the panel to open `noteId`; `refresh` asks it to re-read its list. Neither remounts it,
+  // so a note being written stays open.
+  const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
+  const [notebookId, setNotebookId] = useState<number | null>(null);
+  const [added, setAdded] = useState<{ noteId: number } | { error: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.getGoalNotebook(slug).then((r) => live && setNotebookId(r.notebook.id)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+  useEffect(() => {
+    if (!added) return;
+    const t = setTimeout(() => setAdded(null), 6000);
+    return () => clearTimeout(t);
+  }, [added]);
+  async function addHighlight(text: string) {
+    if (!notebookId || !session) return;
+    const focus = session.blueprint.focus;
+    try {
+      const note = await api.addNote(notebookId, {
+        quote: text,
+        origin: { kind: "session", label: focus?.title ?? goalStatement, sessionId: session.id, ...(focus ? { conceptId: focus.conceptId } : {}) },
+      });
+      setAdded({ noteId: note.id });
+      // An open notes panel shows it at once.
+      setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
+    } catch (e) {
+      setAdded({ error: (e as Error).message });
+    }
+  }
   // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
   // button by the selection; the passage then travels with the question.
   const [quote, setQuote] = useState<string | null>(null);
@@ -463,7 +498,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const text = selectionText(sel);
       const r = sel.getRangeAt(0).getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 60), window.innerWidth - 140), y: Math.max(8, r.top - 40) });
+      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 130), window.innerWidth - 290), y: Math.max(8, r.top - 40) });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
     const onScroll = () => setPick((p) => (p ? null : p));
@@ -675,14 +710,35 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const active = session?.status === "active";
 
   return (
-    <section className={`page session ${tutorOpen ? "with-tutor" : ""}`}>
+    <section className={`page session ${tutorOpen || notes.open ? "with-tutor" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
           {active && !summary && (
             <span className="row-end">
               <button type="button" className="btn ghost small" onClick={() => setConfirmNew(true)}>New session…</button>
-              <button type="button" className="btn secondary small" onClick={() => setTutorOpen(!tutorOpen)}>Ask the tutor</button>
+              {notebookId && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => {
+                    setTutorOpen(false);
+                    setNotes((n) => ({ ...n, open: !n.open }));
+                  }}
+                >
+                  Notes
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn secondary small"
+                onClick={() => {
+                  setNotes((n) => ({ ...n, open: false }));
+                  setTutorOpen(!tutorOpen);
+                }}
+              >
+                Ask the tutor
+              </button>
             </span>
           )}
         </div>
@@ -934,22 +990,73 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {session && active && !summary && pick && (
-        <button
-          type="button"
-          className="btn small ask-selection"
+        <div
+          className="ask-selection"
           style={{ left: pick.x, top: pick.y }}
-          // Keep the selection while the button is pressed (mouse and touch).
+          // Keep the selection while a button is pressed (mouse and touch).
           onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setQuote(pick.text);
-            setPick(null);
-            setTutorOpen(true);
-            window.getSelection()?.removeAllRanges();
-          }}
         >
-          Ask the tutor
-        </button>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              setQuote(pick.text);
+              setPick(null);
+              setNotes((n) => ({ ...n, open: false }));
+              setTutorOpen(true);
+              window.getSelection()?.removeAllRanges();
+            }}
+          >
+            Ask the tutor
+          </button>
+          {notebookId && (
+            <button
+              type="button"
+              className="btn secondary small"
+              onClick={() => {
+                void addHighlight(pick.text);
+                setPick(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              Add to notebook
+            </button>
+          )}
+        </div>
+      )}
+      {added && (
+        <div className="toast note-added" role="status">
+          {"error" in added ? (
+            <span className="error-text">Couldn't add it to your notebook: {added.error}</span>
+          ) : (
+            <>
+              <span className="toast-text"><strong>Added to your notebook</strong></span>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => {
+                  setTutorOpen(false);
+                  setNotes((n) => ({ open: true, noteId: added.noteId, openSeq: n.openSeq + 1, refresh: n.refresh + 1 }));
+                  setAdded(null);
+                }}
+              >
+                Open
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {session && notebookId && notes.open && (
+        <aside className="tutor notes-drawer" aria-label="Notes">
+          <div className="head-row">
+            <strong>Notes</strong>
+            <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
+          </div>
+          <div className="notes-drawer-body">
+            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact />
+          </div>
+        </aside>
       )}
       {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} />}
     </section>

@@ -1,0 +1,371 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import * as api from "./api.ts";
+import type { Note, Notebook, NoteHit, NoteInput, NoteSummary } from "./api.ts";
+import type { NoteLink } from "./NoteEditor.tsx";
+
+// The editor is large: loaded when a note is first opened.
+const NoteEditor = lazy(() => import("./NoteEditor.tsx"));
+
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+/** A note in a list: its title, else how it starts, else what it quotes. */
+const nameOf = (n: Pick<Note, "title" | "text" | "quote">) => n.title.trim() || n.text.split("\n")[0]?.slice(0, 80) || (n.quote ? `“${n.quote.slice(0, 70)}${n.quote.length > 70 ? "…" : ""}”` : "Empty note");
+
+/** What a notebook's notes can link to with `@`: its goal's concepts and resources. */
+function useLinks(goalSlug: string | null): NoteLink[] {
+  const [links, setLinks] = useState<NoteLink[]>([]);
+  useEffect(() => {
+    setLinks([]);
+    if (!goalSlug) return;
+    let live = true;
+    void Promise.all([api.getGoal(goalSlug).catch(() => null), api.getLibrary(goalSlug).catch(() => null)]).then(([g, lib]) => {
+      if (!live) return;
+      setLinks([
+        ...(g?.concepts ?? []).map((c) => ({ id: `concept:${c.id}`, label: c.title, kind: "concept" as const })),
+        ...(lib?.sources ?? []).map((s) => ({ id: `resource:${s.id}`, label: s.title, kind: "resource" as const })),
+      ]);
+    });
+    return () => {
+      live = false;
+    };
+  }, [goalSlug]);
+  return links;
+}
+
+/** A switch with its label; `hint` says what it does. */
+function Switch({ on, onChange, label, hint }: { on: boolean; onChange: (on: boolean) => void; label: string; hint?: string }) {
+  return (
+    <label className="note-switch" title={hint}>
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+/**
+ * One notebook: its notes and the note being written (NB1). Used as the Notebooks page's main
+ * column and as the panel beside a session. Edits save by themselves a moment after typing stops.
+ * `openSeq` changing opens `openNoteId`; `refresh` changing re-reads the list. Neither closes a note
+ * that is being written.
+ */
+export function NotebookPane({
+  notebookId,
+  openNoteId = null,
+  openSeq = 0,
+  refresh = 0,
+  compact = false,
+  movable = [],
+  onChanged,
+}: {
+  notebookId: number;
+  openNoteId?: number | null;
+  openSeq?: number;
+  refresh?: number;
+  compact?: boolean;
+  movable?: Notebook[];
+  onChanged?: () => void;
+}) {
+  const [book, setBook] = useState<Notebook | null>(null);
+  const [notes, setNotes] = useState<NoteSummary[]>([]);
+  // The open note, with its document as the editor started from it (the editor holds what's typed since).
+  const [note, setNote] = useState<Note | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const [fresh, setFresh] = useState<number | null>(null);
+  const links = useLinks(book?.goalSlug ?? null);
+  // What's typed but not yet saved, by note, and the timer that will save it.
+  const pending = useRef(new Map<number, NoteInput>());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  /** Save everything that's waiting. What fails stays waiting (under anything typed since) and is tried again. */
+  async function flush(): Promise<boolean> {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const batch = [...pending.current];
+    pending.current = new Map();
+    let ok = true;
+    for (const [id, input] of batch) {
+      try {
+        const saved = await api.updateNote(id, input);
+        // Only what the gateway works out comes back: what's on screen is newer than what was sent.
+        if (live.current) setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: saved.text, updatedAt: saved.updatedAt } : n)));
+      } catch (e) {
+        ok = false;
+        pending.current.set(id, { ...input, ...pending.current.get(id) });
+        if (live.current) setError(`This note couldn't be saved: ${(e as Error).message} It will be tried again when you type or leave the note.`);
+      }
+    }
+    if (live.current) {
+      if (ok) setError(null);
+      setSaving(!ok ? "failed" : pending.current.size ? "saving" : "saved");
+    }
+    return ok;
+  }
+  function edit(id: number, input: NoteInput) {
+    pending.current.set(id, { ...pending.current.get(id), ...input });
+    const { doc: _doc, ...shown } = input;
+    setNotes((list) => list.map((n) => (n.id === id ? { ...n, ...shown } : n)));
+    setNote((n) => (n && n.id === id ? { ...n, ...shown } : n));
+    setSaving("saving");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), 700);
+  }
+
+  const readList = () =>
+    api.getNotebook(notebookId).then((r) => {
+      if (!live.current) return;
+      setBook(r.notebook);
+      // A title being typed is newer than the one just read.
+      setNotes(r.notes.map((n) => ({ ...n, ...(pending.current.get(n.id)?.title !== undefined ? { title: pending.current.get(n.id)!.title! } : {}) })));
+    });
+
+  async function open(id: number | null, isNew = false) {
+    await flush();
+    if (!live.current) return;
+    setFresh(isNew ? id : null);
+    if (id === null) return setNote(null);
+    try {
+      const full = await api.getNote(id);
+      if (live.current) setNote(full);
+    } catch (e) {
+      if (live.current) setError((e as Error).message);
+    }
+  }
+
+  // Another notebook: start from its list. What was typed in the last one is saved first.
+  useEffect(() => {
+    let current = true;
+    setBook(null);
+    setNotes([]);
+    setNote(null);
+    setSaving("idle");
+    void flush()
+      .then(readList)
+      .then(() => current && setError(null))
+      .catch((e) => current && live.current && setError((e as Error).message));
+    return () => {
+      current = false;
+      void flush();
+    };
+  }, [notebookId]);
+  // Asked to open a note (a search hit, "Open" on a highlight just added).
+  useEffect(() => {
+    if (openNoteId !== null) void open(openNoteId);
+  }, [notebookId, openNoteId, openSeq]);
+  // Something was added from outside (a highlight): show it, after saving what's being typed.
+  useEffect(() => {
+    if (refresh > 0) void flush().then(readList).catch(() => {});
+  }, [refresh]);
+
+  async function create() {
+    await flush();
+    try {
+      const made = await api.addNote(notebookId, {});
+      const { doc: _doc, ...summary } = made;
+      setNotes((list) => [summary, ...list]);
+      setFresh(made.id);
+      setNote(made);
+      onChanged?.();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function remove(n: Note) {
+    if (!window.confirm(`Delete "${nameOf(n)}"? This can't be undone.`)) return;
+    pending.current.delete(n.id);
+    try {
+      await api.deleteNote(n.id);
+      setNotes((list) => list.filter((x) => x.id !== n.id));
+      setNote(null);
+      onChanged?.();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function move(n: Note, to: number) {
+    if (!(await flush())) return;
+    try {
+      await api.updateNote(n.id, { notebookId: to });
+      setNotes((list) => list.filter((x) => x.id !== n.id));
+      setNote(null);
+      onChanged?.();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  if (!book) return error ? <p className="error-text">{error}</p> : <p className="muted thinking">Opening your notebook…</p>;
+  const others = movable.filter((b) => b.id !== book.id);
+  return (
+    <div className={`notebook ${compact ? "compact" : ""}`}>
+      <div className="notebook-head">
+        <div>
+          <h2>{book.kind === "general" ? "General notes" : book.title}</h2>
+          {book.kind === "kept" && <p className="hint">Notes kept from a goal you deleted.</p>}
+        </div>
+        <Switch
+          on={book.tutorReads}
+          label="Your tutor reads this notebook"
+          hint="Your tutor uses these notes when it writes lessons and answers you. Grading never sees them."
+          onChange={(on) => void api.setNotebookTutorReads(book.id, on).then(setBook).catch((e) => setError((e as Error).message))}
+        />
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      {note ? (
+        <div className="note-open">
+          <div className="note-bar">
+            <button type="button" className="btn ghost small" onClick={() => void open(null)}>← All notes</button>
+            <span className="muted note-saved" aria-live="polite">{saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : saving === "failed" ? "Not saved" : ""}</span>
+          </div>
+          <input className="note-title" value={note.title} maxLength={200} placeholder="Title" aria-label="Title" onChange={(e) => edit(note.id, { title: e.target.value })} />
+          {note.quote && (
+            <figure className="quote-card">
+              <blockquote>{note.quote}</blockquote>
+              {note.origin && <figcaption className="muted">Highlighted in {note.origin.kind === "session" ? "a session on " : ""}{note.origin.label}</figcaption>}
+            </figure>
+          )}
+          <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
+            <NoteEditor key={note.id} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
+          </Suspense>
+          <div className="note-foot">
+            <Switch on={note.tutorReads} label="Your tutor reads this note" hint="Off: your tutor skips this note." onChange={(on) => edit(note.id, { tutorReads: on })} />
+            <span className="row-end">
+              {others.length > 0 && (
+                <select aria-label="Move to another notebook" value="" onChange={(e) => e.target.value && void move(note, Number(e.target.value))}>
+                  <option value="">Move to…</option>
+                  {others.map((b) => <option key={b.id} value={b.id}>{b.kind === "general" ? "General notes" : b.title}</option>)}
+                </select>
+              )}
+              <button type="button" className="btn danger secondary small" onClick={() => void remove(note)}>Delete note</button>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="actions"><button type="button" className="btn" onClick={() => void create()}>New note</button></div>
+          {notes.length === 0 ? (
+            <p className="muted">No notes yet. Write one, or highlight something in a session and choose <strong>Add to notebook</strong>.</p>
+          ) : (
+            <ul className="note-list">
+              {notes.map((n) => (
+                <li key={n.id}>
+                  <button type="button" onClick={() => void open(n.id)}>
+                    <span className="note-name">{nameOf(n)}</span>
+                    <span className="muted">
+                      {n.quote ? "Highlight · " : ""}
+                      {day(n.updatedAt)}
+                      {!n.tutorReads ? " · not read by your tutor" : ""}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The Notebooks page: every notebook, search across them, and the one that's open. */
+export function Notebooks({ startSlug = null }: { startSlug?: string | null }) {
+  const [books, setBooks] = useState<Notebook[] | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [noteId, setNoteId] = useState<number | null>(null);
+  // Counts the asks to open a note, so asking for the same one twice opens it twice.
+  const [openSeq, setOpenSeq] = useState(0);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<NoteHit[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = () =>
+    api
+      .listNotebooks()
+      .then((list) => {
+        setBooks(list);
+        // The open notebook can leave the list (a deleted goal's, once its last note is gone).
+        setOpenId((cur) => (cur && list.some((b) => b.id === cur) ? cur : ((list.find((b) => b.goalSlug && b.goalSlug === startSlug) ?? list[0])?.id ?? null)));
+      })
+      .catch((e) => setError((e as Error).message));
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  // Search as you type, a moment after you stop.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) return setHits(null);
+    let live = true;
+    const t = setTimeout(() => void api.searchNotes(q).then((h) => live && setHits(h)).catch(() => live && setHits([])), 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query]);
+
+  return (
+    <section className="page notebooks">
+      <div className="page-head">
+        <h1>Notebooks</h1>
+        <p className="muted">Your notes, kept in the app: one notebook for each goal and a general one. Your tutor reads them to teach you better; grading never sees them.</p>
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="notebooks-grid">
+        <aside className="panel notebooks-side">
+          <input type="search" value={query} placeholder="Search all notes" aria-label="Search all notes" onChange={(e) => setQuery(e.target.value)} />
+          {hits ? (
+            hits.length === 0 ? (
+              <p className="muted">No note has all of those words.</p>
+            ) : (
+              <ul className="note-list">
+                {hits.map((h) => (
+                  <li key={h.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenId(h.notebookId);
+                        setNoteId(h.id);
+                        setOpenSeq((n) => n + 1);
+                      }}
+                    >
+                      <span className="note-name">{h.title || h.snippet.slice(0, 60)}</span>
+                      <span className="muted">{h.snippet}</span>
+                      <span className="hint">{h.notebook}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : (
+            <ul className="nav notebook-nav">
+              {(books ?? []).map((b) => (
+                <li key={b.id}>
+                  <button
+                    type="button"
+                    className={b.id === openId ? "active" : ""}
+                    onClick={() => {
+                      setOpenId(b.id);
+                      setNoteId(null);
+                    }}
+                  >
+                    <span className="nav-title">{b.kind === "general" ? "General notes" : b.title}</span>
+                    <span className="muted">{b.notes === 1 ? "1 note" : `${b.notes} notes`}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+        <div className="panel notebooks-main">
+          {openId ? <NotebookPane notebookId={openId} openNoteId={noteId} openSeq={openSeq} movable={books ?? []} onChanged={() => void reload()} /> : <p className="muted thinking">Opening your notebooks…</p>}
+        </div>
+      </div>
+    </section>
+  );
+}

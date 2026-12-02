@@ -1,5 +1,6 @@
 import { audienceFor, gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, SIMPLIFY_RUBRIC, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
 import { tutorBrief, type Transcript } from "../standing/transcript.ts";
+import { notesPrompt } from "../notes/notes.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
@@ -500,7 +501,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     res.on("close", () => abort.abort());
     try {
       const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null, tutorBrief(store, goal, bp.focus?.conceptId ?? null));
+      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null, [tutorBrief(store, goal, bp.focus?.conceptId ?? null), notesPrompt(store, goal, bp.focus?.conceptId ?? null)].filter(Boolean).join("\n\n") || null);
       const ask = (extra: string | null, onDelta: (d: string) => void) =>
         withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () =>
           streamWithFallback(

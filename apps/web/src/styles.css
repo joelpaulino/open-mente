@@ -599,6 +599,66 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .md-list { margin: 8px 0; padding-left: 26px; display: grid; gap: 8px; }
 .md-list li { padding-left: 2px; }
 /* Ask the tutor about a highlight */
-.ask-selection { position: fixed; z-index: 40; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.ask-selection { position: fixed; z-index: 40; display: flex; gap: 6px; }
+.ask-selection .btn { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
 .asking-about { display: grid; gap: 4px; margin-bottom: 6px; }
+
+/* Notebooks (NB1) */
+.notebooks-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .notebooks-grid { grid-template-columns: 1fr; } }
+.notebooks-side { display: grid; gap: 12px; }
+.notebook-nav button { display: grid; gap: 2px; text-align: left; width: 100%; }
+.notebook { display: grid; gap: 14px; min-width: 0; }
+.notebook-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+.notebook.compact .notebook-head h2 { font-size: 15px; }
+.note-switch { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.note-switch input { width: 16px; height: 16px; accent-color: var(--accent); }
+.note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.note-list button { display: grid; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.note-list button:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.note-list .note-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-list .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-open { display: grid; gap: 10px; min-width: 0; }
+.note-bar, .note-foot { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.note-saved { font-size: 13px; }
+.note-title { font-size: 20px; font-weight: 650; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 0; background: transparent; color: inherit; }
+.note-title:focus { outline: none; border-bottom-color: var(--accent); }
+.quote-card { margin: 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--radius) var(--radius) 0; display: grid; gap: 6px; }
+.quote-card blockquote { margin: 0; white-space: pre-wrap; }
+.quote-card figcaption { font-size: 13px; }
+.note-editor { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.note-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
+.note-toolbar button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.note-toolbar button:hover { background: var(--surface-2); color: var(--fg); }
+.note-toolbar button.active { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); }
+.note-toolbar .tb-bold { font-weight: 700; }
+.note-toolbar .tb-italic { font-style: italic; }
+.note-body { min-height: 220px; padding: 12px 14px; outline: none; line-height: 1.55; overflow-wrap: anywhere; }
+.notebook.compact .note-body { min-height: 160px; }
+.note-body > * + * { margin-top: 0.6em; }
+.note-body h2 { font-size: 19px; }
+.note-body h3 { font-size: 16px; }
+.note-body ul, .note-body ol { padding-left: 24px; }
+.note-body blockquote { margin-left: 0; padding-left: 12px; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.note-body pre { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; font-size: 13.5px; }
+.note-body img { max-width: 100%; height: auto; border-radius: 8px; }
+.note-body img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
+.note-body p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--faint); float: left; height: 0; pointer-events: none; }
+.note-chip { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 0.93em; white-space: nowrap; }
+.note-chip[data-kind="resource"] { background: var(--surface-2); color: var(--fg); border: 1px solid var(--line-strong); }
+.note-math { cursor: pointer; padding: 0 2px; border-radius: 4px; }
+.note-math:hover { background: var(--surface-2); }
+.note-math.ProseMirror-selectednode { outline: 2px solid var(--accent); }
+.note-math-field math-field { min-width: 80px; font-size: 1em; border: 1px solid var(--accent); border-radius: 6px; padding: 0 4px; }
+.note-math-field math-field::part(virtual-keyboard-toggle), .note-math-field math-field::part(menu-toggle) { display: none; }
+.note-links { position: fixed; z-index: 60; width: 290px; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+.note-links button { display: flex; justify-content: space-between; gap: 10px; padding: 6px 8px; border: none; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.note-links button.active, .note-links button:hover { background: var(--accent-soft); }
+.note-links .muted { font-size: 12px; flex-shrink: 0; }
+.note-links .hint { margin: 4px 8px; }
+/* Notes beside a session: the tutor's drawer, a little wider */
+.notes-drawer { width: min(440px, calc(100vw - 32px)); }
+.notes-drawer-body { flex: 1; overflow-y: auto; padding-right: 4px; }
+@media (min-width: 1200px) { .session.with-tutor:has(.notes-drawer) { padding-right: 440px; } }
+.toast.note-added { bottom: 84px; }

@@ -399,7 +399,7 @@ try {
   await page.locator(".lesson .lede").first().click({ clickCount: 3 });
   await page.locator(".ask-selection").waitFor({ timeout: 10_000 });
   await shot(page, "05c-highlight");
-  await page.locator(".ask-selection").click();
+  await page.locator(".ask-selection").getByRole("button", { name: "Ask the tutor" }).click();
   const drawer = page.locator("aside.tutor");
   await drawer.getByText("Asking about what you highlighted:").waitFor({ timeout: 10_000 });
   await drawer.getByRole("button", { name: "Send" }).click(); // an empty box asks to explain it
@@ -408,6 +408,36 @@ try {
   await shot(page, "05d-asked-about-highlight");
   log("asked the tutor about a highlighted passage");
   await drawer.getByRole("button", { name: "Close" }).click();
+
+  // Notebooks (NB1): the highlight becomes a quote card in the goal's notebook; write under it in the
+  // visual editor (bold from the toolbar, a formula, an @ link to a concept); it saves by itself.
+  await page.locator(".lesson .lede").first().click({ clickCount: 3 });
+  await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+  await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+  await page.locator(".note-added").getByRole("button", { name: "Open" }).click();
+  const notes = page.locator("aside.notes-drawer");
+  await notes.locator(".quote-card blockquote").waitFor({ timeout: 10_000 });
+  await notes.getByLabel("Title").fill("First note");
+  const body = notes.locator(".note-body");
+  await body.click();
+  await page.keyboard.type("Remember the zebrafish example. ");
+  await notes.getByRole("button", { name: "Bold" }).click();
+  await page.keyboard.type("Important");
+  await notes.getByRole("button", { name: "Bold" }).click();
+  if ((await body.locator("strong", { hasText: "Important" }).count()) !== 1) throw new Error("the toolbar's Bold didn't make bold text");
+  await page.keyboard.type(" see @");
+  await page.locator(".note-links button").first().waitFor({ timeout: 15_000 });
+  await page.keyboard.press("Enter");
+  await body.locator(".note-chip").waitFor({ timeout: 5_000 });
+  await notes.getByRole("button", { name: "Insert a formula" }).click();
+  await notes.locator("math-field:focus").waitFor({ timeout: 20_000 });
+  await page.keyboard.type("x^2");
+  await page.keyboard.press("Enter");
+  await body.locator(".note-math .katex").waitFor({ timeout: 10_000 });
+  await notes.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
+  await shot(page, "05e-notes-beside-session");
+  log("notebook: highlight added as a quote card; note written with bold, a link and a formula");
+  await notes.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "I've got it, check me" }).click();
   log("lesson read");
 
@@ -828,6 +858,16 @@ try {
   log(`next-rung goal created: ${await page.getByRole("heading", { name: /^Reach .+ in / }).first().innerText()}`);
   await shot(page, "08f-next-rung-goal");
 
+  // Notebooks page: the note is in the goal's notebook, search finds it, and it survived a reload.
+  await page.getByRole("button", { name: "Notebooks", exact: true }).click();
+  await page.getByRole("heading", { name: "Notebooks" }).waitFor({ timeout: 10_000 });
+  await page.getByLabel("Search all notes").fill("zebrafish");
+  await page.locator(".notebooks-side .note-list button").first().click();
+  await page.locator(".notebooks-main .note-body strong", { hasText: "Important" }).waitFor({ timeout: 15_000 });
+  await page.locator(".notebooks-main .note-body .note-math .katex").waitFor({ timeout: 10_000 });
+  await page.locator(".notebooks-main .quote-card").waitFor({ timeout: 5_000 });
+  await shot(page, "13-notebooks");
+  log("notebooks: search found the note; its formatting, formula and quote are there");
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
   for (const job of ["Building roadmaps", "Writing lessons"]) {
