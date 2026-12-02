@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MathText, unescapeTex } from "./MathText.tsx";
+import { MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("MathText", () => {
   it("undoes a model's double escaping of commands, but keeps real line breaks", () => {
@@ -17,6 +17,75 @@ describe("MathText", () => {
     expect(html).toContain("<strong>What does <span class=\"math-inline\">");
     expect(html).toContain("katex");
     expect(html).not.toContain("$");
+    expect(html).not.toContain("katex-error");
+  });
+
+  it("renders Markdown tables, with formatting and math in the cells", () => {
+    const md = ["Pick the right graph type:", "| Your IV is... | Use | Example |", "|---|---|---|", "| Categories (groups) | **Bar graph** | Fertilizer vs. no fertilizer |", "| A distance $|x - a|$ | **Line graph** | Height on days 0, 5 |", "After the table."].join("\n");
+    const html = renderToStaticMarkup(<MathText text={md} />);
+    expect(html).toContain("<table");
+    expect(html).toContain("<th>Your IV is...</th>");
+    expect(html).toContain("<td><strong>Bar graph</strong></td>");
+    expect((html.match(/<tr>/g) ?? []).length).toBe(3);
+    expect(html).toContain("katex"); // the |x - a| formula stayed one cell
+    expect(html).toContain("<p>Pick the right graph type:</p>");
+    expect(html).toContain("<p>After the table.</p>");
+    expect(html).not.toContain("|---|");
+  });
+
+  it("leaves a line with a pipe alone when it isn't a table", () => {
+    const html = renderToStaticMarkup(<MathText text={"Use a | b to mean or.\nNext line."} />);
+    expect(html).not.toContain("<table");
+    expect(tableCells("| a \\| b | `x|y` |")).toEqual(["a | b", "`x|y`"]);
+  });
+
+  it("renders numbered and bulleted lists as lists, and *italics*", () => {
+    const md = ["1. **What did she change?** The caffeine concentration.", "   This is the **independent variable**.", "2. **Null hypothesis**: *There is no difference in heart rate.*", "3. Replication: 10 per group."].join("\n");
+    const html = renderToStaticMarkup(<MathText text={md} />);
+    expect((html.match(/<li>/g) ?? []).length).toBe(3);
+    expect(html).toContain("<ol");
+    expect(html).toContain("<li><strong>What did she change?</strong> The caffeine concentration.<br/>This is the <strong>independent variable</strong>.</li>");
+    expect(html).toContain("<em>There is no difference in heart rate.</em>");
+    expect(html).not.toContain("1. ");
+    const bullets = renderToStaticMarkup(<MathText text={"Remember:\n- one thing\n- another, $x^*$ included"} />);
+    expect(bullets).toContain("<ul");
+    expect((bullets.match(/<li>/g) ?? []).length).toBe(2);
+    // A lone star or a product isn't italics.
+    expect(renderToStaticMarkup(<MathText text={"2 * 3 * 4 and a * b"} />)).not.toContain("<em>");
+  });
+
+  it("never mistakes maths for formatting", () => {
+    const r = (md: string) => renderToStaticMarkup(<MathText text={md} />);
+    // A minus sign at the start of a line stays a minus sign.
+    expect(r("2x - 3x = 6\n- 3x = 6\n- x = 2")).not.toContain("<li>");
+    expect(r("2x - 3x = 6\n- 3x = 6\n- x = 2")).toContain("- 3x = 6");
+    expect(r("The answer is\n- 5")).toContain("- 5");
+    // Products written with stars keep their stars.
+    for (const m of ["2*x*y", "f*g*h", "area = 2*3 and 4*5 = 20"]) {
+      expect(r(m)).not.toContain("<em>");
+      expect(r(m)).toContain(m);
+    }
+    // A wrapped sentence that starts with a number isn't a list.
+    expect(r("We get x =\n2. Then substitute.")).toContain("2. Then substitute.");
+    expect(r("Rome fell in\n476. Then came…")).not.toContain("<ol");
+    // An absolute value over a rule isn't a table; a table doesn't swallow the note after it.
+    expect(r("|x| < 3\n---\nNext part")).not.toContain("<table");
+    const after = r("| a | b |\n|---|---|\n| 1 | 2 |\nNote: |x| is abs");
+    expect((after.match(/<tr>/g) ?? []).length).toBe(2);
+    expect(after).toContain("Note: |x| is abs");
+    // A price isn't a formula; a row wider than the header keeps its cells.
+    expect(tableCells("| cost $5 | 2 |")).toEqual(["cost $5", "2"]);
+    expect((r("| a | b |\n|---|---|\n| 1 | 2 | 3 |").match(/<td>/g) ?? []).length).toBe(3);
+    // A paragraph after a list is its own paragraph; a list that starts at 3 says so.
+    expect(r("1. one\n2. two\nSo the answer is 3.")).toContain("<p>So the answer is 3.</p>");
+    expect(r("3. third\n4. fourth")).toContain('start="3"');
+  });
+
+  it("renders a table whose header cells are formulas", () => {
+    const md = ["| $x_i$ | $x_i - \\bar{x}$ | $(x_i - \\bar{x})^2$ |", "|---|---|---|", "| 10 | −2 | 4 |", "| 12 | 0 | 0 |"].join("\n");
+    const html = renderToStaticMarkup(<MathText text={md} />);
+    expect((html.match(/<th>/g) ?? []).length).toBe(3);
+    expect((html.match(/<td>/g) ?? []).length).toBe(6);
     expect(html).not.toContain("katex-error");
   });
 
