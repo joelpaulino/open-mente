@@ -1243,6 +1243,10 @@ export interface NoteOrigin {
   sessionId?: string;
   conceptId?: string;
   resourceId?: number;
+  /** Whose words the note holds when they aren't yours: a tutor reply you kept. */
+  by?: "tutor";
+  /** For a kept written answer: which of the session's check questions it answers. */
+  check?: number;
 }
 export interface Note {
   id: number;
@@ -1255,6 +1259,10 @@ export interface Note {
   quote: string | null;
   origin: NoteOrigin | null;
   tutorReads: boolean;
+  /** "question": something you still want answered. "explanation": your own, kept from a written answer. */
+  kind: "note" | "question" | "explanation";
+  /** A question you've marked answered. */
+  answered: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -1266,7 +1274,75 @@ export interface NoteHit {
   snippet: string;
   updatedAt: string;
 }
-export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId">> & { quote?: string; origin?: NoteOrigin };
+export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId" | "answered">> & { quote?: string; origin?: NoteOrigin; kind?: "note" | "question" };
+
+/**
+ * Text written as a tutor writes it (paragraphs, lists, fenced code, **bold**, formulas between
+ * `$…$`) as a note's document, so a reply kept in the notebook looks like the reply. Anything it
+ * doesn't recognise stays as plain text.
+ */
+export function textToDoc(text: string): Record<string, unknown> {
+  type Node = Record<string, unknown>;
+  const inline = (line: string): Node[] => {
+    const out: Node[] = [];
+    // Formulas first (a formula on its own line is kept inline), then bold in what's left.
+    for (const part of line.split(/(\$\$[^$]+\$\$|\$[^$\n]+\$)/g)) {
+      if (!part) continue;
+      const display = /^\$\$[^$]+\$\$$/.test(part);
+      if (display || /^\$[^$\n]+\$$/.test(part)) {
+        out.push({ type: "math", attrs: { tex: part.slice(display ? 2 : 1, display ? -2 : -1).replace(/\s+/g, " ").trim() } });
+        continue;
+      }
+      for (const piece of part.split(/(\*\*[^*\n]+\*\*)/g)) {
+        if (!piece) continue;
+        const bold = /^\*\*[^*\n]+\*\*$/.test(piece);
+        out.push({ type: "text", text: bold ? piece.slice(2, -2) : piece, ...(bold ? { marks: [{ type: "bold" }] } : {}) });
+      }
+    }
+    return out;
+  };
+  const paragraph = (line: string): Node => ({ type: "paragraph", ...(line.trim() ? { content: inline(line.trim()) } : {}) });
+  const item = (line: string): Node => ({ type: "listItem", content: [paragraph(line)] });
+
+  const content: Node[] = [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let buf: string[] = [];
+  const flush = () => {
+    if (buf.length) content.push(paragraph(buf.join(" ")));
+    buf = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^\s*```/.test(line)) {
+      // Fenced code: kept exactly, formulas and all.
+      flush();
+      const code: string[] = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) code.push(lines[i]!);
+      content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
+      continue;
+    }
+    const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+    const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    if (bullet || numbered) {
+      flush();
+      const type = bullet ? "bulletList" : "orderedList";
+      const last = content[content.length - 1];
+      if (last?.type === type) (last.content as Node[]).push(item((bullet ?? numbered)![1]!));
+      else content.push({ type, content: [item((bullet ?? numbered)![1]!)] });
+      continue;
+    }
+    const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      content.push({ type: "heading", attrs: { level: 3 }, content: inline(heading[1]!.trim()) });
+      continue;
+    }
+    if (!line.trim()) flush();
+    else buf.push(line.trim());
+  }
+  flush();
+  return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
+}
 
 async function sendAs<T>(method: "PUT" | "POST" | "PATCH" | "DELETE", path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

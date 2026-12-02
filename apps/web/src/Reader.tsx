@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import katex from "katex";
 import * as api from "./api.ts";
+import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
 import type { NoteSummary, Snapshot } from "./api.ts";
 
@@ -114,6 +115,18 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
   const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
+  const [notes, setNotes] = useState<{ open: boolean; refresh: number; noteId: number | null; openSeq: number }>({ open: false, refresh: 0, noteId: null, openSeq: 0 });
+  const [lastAdded, setLastAdded] = useState<number | null>(null);
+  /** The passages highlighted in this copy, from the goal's notebook. */
+  const readHighlights = (slug: string) =>
+    api
+      .getGoalNotebook(slug)
+      .then((book) => {
+        setNotebookId(book.notebook.id);
+        setHighlights(book.notes.filter((n) => n.quote && n.origin?.kind === "resource" && n.origin.resourceId === sourceId));
+      })
+      .catch(() => {});
   const body = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -190,6 +203,8 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
     try {
       const { doc: _doc, ...note } = await api.addNote(notebookId, { quote: text, origin: { kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id } });
       setHighlights((h) => [...h, note]);
+      setLastAdded(note.id);
+      setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
       setSaid({ ok: true, text: "Added to your notebook" });
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
@@ -224,13 +239,14 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
   const when = published(snapshot.published);
   const at = (i: number) => (i === found ? "reader-found" : undefined);
   return (
-    <section className="page reader">
+    <section className={`page reader ${notes.open ? "with-notes" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>
           <span className="row-end">
             {highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
             {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open the original</a>}
+            {notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
           </span>
         </div>
         <h1>{snapshot.title}</h1>
@@ -279,8 +295,21 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
       {said && (
         <div className="toast note-added" role="status">
           {said.ok ? <span className="toast-text"><strong>{said.text}</strong></span> : <span className="error-text">{said.text}</span>}
-          {said.ok && <button type="button" className="btn ghost small" onClick={onNotebooks}>Open</button>}
+          {said.ok && lastAdded !== null && (
+            <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 }))}>Open</button>
+          )}
         </div>
+      )}
+      {notebookId && notes.open && (
+        <aside className="tutor notes-drawer" aria-label="Notes">
+          <div className="head-row">
+            <strong>Notes</strong>
+            <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
+          </div>
+          <div className="notes-drawer-body">
+            <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onChanged={() => data && void readHighlights(data.source.goalSlug)} />
+          </div>
+        </aside>
       )}
     </section>
   );

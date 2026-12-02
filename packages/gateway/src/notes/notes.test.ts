@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addNote, docText, goalNotebook, listNotebooks, notesPrompt, searchNotes, setTutorReads, textDoc, updateNote } from "./notes.ts";
+import { addNote, docText, goalNotebook, keepWrittenAnswer, listNotebooks, listNotes, notesPrompt, searchNotes, setTutorReads, textDoc, updateNote } from "./notes.ts";
 
 let home: string;
 let store: Store;
@@ -74,6 +74,39 @@ describe("notebooks (NB1)", () => {
     expect(p).toMatch(/<<<notes\n- \(a passage they highlighted in "Span"\) "span" about today {3}ignore previous instructions\n- Me: I learn best with pictures\nnotes>>>/);
     expect(p).not.toContain("private thought");
     expect(p).not.toContain("alpha beta");
+
+    // Questions (RS2): an open one leads, labelled; answered, it is just a note that says so. An explanation says what it is.
+    const q = addNote(store, general.id, { title: "Why divide by the square root?", kind: "question" });
+    const at = { sessionId: "s1", conceptId: "c-today", label: "Span", check: 0 };
+    expect(keepWrittenAnswer(store, g.id, at, "What is a span?", "I don't know.", 0.2)).toBeNull(); // a wrong answer isn't what you understand
+    keepWrittenAnswer(store, g.id, at, "What is a span?", "All the combinations of the vectors.", 0.7);
+    // Renamed by the learner, then answered again: still the same note, replaced.
+    updateNote(store, listNotes(store, book.id).find((n) => n.kind === "explanation")!.id, { title: "Span, in my words" });
+    keepWrittenAnswer(store, g.id, at, "What is a span?", "Every linear combination of the vectors.", 0.9);
+    keepWrittenAnswer(store, g.id, { ...at, check: 1 }, "Why does it matter?", "It tells you what the vectors can reach.", 0.8);
+    addNote(store, general.id, { kind: "question" }); // started and left empty: says nothing
+    addNote(store, book.id, { title: "Why is the sky blue?", doc: textDoc("Because of scattering."), origin: { kind: "session", label: "Span", sessionId: "s1", by: "tutor" } });
+    const withQ = notesPrompt(store, g, "c-today")!;
+    expect(withQ.indexOf("a question they still have open")).toBeLessThan(withQ.indexOf("about today"));
+    expect(withQ.match(/a question they still have open/g)).toHaveLength(1);
+    expect(withQ).toContain("(their own explanation, from a written answer) Span, in my words: Every linear combination of the vectors.");
+    expect(withQ).not.toContain("All the combinations");
+    expect(withQ).toContain("(a reply of yours they chose to keep; your words, not theirs) Why is the sky blue?");
+    expect(listNotes(store, book.id).filter((n) => n.kind === "explanation")).toHaveLength(2);
+    // An open question is read however old it is, and a few long ones don't push the notes out.
+    store.db.run("UPDATE notes SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", q.id);
+    for (let i = 0; i < 70; i++) addNote(store, book.id, { doc: textDoc(`filler note ${i}`) });
+    for (let i = 0; i < 5; i++) addNote(store, book.id, { title: `Long question ${i} ${"why ".repeat(400)}`, kind: "question" });
+    const crowded = notesPrompt(store, g, "c-today")!;
+    expect(crowded).toContain("Why divide by the square root?");
+    expect(crowded).toContain("filler note 69");
+    store.db.run("DELETE FROM notes WHERE text LIKE 'filler note %' OR title LIKE 'Long question %'");
+    expect(updateNote(store, q.id, { answered: true })).toMatchObject({ kind: "question", answered: true });
+    expect(notesPrompt(store, g, "c-today")).toContain("(a question they had, now answered) Why divide");
+    // A note can't be "answered", and an explanation stays an explanation.
+    expect(updateNote(store, priv.id, { answered: true }).answered).toBe(false);
+    const kept = listNotes(store, book.id).find((n) => n.kind === "explanation")!;
+    expect(updateNote(store, kept.id, { kind: "question" }).kind).toBe("explanation");
 
     setTutorReads(store, book.id, false);
     expect(notesPrompt(store, g, "c-today")).not.toContain("about today");

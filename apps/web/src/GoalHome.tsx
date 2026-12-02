@@ -7,6 +7,7 @@ import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
 import { SpaceStart } from "./Space.tsx";
+import { SpaceSummary } from "./SpaceSummary.tsx";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
@@ -67,9 +68,10 @@ interface Props {
   onAssessment: (start: AssessmentStart) => void;
   /** Open a resource's saved copy in the reader (RD1). */
   onRead: (sourceId: number) => void;
+  onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment, onRead }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -550,6 +552,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       )}
 
       {plan?.status === "approved" && <Explanations slug={goal.slug} />}
+      {goal.space && plan?.status === "approved" && <SpaceSummary slug={goal.slug} version={summary.concepts.map((c) => c.status).join()} onNotebooks={onNotebooks} />}
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
 
       <div className="panel">

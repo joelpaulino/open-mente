@@ -1059,6 +1059,64 @@ try {
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, "15b-space-path");
     log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${readings.map((r) => r.locator ?? "the whole material").join(" / ")}`);
+
+    // The notebook at the centre (RS2). Beside the reader: write a question you still have.
+    await page.locator(".library").getByRole("button", { name: "Read", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Notes", exact: true }).click();
+    const beside = page.locator("aside.notes-drawer");
+    await beside.getByRole("button", { name: "New question" }).click();
+    await beside.getByLabel("Your question").fill("Does a short nap count as sleep here?");
+    await beside.getByText("Open question", { exact: true }).waitFor({ timeout: 5_000 });
+    await beside.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
+    await shot(page, "16-notes-beside-reader");
+    await beside.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "← Back" }).click();
+
+    // In a session: a written answer is kept as your explanation, and a tutor reply can be kept.
+    await page.getByRole("button", { name: "Start session" }).click();
+    const ready = page.locator(".toast");
+    await Promise.race([
+      ready.getByText("Your session is ready").waitFor({ timeout: 300_000 }),
+      ready.getByText("Couldn't prepare your session").waitFor({ timeout: 300_000 }).then(async () => {
+        throw new Error(`space session failed: ${await ready.innerText()}`);
+      }),
+    ]);
+    await ready.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
+    if (await page.getByRole("button", { name: "Skip the rest" }).count()) await page.getByRole("button", { name: "Skip the rest" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 30_000 });
+    if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("a space's session doesn't assign the material's sections as its reading");
+    await page.getByRole("button", { name: "Ask the tutor" }).click();
+    const tutor = page.locator("aside.tutor:not(.notes-drawer)");
+    await tutor.locator("textarea").fill("In one sentence, why does sleep after learning help?");
+    await tutor.getByRole("button", { name: "Send" }).click();
+    await tutor.getByRole("button", { name: "Keep in notebook" }).waitFor({ timeout: 120_000 });
+    await tutor.getByRole("button", { name: "Keep in notebook" }).click();
+    await tutor.getByText("Kept in your notebook").waitFor({ timeout: 10_000 });
+    await tutor.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "I've got it, check me" }).click();
+    const written = page.getByPlaceholder("Explain in your own words…").first();
+    await written.waitFor({ timeout: 30_000 });
+    await written.fill("Sleep after learning lets the brain replay what it took in during the day, which moves it into longer-lasting memory, so you remember more than if you had stayed awake.");
+    await page.getByRole("button", { name: "Submit" }).first().click();
+    await page.locator(".fit").first().waitFor({ timeout: 180_000 });
+    const kept = (await (await fetch(`${url}/api/goals/${spaceSlug}/notebook`)).json()) as { notes: { kind: string; title: string; text: string; answered: boolean }[] };
+    const kinds = new Set(kept.notes.map((n) => n.kind));
+    if (!["explanation", "note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold your explanation, the kept reply and your question, got: ${[...kinds].join(",")}`);
+    if (!kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
+
+    // The page you leave with is built from that notebook.
+    await page.getByRole("button", { name: /^← / }).first().click();
+    const summaryPanel = page.locator(".space-summary");
+    await summaryPanel.getByText("Still open (1)").waitFor({ timeout: 15_000 });
+    await summaryPanel.getByText("Does a short nap count as sleep here?").waitFor({ timeout: 5_000 });
+    await summaryPanel.getByText("In your words").waitFor({ timeout: 5_000 });
+    await summaryPanel.getByText(/replay what it took in/).waitFor({ timeout: 5_000 });
+    await summaryPanel.scrollIntoViewIfNeeded();
+    await shot(page, "16b-space-summary");
+    log("space notebook: a question beside the reader, a kept tutor reply, a written answer kept as your explanation, and the summary built from them");
   }
 } catch (err) {
   failed = true;
