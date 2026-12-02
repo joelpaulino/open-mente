@@ -415,6 +415,8 @@ export interface PracticeState {
   items: PracticeItem[];
   /** Recent graded scores for the concept, oldest first: a skill's rubric trend. */
   trend?: { score: number; kind: string; ts: string }[];
+  /** What "5 more problems" would take with the drill model; null when it couldn't be worked out quickly. */
+  estimate?: Estimate | null;
 }
 
 export type PracticeProgress =
@@ -764,7 +766,13 @@ export interface AssessmentView {
 }
 
 export const listAssessments = (slug: string) =>
-  call<{ assessments: Omit<AssessmentView, "items" | "milestoneTitle" | "checkpoint">[]; checkpointReady: Record<string, boolean>; pledgeRequired: boolean }>(`/api/goals/${encodeURIComponent(slug)}/assessments`);
+  call<{
+    assessments: Omit<AssessmentView, "items" | "milestoneTitle" | "checkpoint">[];
+    checkpointReady: Record<string, boolean>;
+    pledgeRequired: boolean;
+    /** What writing the starting-point check and each milestone's checkpoint would take. */
+    estimates?: { diagnostic: Estimate; checkpoints: Record<string, Estimate> } | null;
+  }>(`/api/goals/${encodeURIComponent(slug)}/assessments`);
 export const getAssessment = (id: string) => call<{ assessment: AssessmentView }>(`/api/assessments/${id}`).then((r) => r.assessment);
 export const finishAssessment = (id: string) => send<{ assessment: AssessmentView }>("POST", `/api/assessments/${id}/finish`, {}).then((r) => r.assessment);
 export const abandonAssessment = (id: string) => send<{ assessment: AssessmentView }>("POST", `/api/assessments/${id}/abandon`, {}).then((r) => r.assessment);

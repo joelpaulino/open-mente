@@ -16,9 +16,13 @@ import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError, type SetupDeps } from "./setup.ts";
 import type { LearnerDeps } from "./learner.ts";
+import { estimatePractice, quickEstimate } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 
 export interface PracticeDeps extends SetupDeps, LearnerDeps {
   verifier?: Verifier;
+  /** Live OpenRouter prices, for estimates. */
+  openrouterPrices?: OpenRouterPrices;
   art?: ArtLibrary;
 }
 
@@ -98,7 +102,11 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
   if (concept && method === "GET") {
     try {
       const { goal, concept: c } = store.conceptWithGoal(concept[1]!);
+      // What "5 more problems" would take with the drill model (tokens; cost when priced).
+      const config = await loadConfig(home);
+      const estimate = config.models.primary && packFor(c) ? await quickEstimate(() => estimatePractice({ db: store.db, config, openrouter: deps.openrouterPrices })) : null;
       sendJson(res, 200, {
+        estimate,
         goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },
         concept: c,
         supported: !!packFor(c),

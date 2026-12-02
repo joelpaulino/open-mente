@@ -6,6 +6,7 @@ import { formatTokens, formatUsd } from "./api.ts";
 import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
+import { EstimateNote } from "./FeatureUsage.tsx";
 import { Explanations } from "./Explanations.tsx";
 
 /**
@@ -177,9 +178,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   About 10 minutes: a few questions spread across your roadmap. Concepts you already know are placed out, and your sessions start past them.
                 </p>
               </div>
-              <button type="button" className="btn secondary" onClick={() => onAssessment(openOf("diagnostic") ? { id: openOf("diagnostic")!.id } : { kind: "diagnostic" })}>
-                {openOf("diagnostic") ? "Continue" : "Start the check"}
-              </button>
+              <div className="cta">
+                <button type="button" className="btn secondary" onClick={() => onAssessment(openOf("diagnostic") ? { id: openOf("diagnostic")!.id } : { kind: "diagnostic" })}>
+                  {openOf("diagnostic") ? "Continue" : "Start the check"}
+                </button>
+                {!openOf("diagnostic") && <EstimateNote estimate={assess?.estimates?.diagnostic} />}
+              </div>
             </div>
           )}
 
@@ -254,9 +258,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   {g.id && milestones.find((m) => m.id === g.id)?.passedAt ? (
                     <span className="badge ok">Passed</span>
                   ) : g.id && assess?.checkpointReady[g.id] ? (
-                    <button type="button" className="btn ghost small" onClick={() => onAssessment(openOf("checkpoint", g.id!) ? { id: openOf("checkpoint", g.id!)!.id } : { kind: "checkpoint", milestoneId: g.id! })}>
-                      {openOf("checkpoint", g.id) ? "Continue checkpoint" : "Take checkpoint"}
-                    </button>
+                    <span className="row-end">
+                      {!openOf("checkpoint", g.id) && <EstimateNote estimate={assess?.estimates?.checkpoints[g.id]} />}
+                      <button type="button" className="btn ghost small" onClick={() => onAssessment(openOf("checkpoint", g.id!) ? { id: openOf("checkpoint", g.id!)!.id } : { kind: "checkpoint", milestoneId: g.id! })}>
+                        {openOf("checkpoint", g.id) ? "Continue checkpoint" : "Take checkpoint"}
+                      </button>
+                    </span>
                   ) : g.id && goal.mode === "strict" ? (
                     <span className="hint">Opens when these are mastered</span>
                   ) : null}

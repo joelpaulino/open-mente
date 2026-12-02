@@ -51,7 +51,7 @@ function goalWith(statement: string, titles: string[], kind: "knowledge" | "skil
 }
 
 const academicRungs = (topic: string) => ({
-  rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level in ${topic}, could do things`, entries: [`${topic} entry ${i + 1}a`, `${topic} entry ${i + 1}b`] })),
+  rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level in ${topic}, could do things`, entries: [`${topic} entry ${i + 1}a`, `${topic} entry ${i + 1}b${i === 0 ? " with a description far longer than a syllabus line should be".repeat(4) : ""}`] })),
 });
 
 function mathModel() {
@@ -112,6 +112,10 @@ describe("fields and syllabi (K1)", () => {
     expect(topo.rungs).toHaveLength(6);
     expect(topo.rungs![0]!.entries[0]!.concepts.map((c) => c.id)).toEqual([ids[0]]);
     expect(topo.rungs![0]!.entries[0]!.concepts[0]!.coverage).toBe("full");
+    // An over-long entry is shortened at a word, not a reason to drop the syllabus.
+    const long = topo.rungs![0]!.entries[1]!.text;
+    expect(long.length).toBeLessThanOrEqual(160);
+    expect(long).toMatch(/entry 1b with a .*\S…$/);
     expect(topo.rungs![1]!.entries[0]!.concepts.map((c) => [c.id, c.coverage])).toEqual([[ids[1], "part"]]);
     expect(topo.rungs![5]!.name).toBe("Researcher");
 

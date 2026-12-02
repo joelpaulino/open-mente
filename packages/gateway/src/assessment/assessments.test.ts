@@ -69,6 +69,22 @@ const master = (conceptId: string) => {
   for (let i = 0; i < 4; i++) store.recordEvidence(conceptId, { kind: "problem", score: 1, grader: "deterministic" });
 };
 
+describe("estimates", () => {
+  it("prices writing each check by the concepts it tests, and 5 more problems, with the drill model", async () => {
+    const { goal, a, m1, m2 } = roadmap("relaxed");
+    const list = await (await fetch(`${base}/api/goals/${goal.slug}/assessments`)).json();
+    // A local model: tokens only, no cost.
+    expect(list.estimates.diagnostic.costUsd).toEqual([0, 0]);
+    // One concept in M2 ([1, 2] writing calls), two in M1, three in the diagnostic; 5 more problems: [1, 3] calls.
+    const [lo, hi] = list.estimates.checkpoints[m2].tokens;
+    expect(list.estimates.checkpoints[m1].tokens).toEqual([lo * 2, hi * 2]);
+    expect(list.estimates.diagnostic.tokens).toEqual([lo * 3, hi * 3]);
+    const practice = await (await fetch(`${base}/api/concepts/${a}/practice`)).json();
+    expect(practice.estimate.tokens).toEqual([lo, hi * 1.5]);
+    expect(practice.estimate.models.drill).toBe("ollama/test");
+  });
+});
+
 describe("strict mode gating", () => {
   it("locks a milestone's concepts until the previous checkpoint is passed", () => {
     const { goal, a, b, c, m1 } = roadmap("strict");
