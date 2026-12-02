@@ -649,7 +649,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         </div>
       )}
 
-      {error && <p className="alert error" role="alert">{error}</p>}
+      {/* When no session could be prepared, the panel below says why: once is enough. */}
+      {error && (usable(session) || preparing) && <p className="alert error" role="alert">{error}</p>}
       {focusNote && active && !summary && (
         <p className="alert muted-alert" role="status">
           You're partway through this session, so your focus wasn't applied. Use "New session…" to start one with it.
@@ -749,7 +750,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           )}
         </div>
       ) : !active ? (
-        <div className="panel next">
+        <div className="panel next stacked">
           <div>
             <h2>Today's session · about {bp!.minutes} minutes</h2>
             <ul className="rubric">
@@ -767,7 +768,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
               {busy ? "Starting…" : "Start"}
             </button>
-            <button type="button" className="btn ghost small" disabled={busy} onClick={() => setDifferent(!different)}>
+            <button type="button" className="link push-end" disabled={busy} onClick={() => setDifferent(!different)}>
               Make a different session…
             </button>
           </div>

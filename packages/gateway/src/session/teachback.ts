@@ -3,6 +3,7 @@ import { ladder } from "../standing/ladders.ts";
 import { standingView } from "../standing/view.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { atMost, text } from "../lenient.ts";
 
 /**
  * Teach-back (F1–F2, the Feynman technique; DESIGN §13c): explain the concept, simply, to someone
@@ -66,7 +67,7 @@ export interface TeachGap {
   place: Place | null;
 }
 
-const QuestionsSchema = z.object({ questions: z.array(z.string().trim().min(5).max(400)).max(3).default([]) });
+const QuestionsSchema = z.object({ questions: atMost(3, text(400, 5)).default([]) });
 
 const STUDENT_SYSTEM = `You play a student listening to someone explain a concept, in OpenMente, a personal tutor. The person explaining is a learner practising the Feynman technique: teaching it shows them what they don't yet understand.
 

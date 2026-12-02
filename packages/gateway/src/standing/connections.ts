@@ -7,6 +7,7 @@ import { jsonCall } from "../session/llm.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { standingView, topicsAbove } from "./view.ts";
+import { atMost, text } from "../lenient.ts";
 
 /**
  * Connection questions (N2, DESIGN §13b): learning is also making links. Code picks two concepts
@@ -77,9 +78,9 @@ export interface ConnectionDeps {
 const QuestionSchema = z.union([
   z.object({ none: z.literal(true) }),
   z.object({
-    question: z.string().trim().min(15).max(1200),
-    rubric: z.array(z.string().trim().min(3).max(300)).min(2).max(4),
-    reference: z.string().trim().min(20).max(3000),
+    question: text(1200, 15),
+    rubric: atMost(4, text(300, 3)).refine((a) => a.length >= 2, "at least two rubric lines"),
+    reference: text(3000, 20),
   }),
 ]);
 

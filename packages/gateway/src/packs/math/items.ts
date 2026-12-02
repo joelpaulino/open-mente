@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { atMost, text as lenientText } from "../../lenient.ts";
 
 /**
  * Math practice items as the model writes them. Every numeric/expression item carries an
@@ -7,8 +8,8 @@ import { z } from "zod";
  */
 const common = {
   prompt: z.string().trim().min(5).max(4000),
-  solution: z.string().trim().min(5).max(6000),
-  hints: z.array(z.string().trim().min(2).max(600)).max(4).default([]),
+  solution: lenientText(6000, 5),
+  hints: atMost(4, lenientText(600, 2)).default([]),
   difficulty: z.coerce.number().int().min(1).max(3).catch(2),
 };
 
