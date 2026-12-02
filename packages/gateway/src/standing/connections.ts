@@ -6,7 +6,7 @@ import { gradeOpenAnswer } from "../session/grading.ts";
 import { jsonCall } from "../session/llm.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
-import { standingView } from "./view.ts";
+import { standingView, topicsAbove } from "./view.ts";
 
 /**
  * Connection questions (N2, DESIGN §13b): learning is also making links. Code picks two concepts
@@ -135,6 +135,7 @@ export class Connections {
       state.set(key, blocked || state.get(key) === "blocked" ? "blocked" : "retry");
     }
     const concepts = this.#mastered().sort((x, y) => x.title.localeCompare(y.title) || x.id.localeCompare(y.id));
+    const above = topicsAbove(this.#d.store);
     const pairs: { pair: [ConceptRef, ConceptRef]; rank: number; used: number }[] = [];
     for (let i = 0; i < concepts.length; i++) {
       for (let j = i + 1; j < concepts.length; j++) {
@@ -142,6 +143,7 @@ export class Connections {
         const b = concepts[j]!;
         const sameSub = a.field === b.field && a.subfield === b.subfield;
         if (sameSub && a.goalSlug === b.goalSlug) continue; // one goal, one subfield: the roadmap already links them
+        if (above(a.id).includes(b.id) || above(b.id).includes(a.id)) continue; // a topic and its own roadmap's concept: the same work
         const st = state.get([a.id, b.id].sort().join("|"));
         if (st === "blocked") continue;
         const kind = sameSub ? 2 : a.field === b.field ? 0 : 1;

@@ -1,5 +1,4 @@
 import { evidenceMastery } from "./view.ts";
-import { computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
 import type { Store } from "../state/store.ts";
 import { LINK_PROVEN } from "./connections.ts";
 import { standingView } from "./view.ts";

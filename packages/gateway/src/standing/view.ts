@@ -6,7 +6,7 @@ export interface EntryView {
   id: number;
   text: string;
   /** The learner's concepts that cover this entry, from any goal. */
-  concepts: { id: string; title: string; goalSlug: string; mastered: boolean; coverage: "full" | "part" }[];
+  concepts: { id: string; title: string; goalSlug: string; mastered: boolean; coverage: "full" | "part"; /** Broken down into its own roadmap (H2): proven there, never examined itself. */ expanded?: boolean }[];
   /** Computed by code: a mastered concept covers all of it, or 2+ concepts cover parts and all are mastered. */
   mastered: boolean;
 }
@@ -111,6 +111,23 @@ export function evidenceMastery(store: Store, now: Date): (conceptId: string) =>
   return (id) => mastered(id);
 }
 
+/**
+ * For each concept inside a sub-goal: the topics above it (the concepts its goal, and the goals above,
+ * expand). A topic and what's under it are the same work, so they never count twice (H4).
+ */
+export function topicsAbove(store: Store): (conceptId: string) => string[] {
+  const parentOf = new Map(
+    store.db
+      .all<{ id: string; parent: string }>("SELECT c.id, g.parent_concept_id AS parent FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE g.parent_concept_id IS NOT NULL")
+      .map((r) => [r.id, r.parent]),
+  );
+  return (id) => {
+    const out: string[] = [];
+    for (let p = parentOf.get(id); p && out.length < 6; p = parentOf.get(p)) out.push(p);
+    return out;
+  };
+}
+
 export function standingView(store: Store, now: Date = new Date()): FieldView[] {
   const db = store.db;
   const subfields = db.all<{ id: string; field: string; name: string; ladder: string; n: number }>(
@@ -121,6 +138,8 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
     "SELECT c.id, c.title, g.slug, c.placed_at FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id IS NOT NULL",
   );
   const proven = evidenceMastery(store, now);
+  const above = topicsAbove(store);
+  const expanded = new Set(db.all<{ id: string }>("SELECT parent_concept_id AS id FROM goals WHERE parent_concept_id IS NOT NULL").map((r) => r.id));
   const conceptById = new Map(
     concepts.map((c) => [
       c.id,
@@ -133,6 +152,7 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
         // can't hold a rung up after the real evidence fades or its goal is deleted.
         // A topic with its own roadmap is proven there (H4).
         mastered: proven(c.id),
+        ...(expanded.has(c.id) ? { expanded: true } : {}),
       },
     ]),
   );
@@ -153,10 +173,14 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
         const rungEntries = entries
           .filter((e) => e.rung === r.rung)
           .map((e) => {
-            const covering = matches.filter((m) => m.entry_id === e.id).flatMap((m) => {
+            const all = matches.filter((m) => m.entry_id === e.id).flatMap((m) => {
               const c = conceptById.get(m.concept_id);
               return c ? [{ ...c, coverage: m.coverage }] : [];
             });
+            // A topic and a concept of its own roadmap are one piece of work: when both cover the entry,
+            // only the concept counts, so two "parts" from the same work can't prove it.
+            const covered = new Set(all.flatMap((c) => above(c.id)));
+            const covering = all.filter((c) => !covered.has(c.id));
             return { id: e.id, text: e.text, concepts: covering, mastered: entryMastered(covering) };
           });
         const masteredCount = rungEntries.filter((e) => e.mastered).length;
