@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
+import { MathAnswer } from "./MathAnswer.tsx";
 import { MathText } from "./MathText.tsx";
 
 const TYPE_HINT: Record<PracticeItem["type"], string> = {
@@ -352,6 +353,16 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
         </div>
       ) : item.type === "equation" ? (
         <EquationInput item={item} value={coefs} onChange={setCoefs} disabled={busy} />
+      ) : item.type === "numeric" || item.type === "expression" ? (
+        <MathAnswer
+          value={response}
+          onChange={setResponse}
+          onEnter={() => {
+            if (response.trim() && !busy && !(item.exam && attempted)) void check();
+          }}
+          placeholder={TYPE_HINT[item.type]}
+          disabled={busy || (!!item.exam && attempted)}
+        />
       ) : (
         <input
           value={response}

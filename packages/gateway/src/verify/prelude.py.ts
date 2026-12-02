@@ -17,7 +17,8 @@ from sympy.parsing.sympy_parser import (
 
 _TRANSFORMS = standard_transformations + (implicit_multiplication_application, convert_xor)
 _NS = {name: getattr(sp, name) for name in dir(sp) if not name.startswith("_")}
-_NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log})
+_NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log,
+            "arcsin": sp.asin, "arccos": sp.acos, "arctan": sp.atan})
 
 def _parse(text, local=None):
     """Parse learner-style math: 3/4, 2^3, 2x, sqrt(2), pi, e, matrices as [[1,2],[3,4]]."""
