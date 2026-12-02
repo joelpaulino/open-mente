@@ -15,7 +15,7 @@ const out = join(desktopDir, "src-tauri", "embeddings");
 mkdirSync(out, { recursive: true });
 
 // The packaged gateway can't load the runtime from inside itself: it reads these from the folder.
-const ortDist = join(dirname(require.resolve("onnxruntime-web/package.json")), "dist");
+const ortDist = dirname(require.resolve("onnxruntime-web")); // its main file is in dist/, next to the .wasm
 for (const f of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]) copyFileSync(join(ortDist, f), join(out, f));
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
