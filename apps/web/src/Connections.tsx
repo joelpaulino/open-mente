@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { ConnectionsState, Estimate, LinkQuestion } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
@@ -21,6 +22,7 @@ function Pair({ c }: { c: LinkQuestion }) {
  * mastery or standing in either concept.
  */
 export function Connections() {
+  const costs = useActionEstimates();
   const [state, setState] = useState<ConnectionsState | null>(null);
   const [response, setResponse] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,6 +81,7 @@ export function Connections() {
               <button type="button" className="btn" disabled={!!busy || response.trim().length === 0} onClick={() => run("answer", () => api.answerConnection(open.id, response.trim()), () => setResponse(""))}>
                 {busy === "answer" ? "Grading…" : "Submit"}
               </button>
+              <ActionCost estimate={costs?.grade} />
               <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("skip", () => api.skipConnection(open.id), () => setResponse(""))} title="This pair won't be asked again">
                 Skip this pair
               </button>
@@ -116,6 +119,7 @@ export function Connections() {
                 {busy === "appeal" ? "Asking a second model…" : "This grade looks wrong"}
               </button>
             )}
+            {latest.appealable && <ActionCost estimate={costs?.appeal} />}
           </div>
         )}
 

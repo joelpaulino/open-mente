@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { KeptExplanation, ReExplainResult } from "./api.ts";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
 function ReExplain({ e, onDone }: { e: KeptExplanation; onDone: (list: KeptExplanation[]) => void }) {
+  const costs = useActionEstimates();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +39,7 @@ function ReExplain({ e, onDone }: { e: KeptExplanation; onDone: (list: KeptExpla
             >
               {busy ? "Grading…" : "Check my explanation"}
             </button>
+            <ActionCost estimate={costs?.reexplain} />
           </div>
         </>
       )}

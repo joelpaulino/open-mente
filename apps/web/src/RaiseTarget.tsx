@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, ExtensionView, Goal, GoalInput, LowerSuggestion, PlanProgress } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FitBanner, progressText } from "./PlanBuilder.tsx";
 
 type Level = GoalInput["targetLevel"];
@@ -34,6 +35,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
   const [error, setError] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const costs = useActionEstimates();
 
   useEffect(() => {
     api.getEstimate(goal.slug).then((e) => setEstimate(e.plan)).catch(() => setEstimate(null));
@@ -159,6 +161,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
           <button type="button" className="btn" disabled={!!working} onClick={() => void approve()}>
             {working === "approving" ? "Adding…" : `Add them and raise the target`}
           </button>
+          <ActionCost estimate={costs?.sorting} per="afterwards" />
           <button type="button" className="btn ghost" disabled={!!working} onClick={() => void discard()}>
             {working === "discarding" ? "Discarding…" : "Discard"}
           </button>
@@ -170,6 +173,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
         <button type="button" className="btn secondary small" disabled={!!working || !feedback.trim()} onClick={() => void propose(feedback.trim())}>
           Propose again
         </button>
+        {estimate && <CostHint estimate={estimate} />}
       </div>
     );
   }
@@ -235,9 +239,12 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
           <input value={note} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setNote(e.target.value)} />
           <div className="actions">
             {lowering(level) ? (
-              <button type="button" className="btn secondary" disabled={working === "suggesting"} onClick={() => void suggest()}>
-                {working === "suggesting" ? "Asking your planner…" : "See what to set aside"}
-              </button>
+              <>
+                <button type="button" className="btn secondary" disabled={working === "suggesting"} onClick={() => void suggest()}>
+                  {working === "suggesting" ? "Asking your planner…" : "See what to set aside"}
+                </button>
+                <ActionCost estimate={costs?.lower} />
+              </>
             ) : (
               <button type="button" className="btn secondary" onClick={() => void propose(null)}>Propose additions</button>
             )}

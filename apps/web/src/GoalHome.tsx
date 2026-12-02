@@ -161,6 +161,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </p>
           )}
           <RoadmapCost estimate={estimate} remaining />
+          {estimate && concepts.length > 0 && (
+            <p className="hint">
+              <strong>Study</strong> any concept for a session about it on the spot: <CostHint estimate={estimate.session} per="a session" />.
+            </p>
+          )}
 
           {next && (
             <div className="panel next">

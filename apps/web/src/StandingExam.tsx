@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { PracticeItem, StandingExamView } from "./api.ts";
+import { CostHint } from "./CostEstimate.tsx";
+import type { Estimate } from "./api.ts";
 import { ItemCard } from "./Practice.tsx";
 
-export type StandingExamStart = { id: string } | { subfieldId: string; subfieldName: string; rungName: string; originalWork: boolean };
+export type StandingExamStart = { id: string } | { subfieldId: string; subfieldName: string; rungName: string; originalWork: boolean; estimate?: Estimate | null };
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
@@ -124,7 +126,10 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
             </label>
             <p className="hint">{original ? "You can leave and come back; the problem stays open for a week." : "The clock starts when the questions are ready. Unanswered questions count as wrong."}</p>
           </div>
-          <button type="button" className="btn" disabled={!pledge} onClick={() => setGo(true)}>Start</button>
+          <div className="cta">
+            <button type="button" className="btn" disabled={!pledge} onClick={() => setGo(true)}>Start</button>
+            {"subfieldId" in start && start.estimate && <CostHint estimate={start.estimate} />}
+          </div>
         </div>
       )}
 

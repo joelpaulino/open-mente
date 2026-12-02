@@ -72,3 +72,31 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
     </p>
   );
 }
+
+export type ActionEstimates = Record<"tutor" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
+
+let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;
+
+/**
+ * What each kind of action costs with the configured models (GET /api/usage/actions), shared by
+ * every button on the page and refreshed after a minute. Null while loading or without a model.
+ */
+export function useActionEstimates(): ActionEstimates | null {
+  const [actions, setActions] = useState<ActionEstimates | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!actionsCache || Date.now() - actionsCache.at > 60_000) {
+      actionsCache = { at: Date.now(), promise: api.getActionEstimates().catch(() => null) };
+    }
+    void actionsCache.promise.then((a) => live && setActions(a));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return actions;
+}
+
+/** The estimate for one action, or nothing while it's unknown. */
+export function ActionCost({ estimate, per }: { estimate: Estimate | null | undefined; per?: string }) {
+  return estimate ? <CostHint estimate={estimate} {...(per ? { per } : {})} /> : null;
+}

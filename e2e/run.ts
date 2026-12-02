@@ -399,6 +399,11 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
     await shot(page, "06-check");
+    // Every button that calls a model shows what it costs (D51): grading an answer is one.
+    const gradeCost = page.locator(".panel .actions .hint").filter({ hasText: /^≈ \$/ }).first();
+    await gradeCost.waitFor({ timeout: 10_000 });
+    if (!/tokens with /.test((await gradeCost.getAttribute("title")) ?? "")) throw new Error("the check's estimate has no tokens on hover");
+    log(`check answer estimate: ${await gradeCost.innerText()}`);
     // Back to the lesson and forward again: the graded answer is still there (re-read from the gateway).
     await page.locator(".session-steps").getByRole("button", { name: /Learn/ }).click();
     await page.locator(".session-steps").getByRole("button", { name: /Check/ }).click();

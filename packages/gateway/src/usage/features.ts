@@ -1,7 +1,7 @@
 import type { Db } from "../state/db.ts";
 import { estimateCalls, type Estimate, type EstimateContext } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
-import type { Feature } from "./scope.ts";
+import type { Feature, Purpose } from "./scope.ts";
 
 /**
  * What the standing and connected-learning features have cost, and what their next action would
@@ -73,4 +73,31 @@ export const estimateAssessment = (ctx: EstimateContext, concepts: number): Prom
 export function quickEstimate<T>(work: () => Promise<T>): Promise<T | null> {
   const slow = new Promise<null>((r) => setTimeout(() => r(null), 1500).unref());
   return Promise.race([work(), slow]).catch(() => null);
+}
+
+/**
+ * What each kind of learner action would cost with the models that do it (every button that calls
+ * a model shows one). Counts are per click; profiles are the learner's own once calibrated.
+ */
+export async function estimateActions(ctx: EstimateContext): Promise<Record<string, Estimate>> {
+  const one = (purpose: Exclude<Purpose, "test">, calls: [number, number] = [1, 1]) => ({ purpose, calls });
+  const entries: [string, Parameters<typeof estimateCalls>[1]][] = [
+    // A tutor reply; graded-work questions are also checked, and rewritten once if flagged (D26).
+    ["tutor", [one("tutor"), one("integrity", [0, 2])]],
+    // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
+    ["grade", [one("grade")]],
+    ["appeal", [one("grade")]],
+    // Teach-back: the student's questions; then the grade; a simplify pass; explaining again from memory.
+    ["teach", [one("tutor")]],
+    ["teachAnswer", [one("grade")]],
+    ["simplify", [one("grade")]],
+    ["reexplain", [one("grade")]],
+    // Finishing a session: mistakes diagnosed and what it showed noted.
+    ["finish", [one("diagnose", [0, 1]), one("transcript", [0, 1])]],
+    // Lowering the target: one suggestion, maybe one retry.
+    ["lower", [one("plan", [1, 2])]],
+    // After approving a roadmap or additions: sorting new concepts into fields (in the background).
+    ["sorting", [one("standing", [1, 3])]],
+  ];
+  return Object.fromEntries(await Promise.all(entries.map(async ([k, parts]) => [k, await estimateCalls(ctx, parts)] as const)));
 }

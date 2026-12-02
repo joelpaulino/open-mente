@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as api from "./api.ts";
 import type { TeachAttempt, TeachState } from "./api.ts";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
@@ -11,6 +12,7 @@ const pct = (s: number) => `${Math.round(s * 100)}%`;
  * with the place to re-read. Then explain it again. Only your first attempt counts.
  */
 export function TeachBack({ sessionId, concept, initial }: { sessionId: string; concept: string; initial: TeachState }) {
+  const costs = useActionEstimates();
   const [attempts, setAttempts] = useState<TeachAttempt[]>(initial.attempts);
   const open = attempts.find((a) => !a.result);
   const graded = attempts.filter((a) => a.result);
@@ -77,9 +79,12 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
             </p>
           )}
           {a.result!.counted && !a.appeal && (
-            <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.teachAppeal(sessionId))}>
-              {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
-            </button>
+            <span className="row-end">
+              <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.teachAppeal(sessionId))}>
+                {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
+              </button>
+              <ActionCost estimate={costs?.appeal} />
+            </span>
           )}
         </div>
       ))}
@@ -107,6 +112,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
             >
               {busy === "answer" ? "Grading…" : "Answer and get my grade"}
             </button>
+            <ActionCost estimate={costs?.teachAnswer} />
           </div>
         </div>
       )}
@@ -130,6 +136,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
             >
               {busy === "explain" ? "Your student is reading…" : last ? "Explain it again" : "Explain it"}
             </button>
+            <ActionCost estimate={costs?.teach} />
             {!last && <span className="hint">Optional. It counts like the questions above.</span>}
           </div>
         </>
@@ -149,6 +156,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
 
 /** The last Feynman step: boil it down to three sentences and an analogy. Practice only. */
 function Simplify({ sessionId, audience, rubric, result, onResult }: { sessionId: string; audience: string; rubric: string[]; result: api.TeachSimplify | null; onResult: (r: api.TeachSimplify) => void }) {
+  const costs = useActionEstimates();
   const [short, setShort] = useState(result?.short ?? "");
   const [analogy, setAnalogy] = useState(result?.analogy ?? "");
   const [busy, setBusy] = useState(false);
@@ -195,6 +203,7 @@ function Simplify({ sessionId, audience, rubric, result, onResult }: { sessionId
         >
           {busy ? "Grading…" : result ? "Try a tighter version" : "Check my short version"}
         </button>
+        <ActionCost estimate={costs?.simplify} />
       </div>
     </details>
   );

@@ -142,6 +142,16 @@ describe("estimate & budget API", () => {
     expect(cheap.plan.costUsd[1]).toBeLessThan(saved.plan.costUsd[1] / 10);
   });
 
+  it("estimates every kind of action that calls a model, for the models that would do it", async () => {
+    const { actions } = await (await send("GET", "/api/usage/actions")).json();
+    for (const k of ["tutor", "grade", "appeal", "teach", "teachAnswer", "simplify", "reexplain", "finish", "lower", "sorting", "session", "plan"]) {
+      expect(actions[k].tokens[1], k).toBeGreaterThan(0);
+    }
+    // Grading uses the grader model; a tutor reply the tutor (and the grader for graded-work checks).
+    expect(Object.keys(actions.grade.models)).toEqual(["grader"]);
+    expect(actions.tutor.models.tutor).toBeTruthy();
+  });
+
   it("saves the budget and prepare-ahead settings", async () => {
     const r = await (await send("PUT", "/api/usage/settings", { monthlyBudgetUsd: 20, prepareAhead: false })).json();
     expect(r).toMatchObject({ budgetUsd: 20, state: "ok", prepareAhead: false, backgroundAllowed: false });

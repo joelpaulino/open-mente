@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
 import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 
 const KINDS: { kind: SourceKind; label: string }[] = [
@@ -118,6 +119,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
  * grader model, with one second opinion; recorded with the source, and never part of your standing.
  */
 function Vetting({ source, rubric, estimate, onChange, onClose }: { source: LibrarySource; rubric: string[]; estimate: Estimate | undefined; onChange: (s: LibrarySource[]) => void; onClose: () => void }) {
+  const costs = useActionEstimates();
   const [response, setResponse] = useState(source.assessment?.response ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +157,7 @@ function Vetting({ source, rubric, estimate, onChange, onClose }: { source: Libr
             {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
           </button>
         )}
+        {a?.appealable && <ActionCost estimate={costs?.appeal} />}
         <button type="button" className="btn ghost small" onClick={onClose}>Close</button>
       </div>
       <p className="muted">This is practice in judging resources. It's kept with the resource and doesn't change your mastery or standing.</p>
