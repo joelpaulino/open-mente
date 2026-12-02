@@ -6,6 +6,7 @@ import { withUsage } from "../usage/scope.ts";
 import { ConceptDraftSchema, DraftSchema, extractJson, MilestoneDraftSchema, PACKS, validateDraft, type Draft } from "./draft.ts";
 import { MAX_REPAIRS, PlannerError, type PlanProgress } from "./planner.ts";
 import { repairPrompt, TARGET } from "./prompt.ts";
+import { text as lenientText } from "../lenient.ts";
 
 /**
  * Raising the target of a goal that has a roadmap (G2, DESIGN D46): the planner proposes only what
@@ -24,7 +25,7 @@ export function headroom(base: Draft): { concepts: number; milestones: number } 
 }
 
 export const ExtensionSchema = z.object({
-  summary: z.string().trim().min(10).max(1000),
+  summary: lenientText(1000, 10),
   concepts: z.array(ConceptDraftSchema).min(1).max(30),
   milestones: z.array(MilestoneDraftSchema).min(1).max(8),
   capstone: DraftSchema.shape.capstone.nullish(),

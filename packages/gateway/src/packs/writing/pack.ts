@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { gradeOpenAnswer } from "../../session/grading.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
+import { atMost, text as lenientText } from "../../lenient.ts";
 
 const common = {
   prompt: z.string().trim().min(5).max(4000),
-  solution: z.string().trim().min(5).max(8000),
-  hints: z.array(z.string().trim().min(2).max(600)).max(4).default([]),
+  solution: lenientText(8000, 5),
+  hints: atMost(4, lenientText(600, 2)).default([]),
   difficulty: z.coerce.number().int().min(1).max(3).catch(2),
-  rubric: z.array(z.string().trim().min(3).max(300)).min(2).max(6),
+  rubric: atMost(6, lenientText(300, 3)).refine((a) => a.length >= 2, "at least two rubric lines"),
 };
 
 /** Write a piece to a brief, within a word range. */
