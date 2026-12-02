@@ -293,6 +293,8 @@ try {
   await shot(page, "05b-back-to-lesson");
   await page.locator(".session-steps").getByRole("button", { name: new RegExp(here) }).click();
   await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ state: "detached", timeout: 10_000 });
+  await page.getByText("Loading your answers").waitFor({ state: "detached", timeout: 10_000 });
+  await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
   const answer = page.getByPlaceholder("Explain in your own words…").first();
@@ -316,6 +318,12 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
     await shot(page, "06-check");
+    // Back to the lesson and forward again: the graded answer is still there (re-read from the gateway).
+    await page.locator(".session-steps").getByRole("button", { name: /Learn/ }).click();
+    await page.locator(".session-steps").getByRole("button", { name: /Check/ }).click();
+    await page.getByText("Loading your answers").waitFor({ state: "detached", timeout: 10_000 });
+    await page.locator(".fit").first().waitFor({ timeout: 10_000 });
+    log("stepper: a graded check answer survives going back and forth");
 
     // Teach-back (F1–F2): explain the concept to someone below your level; a student asks; the grade
     // comes with gaps that point back to where to re-read.

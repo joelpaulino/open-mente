@@ -333,6 +333,9 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   const [step, setStepState] = useState<SessionStep | null>(null);
   // The furthest step reached: every step up to it stays one click away, back and forth.
   const [reached, setReached] = useState<SessionStep | null>(null);
+  // Returning to Check re-reads the session first, so its questions start from the saved results
+  // (they're shown only once it's back, so nothing the learner types is replaced).
+  const [rereading, setRereading] = useState(false);
   const [items, setItems] = useState<PracticeItem[]>([]);
   const [reviewItems, setReviewItems] = useState<PracticeItem[]>([]);
   const [reflection, setReflection] = useState("");
@@ -446,7 +449,20 @@ export function Session({ slug, goalStatement, onExit }: Props) {
     setStepState(next);
     setReached((r) => laterStep(r, next));
     window.scrollTo({ top: 0 });
-    if (session?.status === "active") void api.setStep(session.id, next).catch(() => {});
+    if (session?.status !== "active") return;
+    void api.setStep(session.id, next).catch(() => {});
+    // Check answers and teach-backs are saved on the gateway as they're graded: re-read them when coming back.
+    if (next === "check") {
+      const id = session.id;
+      setRereading(true);
+      api
+        .getSession(slug)
+        .then((st) => {
+          if (st.session?.id === id) setSession(st.session);
+        })
+        .catch(() => {})
+        .finally(() => setRereading(false));
+    }
   }
 
   async function start(first: SessionStep) {
@@ -507,16 +523,19 @@ export function Session({ slug, goalStatement, onExit }: Props) {
         {!summary && step && (
           <ol className="stepper session-steps">
             {steps.map((s) => {
-              // Steps up to the furthest reached are done and can be revisited while the session is active.
-              const visited = s !== step && STEP_ORDER.indexOf(s) <= STEP_ORDER.indexOf(laterStep(reached, step));
+              // Steps before the furthest reached are done (✓); every step up to it can be revisited while the
+              // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
+              const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
+              const done = s !== step && STEP_ORDER.indexOf(s) < furthest;
+              const visited = s !== step && s !== "warmup" && STEP_ORDER.indexOf(s) <= furthest;
               const label = (
                 <>
-                  <span className="n">{visited ? "✓" : steps.indexOf(s) + 1}</span>
+                  <span className="n">{done ? "✓" : steps.indexOf(s) + 1}</span>
                   <span>{STEP_LABEL[s]}</span>
                 </>
               );
               return (
-                <li key={s} className={s === step ? "current" : visited ? "done" : ""} {...(s === step ? { "aria-current": "step" as const } : {})}>
+                <li key={s} className={s === step ? "current" : done ? "done" : ""} {...(s === step ? { "aria-current": "step" as const } : {})}>
                   {visited && active ? (
                     <button type="button" className="step-link" onClick={() => void go(s)} title={`Back to ${STEP_LABEL[s]}`}>
                       {label}
@@ -645,6 +664,8 @@ export function Session({ slug, goalStatement, onExit }: Props) {
           <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button></div>
         </>
+      ) : step === "check" && session!.lesson && rereading ? (
+        <p className="muted thinking">Loading your answers</p>
       ) : step === "check" && session!.lesson ? (
         <>
           {session!.lesson.checkQuestions.map((q, i) => (
