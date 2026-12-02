@@ -59,9 +59,15 @@ export const estimateVetting = (ctx: EstimateContext): Promise<Estimate> => esti
 /** "5 more problems": up to three rounds of writing (some problems fail the checker and are written again). */
 export const estimatePractice = (ctx: EstimateContext): Promise<Estimate> => estimateCalls(ctx, [{ purpose: "practice", calls: [1, 3] }]);
 
-/** A starting-point check or checkpoint: one or two rounds of writing questions per concept tested. */
+/**
+ * A starting-point check or checkpoint: one or two rounds of writing questions per concept tested, and
+ * up to two answers per concept graded by the grader model (packs with open answers; math is graded by code).
+ */
 export const estimateAssessment = (ctx: EstimateContext, concepts: number): Promise<Estimate> =>
-  estimateCalls(ctx, [{ purpose: "practice", calls: [concepts, concepts * 2] }]);
+  estimateCalls(ctx, [
+    { purpose: "practice", calls: [concepts, concepts * 2] },
+    { purpose: "grade", calls: [0, concepts * 2] },
+  ]);
 
 /** An estimate for a page, or null if it takes longer than 1.5 s or fails: an estimate never blocks a page. */
 export function quickEstimate<T>(work: () => Promise<T>): Promise<T | null> {

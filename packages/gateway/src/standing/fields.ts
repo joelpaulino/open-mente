@@ -46,14 +46,19 @@ const ClassifySchema = z.object({
 });
 
 /** Shorten an over-long syllabus entry at a word boundary rather than lose the whole syllabus over it. */
-const entryText = (t: string) => (t.length <= 160 ? t : `${t.slice(0, 159).replace(/\s+\S*$/, "")}…`);
+const entryText = (t: string) => {
+  if (t.length <= 160) return t;
+  const cut = [...t].slice(0, 159).join(""); // whole characters, not UTF-16 halves
+  const atWord = cut.replace(/\s+\S*$/, "");
+  return `${atWord.length >= 80 ? atWord : cut}…`;
+};
 
 const SyllabusSchema = z.object({
   rungs: z.array(
     z.object({
       rung: z.coerce.number().int().min(1),
       capability: z.string().trim().min(10).max(300),
-      entries: z.array(z.string().trim().min(2).max(600).transform(entryText)).min(1).max(10),
+      entries: z.array(z.string().trim().min(2).max(2000).transform(entryText)).min(1).max(10),
     }),
   ),
 });

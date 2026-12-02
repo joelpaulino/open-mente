@@ -245,6 +245,8 @@ try {
 
   // Estimates next to model actions, for the models that would do them: tokens and, for priced models, cost.
   const checkEstimate = page.locator(".diagnostic .estimate-note");
+  // The check panel appears once the assessments list has loaded.
+  await page.getByRole("button", { name: "Start the check" }).waitFor({ timeout: 10_000 }).catch(() => {});
   if (await page.getByRole("button", { name: "Start the check" }).count()) {
     await checkEstimate.waitFor({ timeout: 10_000 });
     const text = await checkEstimate.innerText();

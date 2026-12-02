@@ -8,6 +8,7 @@ import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { publicItem, type PracticeDeps } from "./practice.ts";
 import { estimateAssessment, quickEstimate } from "../usage/features.ts";
+import { packFor } from "../packs/registry.ts";
 import { friendlyModelError } from "./setup.ts";
 
 export interface AssessmentDeps extends PracticeDeps {
@@ -56,23 +57,25 @@ export async function handleAssessments(deps: AssessmentDeps, req: IncomingMessa
       toHttp(err);
     }
     if (method === "GET") {
-      // What writing each check would take: the starting-point check and each milestone's checkpoint.
-      const config = await loadConfig(home);
-      const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+      // What each check would take: the starting-point check and each milestone's checkpoint. Never blocks the page.
+      // Concepts whose pack needs the checker are skipped when it's missing, as create() does.
       const concepts = (kind: "diagnostic" | "checkpoint", milestoneId: string | null) => {
         try {
-          return assessments.pick(goal, kind, milestoneId).length;
+          return assessments.pick(goal, kind, milestoneId).filter((c) => !(packFor(c)?.needsVerifier && !deps.verifier)).length;
         } catch {
           return 0;
         }
       };
       const milestones = store.milestones(goal.id);
-      const estimates = config.models.primary
-        ? await quickEstimate(async () => ({
-            diagnostic: await estimateAssessment(ctx, concepts("diagnostic", null)),
-            checkpoints: Object.fromEntries(await Promise.all(milestones.map(async (m) => [m.id, await estimateAssessment(ctx, concepts("checkpoint", m.id))] as const))),
-          }))
-        : null;
+      const estimates = await quickEstimate(async () => {
+        const config = await loadConfig(home);
+        if (!config.models.primary) return null;
+        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+        return {
+          diagnostic: await estimateAssessment(ctx, concepts("diagnostic", null)),
+          checkpoints: Object.fromEntries(await Promise.all(milestones.map(async (m) => [m.id, await estimateAssessment(ctx, concepts("checkpoint", m.id))] as const))),
+        };
+      });
       sendJson(res, 200, {
         estimates,
         assessments: assessments.list(goal.id).filter((a) => a.status !== "abandoned"),

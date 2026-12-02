@@ -102,9 +102,15 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
   if (concept && method === "GET") {
     try {
       const { goal, concept: c } = store.conceptWithGoal(concept[1]!);
-      // What "5 more problems" would take with the drill model (tokens; cost when priced).
-      const config = await loadConfig(home);
-      const estimate = config.models.primary && packFor(c) ? await quickEstimate(() => estimatePractice({ db: store.db, config, openrouter: deps.openrouterPrices })) : null;
+      // What "5 more problems" would take with the drill model (tokens; cost when priced). Never blocks the page.
+      const pack = packFor(c);
+      const estimate =
+        pack && !(pack.needsVerifier && !deps.verifier)
+          ? await quickEstimate(async () => {
+              const config = await loadConfig(home);
+              return config.models.primary ? estimatePractice({ db: store.db, config, openrouter: deps.openrouterPrices }) : null;
+            })
+          : null;
       sendJson(res, 200, {
         estimate,
         goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },
