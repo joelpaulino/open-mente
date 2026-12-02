@@ -1031,7 +1031,7 @@ try {
     // The map is the material's own sections.
     if ((await page.locator(".section-map li").count()) !== 5) throw new Error("the space's map doesn't list the paper's five sections");
     // Each depth says what it costs before anything is built; the page says where the material goes.
-    const depths = page.locator(".depth-option");
+    const depths = page.locator(".depth-card");
     if ((await depths.count()) !== 4) throw new Error("the space doesn't offer its four depths");
     await depths.first().getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
     await page.getByText(/the passages each step needs are sent to that provider|runs on this computer/).waitFor({ timeout: 5_000 });

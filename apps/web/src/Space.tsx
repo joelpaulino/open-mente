@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
+import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { useJobs } from "./jobs.tsx";
@@ -82,23 +82,37 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
   );
 }
 
-/** One depth to choose: what you'll be able to do, how long the path is, and what it costs. */
-function DepthOption({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; onChoose: () => void }) {
+/** Two estimates as one: what the whole thing comes to. Unpriced if either part is. */
+function total(a: Estimate, b: Estimate): Estimate {
+  return {
+    tokens: [a.tokens[0] + b.tokens[0], a.tokens[1] + b.tokens[1]],
+    costUsd: a.costUsd && b.costUsd ? [a.costUsd[0] + b.costUsd[0], a.costUsd[1] + b.costUsd[1]] : null,
+    unpriced: [...new Set([...a.unpriced, ...b.unpriced])],
+    calibrated: a.calibrated && b.calibrated,
+    models: { ...a.models, ...b.models },
+  };
+}
+
+/**
+ * One depth, as a card to pick: its name, what you'll be able to do, and two facts side by side
+ * (how many sessions, what it comes to in all). The radio button itself is there for the keyboard
+ * and screen readers; the whole card is the target.
+ */
+function DepthCard({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; onChoose: () => void }) {
+  const all = d.estimate ? total(d.estimate.plan, d.estimate.sessions) : null;
   return (
-    <label className={`depth-option ${chosen ? "chosen" : ""}`}>
-      <input type="radio" name="depth" checked={chosen} onChange={onChoose} />
-      <span className="depth-text">
-        <strong>{d.label}</strong>
-        <span>You'll be able to {d.can}.</span>
-        <span className="muted">
-          About {range(d.concepts)} short sessions.
-          {d.estimate && (
-            <>
-              {" "}
-              <CostHint estimate={d.estimate.plan} per="to plan the path" />, then <CostHint estimate={d.estimate.sessions} per="for its sessions" />.
-            </>
-          )}
+    <label className={`depth-card ${chosen ? "chosen" : ""}`}>
+      <input type="radio" name="depth" className="visually-hidden" checked={chosen} onChange={onChoose} />
+      <span className="depth-name">
+        {d.label}
+        <span className="depth-check" aria-hidden="true">{chosen ? "✓" : ""}</span>
+      </span>
+      <span className="depth-can">You'll be able to {d.can}.</span>
+      <span className="depth-facts">
+        <span>
+          <strong>{range(d.concepts)}</strong> short {d.concepts[1] === 1 ? "session" : "sessions"}
         </span>
+        {all && <CostHint estimate={all} />}
       </span>
     </label>
   );
@@ -181,16 +195,28 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
       </div>
 
       <div className="panel space-depth">
-        <h2>How deeply do you want to understand it?</h2>
-        <p className="muted">Your path is planned from the material for the depth you choose: each step is a reading pass over a few sections, with questions and your own explanation. You can go deeper later.</p>
-        <div className="depth-options" role="radiogroup" aria-label="Depth">
+        <div>
+          <h2>How deeply do you want to understand it?</h2>
+          <p className="muted">Pick one. Each step of your path is a short reading from the material, a few questions, and your own explanation.</p>
+        </div>
+        <div className="depth-cards" role="radiogroup" aria-label="Depth">
           {space.depths.map((d) => (
-            <DepthOption key={d.id} d={d} chosen={d.id === depth} onChoose={() => setDepth(d.id)} />
+            <DepthCard key={d.id} d={d} chosen={d.id === depth} onChoose={() => setDepth(d.id)} />
           ))}
         </div>
         {error && <p className="error-text" role="alert">{error}</p>}
+        <div className="depth-go">
+          <button type="button" className="btn" disabled={busy || otherJob || !space.model || space.material.length === 0} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => void build()}>
+            {busy ? "Starting…" : `Build my ${chosen ? chosen.label.toLowerCase() : ""} path`}
+          </button>
+          {chosen?.estimate && (
+            <span className="muted depth-cost">
+              <CostHint estimate={chosen.estimate.plan} per="to plan it now" />, then <CostHint estimate={chosen.estimate.sessions} per="as you study" />.
+            </span>
+          )}
+        </div>
         {space.model ? (
-          <p className="hint">
+          <p className="hint depth-where">
             {space.model.local
               ? `Planning, teaching and grading use ${space.model.refs.join(", ")}, on this computer: your material stays here.`
               : `Planning, teaching and grading use ${space.model.refs.join(", ")}: the passages each step needs are sent to ${space.model.refs.length === 1 ? "that provider" : "those providers"}. Reading, the section map, search and your notes stay on this computer.`}
@@ -198,12 +224,6 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         ) : (
           <p className="hint">Connect a model to build the path.</p>
         )}
-        <div className="actions">
-          <button type="button" className="btn" disabled={busy || otherJob || !space.model || space.material.length === 0} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => void build()}>
-            {busy ? "Starting…" : `Build my ${chosen ? chosen.label.toLowerCase() : ""} path`}
-          </button>
-          {chosen?.estimate && <CostHint estimate={chosen.estimate.plan} />}
-        </div>
       </div>
     </>
   );
