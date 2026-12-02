@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { BudgetStatus, Goal, GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
@@ -6,7 +6,7 @@ import { GoalForm } from "./GoalForm.tsx";
 import { GoalHome } from "./GoalHome.tsx";
 import { ModelSettings } from "./ModelSettings.tsx";
 import { Practice } from "./Practice.tsx";
-import { Session } from "./Session.tsx";
+import { prepText, Session } from "./Session.tsx";
 import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
@@ -71,6 +71,38 @@ interface ShellProps {
   onStanding: () => void;
   onMap: () => void;
   children: ReactNode;
+}
+
+/** A session being prepared in the background. */
+interface Prep {
+  slug: string;
+  statement: string;
+  concept: { id: string; title: string } | null;
+  context: string | null;
+  state: "preparing" | "ready" | "failed";
+  progress: api.PrepareProgress | null;
+  message: string | null;
+}
+
+/** The toast that follows you while a session is prepared: what's happening, Cancel, then Start. */
+function PrepToast({ prep, onOpen, onCancel, onRetry, onDismiss }: { prep: Prep; onOpen: () => void; onCancel: () => void; onRetry: () => void; onDismiss: () => void }) {
+  const what = prep.concept?.title ?? prep.statement;
+  return (
+    <div className={`toast ${prep.state}`} role="status" aria-live="polite">
+      <div className="toast-text">
+        <strong>{prep.state === "preparing" ? "Preparing your session" : prep.state === "ready" ? "Your session is ready" : "Couldn't prepare your session"}</strong>
+        <span className="muted toast-what" title={what}>{what}</span>
+        {prep.state === "preparing" && <span className="muted thinking">{prepText(prep.progress)}</span>}
+        {prep.state === "failed" && <span className="error-text">{prep.message ?? "Something went wrong."}</span>}
+      </div>
+      <div className="toast-actions">
+        {prep.state === "preparing" && <button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button>}
+        {prep.state === "ready" && <button type="button" className="btn small" onClick={onOpen}>Start</button>}
+        {prep.state === "failed" && <button type="button" className="btn secondary small" onClick={onRetry}>Try again</button>}
+        {prep.state !== "preparing" && <button type="button" className="btn ghost small" onClick={onDismiss}>Dismiss</button>}
+      </div>
+    </div>
+  );
 }
 
 /** Goals with their sub-goals right under them, each with its depth (H2). */
@@ -141,6 +173,52 @@ export function App() {
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
   const [sessionContext, setSessionContext] = useState<string | null>(null);
+  // A session being prepared in the background: you keep using the app, and a toast follows you.
+  const [prep, setPrep] = useState<Prep | null>(null);
+  const prepRun = useRef(0);
+
+  /** Open a goal's session page (for what was asked: a chosen concept and a focus, or the next one). */
+  async function openSession(slug: string, concept: { id: string; title: string } | null, context: string | null) {
+    if (goal?.goal.slug !== slug) setGoal(await api.getGoal(slug));
+    setStudyConcept(concept);
+    setSessionContext(context);
+    setView("session");
+  }
+
+  /**
+   * "Start session" / "Study": open the session when one is ready (or under way); otherwise prepare
+   * it in the background and say so in a toast, with Cancel, instead of holding the learner on a
+   * waiting page.
+   */
+  async function startSession(slug: string, statement: string, concept: { id: string; title: string } | null, context: string | null) {
+    const st = await api.getSession(slug).catch(() => null);
+    const cur = st?.session ?? null;
+    const usable = !!cur && (cur.status === "active" || (cur.status === "ready" && cur.fresh));
+    const matches = usable && (!concept || cur!.blueprint.focus?.conceptId === concept.id) && (!context || cur!.blueprint.context === context);
+    // Ready for what was asked, or one is under way (its page asks before switching): go there.
+    if (matches || cur?.status === "active") return openSession(slug, concept, context);
+    const run = ++prepRun.current;
+    const mine = () => prepRun.current === run;
+    setPrep({ slug, statement, concept, context, state: "preparing", progress: null, message: null });
+    try {
+      await api.prepareSession(
+        slug,
+        (e) => {
+          if (!mine()) return;
+          if (e.type === "progress") setPrep((p) => (p ? { ...p, progress: e.progress } : p));
+          else if (e.type === "done") setPrep((p) => (p ? { ...p, state: "ready" } : p));
+          else if (e.type === "cancelled") setPrep(null);
+          else setPrep((p) => (p ? { ...p, state: "failed", message: e.message } : p));
+        },
+        undefined,
+        false,
+        concept?.id ?? null,
+        context,
+      );
+    } catch (err) {
+      if (mine()) setPrep((p) => (p ? { ...p, state: "failed", message: (err as Error).message } : p));
+    }
+  }
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
   const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
   const [standingExam, setStandingExam] = useState<StandingExamStart | null>(null);
@@ -319,16 +397,8 @@ export function App() {
               setView("practice");
             }}
             onOpenGoal={(slug) => void load(slug)}
-            onSession={(context) => {
-              setStudyConcept(null);
-              setSessionContext(context?.trim() || null);
-              setView("session");
-            }}
-            onStudy={(c) => {
-              setStudyConcept(c);
-              setSessionContext(null);
-              setView("session");
-            }}
+            onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
+            onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
             onAssessment={(start) => {
               setAssessment(start);
               setView("assessment");
@@ -357,6 +427,23 @@ export function App() {
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
       >
+        {prep && (
+          <PrepToast
+            prep={prep}
+            onOpen={() => {
+              const p = prep;
+              setPrep(null);
+              void openSession(p.slug, p.concept, p.context);
+            }}
+            onCancel={() => {
+              prepRun.current++;
+              setPrep(null);
+              void api.cancelPreparation(prep.slug).catch(() => {});
+            }}
+            onRetry={() => void startSession(prep.slug, prep.statement, prep.concept, prep.context)}
+            onDismiss={() => setPrep(null)}
+          />
+        )}
         <div className="page">
           {errors}
           {content}
