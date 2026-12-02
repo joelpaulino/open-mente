@@ -721,9 +721,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .depth-card.chosen .depth-check { background: var(--accent); border-color: var(--accent); }
 .depth-can { flex: 1; font-size: 14.5px; line-height: 1.45; color: var(--fg); }
 .depth-facts { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
-.depth-card.chosen .depth-facts { border-top-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+/* Where color-mix isn't known (older webviews) the divider keeps its ordinary colour. */
+@supports (color: color-mix(in srgb, red, blue)) { .depth-card.chosen .depth-facts { border-top-color: color-mix(in srgb, var(--accent) 35%, transparent); } }
 .depth-facts strong { color: var(--fg); font-size: 15px; }
-.depth-facts .hint { font-size: 13.5px; white-space: nowrap; color: var(--muted); }
+.depth-facts .hint { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
 .depth-go { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .depth-cost { font-size: 13.5px; }
 .depth-where { margin: 0; }

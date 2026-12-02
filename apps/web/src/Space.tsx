@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
-import { CostHint } from "./CostEstimate.tsx";
+import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { useJobs } from "./jobs.tsx";
 
@@ -112,7 +112,8 @@ function DepthCard({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; on
         <span>
           <strong>{range(d.concepts)}</strong> short {d.concepts[1] === 1 ? "session" : "sessions"}
         </span>
-        {all && <CostHint estimate={all} />}
+        {/* In a card there's room for one short figure: the cost, or the tokens when a model has no price (which model is on hover and by the button). */}
+        {all && <span className="hint" title={modelsText(all) || "With your models"}>{all.costUsd ? costText(all) : tokenRange(all.tokens)}</span>}
       </span>
     </label>
   );
