@@ -53,6 +53,9 @@ describe("notebooks (NB1)", () => {
     expect(searchNotes(store, "BASIS spanning").map((h) => h.notebook)).toEqual(["Learn linear algebra"]);
     expect(searchNotes(store, "basis milk")).toEqual([]);
     expect(searchNotes(store, "100%")).toEqual([]);
+    addNote(store, general.id, { title: "Économie", doc: textDoc("Álgebra lineal") });
+    expect(searchNotes(store, "économie álgebra")).toHaveLength(1);
+    expect(docText({ type: "doc", content: [null, { type: "paragraph", content: [{ type: "text", text: "ok" }] }] })).toBe("ok");
   });
 
   it("gives the tutor this goal's and general notes as delimited material, concept first, and honours both switches", () => {
@@ -100,6 +103,11 @@ describe("notebooks over HTTP", () => {
     const general = (await (await fetch(`${base}/api/notebooks`)).json()).notebooks[0];
     const put = await (await fetch(`${base}/api/notes/${note.id}`, { method: "PUT", headers: json, body: JSON.stringify({ title: "T", doc: textDoc("my words"), notebookId: general.id, quote: "changed" }) })).json();
     expect(put.note).toMatchObject({ title: "T", text: "my words", notebookId: general.id, quote: "A passage." });
+    // A notebook's list leaves the documents out (they can hold images); a note's own read has it.
+    const listed = (await (await fetch(`${base}/api/notebooks/${general.id}`)).json()).notes[0];
+    expect(listed).toMatchObject({ id: note.id, text: "my words" });
+    expect("doc" in listed).toBe(false);
+    expect((await (await fetch(`${base}/api/notes/${note.id}`)).json()).note.doc.type).toBe("doc");
     expect((await (await fetch(`${base}/api/notes?q=words`)).json()).hits).toHaveLength(1);
     expect((await (await fetch(`${base}/api/notebooks/${general.id}`, { method: "PATCH", headers: json, body: JSON.stringify({ tutorReads: false }) })).json()).notebook.tutorReads).toBe(false);
     expect((await fetch(`${base}/api/notes/${note.id}`, { method: "DELETE", headers: json, body: "{}" })).status).toBe(200);

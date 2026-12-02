@@ -74,7 +74,7 @@ export function docText(doc: unknown): string {
     else if (n.type === "mention") out.push(String(n.attrs?.label ?? ""));
     else if (n.type === "math") out.push(`$${String(n.attrs?.tex ?? "")}$`);
     else if (n.type === "hardBreak") out.push("\n");
-    for (const c of Array.isArray(n.content) ? n.content : []) walk(c);
+    for (const c of Array.isArray(n.content) ? n.content : []) if (c && typeof c === "object") walk(c);
     if (n.type && BLOCKS.has(n.type)) out.push("\n");
   };
   if (doc && typeof doc === "object") walk(doc as Node);
@@ -114,15 +114,16 @@ function ensure(store: Store): void {
       "INSERT INTO notebooks (general, goal_id, title, created_at) SELECT 0, g.id, g.statement, ? FROM goals g WHERE NOT EXISTS (SELECT 1 FROM notebooks b WHERE b.goal_id = g.id)",
       now(),
     );
-    // A deleted goal's notebook keeps its notes; an empty one has nothing to keep.
-    store.db.run("DELETE FROM notebooks WHERE general = 0 AND goal_id IS NULL AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.notebook_id = notebooks.id)");
   });
 }
 
-/** General first, then goals' notebooks, then the ones kept from deleted goals. */
+/** General first, then goals' notebooks, then the ones kept from deleted goals (while they hold notes). */
 export function listNotebooks(store: Store): Notebook[] {
   ensure(store);
-  return store.db.all<NotebookRow>(`${NOTEBOOK_SQL} ORDER BY b.general DESC, (b.goal_id IS NULL), b.id`).map(toNotebook);
+  return store.db
+    .all<NotebookRow>(`${NOTEBOOK_SQL} ORDER BY b.general DESC, (b.goal_id IS NULL), b.id`)
+    .map(toNotebook)
+    .filter((b) => b.kind !== "kept" || b.notes > 0);
 }
 
 export function getNotebook(store: Store, id: number): Notebook {
@@ -158,9 +159,17 @@ const toNote = (r: NoteRow): Note => ({
   updatedAt: r.updated_at,
 });
 
-/** Newest first. */
-export function listNotes(store: Store, notebookId: number): Note[] {
-  return store.db.all<NoteRow>("SELECT * FROM notes WHERE notebook_id = ? ORDER BY updated_at DESC, id DESC", notebookId).map(toNote);
+/** A note in a list: everything but its document (which can hold images). */
+export type NoteSummary = Omit<Note, "doc">;
+
+/** Newest first, without the documents: a note's is read when it's opened. */
+export function listNotes(store: Store, notebookId: number): NoteSummary[] {
+  return store.db
+    .all<Omit<NoteRow, "doc">>("SELECT id, notebook_id, title, text, quote, origin, tutor_reads, created_at, updated_at FROM notes WHERE notebook_id = ? ORDER BY updated_at DESC, id DESC", notebookId)
+    .map((r) => {
+      const { doc: _doc, ...summary } = toNote({ ...r, doc: "null" });
+      return summary;
+    });
 }
 
 export function getNote(store: Store, id: number): Note {
@@ -224,20 +233,21 @@ export interface NoteHit {
 
 /** Search every notebook: all the words, in the title, the text or the quoted passage. */
 export function searchNotes(store: Store, query: string, limit = 30): NoteHit[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  // Matched here, not in SQL: SQLite only folds the case of ASCII letters, and notes are in any language.
+  const fold = (t: string) => t.normalize("NFKC").toLocaleLowerCase();
+  const words = fold(query).split(/\s+/).filter(Boolean).slice(0, 8);
   if (!words.length) return [];
-  ensure(store);
-  const like = (w: string) => `%${w.replace(/[\\%_]/g, "\\$&")}%`;
-  const where = words.map(() => "(lower(n.title) LIKE ? ESCAPE '\\' OR lower(n.text) LIKE ? ESCAPE '\\' OR lower(coalesce(n.quote, '')) LIKE ? ESCAPE '\\')").join(" AND ");
-  const rows = store.db.all<NoteRow & { general: number; b_title: string; statement: string | null }>(
-    `SELECT n.*, b.general, b.title AS b_title, g.statement FROM notes n JOIN notebooks b ON b.id = n.notebook_id LEFT JOIN goals g ON g.id = b.goal_id
-     WHERE ${where} ORDER BY n.updated_at DESC, n.id DESC LIMIT ?`,
-    ...words.flatMap((w) => [like(w), like(w), like(w)]),
-    limit,
+  const all = store.db.all<Omit<NoteRow, "doc"> & { general: number; b_title: string; statement: string | null }>(
+    `SELECT n.id, n.notebook_id, n.title, n.text, n.quote, n.updated_at, b.general, b.title AS b_title, g.statement
+     FROM notes n JOIN notebooks b ON b.id = n.notebook_id LEFT JOIN goals g ON g.id = b.goal_id ORDER BY n.updated_at DESC, n.id DESC`,
   );
+  const rows = all.filter((r) => {
+    const hay = fold(`${r.title}\n${r.text}\n${r.quote ?? ""}`);
+    return words.every((w) => hay.includes(w));
+  }).slice(0, limit);
   return rows.map((r) => {
     const body = [r.quote, r.text].filter(Boolean).join("\n");
-    const at = Math.max(0, body.toLowerCase().indexOf(words[0]!));
+    const at = Math.max(0, fold(body).indexOf(words[0]!));
     const from = Math.max(0, at - 24);
     return {
       id: r.id,

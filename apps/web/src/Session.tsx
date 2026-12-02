@@ -449,7 +449,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [tutorOpen, setTutorOpen] = useState(false);
   // The goal's notebook beside the session (NB1): write notes while studying; a highlight can be
   // added as a quote card. One side panel at a time: the notes or the tutor.
-  const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; version: number }>({ open: false, noteId: null, version: 0 });
+  // `openSeq` asks the panel to open `noteId`; `refresh` asks it to re-read its list. Neither remounts it,
+  // so a note being written stays open.
+  const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [added, setAdded] = useState<{ noteId: number } | { error: string } | null>(null);
   useEffect(() => {
@@ -474,7 +476,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       });
       setAdded({ noteId: note.id });
       // An open notes panel shows it at once.
-      setNotes((n) => (n.open ? { ...n, version: n.version + 1 } : n));
+      setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
     } catch (e) {
       setAdded({ error: (e as Error).message });
     }
@@ -721,7 +723,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                   className="btn ghost small"
                   onClick={() => {
                     setTutorOpen(false);
-                    setNotes((n) => ({ ...n, open: !n.open, noteId: null }));
+                    setNotes((n) => ({ ...n, open: !n.open }));
                   }}
                 >
                   Notes
@@ -1035,7 +1037,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 className="btn ghost small"
                 onClick={() => {
                   setTutorOpen(false);
-                  setNotes((n) => ({ open: true, noteId: added.noteId, version: n.version + 1 }));
+                  setNotes((n) => ({ open: true, noteId: added.noteId, openSeq: n.openSeq + 1, refresh: n.refresh + 1 }));
                   setAdded(null);
                 }}
               >
@@ -1052,7 +1054,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane key={notes.version} notebookId={notebookId} openNoteId={notes.noteId} compact />
+            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact />
           </div>
         </aside>
       )}

@@ -1269,8 +1269,11 @@ async function sendAs<T>(method: "PUT" | "POST" | "PATCH" | "DELETE", path: stri
   return data as T;
 }
 export const listNotebooks = () => call<{ notebooks: Notebook[] }>("/api/notebooks").then((r) => r.notebooks);
-export const getNotebook = (id: number) => call<{ notebook: Notebook; notes: Note[] }>(`/api/notebooks/${id}`);
-export const getGoalNotebook = (slug: string) => call<{ notebook: Notebook; notes: Note[] }>(`/api/goals/${encodeURIComponent(slug)}/notebook`);
+/** A note in a list: its document is read when it's opened. */
+export type NoteSummary = Omit<Note, "doc">;
+export const getNotebook = (id: number) => call<{ notebook: Notebook; notes: NoteSummary[] }>(`/api/notebooks/${id}`);
+export const getGoalNotebook = (slug: string) => call<{ notebook: Notebook; notes: NoteSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/notebook`);
+export const getNote = (id: number) => call<{ note: Note }>(`/api/notes/${id}`).then((r) => r.note);
 export const setNotebookTutorReads = (id: number, tutorReads: boolean) => sendAs<{ notebook: Notebook }>("PATCH", `/api/notebooks/${id}`, { tutorReads }).then((r) => r.notebook);
 export const addNote = (notebookId: number, input: NoteInput) => sendAs<{ note: Note }>("POST", `/api/notebooks/${notebookId}/notes`, input).then((r) => r.note);
 export const updateNote = (id: number, input: NoteInput) => sendAs<{ note: Note }>("PUT", `/api/notes/${id}`, input).then((r) => r.note);

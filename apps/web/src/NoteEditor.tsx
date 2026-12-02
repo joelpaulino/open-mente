@@ -17,7 +17,7 @@ export interface NoteLink {
 }
 
 /** One pasted image, as stored in the note. Larger ones are scaled down first. */
-const MAX_IMAGE_CHARS = 700_000;
+const MAX_IMAGE_CHARS = 500_000;
 const MAX_IMAGE_SIDE = 1400;
 
 /** Read an image file as a data URL small enough to keep in a note (scaled down if needed). */
@@ -61,16 +61,17 @@ function MathView({ node, updateAttributes, deleteNode, editor, getPos }: NodeVi
     if (!editing) return;
     let live = true;
     done.current = false;
-    const finish = (mf: MathField) => {
-      if (done.current) return;
+    // `byKey`: finished with Enter or Escape, so typing carries on after the formula. Finished by
+    // clicking elsewhere, the focus stays where the click put it.
+    const finish = (mf: MathField, byKey: boolean) => {
+      if (done.current || !live) return;
       done.current = true;
       const value = mf.getValue("latex").trim();
       if (!value) return deleteNode();
       updateAttributes({ tex: value });
       setEditing(false);
-      // Carry on typing after the formula.
       const pos = getPos();
-      if (typeof pos === "number") editor.chain().focus(pos + 1).run();
+      if (byKey && typeof pos === "number") editor.chain().focus(pos + 1).run();
     };
     void loadMathLive()
       .then((ml) => {
@@ -83,10 +84,10 @@ function MathView({ node, updateAttributes, deleteNode, editor, getPos }: NodeVi
           const key = (e as KeyboardEvent).key;
           if (key === "Enter" || key === "Escape") {
             e.preventDefault();
-            finish(mf);
+            finish(mf, true);
           }
         });
-        mf.addEventListener("blur", () => finish(mf));
+        mf.addEventListener("blur", () => finish(mf, false));
         host.current.replaceChildren(mf);
         mf.focus();
         // And again once the editor has settled, in case it took the focus back.
