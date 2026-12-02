@@ -112,6 +112,10 @@ export interface ConceptView {
   placed: boolean;
   /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
   gatedBy: string | null;
+  /** A whole subject in itself (H3): not taught in this goal's sessions; it gets its own roadmap when reached. */
+  big: boolean;
+  /** The learner chose to study a big topic as one concept: lessons don't suggest breaking it down again. */
+  oneConcept?: boolean;
   /** Broken down into its own roadmap (H2): studied there, and mastered when that roadmap is. */
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
   /** Beyond the goal's target since it was lowered (G2b): kept and studiable, but not required. */
@@ -601,6 +605,7 @@ export class Store {
     const gateOf = new Map<string, string>();
     if (goal.mode === "strict") {
       const ms = this.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
+      const byId = new Map(rows.map((r) => [r.id, r]));
       const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
       let blocking: string | null = null;
       const earlier = new Set<string>();
@@ -610,8 +615,12 @@ export class Store {
         if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
         for (const c of members) earlier.add(c);
         // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
-        const testable = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!));
-        if (!m.passed_at && testable && !blocking) blocking = m.title;
+        // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
+        // milestone only until they're mastered there, so one made of such topics can't lock the rest forever.
+        const apart = (c: string) => subOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
+        const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!) && !apart(c));
+        const waiting = members.some((c) => packOf.has(c) && apart(c) && !isMastered(c));
+        if (!m.passed_at && !blocking && (checkpoint || waiting)) blocking = m.title;
       }
     }
 
@@ -649,6 +658,8 @@ export class Store {
         placed: placed.has(r.id),
         gatedBy,
         optional: !!(r as unknown as { optional: number }).optional,
+        big: (r as unknown as { big: number }).big === 1,
+        ...((r as unknown as { big: number }).big === -1 ? { oneConcept: true } : {}),
         ...(sub ? { subgoal: sub } : {}),
       };
     });
@@ -675,6 +686,29 @@ export class Store {
         `Target lowered from ${before.targetLevel} to ${targetLevel}: ${conceptIds.length} concept${conceptIds.length === 1 ? "" : "s"} now optional (kept, with their progress).`,
       );
       return this.getGoal(goalId);
+    });
+  }
+
+  /**
+   * Whether a concept is a big topic (H3). Turning it off is the learner's choice to study it in
+   * ordinary sessions as one concept; that's remembered (and written into the approved plan, so a
+   * rebuild keeps it), and lessons stop suggesting to break it down.
+   */
+  setBig(conceptId: string, big: boolean): void {
+    this.db.tx(() => {
+      const { goal, concept } = this.conceptWithGoal(conceptId);
+      if (big && (concept.subgoal || concept.status === "mastered")) throw new StateError("conflict", "This concept is mastered or already has its own roadmap.");
+      this.db.run("UPDATE concepts SET big = ? WHERE id = ?", big ? 1 : -1, conceptId);
+      const approved = this.db.get<{ id: number; body: string }>("SELECT id, body FROM plans WHERE goal_id = ? AND status = 'approved'", goal.id);
+      if (approved) {
+        const body = JSON.parse(approved.body) as { draft: { concepts: { title: string; big?: boolean | null }[] } };
+        const c = body.draft.concepts.find((x) => x.title === concept.title);
+        if (c) {
+          c.big = big;
+          this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify(body), approved.id);
+        }
+      }
+      this.addJournal(goal.id, "plan", big ? `"${concept.title}" marked as a big topic: it gets its own roadmap.` : `"${concept.title}" is studied in sessions, as one concept.`);
     });
   }
 
@@ -1002,7 +1036,7 @@ export class Store {
       for (const c of orderedConcepts(merged)) {
         if (idOf.has(c.key)) continue;
         const cid = this.addConcept(goalId, { title: c.title, pack: c.pack, kind: c.kind, masteryCriteria: c.masteryCriteria, estHours: c.estHours });
-        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, cid);
+        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, cid);
         idOf.set(c.key, cid);
       }
       for (const c of ext.concepts) {
@@ -1066,7 +1100,7 @@ export class Store {
           masteryCriteria: c.masteryCriteria,
           estHours: c.estHours,
         });
-        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, id);
+        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, id);
         idOf.set(c.key, id);
       }
       for (const c of draft.concepts) for (const p of c.prereqs) this.addPrereq(idOf.get(p)!, idOf.get(c.key)!);

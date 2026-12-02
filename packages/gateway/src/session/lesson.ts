@@ -28,6 +28,8 @@ export const LessonSchema = z.object({
   commonMistakes: z.array(z.string().trim().min(3).max(400)).max(5).default([]),
   cards: z.array(z.object({ front: z.string().trim().min(3).max(400), back: z.string().trim().min(1).max(800) })).min(1).max(8),
   checkQuestions: z.array(z.object({ question: z.string().trim().min(5).max(800), rubric: z.array(z.string().trim().min(3).max(300)).min(1).max(5) })).min(1).max(3),
+  /** The concept is far too broad for one session: what this lesson had to leave out (H3). Null when it fits. */
+  tooBig: z.string().trim().max(400).nullish(),
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 export type WorkedExample = Lesson["workedExamples"][number] & { verified: boolean };
@@ -44,7 +46,8 @@ Return ONLY a JSON object in a \`\`\`json code block:
   "keyIdeas": ["the 3–5 things to remember"],
   "commonMistakes": ["mistakes learners make here, and how to avoid them"],
   "cards": [ { "front": "a recall question", "back": "the answer" } ],
-  "checkQuestions": [ { "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"] } ]
+  "checkQuestions": [ { "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"] } ],
+  "tooBig": null
 }
 
 Rules:
@@ -54,6 +57,7 @@ Rules:
 - For other concepts, set "answer", "check", "code" and "tests" to null.
 - If misconceptions are listed, address each one directly in the lesson and in commonMistakes.
 - 3–6 flashcards; 1–2 check questions with a short rubric each.
+- A concept is normally taught over several sessions, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
 - Write everything in the learner's language. Keep the whole lesson readable in about the time given.`;
 
 export async function generateLesson(

@@ -226,6 +226,24 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     return true;
   }
 
+  // POST /api/concepts/:id/size — { big }: whether a concept is a big topic (H3). Turning it off lets
+  // it be studied in ordinary sessions; on, it waits for its own roadmap.
+  const size = /^\/api\/concepts\/([A-Za-z0-9-]+)\/size$/.exec(path);
+  if (size && method === "POST") {
+    const store = requireStore(deps);
+    const body = z.strictObject({ big: z.boolean() }).parse(await readJsonBody(req));
+    try {
+      const { goal } = store.conceptWithGoal(size[1]!);
+      store.setBig(size[1]!, body.big);
+      store.discardUnstartedSessions(goal.id);
+      const workspace = await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, goalSummary(store, goal.id, workspace));
+    } catch (err) {
+      stateToHttp(err);
+    }
+    return true;
+  }
+
   const match = /^\/api\/goals\/([A-Za-z0-9-]+)$/.exec(path);
 
   // PATCH /api/goals/:id — edit settings. The plan's time fit is recomputed on the next read; the goal, target and

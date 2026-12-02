@@ -47,7 +47,8 @@ const SCHEMA = `{
       "kind": "knowledge | skill",
       "prereqs": ["other-concept-key"],
       "anchorRef": "syllabus unit or exam area this covers (courses/exams only, else null)",
-      "enrichment": false
+      "enrichment": false,
+      "big": false
     }
   ],
   "milestones": [
@@ -63,6 +64,7 @@ ${SCHEMA}
 
 Rules:
 - Break the subject into concepts of roughly 1–10 hours of study each (including practice). Typically 8–40 concepts.
+- Size honestly. When an item is a whole subject in itself (for example "Calculus" inside a goal about becoming a quant: it needs its own sequence of many concepts, far more than 10 hours), don't squeeze it into one concept and don't expand it here either: give it one item with "big": true and its honest estHours (up to 80). It gets its own roadmap when the learner reaches it. Use big only for such items; everything a few sessions can teach stays an ordinary concept.
 - prereqs lists only concepts that genuinely must be mastered first. No cycles.
 - Every concept belongs to exactly one milestone. Milestones are in learning order, so a concept's prerequisites are in the same or an earlier milestone.
 - masteryCriteria must be checkable: what the learner can do, not what they have read.
