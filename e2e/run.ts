@@ -820,6 +820,21 @@ try {
   await page.getByText("Building a roadmap").waitFor({ timeout: 30_000 });
   log("model settings show cost previews");
   await shot(page, "11-model-costs", true);
+
+  // An exam goal without an outline: the build panel stacks (text, outline box with upload, then the button and estimate).
+  await fetch(`${url}/api/goals`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "exam", statement: "Get a 5 on the AP Biology exam", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en" }),
+  });
+  await page.reload();
+  await page.locator("nav").getByRole("button", { name: "Get a 5 on the AP Biology exam" }).click();
+  const buildPanel = page.locator(".panel.next.stacked");
+  await buildPanel.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 15_000 });
+  const box = await buildPanel.locator("textarea").boundingBox();
+  const btn = await buildPanel.getByRole("button", { name: "Build my roadmap" }).boundingBox();
+  if (!box || !btn || btn.y < box.y + box.height) throw new Error("Build my roadmap isn't below the outline box");
+  await shot(page, "11b-exam-build-panel");
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);
