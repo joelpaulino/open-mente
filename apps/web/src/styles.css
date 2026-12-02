@@ -568,4 +568,4 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .date-row { display: flex; gap: 8px; align-items: center; }
 .date-row input { flex: 1; min-width: 0; }
 input[type="date"].unset { color: var(--faint); }
-.field > .hint { font-weight: 400; font-size: 12.5px; }
+.field > .date-row + .hint { font-weight: 400; font-size: 12.5px; }

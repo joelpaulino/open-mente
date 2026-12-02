@@ -245,7 +245,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
               <span>{dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"} <em>optional</em></span>
             </label>
             <div className="date-row">
-              <input id="goal-deadline" type="date" className={deadline ? "" : "unset"} value={deadline} min={today} onChange={(e) => setDeadline(e.target.value)} />
+              <input id="goal-deadline" type="date" className={deadline ? "" : "unset"} value={deadline} {...(editing ? {} : { min: today })} onChange={(e) => setDeadline(e.target.value)} />
               {deadline && <button type="button" className="btn ghost small" onClick={() => setDeadline("")}>Clear</button>}
             </div>
             <span className="hint">
