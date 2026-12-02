@@ -988,3 +988,16 @@ export const nextConnection = () => send<ConnectionsState>("POST", "/api/connect
 export const answerConnection = (id: number, response: string) => send<ConnectionsState>("POST", `/api/connections/${id}/answer`, { response });
 export const appealConnection = (id: number) => send<ConnectionsState>("POST", `/api/connections/${id}/appeal`, {});
 export const skipConnection = (id: number) => send<ConnectionsState>("POST", `/api/connections/${id}/skip`, {});
+
+// ---------- the map (N5) ----------
+
+export interface LearningMap {
+  sources: { id: number; title: string; kind: string; goalSlug: string; goalStatement: string }[];
+  concepts: { id: string; title: string; goalSlug: string; goalStatement: string; mastered: boolean }[];
+  entries: { id: number; text: string; subfieldId: string; rungName: string; mastered: boolean }[];
+  subfields: { id: string; name: string; field: string; uncovered: number }[];
+  sourceConcept: [number, string][];
+  conceptEntry: [string, number, "full" | "part"][];
+  links: [string, string, number][];
+}
+export const getMap = () => call<LearningMap>("/api/map");
