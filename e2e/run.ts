@@ -399,7 +399,7 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
     await shot(page, "06-check");
-    // Every button that calls a model shows what it costs (D51): grading an answer is one.
+    // Every button that calls a model shows what it costs (D56): grading an answer is one.
     const gradeCost = page.locator(".panel .actions .hint").filter({ hasText: /^≈ \$/ }).first();
     await gradeCost.waitFor({ timeout: 10_000 });
     if (!/tokens with /.test((await gradeCost.getAttribute("title")) ?? "")) throw new Error("the check's estimate has no tokens on hover");
