@@ -820,6 +820,19 @@ try {
   await page.getByText("Building a roadmap").waitFor({ timeout: 30_000 });
   log("model settings show cost previews");
   await shot(page, "11-model-costs", true);
+
+  // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
+  await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
+  await page.getByRole("button", { name: "Start the roadmap over…" }).click();
+  await page.getByText(/concepts are removed/).waitFor({ timeout: 15_000 });
+  const redoPanel = page.getByRole("alertdialog", { name: "Start the roadmap over" });
+  if (!(await redoPanel.getByText(/^≈ \$/).count())) throw new Error("starting over shows no estimate for the new roadmap");
+  await redoPanel.scrollIntoViewIfNeeded();
+  await shot(page, "12-start-over");
+  await redoPanel.getByRole("button", { name: "Delete progress and start over" }).click();
+  await page.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 30_000 });
+  await shot(page, "12b-started-over");
+  log("roadmap started over: back to Build my roadmap");
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);
