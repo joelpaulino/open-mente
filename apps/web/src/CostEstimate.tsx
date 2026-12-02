@@ -29,14 +29,13 @@ export function costText(e: Estimate, per = ""): string {
 export function modelsText(e: Estimate): string {
   const refs = [...new Set(Object.values(e.models).filter(Boolean))];
   const models = refs.length ? `with ${refs.join(", ")}` : "";
-  const text = priced(e) ? `${tokenRange(e.tokens)} ${models}` : models ? `With ${refs.join(", ")}` : "";
-  return text.trim();
+  if (priced(e)) return `${tokenRange(e.tokens)} ${models}`.trim();
+  return models ? `W${models.slice(1)}` : "";
 }
 
 /** An estimate as a small inline note with its tooltip. */
-export function CostHint({ estimate, per, strong = false }: { estimate: Estimate; per?: string; strong?: boolean }) {
-  const text = costText(estimate, per);
-  return <span className="hint" title={modelsText(estimate)}>{strong ? <strong>{text}</strong> : text}</span>;
+export function CostHint({ estimate, per }: { estimate: Estimate; per?: string }) {
+  return <span className="hint" title={modelsText(estimate) || "With your models"}>{costText(estimate, per)}</span>;
 }
 
 /** A goal's estimates; reloads when `version` changes (e.g. after a plan is built). */
@@ -55,7 +54,7 @@ export function useGoalEstimate(slug: string, version: unknown): GoalEstimate | 
   return estimate;
 }
 
-/** "Completing this plan: ~2.4M tokens over 30–40 sessions, ≈ $4–7 with your models." */
+/** "Completing this plan: about 30–40 sessions, ≈ $4–7 with your models." (tokens on hover; tokens shown without a price) */
 export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | null; remaining?: boolean }) {
   const r = estimate?.roadmap;
   if (!r || r.sessions[1] === 0) return null;
