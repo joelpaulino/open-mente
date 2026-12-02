@@ -31,6 +31,19 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     expect((await g("expression", "(x+1)^2", "x^2 + 2x + 1", ["x"])).correct).toBe(true);
     expect((await g("expression", "x^2 + 1", "x^2 + 2x + 1", ["x"])).correct).toBe(false);
     expect((await g("expression", "[[1,2],[3,4]]", "[[1, 2], [3, 4]]")).correct).toBe(true);
+    // What the visual math editor sends (apps/web/src/mathAnswer.ts), read by the same checker.
+    expect((await g("numeric", "(3)/(4)", "0.75")).correct).toBe(true);
+    expect((await g("numeric", "2sqrt(2)", "2*sqrt(2)")).correct).toBe(true);
+    expect((await g("numeric", "(pi)/(2)", "pi/2")).correct).toBe(true);
+    expect((await g("numeric", "-(1)/(2)", "-0.5")).correct).toBe(true);
+    expect((await g("numeric", "(8)^(1/(3))", "2")).correct).toBe(true);
+    expect((await g("expression", "2x cos (x^2)", "2*x*cos(x**2)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "e^(2x)sin x", "exp(2*x)*sin(x)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "(x+1)^(1/(3))", "(x+1)**(1/3)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "Abs(x-1)", "Abs(x-1)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "arctan (x)", "atan(x)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "ln (x)", "log(x)", ["x"])).correct).toBe(true);
+    expect((await g("expression", "[[1,2],[3,(1)/(2)]]", "[[1, 2], [3, 1/2]]")).correct).toBe(true);
     const bad = await g("numeric", "3 +* 4", "7");
     expect(bad).toMatchObject({ correct: false });
     expect(bad.feedback).toMatch(/couldn't read/);

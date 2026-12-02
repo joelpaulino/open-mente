@@ -128,6 +128,17 @@ function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
  * Viewport screenshots between steps. A full-page screenshot right before a click makes headless
  * Chrome drop that click, so full-page captures are only taken at the end (or on failure).
  */
+/** Answer in the visual math editor if the item shows one: click it and type. Returns whether it did. */
+async function typeMath(page: Page, scope: ReturnType<Page["locator"]>, text: string): Promise<boolean> {
+  const mf = scope.locator("math-field");
+  if (!(await mf.count())) return false;
+  await mf.first().click();
+  // MathLive reads keys through a hidden field inside its shadow root: wait for it to have focus.
+  await page.waitForFunction((el) => !!el && el.matches(":focus-within"), await mf.first().elementHandle(), { timeout: 5_000 }).catch(() => {});
+  await page.keyboard.type(text, { delay: 60 });
+  return true;
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
@@ -282,8 +293,11 @@ try {
     const firstQ = page.locator("article.item").first();
     await firstQ.waitFor({ timeout: 600_000 });
     log("starting-point check ready");
+    // Math answers load the visual editor on demand.
+    await firstQ.locator('math-field, input[aria-label="Your answer"], textarea[aria-label="Your answer"], .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const input = firstQ.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
-    if (await input.count()) await input.first().fill("2x");
+    if (await typeMath(page, firstQ, "2x")) log("starting-point check answered in the math editor");
+    else if (await input.count()) await input.first().fill("2x");
     else if (await firstQ.locator(".option").count()) await firstQ.locator(".option").first().click();
     await firstQ.getByRole("button", { name: "Submit answer" }).click();
     await firstQ.getByText(/Answer recorded/).first().waitFor({ timeout: 120_000 });
@@ -401,7 +415,21 @@ try {
   if (hasPractice) {
     // Answer the first problem (deliberately simply; it may be wrong — grading is what's tested).
     const first = page.locator("article.item").first();
+    await first.locator('math-field, input, textarea, .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const text = first.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
+    // The visual math editor (MathLive): what's typed is shown as the text the checker reads.
+    if (await typeMath(page, first, "2x")) {
+      await first.getByText("Checked as").waitFor({ timeout: 10_000 });
+      const checked = await first.locator(".math-answer code").innerText();
+      if (checked !== "2x") throw new Error(`the math editor sends "${checked}" for 2x`);
+      await shot(page, "07a-math-editor");
+      // Plain typing is one click away, and keeps the answer.
+      await first.getByRole("button", { name: "Type it instead" }).click();
+      if ((await first.locator('input[aria-label="Your answer"]').inputValue()) !== "2x") throw new Error("switching to typing lost the answer");
+      await first.getByRole("button", { name: "Use the math editor" }).click();
+      await first.locator("math-field").waitFor({ timeout: 10_000 });
+      log("math editor: typed 2x, checked as 2x; typing mode keeps it");
+    }
     const code = first.locator('textarea[aria-label="Your code"]');
     const artist = first.getByLabel("Artist", { exact: true });
     if (programming && !(await code.count())) throw new Error("programming practice should be a code exercise");

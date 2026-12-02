@@ -65,6 +65,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | U3 | **Estimates on every model action**: "Make 5 problems" / "5 more problems", the starting-point check and each checkpoint show what they'd take with the model that does them (tooltip names it). Everywhere, priced models show tokens and cost ("~3.9k–35k tokens, ≈ $0.002–0.01"); models on this computer show tokens only | Practice: "~3.9k–35k tokens, ≈ $0.002–0.01" | ✅ | [#56](https://github.com/joelpaulino/open-mente/pull/56) |
 | N6 | **Resources, linked** (D45): the library is called **Resources** in the app. A resource with a link you added opens it; one without (every tutor suggestion) gets a "find it ↗" web search built from its title, never a model-written URL. "Covers" groups concepts that share a locator instead of repeating it | Suggested: "Gilbert Strang, Introduction to Linear Algebra find it ↗" | ✅ | [#57](https://github.com/joelpaulino/open-mente/pull/57) |
 | U4 | **Cost first, tokens on hover**: an estimate shows the cost when the model has a price ("≈ $0.04–0.22 a session") with tokens and the model in its tooltip; tokens only for models on this computer or without a price | Hover "≈ $0.04–0.22": "~11k–65k tokens with anthropic/claude-haiku-5-5" | ✅ | [#61](https://github.com/joelpaulino/open-mente/pull/61) |
+| X1 | **Visual math editor** (MathLive, D48): numeric and expression answers use a math editor by default (fractions, powers, roots, matrices as you'd write them), with "Checked as …" showing the exact text the checker grades. "Type it instead" switches to plain typing (remembered). Loaded on demand, fonts bundled (works offline); the checker is unchanged | Type `2x` in the editor: "Checked as 2x" | 🔄 | |
 
 ## Done in landed/open work (highlights)
 
@@ -91,7 +92,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 | E2E runs in headless Chrome (Chromium); the app's macOS webview is WebKit, Windows WebView2 | Rendering can differ | Before Windows/Linux builds |
 | Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
 | Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
-| Practice exists for every pack except "general"; answers are typed as text (no MathLive editor yet) | Nicer math input | MathLive later |
+| Practice exists for every pack except "general" | Concepts in no pack get lessons and checks only | Later |
 | New visual-art practice needs internet (museum APIs); images already downloaded work offline. Museum search quality varies by concept | No new art practice offline; occasional thin results | Learner uploads fill gaps |
 | No background spot-checks of model grades (appeals cover practice answers and session checks) | A wrong grade nobody questions stays | Later |
 | History facts are checked against a source only when you've pasted a passage for that concept (N1b); otherwise by a second model alone | Two models can share a mistake | A fuller source library with retrieval (DESIGN §9) |
