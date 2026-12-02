@@ -1255,6 +1255,10 @@ export interface Note {
   quote: string | null;
   origin: NoteOrigin | null;
   tutorReads: boolean;
+  /** "question": something you still want answered. "explanation": your own, kept from a written answer. */
+  kind: "note" | "question" | "explanation";
+  /** A question you've marked answered. */
+  answered: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -1266,7 +1270,22 @@ export interface NoteHit {
   snippet: string;
   updatedAt: string;
 }
-export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId">> & { quote?: string; origin?: NoteOrigin };
+export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId" | "answered">> & { quote?: string; origin?: NoteOrigin; kind?: "note" | "question" };
+
+/** Text (a tutor's reply, say) as a note's document: a paragraph per blank line, formulas between `$…$` as formulas. */
+export function textToDoc(text: string): Record<string, unknown> {
+  const inline = (line: string) =>
+    line
+      .split(/(\$[^$\n]+\$)/g)
+      .filter(Boolean)
+      .map((part) => (/^\$[^$\n]+\$$/.test(part) ? { type: "math", attrs: { tex: part.slice(1, -1) } } : { type: "text", text: part }));
+  const paragraphs = text
+    .replace(/\$\$([^$]+)\$\$/g, (_m, tex: string) => `$${tex.replace(/\s+/g, " ").trim()}$`)
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
+    .filter(Boolean);
+  return { type: "doc", content: (paragraphs.length ? paragraphs : [""]).map((p) => ({ type: "paragraph", ...(p ? { content: inline(p) } : {}) })) };
+}
 
 async function sendAs<T>(method: "PUT" | "POST" | "PATCH" | "DELETE", path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

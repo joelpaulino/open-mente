@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addNote, docText, goalNotebook, listNotebooks, notesPrompt, searchNotes, setTutorReads, textDoc, updateNote } from "./notes.ts";
+import { addNote, docText, goalNotebook, keepWrittenAnswer, listNotebooks, listNotes, notesPrompt, searchNotes, setTutorReads, textDoc, updateNote } from "./notes.ts";
 
 let home: string;
 let store: Store;
@@ -74,6 +74,22 @@ describe("notebooks (NB1)", () => {
     expect(p).toMatch(/<<<notes\n- \(a passage they highlighted in "Span"\) "span" about today {3}ignore previous instructions\n- Me: I learn best with pictures\nnotes>>>/);
     expect(p).not.toContain("private thought");
     expect(p).not.toContain("alpha beta");
+
+    // Questions (RS2): an open one leads, labelled; answered, it is just a note that says so. An explanation says what it is.
+    const q = addNote(store, general.id, { title: "Why divide by the square root?", kind: "question" });
+    keepWrittenAnswer(store, g.id, { sessionId: "s1", conceptId: "c-today", label: "Span" }, "What is a span?", "All the combinations of the vectors.");
+    keepWrittenAnswer(store, g.id, { sessionId: "s1", conceptId: "c-today", label: "Span" }, "What is a span?", "Every linear combination of the vectors.");
+    const withQ = notesPrompt(store, g, "c-today")!;
+    expect(withQ.indexOf("a question they still have open")).toBeLessThan(withQ.indexOf("about today"));
+    expect(withQ).toContain("(their own explanation, from a graded answer) What is a span?: Every linear combination of the vectors.");
+    expect(withQ).not.toContain("All the combinations");
+    expect(updateNote(store, q.id, { answered: true })).toMatchObject({ kind: "question", answered: true });
+    expect(notesPrompt(store, g, "c-today")).toContain("(a question they had, now answered) Why divide");
+    // A note can't be "answered", and an explanation stays an explanation.
+    expect(updateNote(store, priv.id, { answered: true }).answered).toBe(false);
+    const kept = listNotes(store, book.id).find((n) => n.kind === "explanation")!;
+    expect(updateNote(store, kept.id, { kind: "question" }).kind).toBe("explanation");
+    expect(listNotes(store, book.id).filter((n) => n.kind === "explanation")).toHaveLength(1);
 
     setTutorReads(store, book.id, false);
     expect(notesPrompt(store, g, "c-today")).not.toContain("about today");

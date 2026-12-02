@@ -603,4 +603,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE goals ADD COLUMN space INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE goals ADD COLUMN depth TEXT CHECK (depth IN ('gist','conversational','working','expert'));
   `,
+  // 30 — the notebook at the centre of a space (RS2, DESIGN §13e): a note can be a question the learner
+  // still has (open until they mark it answered) or their own explanation, kept from a written answer.
+  `
+  ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note','question','explanation'));
+  ALTER TABLE notes ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

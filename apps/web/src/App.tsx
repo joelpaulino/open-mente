@@ -609,6 +609,10 @@ export function App() {
               setReadingAt({ passage: null, from: "goal" });
               setView("reader");
             }}
+            onNotebooks={() => {
+              setNoteAt(null);
+              setView("notebooks");
+            }}
             onAssessment={(start) => {
               setAssessment(start);
               setView("assessment");

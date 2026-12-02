@@ -33,9 +33,16 @@ export interface Note {
   origin: NoteOrigin | null;
   /** Off: the tutor skips this note even when it reads the notebook. */
   tutorReads: boolean;
+  /** "question": something the learner still wants answered. "explanation": their own, kept from a written answer. */
+  kind: NoteKind;
+  /** A question the learner has marked answered. */
+  answered: boolean;
   createdAt: string;
   updatedAt: string;
 }
+
+export const NOTE_KINDS = ["note", "question", "explanation"] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
 
 /** Where a quote card's passage came from: enough to link back to it. */
 export const OriginSchema = z.strictObject({
@@ -58,6 +65,10 @@ export const NoteInputSchema = z.strictObject({
   quote: z.string().trim().min(1).max(4000).optional().nullable(),
   origin: OriginSchema.optional().nullable(),
   tutorReads: z.boolean().optional(),
+  /** A plain note or a question (the learner can turn one into the other); explanations are made by the app. */
+  kind: z.enum(["note", "question"]).optional(),
+  /** Mark a question answered, or open again. */
+  answered: z.boolean().optional(),
   /** Move the note to another notebook. */
   notebookId: z.number().int().optional(),
 });
@@ -145,7 +156,7 @@ export function setTutorReads(store: Store, notebookId: number, on: boolean): No
   return getNotebook(store, notebookId);
 }
 
-type NoteRow = { id: number; notebook_id: number; title: string; doc: string; text: string; quote: string | null; origin: string | null; tutor_reads: number; created_at: string; updated_at: string };
+type NoteRow = { id: number; notebook_id: number; title: string; doc: string; text: string; quote: string | null; origin: string | null; tutor_reads: number; kind: NoteKind; answered: number; created_at: string; updated_at: string };
 const toNote = (r: NoteRow): Note => ({
   id: r.id,
   notebookId: r.notebook_id,
@@ -155,6 +166,8 @@ const toNote = (r: NoteRow): Note => ({
   quote: r.quote,
   origin: r.origin ? (JSON.parse(r.origin) as NoteOrigin) : null,
   tutorReads: !!r.tutor_reads,
+  kind: r.kind ?? "note",
+  answered: !!r.answered,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -165,7 +178,7 @@ export type NoteSummary = Omit<Note, "doc">;
 /** Newest first, without the documents: a note's is read when it's opened. */
 export function listNotes(store: Store, notebookId: number): NoteSummary[] {
   return store.db
-    .all<Omit<NoteRow, "doc">>("SELECT id, notebook_id, title, text, quote, origin, tutor_reads, created_at, updated_at FROM notes WHERE notebook_id = ? ORDER BY updated_at DESC, id DESC", notebookId)
+    .all<Omit<NoteRow, "doc">>("SELECT id, notebook_id, title, text, quote, origin, tutor_reads, kind, answered, created_at, updated_at FROM notes WHERE notebook_id = ? ORDER BY updated_at DESC, id DESC", notebookId)
     .map((r) => {
       const { doc: _doc, ...summary } = toNote({ ...r, doc: "null" });
       return summary;
@@ -178,12 +191,12 @@ export function getNote(store: Store, id: number): Note {
   return toNote(r);
 }
 
-export function addNote(store: Store, notebookId: number, input: NoteInput): Note {
+export function addNote(store: Store, notebookId: number, input: NoteInput, kind: NoteKind = input.kind ?? "note"): Note {
   getNotebook(store, notebookId);
   const doc = input.doc ?? textDoc("");
   const at = now();
   const { lastInsertRowid } = store.db.run(
-    "INSERT INTO notes (notebook_id, title, doc, text, quote, origin, tutor_reads, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO notes (notebook_id, title, doc, text, quote, origin, tutor_reads, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     notebookId,
     input.title ?? "",
     JSON.stringify(doc),
@@ -191,6 +204,7 @@ export function addNote(store: Store, notebookId: number, input: NoteInput): Not
     input.quote ?? null,
     input.origin ? JSON.stringify(input.origin) : null,
     input.tutorReads === false ? 0 : 1,
+    kind,
     at,
     at,
   );
@@ -202,13 +216,17 @@ export function updateNote(store: Store, id: number, input: NoteInput): Note {
   const cur = getNote(store, id);
   if (input.notebookId !== undefined) getNotebook(store, input.notebookId);
   const doc = input.doc ?? cur.doc;
+  // An explanation stays one (it came from graded work); a note and a question can become each other.
+  const kind = cur.kind === "explanation" ? cur.kind : (input.kind ?? cur.kind);
   store.db.run(
-    "UPDATE notes SET notebook_id = ?, title = ?, doc = ?, text = ?, tutor_reads = ?, updated_at = ? WHERE id = ?",
+    "UPDATE notes SET notebook_id = ?, title = ?, doc = ?, text = ?, tutor_reads = ?, kind = ?, answered = ?, updated_at = ? WHERE id = ?",
     input.notebookId ?? cur.notebookId,
     input.title ?? cur.title,
     JSON.stringify(doc),
     input.doc ? docText(doc) : cur.text,
     (input.tutorReads ?? cur.tutorReads) ? 1 : 0,
+    kind,
+    kind === "question" && (input.answered ?? cur.answered) ? 1 : 0,
     // Flipping the tutor switch or moving a note isn't an edit: its place in the list stays.
     input.doc || input.title !== undefined ? now() : cur.updatedAt,
     id,
@@ -278,12 +296,15 @@ export function notesPrompt(store: Store, goal: Goal, conceptId: string | null):
       goal.id,
     );
     const about = (r: NoteRow) => !!conceptId && !!r.origin && (JSON.parse(r.origin) as NoteOrigin).conceptId === conceptId;
-    // This goal's notes before general ones; within each, today's concept first (the sort is stable, so newest stays first).
-    const ordered = [...rows].sort((a, b) => Number(about(b)) - Number(about(a)) || a.general - b.general);
+    const open = (r: NoteRow) => r.kind === "question" && !r.answered;
+    // What the learner still wants answered comes first, so it's never the part that doesn't fit. Then this
+    // goal's notes before general ones; within each, today's concept first (the sort is stable, so newest stays first).
+    const ordered = [...rows].sort((a, b) => Number(open(b)) - Number(open(a)) || Number(about(b)) - Number(about(a)) || a.general - b.general);
     const parts: string[] = [];
     let used = 0;
     for (const r of ordered) {
-      const body = [r.title ? `${r.title}:` : null, r.quote ? `(a passage they highlighted${r.origin ? ` in "${(JSON.parse(r.origin) as NoteOrigin).label}"` : ""}) "${r.quote}"` : null, r.text].filter(Boolean).join(" ").trim();
+      const label = open(r) ? "(a question they still have open: answer it when it fits, or lead them to it)" : r.kind === "question" ? "(a question they had, now answered)" : r.kind === "explanation" ? "(their own explanation, from a graded answer)" : null;
+      const body = [label, r.title ? `${r.title}:` : null, r.quote ? `(a passage they highlighted${r.origin ? ` in "${(JSON.parse(r.origin) as NoteOrigin).label}"` : ""}) "${r.quote}"` : null, r.text].filter(Boolean).join(" ").trim();
       if (!body) continue;
       const cut = body.length > NOTE_CHARS ? `${body.slice(0, NOTE_CHARS)}…` : body;
       if (used + cut.length > PROMPT_CHARS) break;
@@ -298,6 +319,26 @@ export function notesPrompt(store: Store, goal: Goal, conceptId: string | null):
     ].join("\n");
   } catch (err) {
     console.error(`notes: skipped for the prompt: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * Keep a written answer as the learner's own explanation (RS2): one note per question of a session,
+ * replaced when they answer it again. It's theirs to edit afterwards; grading never reads it back.
+ */
+export function keepWrittenAnswer(store: Store, goalId: string, at: { sessionId: string; conceptId: string; label: string }, question: string, answer: string): Note | null {
+  // An extra: a graded answer is recorded whether or not the note can be written.
+  try {
+    const book = goalNotebook(store, goalId);
+    const title = question.replace(/\s+/g, " ").trim().slice(0, 200);
+    const mine = store.db
+      .all<{ id: number; origin: string | null }>("SELECT id, origin FROM notes WHERE notebook_id = ? AND kind = 'explanation' AND title = ?", book.id, title)
+      .find((r) => r.origin && (JSON.parse(r.origin) as NoteOrigin).sessionId === at.sessionId);
+    if (mine) return updateNote(store, mine.id, { doc: textDoc(answer) });
+    return addNote(store, book.id, { title, doc: textDoc(answer), origin: { kind: "session", label: at.label.slice(0, 200), sessionId: at.sessionId, conceptId: at.conceptId } }, "explanation");
+  } catch (err) {
+    console.error(`notes: explanation not kept: ${(err as Error).message}`);
     return null;
   }
 }

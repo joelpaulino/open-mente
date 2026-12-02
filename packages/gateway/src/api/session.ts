@@ -1,6 +1,6 @@
 import { audienceFor, gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, SIMPLIFY_RUBRIC, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
 import { tutorBrief, type Transcript } from "../standing/transcript.ts";
-import { notesPrompt } from "../notes/notes.ts";
+import { keepWrittenAnswer, notesPrompt } from "../notes/notes.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
@@ -303,6 +303,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
       if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     }
+    // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
+    if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title }, q.question, body.answer);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
     // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.
     s = store.session(s.id);

@@ -109,7 +109,7 @@ export function NotebookPane({
   }
   function edit(id: number, input: NoteInput) {
     pending.current.set(id, { ...pending.current.get(id), ...input });
-    const { doc: _doc, ...shown } = input;
+    const { doc: _doc, kind: _kind, ...shown } = input;
     setNotes((list) => list.map((n) => (n.id === id ? { ...n, ...shown } : n)));
     setNote((n) => (n && n.id === id ? { ...n, ...shown } : n));
     setSaving("saving");
@@ -163,10 +163,10 @@ export function NotebookPane({
     if (refresh > 0) void flush().then(readList).catch(() => {});
   }, [refresh]);
 
-  async function create() {
+  async function create(kind: "note" | "question" = "note") {
     await flush();
     try {
-      const made = await api.addNote(notebookId, {});
+      const made = await api.addNote(notebookId, kind === "question" ? { kind } : {});
       const { doc: _doc, ...summary } = made;
       setNotes((list) => [summary, ...list]);
       setFresh(made.id);
@@ -223,7 +223,23 @@ export function NotebookPane({
             <button type="button" className="btn ghost small" onClick={() => void open(null)}>← All notes</button>
             <span className="muted note-saved" aria-live="polite">{saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : saving === "failed" ? "Not saved" : ""}</span>
           </div>
-          <input className="note-title" value={note.title} maxLength={200} placeholder="Title" aria-label="Title" onChange={(e) => edit(note.id, { title: e.target.value })} />
+          {note.kind === "question" && (
+            <div className="note-kind">
+              <span className={`badge ${note.answered ? "soft" : ""}`}>{note.answered ? "Question · answered" : "Open question"}</span>
+              <Switch on={note.answered} label="I can answer this now" hint="An open question is the first thing your tutor sees in your notes." onChange={(on) => edit(note.id, { answered: on })} />
+            </div>
+          )}
+          {note.kind === "explanation" && (
+            <p className="hint note-kind">Your explanation{note.origin ? `, from your answer in a session on ${note.origin.label}` : ""}. It's yours to improve; grading doesn't read it back.</p>
+          )}
+          <input
+            className="note-title"
+            value={note.title}
+            maxLength={200}
+            placeholder={note.kind === "question" ? "What do you want to understand?" : "Title"}
+            aria-label={note.kind === "question" ? "Your question" : "Title"}
+            onChange={(e) => edit(note.id, { title: e.target.value })}
+          />
           {note.quote && (
             <figure className="quote-card">
               <blockquote>{note.quote}</blockquote>
@@ -248,7 +264,10 @@ export function NotebookPane({
         </div>
       ) : (
         <>
-          <div className="actions"><button type="button" className="btn" onClick={() => void create()}>New note</button></div>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void create()}>New note</button>
+            <button type="button" className="btn secondary" onClick={() => void create("question")} title="Something you still want to understand: your tutor sees it first and comes back to it">New question</button>
+          </div>
           {notes.length === 0 ? (
             <p className="muted">No notes yet. Write one, or highlight something in a session and choose <strong>Add to notebook</strong>.</p>
           ) : (
@@ -258,7 +277,7 @@ export function NotebookPane({
                   <button type="button" onClick={() => void open(n.id)}>
                     <span className="note-name">{nameOf(n)}</span>
                     <span className="muted">
-                      {n.quote ? "Highlight · " : ""}
+                      {n.kind === "question" ? (n.answered ? "Question, answered · " : "Open question · ") : n.kind === "explanation" ? "Your explanation · " : n.quote ? "Highlight · " : ""}
                       {day(n.updatedAt)}
                       {!n.tutorReads ? " · not read by your tutor" : ""}
                     </span>
