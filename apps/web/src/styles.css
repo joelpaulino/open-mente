@@ -514,3 +514,13 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .teach-back .teach-result { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .teach-back .teach-gaps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.5; }
 .teach-back .teach-questions { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+
+/* Simplify pass and kept explanations (F3–F4) */
+.teach-back .teach-jargon { font-size: 14px; }
+.teach-back .teach-simplify { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.teach-back .teach-simplify > summary { cursor: pointer; font-weight: 600; }
+.teach-back .teach-simplify[open] > summary { margin-bottom: 8px; }
+.explanations .explanation-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.explanations .explanation-list > li { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.explanations .reexplain { display: flex; flex-direction: column; gap: 8px; }
+.explanations .teach-gaps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }

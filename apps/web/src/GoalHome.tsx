@@ -6,6 +6,7 @@ import { formatTokens, formatUsd } from "./api.ts";
 import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
+import { Explanations } from "./Explanations.tsx";
 
 /**
  * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
@@ -266,6 +267,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
         </>
       )}
 
+      {plan?.status === "approved" && <Explanations slug={goal.slug} />}
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} />}
 
       <div className="panel">

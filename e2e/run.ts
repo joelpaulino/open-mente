@@ -317,6 +317,16 @@ try {
     log(`teach-back graded: ${await teach.locator(".teach-result .badge").first().innerText()}, ${await teach.locator(".teach-gaps li").count()} gap(s) pointed back`);
     await teach.scrollIntoViewIfNeeded();
     await shot(page, "06b-teach-back");
+
+    // The simplify pass (F3): three sentences and an analogy; graded as practice.
+    await teach.locator(".teach-simplify > summary").click();
+    await teach.locator(".teach-simplify textarea").nth(0).fill("A limit is the value a function gets closer and closer to as its input approaches a point. The function doesn't have to reach that value there.");
+    await teach.locator(".teach-simplify textarea").nth(1).fill("Like walking toward a wall by always covering half the remaining distance: you get as close as you like to the wall, which is the limit, without ever needing to touch it. It breaks down because real steps can't get arbitrarily small.");
+    await teach.getByRole("button", { name: "Check my short version" }).click();
+    await teach.locator(".teach-simplify .badge").waitFor({ timeout: 180_000 });
+    log(`simplify pass graded: ${await teach.locator(".teach-simplify .badge").innerText()}`);
+    await teach.locator(".teach-simplify").scrollIntoViewIfNeeded();
+    await shot(page, "06c-simplify");
     if (assess) {
       // A second opinion on an explanation (S1).
       await page.getByRole("button", { name: "This grade looks wrong" }).first().click();
@@ -423,6 +433,21 @@ try {
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+
+  // Explanations you keep (F4): the teach-back's explanation is kept; explain it again from memory.
+  const keptPanel = page.locator(".explanations");
+  if (await keptPanel.count()) {
+    await keptPanel.getByRole("button", { name: "Explain it again" }).first().click();
+    await keptPanel.locator(".reexplain textarea").fill("A limit describes what value a function approaches as the input gets close to some point, whether or not the function is defined there. You find it by looking at nearby inputs on both sides and seeing what the outputs settle towards.");
+    await keptPanel.getByRole("button", { name: "Check my explanation" }).click();
+    await keptPanel.locator(".reexplain .badge").first().waitFor({ timeout: 180_000 });
+    log(`re-explained from memory: ${await keptPanel.locator(".reexplain .badge").first().innerText()}`);
+    await keptPanel.scrollIntoViewIfNeeded();
+    await shot(page, "08b2-explanations");
+    await page.evaluate(() => window.scrollTo(0, 0));
+  } else if (!artGoal) {
+    throw new Error("The goal page has no 'Your explanations' panel after a teach-back");
+  }
   // Standing (K1): approving the roadmap sorted its concepts into fields and wrote the syllabi.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   await page.getByRole("heading", { name: "Standing", exact: true }).waitFor({ timeout: 30_000 });

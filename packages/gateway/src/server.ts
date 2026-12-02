@@ -13,6 +13,7 @@ import { handleArt, type ArtDeps } from "./api/art.ts";
 import { handleAssessments, type AssessmentDeps } from "./api/assessments.ts";
 import { handleStanding, type StandingDeps } from "./api/standing.ts";
 import { handleLibrary } from "./api/library.ts";
+import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 
 export const VERSION = "0.1.0";
@@ -105,6 +106,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleAssessments(opts, req, res, url.pathname)) return;
     if (await handleStanding(opts, req, res, url.pathname)) return;
     if (await handleLibrary(opts, req, res, url.pathname)) return;
+    if (await handleExplanations(opts, req, res, url.pathname)) return;
     if (await handleConnections(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });

@@ -69,6 +69,11 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
               </ul>
             </>
           )}
+          {(a.result!.jargon ?? []).length > 0 && (
+            <p className="teach-jargon">
+              <strong>Terms you used without explaining:</strong> {a.result!.jargon!.join(", ")}
+            </p>
+          )}
           {a.result!.counted && !a.appeal && (
             <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.teachAppeal(sessionId))}>
               {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
@@ -134,7 +139,62 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
           </button>
         </div>
       )}
+      {last && !open && <Simplify sessionId={sessionId} audience={initial.audience.label} rubric={initial.simplifyRubric ?? []} initial={initial.simplify ?? null} />}
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>
+  );
+}
+
+/** The last Feynman step: boil it down to three sentences and an analogy. Practice only. */
+function Simplify({ sessionId, audience, rubric, initial }: { sessionId: string; audience: string; rubric: string[]; initial: api.TeachSimplify | null }) {
+  const [short, setShort] = useState(initial?.short ?? "");
+  const [analogy, setAnalogy] = useState(initial?.analogy ?? "");
+  const [result, setResult] = useState<api.TeachSimplify | null>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unchanged = !!result && result.short === short.trim() && result.analogy === analogy.trim();
+  return (
+    <details className="teach-simplify" open={!!initial}>
+      <summary>Now simplify it: three sentences and an analogy</summary>
+      <p className="muted">If you can't say it in three sentences to {audience}, you don't have the heart of it yet. This step is practice: it's graded and shown, and never counts.</p>
+      {rubric.length > 0 && (
+        <details className="brief">
+          <summary>What a good short version does</summary>
+          <ul className="rubric">{rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+        </details>
+      )}
+      <label className="field">
+        <span>In three sentences at most</span>
+        <textarea rows={3} value={short} maxLength={1200} onChange={(e) => setShort(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>An analogy of your own <em>and where it stops working</em></span>
+        <textarea rows={3} value={analogy} maxLength={1200} onChange={(e) => setAnalogy(e.target.value)} />
+      </label>
+      {result && (
+        <p>
+          <span className={`badge ${result.score >= 0.8 ? "ok" : "muted"}`}>{pct(result.score)}</span> {result.feedback}
+        </p>
+      )}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button
+          type="button"
+          className="btn secondary small"
+          disabled={busy || short.trim().length < 10 || analogy.trim().length < 10 || unchanged}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            api
+              .teachSimplify(sessionId, short.trim(), analogy.trim())
+              .then((r) => setResult(r.simplify))
+              .catch((e: Error) => setError(e.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? "Grading…" : result ? "Try a tighter version" : "Check my short version"}
+        </button>
+      </div>
+    </details>
   );
 }
