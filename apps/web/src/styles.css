@@ -161,6 +161,9 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; }
 .stepper .current { color: var(--fg); font-weight: 600; }
 .stepper .current .n { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .stepper .done .n { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.stepper .step-link { display: flex; align-items: center; gap: 6px; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; cursor: pointer; }
+.stepper .step-link:hover { color: var(--fg); }
+.stepper .step-link:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
 
 .page { display: flex; flex-direction: column; gap: 28px; }
 .page-head { display: flex; flex-direction: column; gap: 10px; }

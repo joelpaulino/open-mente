@@ -286,6 +286,15 @@ try {
   await page.getByRole("button", { name: "I've got it, check me" }).click();
   log("lesson read");
 
+  // The stepper goes back to a step already done, and forward again to the furthest one reached.
+  const here = (await page.locator('.session-steps li[aria-current="step"]').innerText()).split("\n").pop()!.trim();
+  await page.locator(".session-steps").getByRole("button", { name: /Learn/ }).click();
+  await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 10_000 });
+  await shot(page, "05b-back-to-lesson");
+  await page.locator(".session-steps").getByRole("button", { name: new RegExp(here) }).click();
+  await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ state: "detached", timeout: 10_000 });
+  log(`stepper: back to the lesson and forward to ${here}`);
+
   const answer = page.getByPlaceholder("Explain in your own words…").first();
   if (await answer.count()) {
     await answer.fill(

@@ -5,6 +5,8 @@ import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, 
 import { MathText } from "./MathText.tsx";
 import { ItemCard } from "./Practice.tsx";
 
+const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
+const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
 const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Learn", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
 
 function prepText(p: PrepareProgress | null): string {
@@ -329,6 +331,8 @@ export function Session({ slug, goalStatement, onExit }: Props) {
   const [preparing, setPreparing] = useState(false);
   const [prep, setPrep] = useState<PrepareProgress | null>(null);
   const [step, setStepState] = useState<SessionStep | null>(null);
+  // The furthest step reached: every step up to it stays one click away, back and forth.
+  const [reached, setReached] = useState<SessionStep | null>(null);
   const [items, setItems] = useState<PracticeItem[]>([]);
   const [reviewItems, setReviewItems] = useState<PracticeItem[]>([]);
   const [reflection, setReflection] = useState("");
@@ -350,7 +354,11 @@ export function Session({ slug, goalStatement, onExit }: Props) {
     setSession(s);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
-    if (s.status === "active") setStepState(s.progress.step ?? "learn");
+    if (s.status === "active") {
+      const current = s.progress.step ?? "learn";
+      setStepState(current);
+      setReached(laterStep(s.progress.reached, current));
+    }
   }
 
   async function prepare(regenerate = false) {
@@ -368,6 +376,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
       setItems([]);
       setReviewItems([]);
       setStepState(null);
+      setReached(null);
     }
     try {
       await api.prepareSession(
@@ -435,6 +444,7 @@ export function Session({ slug, goalStatement, onExit }: Props) {
 
   async function go(next: SessionStep) {
     setStepState(next);
+    setReached((r) => laterStep(r, next));
     window.scrollTo({ top: 0 });
     if (session?.status === "active") void api.setStep(session.id, next).catch(() => {});
   }
@@ -496,12 +506,27 @@ export function Session({ slug, goalStatement, onExit }: Props) {
         {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
         {!summary && step && (
           <ol className="stepper session-steps">
-            {steps.map((s) => (
-              <li key={s} className={s === step ? "current" : steps.indexOf(s) < steps.indexOf(step) ? "done" : ""}>
-                <span className="n">{steps.indexOf(s) < steps.indexOf(step) ? "✓" : steps.indexOf(s) + 1}</span>
-                <span>{STEP_LABEL[s]}</span>
-              </li>
-            ))}
+            {steps.map((s) => {
+              // Steps up to the furthest reached are done and can be revisited while the session is active.
+              const visited = s !== step && STEP_ORDER.indexOf(s) <= STEP_ORDER.indexOf(laterStep(reached, step));
+              const label = (
+                <>
+                  <span className="n">{visited ? "✓" : steps.indexOf(s) + 1}</span>
+                  <span>{STEP_LABEL[s]}</span>
+                </>
+              );
+              return (
+                <li key={s} className={s === step ? "current" : visited ? "done" : ""} {...(s === step ? { "aria-current": "step" as const } : {})}>
+                  {visited && active ? (
+                    <button type="button" className="step-link" onClick={() => void go(s)} title={`Back to ${STEP_LABEL[s]}`}>
+                      {label}
+                    </button>
+                  ) : (
+                    label
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
       </div>

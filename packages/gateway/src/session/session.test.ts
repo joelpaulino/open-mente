@@ -159,6 +159,12 @@ describe("a study session", { timeout: 180_000 }, () => {
     const started = await (await post(`/api/sessions/${sessionId}/start`)).json();
     expect(started.session.status).toBe("active");
 
+    // Going back keeps the furthest step reached, so the stepper can go forward again.
+    await post(`/api/sessions/${sessionId}/step`, { step: "practice" });
+    await post(`/api/sessions/${sessionId}/step`, { step: "learn" });
+    const current = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
+    expect(current.session.progress).toMatchObject({ step: "learn", reached: "practice" });
+
     const check = await (await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "Because the inner function scales things." })).json();
     expect(check).toMatchObject({ counted: true, result: { score: 0.5 } });
     expect(check.rubric).toHaveLength(2);
