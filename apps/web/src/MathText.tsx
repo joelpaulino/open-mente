@@ -28,11 +28,16 @@ function inline(text: string, keyBase: string): ReactNode[] {
   // $...$ math, `code`, **bold** — in order of appearance.
   // Bold may contain math with a "*" in it ("**Minimize $x^*$**").
   // Then *italic* (not a lone star: it needs text right inside both stars).
-  const re = /\$([^$\n]+?)\$|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])+?)(?<=\S)\*/g;
+  const re = /\$([^$\n]+?)\$|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
   while ((m = re.exec(text))) {
+    // "2*x*y" and "f*g*h" are products, not italics: a star touching a letter or digit on its outer side stays a star.
+    if (m[4] !== undefined && (/[\p{L}\p{N}]/u.test(text[m.index - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[re.lastIndex] ?? ""))) {
+      re.lastIndex = m.index + 1;
+      continue;
+    }
     if (m.index > last) out.push(text.slice(last, m.index));
     const key = `${keyBase}-${i++}`;
     if (m[1] !== undefined) out.push(renderMath(m[1], false, key));
@@ -48,9 +53,17 @@ function inline(text: string, keyBase: string): ReactNode[] {
 
 /** A Markdown table's separator row: |---|:--:|---| */
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+/** Is `rule` the separator row for `header`? It needs a pipe (a bare "---" is a rule, not a table) and as many columns. */
+const separates = (header: string, rule: string) => rule.includes("|") && TABLE_RULE.test(rule) && tableCells(rule).length === tableCells(header).length && tableCells(header).length >= 2;
 
 /** A table row's cells. A "|" inside $math$ or `code` is part of the cell (|x| in a formula). */
 export function tableCells(row: string): string[] {
+  const split = cellsOf(row, true);
+  // A "$" that never closes (a price: "cost $5") isn't math: split on every pipe.
+  return split ?? cellsOf(row, false)!;
+}
+
+function cellsOf(row: string, math: boolean): string[] | null {
   const cells: string[] = [];
   let cell = "";
   let inside: "$" | "`" | null = null;
@@ -64,7 +77,7 @@ export function tableCells(row: string): string[] {
     } else if (inside) {
       cell += ch;
       if (ch === inside) inside = null;
-    } else if (ch === "$" || ch === "`") {
+    } else if ((ch === "$" && math) || ch === "`") {
       inside = ch;
       cell += ch;
     } else if (ch === "|") {
@@ -72,14 +85,21 @@ export function tableCells(row: string): string[] {
       cell = "";
     } else cell += ch;
   }
+  if (inside === "$") return null;
   cells.push(cell.trim());
   return cells;
 }
 
 /** A paragraph's lines as runs of plain lines and tables (a header row, a separator row, then rows). */
-const NUMBERED = /^\s*\d{1,3}[.)]\s+(.*)$/;
+const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
 const BULLET = /^\s*[-*•]\s+(.*)$/;
-type Segment = { table: string[][] } | { lines: string[] } | { list: "ol" | "ul"; items: string[][] };
+/** "- 3x = 6", "- 5", "- x = 2": a minus sign in front of maths, not a bullet. */
+const MATHS = /^(?:[\d.(+\-]|\S{1,8}\s*[=<>≤≥≠])/;
+const bullet = (line: string) => {
+  const m = BULLET.exec(line);
+  return m && !(line.trimStart().startsWith("-") && MATHS.test(m[1]!)) ? m[1]! : null;
+};
+type Segment = { table: string[][] } | { lines: string[] } | { list: "ol" | "ul"; start: number; items: string[][] };
 
 function segments(lines: string[]): Segment[] {
   const out: Segment[] = [];
@@ -89,29 +109,33 @@ function segments(lines: string[]): Segment[] {
     plain = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i]!.includes("|") && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!) && lines[i + 1]!.includes("-")) {
-      const rows = [tableCells(lines[i]!)];
+    const line = lines[i]!;
+    const numbered = NUMBERED.exec(line);
+    if (line.includes("|") && i + 1 < lines.length && separates(line, lines[i + 1]!)) {
+      const piped = line.trimStart().startsWith("|");
+      const rows = [tableCells(line)];
       let j = i + 2;
-      while (j < lines.length && lines[j]!.includes("|")) rows.push(tableCells(lines[j++]!));
+      // Rows look like the header: with a leading pipe if it had one ("Note: |x| is…" isn't a row).
+      while (j < lines.length && lines[j]!.includes("|") && (!piped || lines[j]!.trimStart().startsWith("|"))) rows.push(tableCells(lines[j++]!));
       flush();
       out.push({ table: rows });
       i = j - 1;
-    } else if (NUMBERED.test(lines[i]!) || BULLET.test(lines[i]!)) {
-      // A list: each item is its marker line plus the lines that continue it.
-      const kind = NUMBERED.test(lines[i]!) ? "ol" : "ul";
-      const marker = kind === "ol" ? NUMBERED : BULLET;
+    } else if (bullet(line) !== null || (numbered && (Number(numbered[1]) === 1 || i === 0))) {
+      // A list. A numbered one starts at 1 (or opens the paragraph): "…x =\n2. Then…" is a wrapped sentence.
+      const kind = numbered && bullet(line) === null ? "ol" : "ul";
       const items: string[][] = [];
       let j = i;
       for (; j < lines.length; j++) {
-        const m = marker.exec(lines[j]!);
-        if (m) items.push([m[1]!]);
-        else if ((kind === "ol" ? BULLET : NUMBERED).test(lines[j]!) || (lines[j]!.includes("|") && j + 1 < lines.length && TABLE_RULE.test(lines[j + 1]!))) break;
-        else items.at(-1)!.push(lines[j]!.trim());
+        const item = kind === "ol" ? (NUMBERED.exec(lines[j]!)?.[2] ?? null) : bullet(lines[j]!);
+        if (item !== null) items.push([item]);
+        // Only an indented line continues an item; anything else ends the list.
+        else if (/^\s+\S/.test(lines[j]!) && items.length) items[items.length - 1]!.push(lines[j]!.trim());
+        else break;
       }
       flush();
-      out.push({ list: kind, items });
+      out.push({ list: kind, start: kind === "ol" ? Number(numbered![1]) : 1, items });
       i = j - 1;
-    } else plain.push(lines[i]!);
+    } else plain.push(line);
   }
   flush();
   return out;
@@ -137,16 +161,19 @@ export function MathText({ text, className }: { text: string; className?: string
           segments(p.split("\n")).forEach((seg, si) => {
             const key = `p${pi}-${j}-${si}`;
             if ("table" in seg) {
-              const [head, ...rows] = seg.table;
+              const [first, ...rows] = seg.table;
+              // As wide as the widest row, so no cell is dropped.
+              const width = Math.max(...seg.table.map((r) => r.length));
+              const head = Array.from({ length: width }, (_, ci) => first![ci] ?? "");
               blocks.push(
                 <div key={key} className="md-table-wrap">
                   <table className="md-table">
                     <thead>
-                      <tr>{head!.map((c, ci) => <th key={ci}>{inline(c, `${key}-h${ci}`)}</th>)}</tr>
+                      <tr>{head.map((c, ci) => <th key={ci}>{inline(c, `${key}-h${ci}`)}</th>)}</tr>
                     </thead>
                     <tbody>
                       {rows.map((r, ri) => (
-                        <tr key={ri}>{head!.map((_, ci) => <td key={ci}>{inline(r[ci] ?? "", `${key}-${ri}-${ci}`)}</td>)}</tr>
+                        <tr key={ri}>{head.map((_, ci) => <td key={ci}>{inline(r[ci] ?? "", `${key}-${ri}-${ci}`)}</td>)}</tr>
                       ))}
                     </tbody>
                   </table>
@@ -155,7 +182,7 @@ export function MathText({ text, className }: { text: string; className?: string
             } else if ("list" in seg) {
               const List = seg.list;
               blocks.push(
-                <List key={key} className="md-list">
+                <List key={key} className="md-list" {...(seg.list === "ol" && seg.start !== 1 ? { start: seg.start } : {})}>
                   {seg.items.map((item, ii) => (
                     <li key={ii}>
                       {item.map((line, k) => (

@@ -40,7 +40,7 @@ describe("MathText", () => {
   });
 
   it("renders numbered and bulleted lists as lists, and *italics*", () => {
-    const md = ["1. **What did she change?** The caffeine concentration.", "This is the **independent variable**.", "2. **Null hypothesis**: *There is no difference in heart rate.*", "3. Replication: 10 per group."].join("\n");
+    const md = ["1. **What did she change?** The caffeine concentration.", "   This is the **independent variable**.", "2. **Null hypothesis**: *There is no difference in heart rate.*", "3. Replication: 10 per group."].join("\n");
     const html = renderToStaticMarkup(<MathText text={md} />);
     expect((html.match(/<li>/g) ?? []).length).toBe(3);
     expect(html).toContain("<ol");
@@ -52,6 +52,33 @@ describe("MathText", () => {
     expect((bullets.match(/<li>/g) ?? []).length).toBe(2);
     // A lone star or a product isn't italics.
     expect(renderToStaticMarkup(<MathText text={"2 * 3 * 4 and a * b"} />)).not.toContain("<em>");
+  });
+
+  it("never mistakes maths for formatting", () => {
+    const r = (md: string) => renderToStaticMarkup(<MathText text={md} />);
+    // A minus sign at the start of a line stays a minus sign.
+    expect(r("2x - 3x = 6\n- 3x = 6\n- x = 2")).not.toContain("<li>");
+    expect(r("2x - 3x = 6\n- 3x = 6\n- x = 2")).toContain("- 3x = 6");
+    expect(r("The answer is\n- 5")).toContain("- 5");
+    // Products written with stars keep their stars.
+    for (const m of ["2*x*y", "f*g*h", "area = 2*3 and 4*5 = 20"]) {
+      expect(r(m)).not.toContain("<em>");
+      expect(r(m)).toContain(m);
+    }
+    // A wrapped sentence that starts with a number isn't a list.
+    expect(r("We get x =\n2. Then substitute.")).toContain("2. Then substitute.");
+    expect(r("Rome fell in\n476. Then came…")).not.toContain("<ol");
+    // An absolute value over a rule isn't a table; a table doesn't swallow the note after it.
+    expect(r("|x| < 3\n---\nNext part")).not.toContain("<table");
+    const after = r("| a | b |\n|---|---|\n| 1 | 2 |\nNote: |x| is abs");
+    expect((after.match(/<tr>/g) ?? []).length).toBe(2);
+    expect(after).toContain("Note: |x| is abs");
+    // A price isn't a formula; a row wider than the header keeps its cells.
+    expect(tableCells("| cost $5 | 2 |")).toEqual(["cost $5", "2"]);
+    expect((r("| a | b |\n|---|---|\n| 1 | 2 | 3 |").match(/<td>/g) ?? []).length).toBe(3);
+    // A paragraph after a list is its own paragraph; a list that starts at 3 says so.
+    expect(r("1. one\n2. two\nSo the answer is 3.")).toContain("<p>So the answer is 3.</p>");
+    expect(r("3. third\n4. fourth")).toContain('start="3"');
   });
 
   it("renders a table whose header cells are formulas", () => {
