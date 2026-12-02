@@ -535,7 +535,8 @@ export interface SessionView {
   reading?: SessionSource | null;
   /** Teach-back: who to explain to, the rubric and your attempts. Null when the session has no lesson. */
   teach?: TeachState | null;
-  progress: { step: SessionStep | null; checks: CheckResult[]; reviews: number };
+  /** `reached`: the furthest step so far; every step up to it can be revisited. */
+  progress: { step: SessionStep | null; reached?: SessionStep | null; checks: CheckResult[]; reviews: number };
   messages: { role: "user" | "assistant"; text: string; ts: string }[];
   summary: SessionSummary | null;
   preparedAt: string | null;

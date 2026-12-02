@@ -28,7 +28,10 @@ export interface SessionDeps extends PracticeDeps {
 
 const PrepareSchema = z.strictObject({ regenerate: z.boolean().optional() });
 const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
-const StepSchema = z.strictObject({ step: z.enum(["warmup", "learn", "check", "practice", "wrapup"]) });
+const STEPS = ["warmup", "learn", "check", "practice", "wrapup"] as const;
+const StepSchema = z.strictObject({ step: z.enum(STEPS) });
+/** The later of two steps in session order (the furthest step reached, so the learner can go back and forth). */
+const laterStep = (a: unknown, b: (typeof STEPS)[number]) => (STEPS.indexOf(a as (typeof STEPS)[number]) > STEPS.indexOf(b) ? (a as (typeof STEPS)[number]) : b);
 const CheckAppealSchema = z.strictObject({ index: z.number().int().min(0).max(5), reason: z.string().trim().max(1000).optional().nullable() });
 const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(5), answer: z.string().trim().min(1).max(6000) });
 const AskSchema = z.strictObject({
@@ -136,7 +139,10 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
         ? { audience: audienceSafe(store, focus.conceptId), rubric: TEACH_RUBRIC, attempts: teachOf(s), simplify: (s.progress.teachSimplify as TeachSimplify | undefined) ?? null, simplifyRubric: SIMPLIFY_RUBRIC }
         : null;
     })(),
-    progress: { step: (s.progress.step as string | undefined) ?? null, checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
+    progress: {
+      step: (s.progress.step as string | undefined) ?? null,
+      reached: (s.progress.reached as string | undefined) ?? (s.progress.step as string | undefined) ?? null,
+      checks, reviews: (s.progress.reviews as number | undefined) ?? 0 },
     messages: store.tutorMessages(s.id),
     summary: s.summary,
     usage: usageTotals(store.db, { sessionId: s.id }),
@@ -251,7 +257,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
 
   if (action === "step") {
     const { step } = StepSchema.parse(await readJsonBody(req));
-    s = store.updateSession(s.id, { progress: { ...s.progress, step } });
+    s = store.updateSession(s.id, { progress: { ...s.progress, step, reached: laterStep(s.progress.reached ?? s.progress.step, step) } });
     sendJson(res, 200, { ok: true });
     return true;
   }
