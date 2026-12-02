@@ -7,7 +7,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addSource, getSource, updateSource } from "./library.ts";
-import { addFromLink, extractArticle, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, snapshotImage, type Fetch } from "./reader.ts";
+import { addFromLink, extractArticle, fetchImages, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, snapshotImage, type Fetch } from "./reader.ts";
 
 const para = (n: number) => `Paragraph ${n}: the eigenvalues of a symmetric matrix are real, and its eigenvectors can be chosen orthogonal, which is why the spectral theorem matters so much in practice.`;
 const PAGE = `<!doctype html><html><head><title>Why symmetric matrices are nice | Example Blog</title>
@@ -41,8 +41,8 @@ describe("the reader (RD1)", () => {
   it("reads an article out of a page as plain blocks, with who published it; nothing from the page's markup survives", () => {
     const a = extractArticle(PAGE, "https://www.example.org/posts/symmetric");
     expect(a).toMatchObject({ title: expect.stringContaining("Why symmetric matrices are nice"), byline: "Ada Writer", site: "Example Blog", published: "2025-03-04T10:00:00Z" });
-    // The page's one image is a figure block (it names where the image is until the copy is saved).
-    expect(a.blocks.map((b) => b.type)).toEqual(["paragraph", "heading", "paragraph", "item", "item", "quote", "code", "paragraph", "figure", "paragraph", "paragraph"]);
+    // The image in the middle of a sentence is part of the sentence, not a figure, and isn't fetched.
+    expect(a.blocks.map((b) => b.type)).toEqual(["paragraph", "heading", "paragraph", "item", "item", "quote", "code", "paragraph", "paragraph", "paragraph"]);
     expect(a.blocks.find((b) => b.type === "code")!.text).toBe("np.linalg.eigh(A)\n  # symmetric only");
     const all = JSON.stringify(a.blocks);
     expect(all).not.toMatch(/alert|onclick|onerror|<p|Subscribe|About/);
@@ -109,6 +109,33 @@ describe("the reader (RD1)", () => {
     expect(snapshotImage(store, source.id, 1)).toBeNull();
     // A highlight that includes a formula is its TeX, and is found in the copy.
     expect(quoteInSnapshot(snapshot, "Keys have dimension $d_k$, which costs")).toBe(true);
+    // Bars that are the text's or a formula's own are left alone; an inline image stays in its sentence; a
+    // TeX comment doesn't swallow the rest; a dollar in TeX doesn't end the formula.
+    const odd = extractArticle(
+      paper.replace("Paragraph 5", `Norms ${m("||x||_2")} and <code>a || b</code> are fine <img src="/e.svg" alt="🙂" class="emoji"> here ${m("a=%\nb+c")} and ${m("\\text{cost} \\$5")}; Paragraph 5`),
+      "https://papers.test/html/1234v1",
+    );
+    const line = odd.blocks.find((x) => x.text.includes("Norms"))!;
+    expect(line.text).toContain("Norms $||x||_2$ and a || b are fine 🙂 here $a= b+c$ and $\\text{cost} \\$5$; Paragraph 5");
+    expect(odd.blocks.filter((x) => x.type === "figure")).toHaveLength(2);
+
+    // However many images a page has, a bounded number is tried; the same one is fetched once; one on this
+    // computer's network is left alone unless the page itself is there.
+    const many = { type: "figure" as const, text: "" };
+    const tried: string[] = [];
+    const counting: Fetch = async (url) => {
+      tried.push(url);
+      return new Response("nope", { status: 404 });
+    };
+    await fetchImages([...Array.from({ length: 300 }, (_, i) => ({ ...many, src: `https://cdn.test/${i}.png` })), { ...many, src: "https://cdn.test/0.png" }], "https://papers.test/a", counting);
+    expect(tried).toHaveLength(40);
+    tried.length = 0;
+    const local = await fetchImages([{ ...many, src: "http://127.0.0.1:8080/admin.png" }, { ...many, src: "http://192.168.1.1/x.png" }, { ...many, text: "kept", src: "http://localhost/y.png" }], "https://papers.test/a", counting);
+    expect(tried).toEqual([]);
+    expect(local.blocks).toEqual([{ type: "figure", text: "kept" }]);
+    await fetchImages([{ ...many, src: "http://127.0.0.1:8080/fig.png" }], "http://127.0.0.1:8080/article", counting);
+    expect(tried).toEqual(["http://127.0.0.1:8080/fig.png"]);
+
     // Saving again replaces the images.
     await addFromLink(store, g.id, "https://papers.test/html/1234v1", net);
     expect(store.db.all("SELECT seq FROM snapshot_images WHERE source_id = ?", source.id)).toHaveLength(1);

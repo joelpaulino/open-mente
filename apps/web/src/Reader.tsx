@@ -23,9 +23,12 @@ function placeMarks(blocks: Snapshot["blocks"], quotes: string[]): Map<number, [
   for (const q of quotes) {
     if (q.length < 3) continue;
     for (let i = 0; i < blocks.length; i++) {
-      const from = blocks[i]!.text.indexOf(q);
-      if (from < 0) continue;
-      at.set(i, [...(at.get(i) ?? []), [from, from + q.length]]);
+      const block = blocks[i]!;
+      // Beside formulas a plain dollar sign is stored as "\$" and shown (so selected) as "$".
+      const stored = block.math ? q.replace(/(^|[^\\$])\$(?=\d)/g, "$1\\$") : q;
+      const found = [q, stored].map((t) => ({ t, from: block.text.indexOf(t) })).find((x) => x.from >= 0);
+      if (!found) continue;
+      at.set(i, [...(at.get(i) ?? []), [found.from, found.from + found.t.length]]);
       break;
     }
   }
@@ -246,7 +249,7 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
           if (b.type === "figure") {
             return (
               <figure key={i} className={at(i)}>
-                {b.image !== undefined && <img src={api.snapshotImageUrl(source.id, b.image)} alt={b.text || "Figure"} loading="lazy" />}
+                {b.image !== undefined && <img src={api.snapshotImageUrl(source.id, b.image, snapshot.retrievedAt)} alt={b.text || "Figure"} loading="lazy" />}
                 {b.text && <figcaption className="muted">{b.text}</figcaption>}
               </figure>
             );
