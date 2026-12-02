@@ -10,8 +10,21 @@ import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySou
  */
 
 export interface Block {
-  type: "heading" | "paragraph" | "quote" | "code" | "item";
+  /** "figure": an image; its text is how the page describes it (often nothing: the caption is the next block). */
+  type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure";
   text: string;
+  /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
+  math?: true;
+  /** A figure's image: its number among the copy's saved images (absent when it couldn't be saved). */
+  image?: number;
+  /** Where a figure's image is on the web. Only while the copy is being made: never stored. */
+  src?: string;
+}
+
+/** An image saved with a copy. */
+export interface SavedImage {
+  type: string;
+  data: Uint8Array;
 }
 
 export interface Snapshot {
@@ -37,52 +50,122 @@ const MAX_BLOCKS = 4000;
 const MAX_TEXT = 600_000;
 const clean = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
 const words = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0);
-export const snapshotText = (blocks: Block[]) => blocks.map((b) => b.text).join("\n\n");
+export const snapshotText = (blocks: Block[]) => blocks.filter((b) => b.text).map((b) => b.text).join("\n\n");
 
-type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; childNodes: ArrayLike<DomNode> };
+type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; childNodes: ArrayLike<DomNode>; getAttribute?: (name: string) => string | null };
 
 /** Tags that start a new block of text. */
 const BLOCK = new Set("p div section article main aside header footer ul ol li table thead tbody tfoot tr dl dt dd details summary figure figcaption blockquote address hr center caption".split(" "));
 /** Tags whose content isn't the article's text. */
 const SKIP = new Set("script style noscript svg form nav iframe button template select textarea canvas video audio".split(" "));
 
+/** A formula as its TeX, when the page gives it (MathML with a TeX annotation, or alttext): what a paper's HTML has. */
+function texOf(math: DomNode): string | null {
+  const find = (n: DomNode): string | null => {
+    for (const c of Array.from(n.childNodes)) {
+      if (c.nodeType !== 1) continue;
+      if ((c.tagName ?? "").toLowerCase() === "annotation" && /tex/i.test(c.getAttribute?.("encoding") ?? "")) return c.textContent;
+      const inner = find(c);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  const tex = (find(math) ?? math.getAttribute?.("alttext") ?? "").replace(/\s+/g, " ").replace(/\$/g, "\\$").trim();
+  return tex || null;
+}
+
 /**
  * The article's HTML as plain blocks: no markup is kept, so nothing from the page can run or restyle
  * the app. Every piece of text is kept once, in order: text runs are gathered until a block-level
- * tag starts or ends, wherever in the nesting that happens.
+ * tag starts or ends, wherever in the nesting that happens. Formulas become `$…$` (`$$…$$` when set
+ * on their own line) and images become figure blocks that name where the image is.
  */
-function toBlocks(html: string): Block[] {
+function toBlocks(html: string, pageUrl: string): Block[] {
   const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
   const out: Block[] = [];
   let buf = "";
+  let math = false;
   type Ctx = { quote: boolean; item: boolean };
-  const push = (type: Block["type"], text: string) => {
-    if (text && out.length < MAX_BLOCKS) out.push({ type, text });
+  const push = (block: Block) => {
+    if (out.length < MAX_BLOCKS) out.push(block);
   };
+  /** Cells of a table row are set apart by " | "; empty cells (layout padding) leave nothing behind. */
+  const tidy = (text: string) =>
+    clean(text)
+      .replace(/(?:\s*\|\s*){2,}/g, " | ")
+      .replace(/^\s*\|\s*|\s*\|\s*$/g, "");
+  // A dollar sign that was in the page's own text is kept apart from the ones that mark formulas, and
+  // written back as "\\$" beside formulas (so it isn't read as one) and as "$" everywhere else.
+  const LITERAL = "\uE000";
+  const dollars = (text: string, hasMath: boolean) => text.replaceAll(LITERAL, hasMath ? "\\$" : "$");
   const flush = (ctx: Ctx) => {
-    const text = clean(buf);
+    const text = dollars(tidy(buf), math);
     buf = "";
-    push(ctx.quote ? "quote" : ctx.item ? "item" : "paragraph", text);
+    if (text) push({ type: ctx.quote ? "quote" : ctx.item ? "item" : "paragraph", text, ...(math ? { math: true } : {}) });
+    math = false;
+  };
+  /** The text of an inline run (a heading), formulas as TeX. */
+  const inline = (node: DomNode): { text: string; math: boolean } => {
+    let text = "";
+    let has = false;
+    const go = (n: DomNode) => {
+      for (const c of Array.from(n.childNodes)) {
+        if (c.nodeType === 3) text += (c.nodeValue ?? "").replaceAll("$", LITERAL);
+        else if (c.nodeType === 1) {
+          const tag = (c.tagName ?? "").toLowerCase();
+          if (SKIP.has(tag)) continue;
+          const tex = tag === "math" ? texOf(c) : null;
+          if (tex) {
+            text += `$${tex}$`;
+            has = true;
+          } else go(c);
+        }
+      }
+    };
+    go(node);
+    return { text: dollars(clean(text), has), math: has };
   };
   const walk = (node: DomNode, ctx: Ctx) => {
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType === 3) {
-        buf += child.nodeValue ?? "";
+        buf += (child.nodeValue ?? "").replaceAll("$", LITERAL);
         continue;
       }
       if (child.nodeType !== 1) continue;
       const tag = (child.tagName ?? "").toLowerCase();
       if (SKIP.has(tag)) continue;
       if (tag === "br") buf += "\n";
-      else if (tag === "pre") {
+      else if (tag === "math") {
+        const tex = texOf(child);
+        if (!tex) buf += child.textContent ?? "";
+        else {
+          buf += child.getAttribute?.("display") === "block" ? ` $$${tex}$$ ` : `$${tex}$`;
+          math = true;
+        }
+      } else if (tag === "img") {
+        // A figure: where its image is (downloaded when the copy is saved) and what it's described as.
+        let src: string | null = null;
+        try {
+          const u = new URL(child.getAttribute?.("src") ?? "", pageUrl);
+          if (u.protocol === "http:" || u.protocol === "https:") src = u.toString();
+        } catch {
+          src = null;
+        }
+        if (!src) continue;
         flush(ctx);
-        push("code", (child.textContent ?? "").replace(/^\n+|\s+$/g, ""));
+        const alt = clean(child.getAttribute?.("alt"));
+        push({ type: "figure", text: /^refer to caption$/i.test(alt) ? "" : alt.slice(0, 300), src });
+      } else if (tag === "pre") {
+        flush(ctx);
+        const code = (child.textContent ?? "").replace(/^\n+|\s+$/g, "");
+        if (code) push({ type: "code", text: code });
       } else if (/^h[1-6]$/.test(tag)) {
         flush(ctx);
-        push("heading", clean(child.textContent));
+        const h = inline(child);
+        if (h.text) push({ type: "heading", text: h.text, ...(h.math ? { math: true } : {}) });
       } else if (tag === "td" || tag === "th") {
         // A table row reads as one line, its cells apart.
-        if (buf.trim()) buf += " | ";
+        buf += " | ";
         walk(child, ctx);
       } else if (BLOCK.has(tag)) {
         flush(ctx);
@@ -121,7 +204,7 @@ export function extractArticle(html: string, url: string): Article {
   } catch {
     parsed = null; // not a page it can read (an empty reply, say): the message below says what to do
   }
-  const blocks = parsed?.content ? toBlocks(parsed.content) : [];
+  const blocks = parsed?.content ? toBlocks(parsed.content, url) : [];
   if (!parsed || words(blocks) < 40) {
     throw new ReaderError("There's no readable article at that link (it may need a sign-in, or be built by scripts). Open it in your browser and paste its text instead.");
   }
@@ -143,6 +226,71 @@ export function pastedBlocks(text: string): Block[] {
     .filter(Boolean)
     .slice(0, MAX_BLOCKS)
     .map((p) => ({ type: "paragraph" as const, text: p }));
+}
+
+/** A response's body, or null when it is larger than `max` (the rest isn't read). */
+async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const body = res.body?.getReader();
+  for (;;) {
+    const next = await body?.read();
+    if (!next || next.done) break;
+    size += next.value.length;
+    if (size > max) {
+      await body?.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(next.value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.length;
+  }
+  return bytes;
+}
+
+const MAX_IMAGES = 24;
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGES_BYTES = 20 * 1024 * 1024;
+const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp|svg\+xml)$/;
+
+/**
+ * Download an article's figures so the copy is whole: a bounded number and size, images only. Each
+ * figure block gets the number of its saved image; one that can't be fetched keeps its place without
+ * a picture. The remote address is dropped either way: the reader never loads anything from the web.
+ */
+export async function fetchImages(blocks: Block[], fetchImpl: Fetch = fetch): Promise<{ blocks: Block[]; images: SavedImage[] }> {
+  const images: SavedImage[] = [];
+  let total = 0;
+  const out: Block[] = [];
+  for (const b of blocks) {
+    if (b.type !== "figure") {
+      out.push(b);
+      continue;
+    }
+    const { src, ...rest } = b;
+    let saved: SavedImage | null = null;
+    if (src && images.length < MAX_IMAGES && total < MAX_IMAGES_BYTES) {
+      try {
+        const res = await fetchImpl(src, { headers: { "user-agent": "Mozilla/5.0 (compatible; reader)", accept: "image/*" }, signal: AbortSignal.timeout(15_000), redirect: "follow" });
+        const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+        const data = res.ok && IMAGE_TYPES.test(type) ? await readCapped(res, MAX_IMAGE_BYTES) : null;
+        // Tiny images are icons and spacers, not figures.
+        if (data && data.length >= 400) saved = { type, data };
+      } catch {
+        saved = null;
+      }
+    }
+    if (saved) {
+      total += saved.data.length;
+      images.push(saved);
+      out.push({ ...rest, image: images.length - 1 });
+    } else if (rest.text) out.push(rest); // a described figure keeps its description; an undescribed one that couldn't be saved is nothing
+  }
+  return { blocks: out, images };
 }
 
 export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal; redirect?: "follow" }) => Promise<Response>;
@@ -177,29 +325,14 @@ export async function fetchPage(url: string, fetchImpl: Fetch = fetch): Promise<
   if (type.includes("pdf")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
   if (type && !/html|text\/plain|xml/.test(type)) throw new ReaderError("That link isn't a web page with text.");
   // Read no more than the limit, however much the page sends.
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  const body = res.body?.getReader();
+  let bytes: Uint8Array;
   try {
-    for (;;) {
-      const next = await body?.read();
-      if (!next || next.done) break;
-      size += next.value.length;
-      if (size > MAX_PAGE_BYTES) {
-        await body?.cancel().catch(() => {});
-        throw new ReaderError("That page is too large to save.");
-      }
-      parts.push(next.value);
-    }
+    const got = await readCapped(res, MAX_PAGE_BYTES);
+    if (!got) throw new ReaderError("That page is too large to save.");
+    bytes = got;
   } catch (err) {
     if (err instanceof ReaderError) throw err;
     throw new ReaderError("The page stopped answering before it was all downloaded. Try again, or paste the article's text instead.");
-  }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    bytes.set(p, at);
-    at += p.length;
   }
   // The encoding the server names, else the one the page names in its first lines, else UTF-8.
   const named = (t: string) => /charset\s*=\s*["']?\s*([\w-]+)/i.exec(t)?.[1];
@@ -236,11 +369,16 @@ export function snapshotInfos(store: Store, goalId: string): Map<number, Snapsho
 }
 
 /** Save (or replace) a source's snapshot. Its text also becomes what facts are checked against (N1b), unless the learner pasted their own passage. */
-export function saveSnapshot(store: Store, sourceId: number, article: Article, via: "link" | "paste", url: string | null, now = new Date()): Snapshot {
+export function saveSnapshot(store: Store, sourceId: number, article: Article, via: "link" | "paste", url: string | null, now = new Date(), images: SavedImage[] = []): Snapshot {
   const source = getSource(store, sourceId);
   let size = 0;
-  const blocks = article.blocks.filter((b) => (size += b.text.length) <= MAX_TEXT);
-  if (!blocks.length) throw new StateError("invalid", "There's no text to save.");
+  // Stored blocks never name a remote image: only the number of one saved here.
+  const blocks = article.blocks
+    .filter((b) => (size += b.text.length) <= MAX_TEXT)
+    .map(({ src: _src, ...b }) => b)
+    .filter((b) => b.type !== "figure" || (b.image !== undefined && b.image < images.length) || b.text)
+    .map((b) => (b.type === "figure" && (b.image === undefined || b.image >= images.length) ? (({ image: _image, ...rest }) => rest)(b) : b));
+  if (!blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(
@@ -258,6 +396,8 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
       JSON.stringify(blocks),
       words(blocks),
     );
+    store.db.run("DELETE FROM snapshot_images WHERE source_id = ?", sourceId);
+    images.forEach((img, seq) => store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) VALUES (?, ?, ?, ?)", sourceId, seq, img.type, img.data));
     // The passage facts are checked against follows the snapshot, unless it's text the learner pasted themselves.
     // (Compared trimmed: saving the resource's form trims what it re-sends.)
     const passage = (b: Block[]) => snapshotText(b).slice(0, 60_000).trim();
@@ -270,7 +410,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
 /** Add a web article to a goal's resources from its link, with its snapshot. The same link again refreshes the copy. */
 export async function addFromLink(store: Store, goalId: string, url: string, fetchImpl?: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
   const link = sameLink(url);
-  const article = extractArticle(await fetchPage(url, fetchImpl), url);
+  const read = extractArticle(await fetchPage(url, fetchImpl), url);
+  const { blocks, images } = await fetchImages(read.blocks, fetchImpl);
+  const article = { ...read, blocks };
   // Nothing is added unless its copy is saved with it.
   return store.db.tx(() => {
     const existing = store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", goalId).find((r) => sameLink(r.url) === link);
@@ -278,7 +420,7 @@ export async function addFromLink(store: Store, goalId: string, url: string, fet
     if (existing?.status === "suggested") confirmSource(store, existing.id);
     const title = article.title.length >= 2 ? article.title : `Article: ${article.title}`;
     const id = existing?.id ?? addSource(store, goalId, SourceInputSchema.parse({ kind: "site", title: title.slice(0, 300), url: new URL(url).toString(), concepts: [] }), "active", now).id;
-    const snapshot = saveSnapshot(store, id, article, "link", url, now);
+    const snapshot = saveSnapshot(store, id, article, "link", url, now, images);
     return { source: getSource(store, id), snapshot };
   });
 }
@@ -299,7 +441,15 @@ function sameLink(url: string): string {
 export async function refreshSnapshot(store: Store, sourceId: number, fetchImpl?: Fetch, now = new Date()): Promise<Snapshot> {
   const source = getSource(store, sourceId);
   if (!source.url) throw new StateError("invalid", "This resource has no link to read from. Paste its text instead.");
-  return saveSnapshot(store, sourceId, extractArticle(await fetchPage(source.url, fetchImpl), source.url), "link", source.url, now);
+  const read = extractArticle(await fetchPage(source.url, fetchImpl), source.url);
+  const { blocks, images } = await fetchImages(read.blocks, fetchImpl);
+  return saveSnapshot(store, sourceId, { ...read, blocks }, "link", source.url, now, images);
+}
+
+/** One of a copy's saved images. */
+export function snapshotImage(store: Store, sourceId: number, seq: number): SavedImage | null {
+  const r = store.db.get<{ type: string; data: Uint8Array }>("SELECT type, data FROM snapshot_images WHERE source_id = ? AND seq = ?", sourceId, seq);
+  return r ? { type: r.type, data: r.data } : null;
 }
 
 /** Save pasted text as a source's snapshot (the fallback for pages that can't be downloaded). */

@@ -7,7 +7,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addSource, getSource, updateSource } from "./library.ts";
-import { addFromLink, extractArticle, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, type Fetch } from "./reader.ts";
+import { addFromLink, extractArticle, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, snapshotImage, type Fetch } from "./reader.ts";
 
 const para = (n: number) => `Paragraph ${n}: the eigenvalues of a symmetric matrix are real, and its eigenvectors can be chosen orthogonal, which is why the spectral theorem matters so much in practice.`;
 const PAGE = `<!doctype html><html><head><title>Why symmetric matrices are nice | Example Blog</title>
@@ -41,7 +41,8 @@ describe("the reader (RD1)", () => {
   it("reads an article out of a page as plain blocks, with who published it; nothing from the page's markup survives", () => {
     const a = extractArticle(PAGE, "https://www.example.org/posts/symmetric");
     expect(a).toMatchObject({ title: expect.stringContaining("Why symmetric matrices are nice"), byline: "Ada Writer", site: "Example Blog", published: "2025-03-04T10:00:00Z" });
-    expect(a.blocks.map((b) => b.type)).toEqual(["paragraph", "heading", "paragraph", "item", "item", "quote", "code", "paragraph", "paragraph", "paragraph"]);
+    // The page's one image is a figure block (it names where the image is until the copy is saved).
+    expect(a.blocks.map((b) => b.type)).toEqual(["paragraph", "heading", "paragraph", "item", "item", "quote", "code", "paragraph", "figure", "paragraph", "paragraph"]);
     expect(a.blocks.find((b) => b.type === "code")!.text).toBe("np.linalg.eigh(A)\n  # symmetric only");
     const all = JSON.stringify(a.blocks);
     expect(all).not.toMatch(/alert|onclick|onerror|<p|Subscribe|About/);
@@ -67,6 +68,50 @@ describe("the reader (RD1)", () => {
     expect(texts("<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Bob</td><td>12</td></tr></tbody></table>").map((b) => b.text)).toEqual(["Name | Age", "Bob | 12"]);
     expect(texts("<p>Line one<br>Line two</p>").map((b) => b.text)).toEqual(["Line one Line two"]);
     expect(texts("<dl><dt>Term1</dt><dd>Def one</dd></dl>").map((b) => b.text)).toEqual(["Term1", "Def one"]);
+  });
+
+  it("keeps a paper's formulas as TeX and saves its figures with the copy (RS0)", async () => {
+    const m = (tex: string, display = "inline") => `<math alttext="${tex}" display="${display}"><semantics><mi>x</mi><mo>+</mo><mn>1</mn><annotation encoding="application/x-tex">${tex}</annotation></semantics></math>`;
+    const paper = `<html><head><title>A paper</title></head><body><article><h1>A paper</h1><p>${para(1)}</p>
+      <h2>3.1 Scaling by ${m("\\sqrt{d_k}")}</h2>
+      <p>Keys have dimension ${m("d_k")}, which costs $5 to say. ${para(2)}</p>
+      <table class="ltx_equation"><tbody><tr><td></td><td>${m("\\mathrm{softmax}(\\frac{QK^T}{\\sqrt{d_k}})V", "block")}</td><td></td><td>(1)</td></tr></tbody></table>
+      <figure><img src="figs/model.png" alt="Refer to caption"><figcaption>Figure 1: The model.</figcaption></figure>
+      <figure><img src="/gone.png" alt=""><figcaption>Figure 2: Missing.</figcaption></figure>
+      <p><img src="data:image/png;base64,AAAA" alt="inline data"> ${para(3)}</p><p>${para(4)}</p><p>${para(5)}</p></article></body></html>`;
+    const a = extractArticle(paper, "https://papers.test/html/1234v1");
+    const text = (t: string) => a.blocks.find((b) => b.text.includes(t))!;
+    expect(a.blocks.find((b) => b.type === "heading")).toEqual({ type: "heading", text: "3.1 Scaling by $\\sqrt{d_k}$", math: true });
+    // The formula once, as TeX; a dollar sign that was in the text is plain text in a block without `math`... or escaped beside one.
+    expect(text("Keys have dimension")).toMatchObject({ math: true, text: expect.stringContaining("dimension $d_k$, which costs \\$5 to say.") });
+    expect(text("softmax")).toEqual({ type: "paragraph", math: true, text: "$$\\mathrm{softmax}(\\frac{QK^T}{\\sqrt{d_k}})V$$ | (1)" });
+    expect(text("Paragraph 1").math).toBeUndefined();
+    expect(extractArticle(paper.replace("Paragraph 5", "It cost $5; Paragraph 5"), "https://papers.test/html/1234v1").blocks.find((x) => x.text.includes("It cost"))!.text).toContain("It cost $5; Paragraph 5");
+    expect(a.blocks.filter((b) => b.type === "figure").map((b) => b.src)).toEqual(["https://papers.test/html/figs/model.png", "https://papers.test/gone.png"]);
+
+    const png = new Uint8Array(900).fill(7);
+    const asked: string[] = [];
+    const net: Fetch = async (url) => {
+      asked.push(url);
+      if (url.endsWith("1234v1")) return new Response(paper, { headers: { "content-type": "text/html" } });
+      if (url.endsWith("model.png")) return new Response(png, { headers: { "content-type": "image/png" } });
+      return new Response("nope", { status: 404 });
+    };
+    const g = goal();
+    const { source, snapshot } = await addFromLink(store, g.id, "https://papers.test/html/1234v1", net);
+    const figures = snapshot.blocks.filter((b) => b.type === "figure");
+    // The figure that was fetched is saved with the copy; the one that wasn't leaves only its caption. No web address is kept.
+    expect(figures).toEqual([{ type: "figure", text: "", image: 0 }]);
+    expect(JSON.stringify(snapshot.blocks)).not.toContain("papers.test");
+    expect(snapshot.blocks.map((b) => b.text)).toContain("Figure 2: Missing.");
+    expect(snapshotImage(store, source.id, 0)).toMatchObject({ type: "image/png" });
+    expect(snapshotImage(store, source.id, 0)!.data.length).toBe(900);
+    expect(snapshotImage(store, source.id, 1)).toBeNull();
+    // A highlight that includes a formula is its TeX, and is found in the copy.
+    expect(quoteInSnapshot(snapshot, "Keys have dimension $d_k$, which costs")).toBe(true);
+    // Saving again replaces the images.
+    await addFromLink(store, g.id, "https://papers.test/html/1234v1", net);
+    expect(store.db.all("SELECT seq FROM snapshot_images WHERE source_id = ?", source.id)).toHaveLength(1);
   });
 
   it("reads a page in the encoding it names for itself, and stops at the size limit however much is sent", async () => {
@@ -171,5 +216,6 @@ describe("the reader over HTTP", () => {
     const pasted = await fetch(`${base}/api/library/${saved.sourceId}/snapshot`, { method: "POST", headers: json, body: JSON.stringify({ text: Array.from({ length: 3 }, (_, i) => para(i + 7)).join("\n\n") }) });
     expect((await pasted.json()).sources[0].snapshot.via).toBe("paste");
     expect((await fetch(`${base}/api/library/999/snapshot`)).status).toBe(404);
+    expect((await fetch(`${base}/api/library/${saved.sourceId}/snapshot/image/0`)).status).toBe(404);
   });
 });

@@ -689,3 +689,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .search-results .note-list .search-passage { white-space: normal; font-size: 14px; color: var(--muted); line-height: 1.5; }
 .search-results .note-list .hint { white-space: nowrap; }
 .reader-body .reader-found { background: var(--accent-soft); box-shadow: -10px 0 0 var(--accent-soft), 10px 0 0 var(--accent-soft); border-radius: 2px; }
+
+/* Papers in the reader (RS0): figures saved with the copy, formulas typeset */
+.reader-body figure { margin: 6px 0 0; display: grid; gap: 6px; justify-items: center; }
+.reader-body figure img { max-width: 100%; max-height: 640px; height: auto; border-radius: 6px; background: #fff; }
+.reader-body figure figcaption { font-size: 14px; }
+.reader-body .reader-formula { display: block; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.reader-body .katex-display { margin: 0.4em 0; }

@@ -7,6 +7,7 @@ import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
+import { selectionText } from "./selection.ts";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
@@ -257,17 +258,6 @@ function quoted(text: string): { quote: string | null; rest: string } {
  * The text of a selection as the learner would write it: a rendered formula becomes its TeX
  * ("$x^2$"), not KaTeX's hidden and visible copies run together, and blocks keep their line breaks.
  */
-function selectionText(sel: Selection): string {
-  const frag = sel.getRangeAt(0).cloneContents();
-  for (const el of Array.from(frag.querySelectorAll(".katex"))) {
-    const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
-    el.replaceWith(tex ? `$${tex}$` : (el.querySelector(".katex-html")?.textContent ?? ""));
-  }
-  for (const el of Array.from(frag.querySelectorAll("p, li, tr, br, h2, h3, pre"))) el.after("\n");
-  for (const el of Array.from(frag.querySelectorAll("td, th"))) el.after(" ");
-  return (frag.textContent ?? "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
 function TutorDrawer({
   session,
   open,
@@ -495,7 +485,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const editing = /^(TEXTAREA|INPUT|MATH-FIELD)$/.test(document.activeElement?.tagName ?? "");
       // Both ends in the session's own text: not dragged into the tutor, and not text being typed.
       if (!sel || sel.isCollapsed || sel.rangeCount === 0 || editing || !inside(sel.anchorNode) || !inside(sel.focusNode)) return setPick(null);
-      const text = selectionText(sel);
+      const text = selectionText(sel.getRangeAt(0));
       const r = sel.getRangeAt(0).getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 130), window.innerWidth - 290), y: Math.max(8, r.top - 40) });

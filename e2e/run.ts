@@ -321,9 +321,19 @@ try {
   // site), read the saved copy, and highlight a passage into the goal's notebook.
   {
     const para = (n: number) => `Paragraph ${n}. A limit describes the value a function approaches as its input approaches a point, whether or not the function is defined there, which is why limits come before derivatives.`;
-    const article = createServer((_req, res) => {
+    // Like a paper's page: a formula as MathML with its TeX, and a figure (RS0).
+    const formula = `<math alttext="\\lim_{x\\to a}f(x)=L" display="inline"><semantics><mi>L</mi><annotation encoding="application/x-tex">\\lim_{x\\to a}f(x)=L</annotation></semantics></math>`;
+    const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120"><rect width="320" height="120" fill="#fdf0d9"/><path d="M10 100 C 90 100, 120 30, 310 20" stroke="#9a5200" stroke-width="3" fill="none"/><circle cx="160" cy="52" r="5" fill="#fff" stroke="#9a5200" stroke-width="2"/><text x="16" y="24" font-family="sans-serif" font-size="14" fill="#1f1a12">A function approaching a value near a point it never reaches</text></svg>`;
+    const article = createServer((req, res) => {
+      if (req.url?.endsWith("/curve.svg")) {
+        res.writeHead(200, { "content-type": "image/svg+xml" });
+        res.end(drawing);
+        return;
+      }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(`<!doctype html><html><head><title>Limits, gently</title><meta name="author" content="Ada Writer"></head><body><nav><a href="/">Home</a></nav><article><h1>Limits, gently</h1>${[1, 2, 3, 4, 5].map((n) => `<p>${para(n)}</p>`).join("")}<script>document.title = "ran a script"</script></article></body></html>`);
+      res.end(
+        `<!doctype html><html><head><title>Limits, gently</title><meta name="author" content="Ada Writer"></head><body><nav><a href="/">Home</a></nav><article><h1>Limits, gently</h1>${[1, 2, 3, 4, 5].map((n) => `<p>${para(n)}</p>`).join("")}<p>In symbols we write ${formula} and say the limit is the value the function approaches.</p><figure><img src="/curve.svg" alt="Refer to caption"><figcaption>Figure 1: approaching a value.</figcaption></figure><script>document.title = "ran a script"</script></article></body></html>`,
+      );
     });
     await new Promise<void>((r) => article.listen(0, "127.0.0.1", r));
     try {
@@ -337,12 +347,28 @@ try {
     await shot(page, "03d-article-saved");
     await page.locator(".library").getByRole("button", { name: "Read", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Limits, gently" }).waitFor({ timeout: 10_000 });
-    if ((await page.locator(".reader-body p").count()) !== 5) throw new Error("the saved copy doesn't have the article's five paragraphs");
+    if ((await page.locator(".reader-body p").count()) !== 7) throw new Error("the saved copy doesn't have the article's paragraphs and caption");
+    // The formula is typeset from its TeX, and the figure is shown from the copy (the page's server is gone by now).
+    await page.locator(".reader-body p .katex").waitFor({ timeout: 10_000 });
+    const figure = page.locator(".reader-body figure img");
+    await figure.scrollIntoViewIfNeeded();
+    if (!(await figure.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))) {
+      await page.waitForFunction(() => {
+        const img = document.querySelector<HTMLImageElement>(".reader-body figure img");
+        return !!img && img.complete && img.naturalWidth > 0;
+      }, undefined, { timeout: 10_000 });
+    }
+    // A highlight with a formula in it is kept as TeX and still checks against the copy.
+    await page.locator(".reader-body p", { hasText: "In symbols we write" }).click({ clickCount: 3 });
+    await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+    await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+    await page.locator(".reader-body p mark .katex").waitFor({ timeout: 10_000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator(".reader-body p").nth(1).click({ clickCount: 3 });
     await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
     await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
-    await page.locator(".reader-body mark").waitFor({ timeout: 10_000 });
-    await page.getByRole("button", { name: /1 highlight in your notebook/ }).waitFor({ timeout: 5_000 });
+    await page.locator(".reader-body p", { hasText: "Paragraph 2." }).locator("mark").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: /2 highlights in your notebook/ }).waitFor({ timeout: 5_000 });
     await shot(page, "03e-reader");
     log("reader: article saved from its link, read, and a passage highlighted into the notebook");
     await page.getByRole("button", { name: "← Back" }).click();

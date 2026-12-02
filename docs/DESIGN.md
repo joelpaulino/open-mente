@@ -104,6 +104,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D58 | 2026-12-02 | Starting a roadmap over (G3) | Joel: I should be able to redo the roadmap of a goal and it should re-read the goal's settings; warn that it's destructive and give estimates. This is the destructive counterpart to the history-keeping changes (raise, lower, break down): `POST /plan/redo { confirm: true }` discards the approved plan and drafts and deletes the goal's concepts with everything recorded on them (evidence, items and attempts, flashcards, sessions, open checks) and the sub-goals below (their folders go to the trash). The goal, its journal, resources (without their concept links) and the usage ledger stay. `GET /plan/redo` returns the counts and the estimate for a new roadmap, shown in the confirmation. Afterwards the goal has no roadmap, so the scope locks of D44 don't apply: goal, target, starting point and document can change, and the next roadmap is planned from them. Standing loses what only this roadmap's evidence proved. The unstarted **Rebuild roadmap** (D22) is unchanged. In the app it's a refresh icon beside Edit goal that opens a modal (Joel: an inline warning was too intrusive): the modal is bound to the goal it was opened for, lists counts that include the sub-goals' progress, and Escape or "Keep my roadmap" closes it. Finished checks of the old roadmap are abandoned too, so the new one offers its own starting-point check. PR screenshots: `pnpm pr:screenshots --only <names>` attaches only the shots that show the change (Joel). |
 | D60 | 2026-12-02 | Asking about a highlight (S9) | Joel: during a session I should be able to ask my tutor about something I highlighted. A selection of 3+ characters inside the session page (not in the tutor, a text box or the math editor) shows a small button by it; clicking it opens the tutor with the passage attached (up to 2,000 characters) and the question box focused. `POST /ask` takes an optional `quote`: the stored user message is the question followed by the passage as Markdown quote lines (so the conversation shows what was asked about, and the journal, notes and the graded-work check read the question first); a highlighted formula is sent as its TeX, and the selection must lie in the session's own text, and the tutor is told the learner highlighted it. An empty question with a quote sends "Can you explain this?". The graded-work switch and its checks apply as for any question. |
 | D61 | 2026-12-02 | Search runs on this computer (RD1b) | Joel chose local search over a provider's embeddings API (question 18): offline, private, a larger app. Saved copies (RD1a) and notes (NB1) are split into passages of about 1,200 characters (a resource's under their section heading; a note's title, quoted passage and text together). Each passage gets a vector from **multilingual-e5-small** (quantized, 118 MB, about 100 languages, 384 numbers), run with ONNX Runtime's WebAssembly build and a JavaScript tokenizer, so it also works in the packaged gateway; nothing native. The model runs in a **helper process** (the gateway starts itself again for it; `embed-child.ts`), because while loaded it holds about 1 GB and each passage is a few hundred milliseconds of solid computing: the gateway itself stays small and never stalls, and the helper is let go after 90 seconds without work (and ends with the gateway), which returns all of that memory. A worker thread was tried first and kept about 700 MB after it was stopped. The model and runtime ship as app resources (`OPENMENTE_EMBED_DIR`; staged by `stage-embeddings.mjs`, pinned to a revision and checked by SHA-256); running from source downloads the same pinned files once to `~/.openmente/cache/embeddings`. `search_passages` (migration 27) holds text, a hash and the vector; the `Indexer` brings passages in line after any change to resources or notes and at start, and embeds what's new a few at a time (a few hundred milliseconds a passage, in the helper). `GET /api/search?q=&goal=` embeds the question and compares it with every vector (a few thousand passages is instant); this model's similarities are bunched (about 0.72–0.80 unrelated, 0.84+ same subject), so a passage counts when it is at least 0.80 and within 0.11 of the best (wide enough for the same thing in another language), or has all the question's words (then it's labelled as matching words); at most two passages per resource or note. Passages without a vector yet, and everything when the model can't be used, are found by words, and the page says so. No provider is called, so there is no cost and no estimate. Not yet: the tutor using search to pull passages into lessons and replies; PDFs and pasted excerpts that aren't saved copies. |
+| D62 | 2026-12-02 | Research spaces (§13e, RS0–RS4) | Joel: given URLs or PDFs, create a research space that guides me through understanding the material; it can suggest goals (live or suggested) depending on how deeply I want to understand it; it brings in the tutor I need for the subject; it balances cost while letting me choose the level of effort; "my notebook is important". Example: a conversational understanding of "Attention Is All You Need". Decided with Joel: four depths (gist, conversational, working, expert) that map onto the existing target levels; a space is stored as a goal that owns its material (so sessions, standing, the Map, sub-goals and field tutors work unchanged) and is presented as its own thing; the notebook sits at the centre; first slice = one link or PDF → map → depth with estimate → guided path at gist and conversational, with the notebook beside the reader, written answers kept as notes, open questions, a summary page, and readable formulas and figures. On cost (Joel asked whether "reading, mapping and search are free" holds with a cloud model): only what code or the bundled search model does is free whichever model is connected (downloading and extracting, the section list, search, quote checks, notes); key terms, prerequisites, the path, the field, lessons, questions, grading and tutor replies use the connected model, so they are estimated before they run, send only the passages a step needs, and the space says before the first call that those passages go to that provider. |
 
 ## 4. Architecture
 
@@ -685,6 +686,55 @@ something you haven't mastered, it becomes a concept to study now, then reviews 
 - Snapshots and notes are material, never instruction; graders never see notes.
 
 **Build order:** NB1 → RD1a → RD1b → RD1c → NB2 → RD2 → NB3 → RQ1 → RQ2 → RQ3 (Joel, 2026-12-02: notebooks first, then the reader and search).
+
+## 13e. Research spaces (RS0–RS4; D62)
+
+**Request (2026-12-02):** give the app a link or a PDF and get a space that guides you through
+understanding it, as deeply as you choose, with the right tutor, at a cost you can see first, with
+your notebook at the centre.
+
+### What you do
+1. **Add material**: a link or a PDF (several, from RS3). The space saves a copy (RD1a) and shows its
+   **map**: the sections (free, from the material's own headings) and, on request, its key terms and
+   what it assumes you already know (the connected model, estimated first).
+2. **Choose a depth**, each with its estimate:
+
+   | Depth | You can… | Stored as target | Path |
+   |---|---|---|---|
+   | Gist | say what it is and why it matters | familiar | one sitting: a brief and a few checks |
+   | Conversational | explain it to a colleague and follow a discussion | working | a few short sessions; formulas in words |
+   | Working | reproduce the argument and read the equations | proficient | a roadmap with practice (RS3) |
+   | Expert | critique it, build on it, place it in its literature | expert | a full goal with sub-topics and related material (RS3) |
+
+3. **Follow the path**: each step is a reading pass over the sections it covers (the session's
+   assigned reading, N1, narrowed to those sections), questions graded like session checks, and a
+   teach-back. Nothing is generated for steps you haven't reached.
+4. **Write as you go**: the space's notebook is open beside the reader and the sessions. Highlights
+   arrive as quote cards; a tutor reply can be kept; a written answer is kept as your explanation;
+   an open question is a note the tutor sees and comes back to.
+5. **Leave with a page** built from your notes: your explanation of each idea, the quotes behind it,
+   and what is still open.
+
+### How it is built
+- A space is a **goal that owns its material** (`goals.space`): its notebook, resources, sessions,
+  standing, Map entry and field tutor are the ordinary ones. Deeper understanding that goes beyond
+  the material is a suggested sub-goal (H2), which costs nothing until started.
+- The path is a roadmap **planned from the material**: its concepts are the material's ideas in
+  reading order, each tied to the sections that teach it; the number of concepts follows the depth.
+- The tutor is the field tutor (K4) for the field the material is sorted into.
+- **Cost:** see D62. Depth is the main lever; local search picks the passages each step sends.
+
+### Reading papers (RS0)
+Formulas are kept as TeX (`$…$`, `$$…$$`) from the page's MathML and typeset in the reader; figures
+are saved with the copy (a bounded number and size) and shown with their captions; a highlight that
+includes a formula is kept as its TeX, so it still checks against the copy.
+
+### Order
+RS0 reader for papers → RS1 a space from one link or PDF: map, depth with estimate, guided path
+(gist, conversational) → RS2 the notebook at the centre (keep a reply, question notes, written
+answers kept, the summary page) → RS3 several materials, working and expert depths, suggested goals
+→ RS4 ask your material (answers from the copy only, every sentence with a verified quote). The
+research-question rows (RQ1–RQ3) build on these.
 
 ## 14. Open questions
 
