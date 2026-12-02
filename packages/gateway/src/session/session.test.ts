@@ -296,8 +296,13 @@ describe("studying a concept of your choosing", () => {
     expect(focused.id).not.toBe(other.id);
     expect(sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: first })).text()).session.id).toBe(focused.id);
     expect(sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`)).text()).session.id).toBe(focused.id);
+    // A prepared session that goes out of date is rebuilt with the same concept and focus.
+    store.addMisconception(first, "Thinks vectors are just lists");
+    const rebuilt = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`)).text()).session;
+    expect(rebuilt.id).not.toBe(focused.id);
+    expect(rebuilt.blueprint).toMatchObject({ chosen: true, context: "Use NumPy; skip proofs", focus: { conceptId: first } });
     const refocused = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { context: "More geometry" })).text()).session;
-    expect(refocused.id).not.toBe(focused.id);
+    expect(refocused.id).not.toBe(rebuilt.id);
     expect(refocused.blueprint.context).toBe("More geometry");
 
     const strict = store.createGoal({ kind: "competence", statement: "Linear algebra, in order", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
