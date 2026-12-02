@@ -314,6 +314,11 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   if (action === "teach") {
     const { explanation } = TeachSchema.parse(await readJsonBody(req));
     if (!assets.lesson || !bp.focus) throw new HttpError(404, "not_found", "This session has no lesson to teach back.");
+    // The first attempt is the one that counts, so it can't be reworked after seeing the student's
+    // questions: answer them first. Later attempts (shown, not counted) can be replaced freely.
+    if (teachOf(s).some((a) => !a.result) && !teachOf(s).some((a) => a.result)) {
+      throw new HttpError(409, "conflict", "Answer your student's questions first: your first explanation is the one that counts.");
+    }
     const concept = store.conceptWithGoal(bp.focus.conceptId).concept;
     const { questions } = await withUsage(teachUsage, () => studentQuestions(llm, goal, concept, audienceSafe(store, bp.focus!.conceptId), explanation)).catch(modelError);
     let attempt: TeachAttempt = { explanation, questions };
@@ -367,6 +372,12 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     };
     store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", g.score, focus.conceptId, `teach:${s.id}`);
     store.recomputeMastery(focus.conceptId);
+    // As for explain checks: a clean second grade clears the misconception the first one noted; a new one is recorded.
+    if (target.result.misconception && g.score >= 0.8 && !g.misconception) {
+      const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", focus.conceptId, target.result.misconception);
+      if (m) store.resolveMisconception(m.id);
+    }
+    if (g.misconception && g.misconception !== target.result.misconception) store.addMisconception(focus.conceptId, g.misconception);
     s = store.updateSession(s.id, { progress: { ...s.progress, teach: now.map((a) => (a === target ? updated : a)) } });
     store.addJournal(goal.id, "session", `Second opinion on a teach-back: ${Math.round(target.result.score * 100)}% → ${Math.round(g.score * 100)}%.`);
     await writeGoalWorkspace(store, home, goal.id);
@@ -561,9 +572,11 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       minutes: s.startedAt ? Math.max(1, Math.round((Date.now() - new Date(s.startedAt).getTime()) / 60_000)) : null,
     };
     store.updateSession(s.id, { status: "done", endedAt: true, summary, progress: { ...s.progress, cardsAdded: true } });
+    const taught = teachOf(s).find((a) => a.result?.counted);
     const parts = [
       summary.practice.answered ? `practice ${summary.practice.correct}/${summary.practice.answered} right first try` : null,
       summary.check !== null ? `explanations ${summary.check}%` : null,
+      taught?.result ? `teach-back ${Math.round(taught.result.score * 100)}%` : null,
       summary.reviews ? `${summary.reviews} reviews` : null,
       newMisconceptions.length ? `to work on: ${newMisconceptions.join("; ")}` : null,
     ].filter(Boolean);

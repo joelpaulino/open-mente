@@ -60,8 +60,8 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
             <>
               <h3>Where it was thin</h3>
               <ul className="teach-gaps">
-                {a.result!.gaps.map((g) => (
-                  <li key={g.gap}>
+                {a.result!.gaps.map((g, k) => (
+                  <li key={k}>
                     {g.gap}
                     {g.place && <span className="tag">Go back to: {g.place.kind === "lesson" ? "the lesson, “" + g.place.label + "”" : g.place.label}</span>}
                   </li>
@@ -69,7 +69,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
               </ul>
             </>
           )}
-          {a.result!.counted && !a.appeal && i === graded.length - 1 && (
+          {a.result!.counted && !a.appeal && (
             <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.teachAppeal(sessionId))}>
               {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
             </button>
@@ -81,7 +81,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
         <div className="teach-questions">
           <h3>Your student asks</h3>
           {open.questions.map((q, i) => (
-            <label key={q} className="field">
+            <label key={i} className="field">
               <span>{q}</span>
               <textarea rows={2} value={answers[i] ?? ""} maxLength={2000} onChange={(e) => setAnswers(Object.assign([...answers], { [i]: e.target.value }))} />
             </label>

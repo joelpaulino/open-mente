@@ -87,7 +87,7 @@ export async function studentQuestions(deps: LlmDeps, goal: Goal, concept: { tit
     `Learner's language: ${goal.language}`,
     `You are: ${audience.label}. You know: ${audience.knows}.`,
     `The concept being explained to you: ${concept.title}`,
-    `The explanation:\n<<<explanation\n${explanation.replace(/<<<|>>>/g, "").slice(0, 6000)}\nexplanation>>>`,
+    `The explanation:\n<<<explanation\n${explanation.replace(/[<>]{2,}/g, " ").slice(0, 6000)}\nexplanation>>>`,
     "Reply with the JSON only.",
   ].join("\n\n");
   const { value, model } = await jsonCall(deps, "tutor", "tutor", STUDENT_SYSTEM, user, QuestionsSchema, { maxTokens: 1500 });
@@ -127,17 +127,17 @@ export async function gradeTeachBack(
   goal: Goal,
   x: { concept: { title: string; masteryCriteria: string }; audience: Audience; keyIdeas: string[]; places: Place[]; explanation: string; questions: string[]; answers: string[] },
 ): Promise<TeachGrade> {
-  const clean = (t: string, max: number) => t.replace(/<<<|>>>/g, "").slice(0, max);
+  const clean = (t: string, max: number) => t.replace(/[<>]{2,}/g, " ").slice(0, max);
   const user = [
     `Learner's language: ${goal.language}`,
     `Concept: ${x.concept.title}. Mastery means: ${x.concept.masteryCriteria}`,
     `The listener: ${x.audience.label}, who knows: ${x.audience.knows}.`,
     `Rubric:\n${TEACH_RUBRIC.map((r) => `- ${r}`).join("\n")}`,
     x.keyIdeas.length ? `Key ideas of the concept (from the lesson):\n${x.keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
-    x.places.length ? `Places the learner can go back to:\n${x.places.map((p, i) => `${i + 1}. ${p.kind === "lesson" ? "Lesson section" : "Their source"}: ${p.label}`).join("\n")}` : "Places the learner can go back to: none listed (use null).",
+    x.places.length ? `Places the learner can go back to:\n${x.places.map((p, i) => `${i + 1}. ${p.kind === "lesson" ? "Lesson section" : "Their source"}: ${clean(p.label, 200).replace(/\s+/g, " ")}`).join("\n")}` : "Places the learner can go back to: none listed (use null).",
     `The learner's explanation:\n<<<explanation\n${clean(x.explanation, 6000)}\nexplanation>>>`,
     x.questions.length
-      ? `The listener's questions and the learner's answers:\n${x.questions.map((q, i) => `Q${i + 1}: ${q}\nA${i + 1}: <<<answer\n${clean(x.answers[i] ?? "", 2000) || "(no answer)"}\nanswer>>>`).join("\n")}`
+      ? `The listener's questions and the learner's answers:\n${x.questions.map((q, i) => `Q${i + 1}: ${clean(q, 400)}\nA${i + 1}: <<<answer\n${clean(x.answers[i] ?? "", 2000) || "(no answer)"}\nanswer>>>`).join("\n")}`
       : "The listener had no questions (rubric point about answering questions counts as met).",
   ]
     .filter(Boolean)

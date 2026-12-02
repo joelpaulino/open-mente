@@ -211,7 +211,9 @@ export class Transcript {
     const checks = ((s.progress.checks as { answer?: string; score?: number; feedback?: string; misconception?: string | null }[] | undefined) ?? []).slice(0, 3);
     const summary = (s.summary ?? {}) as { practice?: { answered: number; correct: number; total: number }; newMisconceptions?: string[]; reflection?: string | null };
     const asked = store.tutorMessages(sessionId).filter((m) => m.role === "user").slice(-6);
-    if (!checks.length && !asked.length && !summary.reflection && !(summary.newMisconceptions ?? []).length) return 0;
+    // A teach-back shows a lot about how they learn: the explanation, and where it was thin.
+    const taught = ((s.progress.teach as { explanation?: string; result?: { score?: number; counted?: boolean; gaps?: { gap?: string }[] } }[] | undefined) ?? []).find((a) => a.result?.counted);
+    if (!checks.length && !asked.length && !summary.reflection && !(summary.newMisconceptions ?? []).length && !taught) return 0;
 
     const known = [...facts(store, field.field), ...facts(store, null)];
     const user = [
@@ -221,6 +223,9 @@ export class Transcript {
       (summary.newMisconceptions ?? []).length ? `Misconceptions found this session: ${summary.newMisconceptions!.join("; ")}` : null,
       checks.length
         ? `Their explanations:\n${checks.map((c) => `- (${Math.round((c.score ?? 0) * 100)}%) "${(c.answer ?? "").slice(0, 500)}"${c.misconception ? ` — shows: ${c.misconception}` : ""}`).join("\n")}`
+        : null,
+      taught
+        ? `Their teach-back (${Math.round((taught.result?.score ?? 0) * 100)}%): "${(taught.explanation ?? "").slice(0, 700)}"${(taught.result?.gaps ?? []).length ? `\nWhere it was thin: ${(taught.result?.gaps ?? []).map((g) => g.gap).filter(Boolean).join("; ").slice(0, 500)}` : ""}`
         : null,
       asked.length ? `Questions they asked the tutor:\n${asked.map((m) => `- ${m.text.slice(0, 300)}`).join("\n")}` : null,
       summary.reflection ? `Their reflection: ${summary.reflection.slice(0, 600)}` : null,
