@@ -70,8 +70,10 @@ export interface LowerOptions {
   streamer: Streamer;
   config: Config;
   goal: Goal;
-  /** The goal's concepts that are currently required. */
+  /** The goal's concepts that are currently required and can be set aside. */
   concepts: ConceptView[];
+  /** Required concepts that aren't offered (topics with their own roadmap): what they need stays too. */
+  kept?: ConceptView[];
   target: Goal["targetLevel"];
   targetNote: string | null;
   signal?: AbortSignal;
@@ -115,7 +117,7 @@ export function suggestLowering(opts: LowerOptions): Promise<LowerSuggestion> {
       let changed = true;
       while (changed) {
         changed = false;
-        for (const c of opts.concepts) {
+        for (const c of [...opts.concepts, ...(opts.kept ?? [])]) {
           if (chosen.has(c.id)) continue;
           for (const p of c.prereqs) if (chosen.delete(p)) changed = true;
         }
