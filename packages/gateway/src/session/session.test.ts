@@ -262,3 +262,40 @@ describe("scheduler", () => {
     expect(early.due()).toEqual([]);
   });
 });
+
+describe("studying a concept of your choosing", () => {
+  it("relaxed goals start a session on any concept, which stays about it; strict goals keep their locks", async () => {
+    const relaxed = store.createGoal({ kind: "competence", statement: "Linear algebra, my way", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en" });
+    const first = store.addConcept(relaxed.id, { title: "Vectors", pack: "math", masteryCriteria: "Add vectors" });
+    const later = store.addConcept(relaxed.id, { title: "Eigenvalues", pack: "math", masteryCriteria: "Find eigenvalues" });
+    store.addPrereq(first, later);
+    expect(store.concepts(relaxed.id).find((c) => c.id === later)!.status).toBe("locked"); // "Not yet"
+
+    // Two requests at once (a double click, a remount) build one session, not two.
+    const before = calls.length;
+    const [x, y] = await Promise.all([1, 2].map(async () => sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: later })).text()).session));
+    expect(x.id).toBe(y.id);
+    const lessonCalls = calls.slice(before).length;
+    const { session } = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: later })).text());
+    expect(session.id).toBe(x.id);
+    expect(calls.length - before).toBe(lessonCalls); // the third request reused it
+    expect(session.blueprint.focus.conceptId).toBe(later);
+    expect(session.blueprint.chosen).toBe(true);
+    expect(session.lesson).not.toBeNull();
+    // Still fresh: a plain prepare (the background scheduler's) keeps it rather than switching back to "Up next".
+    const again = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`)).text()).session;
+    expect(again.id).toBe(session.id);
+    // Choosing another concept replaces the unstarted session.
+    const other = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: first })).text()).session;
+    expect(other.id).not.toBe(session.id);
+    expect(other.blueprint.focus.conceptId).toBe(first);
+
+    const strict = store.createGoal({ kind: "competence", statement: "Linear algebra, in order", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
+    const a = store.addConcept(strict.id, { title: "Vectors", pack: "math", masteryCriteria: "Add vectors" });
+    const b = store.addConcept(strict.id, { title: "Eigenvalues", pack: "math", masteryCriteria: "Find eigenvalues" });
+    store.addPrereq(a, b);
+    const refused = await post(`/api/goals/${strict.slug}/session/prepare`, { conceptId: b });
+    expect(refused.status).toBe(409);
+    expect((await post(`/api/goals/${strict.slug}/session/prepare`, { conceptId: "nope" })).status).toBe(404);
+  });
+});

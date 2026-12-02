@@ -50,11 +50,13 @@ interface Props {
   onEdit: () => void;
   onEditStudyTimes: () => void;
   onPractice: (conceptId: string) => void;
+  /** Start a session about this concept: a lesson, a check and practice, on the spot. */
+  onStudy: (concept: { id: string; title: string }) => void;
   onSession: () => void;
   onAssessment: (start: AssessmentStart) => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onSession, onAssessment }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onStudy, onSession, onAssessment }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -261,6 +263,16 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         const l = conceptLabel(c, next, byId, goal.mode);
                         return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
                       })()}
+                      {(c.status !== "locked" || goal.mode === "relaxed") && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          title={c.status === "mastered" ? "A refresher session on this concept" : "A session on this concept now: lesson, check and practice"}
+                          onClick={() => onStudy({ id: c.id, title: c.title })}
+                        >
+                          Study
+                        </button>
+                      )}
                       {c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}

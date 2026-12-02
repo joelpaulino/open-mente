@@ -26,7 +26,7 @@ export interface SessionDeps extends PracticeDeps {
   scheduler?: SessionScheduler;
 }
 
-const PrepareSchema = z.strictObject({ regenerate: z.boolean().optional() });
+const PrepareSchema = z.strictObject({ regenerate: z.boolean().optional(), conceptId: z.string().max(64).optional() });
 const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
 const STEPS = ["warmup", "learn", "check", "practice", "wrapup"] as const;
 const StepSchema = z.strictObject({ step: z.enum(STEPS) });
@@ -198,14 +198,23 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     // POST /api/goals/:id/session/prepare — make sure a fresh session exists; progress over SSE.
     // { regenerate: true } throws away the current unfinished session and makes a new one.
     if (goalRoute[2] === "session/prepare" && method === "POST") {
-      const { regenerate } = PrepareSchema.parse(await readJsonBody(req));
-      if (store.concepts(goal.id).length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");
+      const { regenerate, conceptId } = PrepareSchema.parse(await readJsonBody(req));
+      const concepts = store.concepts(goal.id);
+      if (concepts.length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");
+      // "Study" a concept of your choosing: relaxed goals may skip around; strict goals keep their locks.
+      if (conceptId) {
+        const c = concepts.find((x) => x.id === conceptId);
+        if (!c) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
+        if (goal.mode === "strict" && c.status === "locked") {
+          throw new HttpError(409, "locked", c.gatedBy ? `Pass the "${c.gatedBy}" checkpoint first (strict mode).` : "Master what it builds on first (strict mode).");
+        }
+      }
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
       const send = (event: string, data: unknown) => {
         if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
       try {
-        const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p), regenerate ?? false);
+        const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p), regenerate ?? false, conceptId ?? null);
         send("done", { session: sessionView(store, s, true) });
       } catch (err) {
         if (err instanceof CancelledError) send("cancelled", {});

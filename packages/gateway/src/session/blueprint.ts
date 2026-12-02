@@ -17,6 +17,8 @@ export interface Blueprint {
   practiceCount: number;
   /** A refresher for something learned before (maintenance, or everything mastered), not a first lesson. */
   refresh?: boolean;
+  /** The learner picked this concept ("Study"), instead of the roadmap's next one. */
+  chosen?: boolean;
   mode: Goal["mode"];
   nextSlot: { start: string; minutes: number } | null;
 }
@@ -83,15 +85,24 @@ function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
   return [...concepts].sort((a, b) => (last.get(a.id) ?? "").localeCompare(last.get(b.id) ?? ""))[0]!;
 }
 
-export function buildBlueprint(store: Store, goalId: string, now: Date): Blueprint {
+/**
+ * The session's plan. `chosenId`: the learner picked this concept to study (relaxed mode: any
+ * concept, in any order; strict: one that's open) — the session is about it, and a mastered one
+ * gets a refresher.
+ */
+export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId?: string | null): Blueprint {
   const goal = store.getGoal(goalId);
   const profile = store.getProfile();
+  const all = store.concepts(goal.id);
+  const chosen = chosenId ? (all.find((c) => c.id === chosenId) ?? null) : null;
   // Optional concepts (beyond a lowered target) are studied only when the learner picks them.
-  const concepts = store.concepts(goal.id).filter((c) => !c.optional);
+  const concepts = all.filter((c) => !c.optional);
   // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
-  const frontier = goal.kind === "maintenance" ? null : pickFocus(concepts, goal.mode);
-  const refresh = concepts.length > 0 && (goal.kind === "maintenance" || concepts.every((c) => c.status === "mastered"));
-  const focus = frontier ?? (refresh ? pickStale(store, concepts) : null);
+  const frontier = chosen ? null : goal.kind === "maintenance" ? null : pickFocus(concepts, goal.mode);
+  const refresh = chosen
+    ? chosen.status === "mastered"
+    : concepts.length > 0 && (goal.kind === "maintenance" || concepts.every((c) => c.status === "mastered"));
+  const focus = chosen ?? frontier ?? (refresh ? pickStale(store, concepts) : null);
   const slot = nextSlot(profile, now);
   const minutes = slot?.minutes ?? DEFAULT_MINUTES;
   // Reviews first (capped), then the new material; practice gets the largest share for math.
@@ -111,6 +122,7 @@ export function buildBlueprint(store: Store, goalId: string, now: Date): Bluepri
     plan,
     practiceCount: pack ? practiceCountFor(plan.practiceMin, pack.minutesPerItem ?? 5) : 0,
     refresh,
+    ...(chosen ? { chosen: true } : {}),
     mode: goal.mode,
     nextSlot: slot,
   };
@@ -128,6 +140,8 @@ export function inputsHash(store: Store, bp: Blueprint): string {
     estimate: focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : Math.round(focus.mastery.estimate * 5) / 5,
     remediation: bp.remediation,
     refresh: bp.refresh ?? false,
+    // Left out unless set, so sessions prepared before "Study" keep their hash.
+    ...(bp.chosen ? { chosen: true } : {}),
     practiceCount: bp.practiceCount,
     mode: bp.mode,
     // The learner's sources for the focus (N1): attaching one, or assigning a reading, makes a prepared

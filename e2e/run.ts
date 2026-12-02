@@ -523,6 +523,20 @@ try {
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
 
+  // Relaxed mode: skip around. "Study" on a concept that isn't up next makes a session about it on the spot.
+  const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
+  if (await notYet.count()) {
+    const title = (await notYet.locator(".title").innerText()).trim();
+    await notYet.getByRole("button", { name: "Study" }).click();
+    await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 300_000 });
+    // Ready to start, or due flashcards first (the warm-up).
+    await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
+    await shot(page, "08a2-study-any-concept");
+    log(`studied a concept out of order: "${title}"`);
+    await page.getByRole("button", { name: /^← / }).first().click();
+    await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  }
+
   // D44: once started, the goal, target and starting point are fixed; time and mode still change.
   await page.getByRole("button", { name: "Edit goal" }).click();
   await page.getByText("To learn something else, create a new goal.").waitFor({ timeout: 10_000 });
