@@ -4,7 +4,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
 import { planBuildsFor, type BuildEvent } from "../planner/builds.ts";
-import { linkPath, planningRules, planningSources } from "../space/space.ts";
+import { checkPath, linkPath, planningRules, planningSources } from "../space/space.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -159,6 +159,7 @@ export async function handlePlan(
           // A research space is planned from its material, at the depth chosen (RS1).
           sources: goal.space ? planningSources(store, goal) : store.sources(goal.id),
           material: planningRules(store, goal),
+          ...(checkPath(store, goal) ? { check: checkPath(store, goal)! } : {}),
           feedback: body.feedback ?? null,
           known: knownFor(store, goal),
           parent: parentTopic(store, goal),

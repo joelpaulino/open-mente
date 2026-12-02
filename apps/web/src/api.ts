@@ -151,6 +151,10 @@ export interface GoalInput {
 export interface Goal extends Required<GoalInput> {
   id: string;
   slug: string;
+  /** A research space (RS1): the goal owns its material, and its path is planned from it. */
+  space?: boolean;
+  /** How deeply you chose to understand a space's material. */
+  depth?: "gist" | "conversational" | "working" | "expert" | null;
   language: string;
   status: string;
   createdAt: string;
@@ -1348,3 +1352,37 @@ export interface SearchStatus {
 export const search = (q: string, goalSlug: string | null) =>
   call<{ hits: SearchHit[]; by: "meaning" | "words"; status: SearchStatus }>(`/api/search?q=${encodeURIComponent(q)}${goalSlug ? `&goal=${encodeURIComponent(goalSlug)}` : ""}`);
 export const searchStatus = () => call<{ status: SearchStatus }>("/api/search/status").then((r) => r.status);
+
+// Research spaces (RS1): a goal that owns its material.
+export interface SpaceMaterial {
+  sourceId: number;
+  title: string;
+  url: string | null;
+  site: string | null;
+  words: number;
+  retrievedAt: string;
+  /** The material's own headings, in order. */
+  sections: { heading: string; words: number }[];
+}
+export interface SpaceDepth {
+  id: "gist" | "conversational" | "working" | "expert";
+  label: string;
+  /** What you can do at this depth. */
+  can: string;
+  target: Goal["targetLevel"];
+  /** How many concepts (so, roughly, sessions) the path has. */
+  concepts: [number, number];
+  /** Planning the path once, and its sessions; null when it can't be estimated. */
+  estimate: { plan: Estimate; sessions: Estimate } | null;
+}
+export interface SpaceView {
+  material: SpaceMaterial[];
+  depth: SpaceDepth["id"] | null;
+  depths: SpaceDepth[];
+  /** The model that plans and teaches, and whether it runs on this computer. */
+  model: { ref: string; local: boolean } | null;
+}
+/** Start a space from a link, or from a document's text. No model is called. */
+export const createSpace = (input: { url: string } | { title: string; text: string }) => send<{ slug: string }>("POST", "/api/spaces", input);
+export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
+export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });

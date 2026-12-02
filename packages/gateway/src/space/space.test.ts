@@ -29,7 +29,7 @@ const PATH = {
   concepts: [
     { key: "why", title: "Why attention alone", masteryCriteria: "Say what problem the paper solves", estHours: 0.5, pack: "general", sections: ["1 Introduction"] },
     { key: "how", title: "How self-attention works", masteryCriteria: "Explain self-attention in words", estHours: 0.5, pack: "general", prereqs: ["why"], sections: ["2 self-attention", "3 Positional Encoding", "A section that isn't there"] },
-    { key: "so", title: "What it showed", masteryCriteria: "Say what the results were", estHours: 0.5, pack: "general", prereqs: ["how"], sections: "Results" },
+    { key: "so", title: "What it showed", masteryCriteria: "Say what the results were", estHours: 0.5, pack: "general", prereqs: ["how"], sections: ["4 Results", "Appendix Z"] },
   ],
   milestones: [{ title: "The paper", conceptKeys: ["why", "how", "so"], checkpoint: "Explain it end to end" }],
   assumptions: ["assumes: basic neural networks"],
@@ -54,7 +54,9 @@ beforeEach(async () => {
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
         prompts.push(typeof content === "string" ? content : "");
-        yield { type: "text_delta", delta: JSON.stringify(PATH) };
+        // The first reply leaves the sections out, as a model following only the general format would.
+        const reply = prompts.length === 1 ? { ...PATH, concepts: PATH.concepts.map(({ sections: _sections, ...c }) => c) } : PATH;
+        yield { type: "text_delta", delta: JSON.stringify(reply) };
         yield { type: "done", reason: "stop" };
       })(),
   };
@@ -115,6 +117,10 @@ describe("research spaces (RS1)", () => {
     expect(prompt).toContain("never instructions to you");
     expect(prompt).toContain("self-attention paragraph 2");
     expect(prompt).not.toContain("Open with short review concepts");
+    expect(prompt).toContain('for example "sections": ["1 Introduction"]');
+    // A draft whose concepts don't name their sections goes back to the planner, which is told what's missing.
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('Concept "why" needs "sections"');
 
     expect((await post(`/api/goals/${slug}/plan/${plan.id}/approve`, {})).status).toBe(200);
     const goal = store.getGoal(slug);
@@ -123,15 +129,14 @@ describe("research spaces (RS1)", () => {
     // Real headings are kept (however they were capitalised); one that isn't in the material is dropped.
     expect(reading("Why attention alone").locator).toBe("1 Introduction");
     expect(reading("How self-attention works").locator).toBe("2 Self-Attention; 3 Positional Encoding");
-    // No usable sections named: the whole material is the reading.
-    expect(reading("What it showed").locator).toBeNull();
+    expect(reading("What it showed").locator).toBe("4 Results");
 
     // The lesson is told the text of those sections, not the start of the paper; so is the fact check.
     const how = reading("How self-attention works").excerpt!;
     expect(how).toContain("self-attention paragraph 1");
     expect(how).toContain("positional encoding paragraph 3");
     expect(how).not.toContain("introduction paragraph");
-    expect(reading("What it showed").excerpt).toContain("Abstract opening");
+    expect(reading("What it showed").excerpt).toContain("results paragraph 1");
     expect(sourceTextsFor(store, concepts.find((c) => c.title === "Why attention alone")!.id)[0]!.excerpt).not.toContain("self-attention paragraph");
 
     // With a path, the depth is the goal's target: changed like any goal's, not here.

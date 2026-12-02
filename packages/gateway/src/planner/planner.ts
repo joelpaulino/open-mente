@@ -32,7 +32,7 @@ export class PlannerError extends Error {
 const PLANNER_MAX_TOKENS = 32_000;
 export const MAX_REPAIRS = 2;
 
-function parse(text: string): { draft?: Draft; problems: string[] } {
+function parse(text: string, check?: (draft: Draft) => string[]): { draft?: Draft; problems: string[] } {
   let raw: unknown;
   try {
     raw = extractJson(text);
@@ -43,7 +43,7 @@ function parse(text: string): { draft?: Draft; problems: string[] } {
   if (!parsed.success) {
     return { problems: parsed.error.issues.slice(0, 15).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
   }
-  return { draft: parsed.data, problems: validateDraft(parsed.data) };
+  return { draft: parsed.data, problems: [...validateDraft(parsed.data), ...(check?.(parsed.data) ?? [])] };
 }
 
 /**
@@ -63,6 +63,8 @@ export interface PlanOptions {
   parent?: ParentTopic | null;
   /** A research space (RS1): the rules for planning a path through the material given as `sources`. */
   material?: string | null;
+  /** More that a draft must satisfy (a space: every concept names real sections); problems go back to the model like any other. */
+  check?: (draft: Draft) => string[];
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
@@ -99,7 +101,7 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
     );
 
     progress({ stage: "checking" });
-    const { draft, problems } = parse(result.text);
+    const { draft, problems } = parse(result.text, opts.check);
     if (draft && problems.length === 0) {
       const profileWeeklyHours = (opts.profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
       return {

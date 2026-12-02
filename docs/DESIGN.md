@@ -724,6 +724,32 @@ your notebook at the centre.
 - The tutor is the field tutor (K4) for the field the material is sorted into.
 - **Cost:** see D62. Depth is the main lever; local search picks the passages each step sends.
 
+### As built (RS1)
+- **Starting one:** "+ Research a link or PDF" takes a link (downloaded and saved as in RD1a, with its
+  figures) or a PDF / text file (read on this computer). `POST /api/spaces` creates the goal
+  (`goals.space`, migration 29; statement `Understand "<title>"`), the resource and its saved copy
+  in one step, and calls no model. A link that can't be read creates nothing.
+- **The map** is the copy's own headings with their word counts (`spaceMaterial`): free. Key terms
+  and what the material assumes come with the path's draft (its concepts and assumptions), so the
+  first model call already produces something to study from; there is no separate paid "map" call.
+- **Depth:** `POST /space/depth` stores `goals.depth` and sets the target level. `GET /space`
+  returns each depth with its estimate (planning once, then a session a concept) and which model
+  does the work and whether it runs on this computer; the page says where the material goes before
+  the first call. Changing depth after a path exists is the ordinary raise / lower target (G2).
+- **The path** is the ordinary roadmap, planned by the ordinary planner in the background (S8), with
+  the material in place of a syllabus: whole when it fits in 48,000 characters, else the start of
+  each section. The planner is told the depth's rule (gist: exactly 3 small concepts; conversational:
+  4–6; working: 7–12; expert: up to 20) and must give every concept `sections`, the material's
+  headings that teach it; a draft whose concepts don't name real headings goes back for repair.
+  Background the material assumes is named in assumptions, not taught.
+- **Each step's reading:** approving the path links every concept to the material with those
+  headings as its locator and assigns it as the reading (`linkPath`), so sessions are reading passes
+  (N1) with graded questions and a teach-back. The lesson and the fact check are given the text of
+  those sections (up to 9,000 characters, shared between them), not the start of the material:
+  only what the step needs is sent.
+- Not yet: the notebook's place in the space (RS2), several materials, the deeper depths' extras
+  and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
+
 ### Reading papers (RS0)
 Formulas are kept as TeX (`$…$`, `$$…$$`) from the page's MathML and typeset in the reader; figures
 are saved with the copy (a bounded number and size) and shown with their captions; a highlight that

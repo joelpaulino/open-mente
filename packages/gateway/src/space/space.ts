@@ -165,12 +165,35 @@ export function planningRules(store: Store, goal: Goal): string | null {
   return [
     `This goal is a research space: the learner wants to understand the material below, to this depth — ${depth.label}: able to ${depth.can}.`,
     `Plan a path through THIS material, not a course on its subject. ${depth.rule}`,
-    "Each concept is one idea of the material, in the order the material presents it. Give each concept \"sections\": the headings of the material that teach it, copied exactly from this list (one to four of them; every concept needs at least one):",
+    'Each concept is one idea of the material, in the order the material presents it. Every concept object gets one more field than the format above shows, "sections": the headings of the material that teach it, copied exactly from the list below (one to four of them), for example "sections": ["' +
+      (headings[1] ?? headings[0] ?? "Introduction") +
+      '"]. The headings to choose from:',
     ...headings.map((h) => `- ${h}`),
     "The learner studies each concept by reading those sections and answering questions on them, so a concept must be answerable from its sections. Skip acknowledgements, references and appendices unless the depth needs them.",
     "Don't add concepts that teach background the material assumes. Name that background in assumptions instead (\"assumes: …\"), so the learner can choose to study it separately.",
     "The time fit doesn't matter here: keep to the concept sizes given above.",
   ].join("\n");
+}
+
+/**
+ * What a space's draft must also satisfy: every concept names at least one section, and the names are
+ * the material's headings. Problems go back to the planner to repair, like a broken prerequisite.
+ */
+export function checkPath(store: Store, goal: Goal): ((draft: Draft) => string[]) | undefined {
+  if (!goal.space) return undefined;
+  const fold = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const headings = spaceMaterial(store, goal.id).flatMap((m) => m.sections.map((s) => s.heading));
+  const real = new Set(headings.map(fold));
+  // Material without headings has one section, the whole of it: nothing to name.
+  if (real.size <= 1) return undefined;
+  return (draft) => {
+    const problems: string[] = [];
+    for (const c of draft.concepts) {
+      const named = (c.sections ?? []).filter((s) => real.has(fold(s)));
+      if (!named.length) problems.push(`Concept "${c.key}" needs "sections": one to four of the material's headings, copied exactly (${headings.slice(0, 12).map((h) => JSON.stringify(h)).join(", ")}${headings.length > 12 ? ", …" : ""}).`);
+    }
+    return problems.slice(0, 8);
+  };
 }
 
 /**

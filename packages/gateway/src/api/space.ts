@@ -49,7 +49,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       if ("url" in body) {
         url = body.url;
         const read = extractArticle(await fetchPage(url, deps.fetchPage), url);
-        const fetched = await fetchImages(read.blocks, deps.fetchPage);
+        const fetched = await fetchImages(read.blocks, url, deps.fetchPage);
         article = { ...read, blocks: fetched.blocks };
         images = fetched.images;
       } else {

@@ -15,11 +15,12 @@ import { LearningMap } from "./LearningMap.tsx";
 import { Notebooks } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
 import { Search } from "./Search.tsx";
+import { SpaceNew } from "./Space.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "search";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "search" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -70,6 +71,7 @@ interface ShellProps {
   primary: string | null;
   onOpenGoal: (slug: string) => void;
   onNewGoal: () => void;
+  onNewSpace: () => void;
   onModel: () => void;
   onProfile: () => void;
   onUsage: () => void;
@@ -96,7 +98,7 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
   return out;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onSearch, children }: ShellProps) {
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onSearch, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
@@ -117,6 +119,9 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
           </ul>
           <button type="button" className="btn ghost small" style={{ marginTop: 6 }} onClick={onNewGoal}>
             + New goal
+          </button>
+          <button type="button" className="btn ghost small" onClick={onNewSpace}>
+            + Research a link or PDF
           </button>
         </nav>
         <div className="sidebar-foot">
@@ -491,6 +496,8 @@ export function App() {
             {...(onboarded ? { onCancel: () => setView("goal") } : {})}
           />
         );
+      case "space-new":
+        return <SpaceNew onCreated={(slug) => void load(slug)} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
       case "goal-new":
         return (
           <GoalForm
@@ -625,6 +632,7 @@ export function App() {
         primary={setup?.primary ?? null}
         onOpenGoal={(slug) => void openGoal(slug)}
         onNewGoal={() => setView("goal-new")}
+        onNewSpace={() => setView("space-new")}
         onModel={() => setView("models")}
         onProfile={() => setView("profile")}
         onUsage={() => setView("usage")}
