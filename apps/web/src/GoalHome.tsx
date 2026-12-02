@@ -116,6 +116,18 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
         <h1>{goal.statement}</h1>
         {goal.why && <p className="lede">{goal.why}</p>}
       </div>
+      {summary.extension && (
+        <div className="panel next">
+          <div>
+            <h2>Additions for a higher target are ready</h2>
+            <p className="muted">
+              {summary.extension.extension.concepts.length} new concepts (about {summary.extension.addedHours} hours) to reach {summary.extension.targetLevel}. Nothing changes until you
+              approve them.
+            </p>
+          </div>
+          <button type="button" className="btn secondary" onClick={onEdit}>Review</button>
+        </div>
+      )}
 
       {concepts.length === 0 ? (
         <PlanBuilder summary={summary} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} />

@@ -492,4 +492,18 @@ export const MIGRATIONS: readonly string[] = [
     last_explained_at  TEXT NOT NULL
   );
   `,
+  // 21 — raising the target of a goal with a roadmap (G2, DESIGN D46): the planner proposes additions,
+  // the learner reviews them, and approving appends them (the goal's target changes then, not before).
+  `
+  CREATE TABLE plan_extensions (
+    id            INTEGER PRIMARY KEY,
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL CHECK (status IN ('draft','approved','discarded')),
+    target_level  TEXT NOT NULL,
+    target_note   TEXT,
+    body          TEXT NOT NULL,   -- { extension, model, attempts, feedback }
+    created_at    TEXT NOT NULL,
+    approved_at   TEXT
+  );
+  `,
 ];

@@ -242,6 +242,8 @@ export function App() {
             weeklyHours={weeklyHours}
             editing={goal.goal}
             roadmap={goal.concepts.length === 0 ? "none" : goal.canRebuild ? "unstarted" : "started"}
+            extension={goal.extension ?? null}
+            onRaised={() => void load(goal.goal.slug)}
             onCreated={(g) => void load(g.goal.slug)}
             onDeleted={() => void load()}
             onCancel={() => setView("goal")}

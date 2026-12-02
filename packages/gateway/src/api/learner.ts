@@ -119,6 +119,8 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     workspaceDisplay: displayPath(workspace),
     milestones: store.milestones(goal.id),
     plan: store.currentPlan(goal.id) ?? null,
+    /** Additions proposed for a higher target, waiting for review (G2). */
+    extension: store.pendingExtension(goal.id) ?? null,
     /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
     canRebuild: concepts.length > 0 && !store.hasProgress(goal.id),
     /** Study times missed in the last two weeks (strict goals get a nudge, DESIGN §10). */

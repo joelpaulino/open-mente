@@ -3,6 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
+import { generateExtension } from "../planner/extend.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -33,6 +34,13 @@ const GenerateSchema = z.strictObject({
   feedback: z.string().trim().max(2000).optional().nullable(),
 });
 
+const LEVELS = ["familiar", "working", "proficient", "expert"] as const;
+const ExtendSchema = z.strictObject({
+  targetLevel: z.enum(LEVELS),
+  targetNote: z.string().trim().max(500).optional().nullable(),
+  feedback: z.string().trim().max(2000).optional().nullable(),
+});
+
 const SOURCE_TITLE = { syllabus: "Course syllabus", exam_spec: "Exam specification", notes: "Notes" } as const;
 
 /** Handles `/api/goals/:id/plan*` and `/api/goals/:id/sources`. */
@@ -42,7 +50,7 @@ export async function handlePlan(
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve)$/.exec(path);
+  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?)$/.exec(path);
   if (!m) return false;
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
@@ -138,6 +146,90 @@ export async function handlePlan(
       throw err;
     }
     return true;
+  }
+
+  // POST /plan/extend — raise the target (G2): the planner proposes additions, streamed like a draft;
+  // they're saved for review, and nothing changes until they're approved.
+  if (m[2] === "plan/extend" && method === "POST") {
+    const body = ExtendSchema.parse(await readJsonBody(req));
+    const base = store.currentPlan(goal.id);
+    if (!base || base.status !== "approved") throw new HttpError(409, "no_plan", "Approve a roadmap first.");
+    if (LEVELS.indexOf(body.targetLevel) <= LEVELS.indexOf(goal.targetLevel)) {
+      throw new HttpError(400, "invalid_request", "Choose a level above the current target.");
+    }
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const abort = new AbortController();
+    res.on("close", () => abort.abort());
+    let lastWriting = 0;
+    try {
+      const mastered = new Set(store.concepts(goal.id).filter((c) => c.status === "mastered").map((c) => c.title));
+      const result = await generateExtension({
+        streamer: deps.streamer,
+        config,
+        goal,
+        base: base.plan.draft,
+        target: body.targetLevel,
+        targetNote: body.targetNote ?? null,
+        mastered,
+        feedback: body.feedback ?? null,
+        signal: abort.signal,
+        onProgress: (p: PlanProgress) => {
+          if (p.stage === "writing") {
+            if (p.chars - lastWriting < 400) return;
+            lastWriting = p.chars;
+          }
+          send("progress", p);
+        },
+      });
+      const extension = store.saveExtension(goal.id, {
+        targetLevel: body.targetLevel,
+        targetNote: body.targetNote ?? null,
+        extension: result.extension,
+        model: result.model,
+        attempts: result.attempts,
+        feedback: body.feedback ?? null,
+      });
+      store.addJournal(goal.id, "plan", `Additions for a ${body.targetLevel} target proposed by ${result.model}.`);
+      send("done", { extension });
+    } catch (err) {
+      if (err instanceof CancelledError || abort.signal.aborted) {
+        if (!res.writableEnded && !res.destroyed) send("cancelled", {});
+      } else if (err instanceof PlannerError) send("error", { message: err.message, problems: err.problems });
+      else if (err instanceof ModelCallError) send("error", { message: friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") });
+      else {
+        console.error("[gateway] extending the roadmap failed", err);
+        send("error", { message: "Proposing additions failed unexpectedly." });
+      }
+    }
+    res.end();
+    return true;
+  }
+
+  // POST /plan/extend/:id/approve — append the additions and raise the target. DELETE — discard them.
+  if (m[4]) {
+    const id = Number(m[4]);
+    try {
+      if (m[5] === "approve" && method === "POST") {
+        const extension = store.approveExtension(goal.id, id);
+        await writeGoalWorkspace(store, home, goal.id);
+        // Sort the new concepts into fields (K1), in the background.
+        void deps.fields?.prepare();
+        sendJson(res, 200, { extension });
+        return true;
+      }
+      if (!m[5] && method === "DELETE") {
+        store.discardExtension(goal.id, id);
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+    } catch (err) {
+      if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
+      throw err;
+    }
+    return false;
   }
 
   // POST /plan/:id/approve — turn the draft into the goal's concept graph.
