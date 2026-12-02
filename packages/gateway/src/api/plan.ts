@@ -3,6 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
+import { PlanBuilds, type BuildEvent } from "../planner/builds.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -47,6 +48,14 @@ function parentTopic(store: Store, goal: Goal): ParentTopic | null {
   };
 }
 
+/** Each store's roadmap builds: they outlive the request that started them (D59). */
+const buildsByStore = new WeakMap<Store, PlanBuilds>();
+export function planBuildsFor(store: Store): PlanBuilds {
+  let b = buildsByStore.get(store);
+  if (!b) buildsByStore.set(store, (b = new PlanBuilds()));
+  return b;
+}
+
 const SourceSchema = z.strictObject({
   kind: z.enum(["syllabus", "exam_spec", "notes"]),
   title: z.string().trim().min(1).max(120).optional(),
@@ -55,6 +64,8 @@ const SourceSchema = z.strictObject({
 
 const GenerateSchema = z.strictObject({
   feedback: z.string().trim().max(2000).optional().nullable(),
+  /** Only listen to a build that's running (a page back from a reload): never start one. */
+  join: z.boolean().optional(),
 });
 
 const LEVELS = ["familiar", "working", "proficient", "expert"] as const;
@@ -79,12 +90,13 @@ export async function handlePlan(
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo)$/.exec(path);
+  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo)$/.exec(path);
   if (!m) return false;
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+  const builds = planBuildsFor(store);
 
   let goal;
   try {
@@ -96,7 +108,7 @@ export async function handlePlan(
 
   // GET /plan — current plan (approved, else newest draft) and the goal's sources.
   if (m[2] === "plan" && method === "GET") {
-    sendJson(res, 200, { plan: store.currentPlan(goal.id) ?? null, sources: store.sources(goal.id), milestones: store.milestones(goal.id) });
+    sendJson(res, 200, { plan: store.currentPlan(goal.id) ?? null, sources: store.sources(goal.id), milestones: store.milestones(goal.id), build: builds.status(goal.id) });
     return true;
   }
 
@@ -110,54 +122,85 @@ export async function handlePlan(
     return true;
   }
 
-  // POST /plan — generate a draft. Streams progress as server-sent events; the draft is saved.
+  // POST /plan — build a draft, or listen to the build that's already running. Progress arrives as
+  // server-sent events. The build belongs to the gateway (D59): closing the request doesn't stop it,
+  // so a reload loses nothing; POST /plan/cancel stops it.
   if (m[2] === "plan" && method === "POST") {
     const body = GenerateSchema.parse(await readJsonBody(req));
-    if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
+    const joining = builds.isBuilding(goal.id);
+    if (!joining && store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
     const config = await loadConfig(home);
-    if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    if (!joining && !config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
 
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
-    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    const abort = new AbortController();
-    res.on("close", () => abort.abort());
-    let lastWriting = 0;
-    try {
-      const result = await generatePlan({
-        streamer: deps.streamer,
-        config,
-        goal,
-        profile: store.getProfile(),
-        sources: store.sources(goal.id),
-        feedback: body.feedback ?? null,
-        known: knownFor(store, goal),
-        parent: parentTopic(store, goal),
-        signal: abort.signal,
-        onProgress: (p: PlanProgress) => {
-          // Throttle "writing" updates to roughly every 400 characters.
-          if (p.stage === "writing") {
-            if (p.chars - lastWriting < 400) return;
-            lastWriting = p.chars;
-          }
-          send("progress", p);
-        },
-      });
-      const plan = store.saveDraftPlan(goal.id, { ...result, feedback: body.feedback ?? null });
-      store.addJournal(goal.id, "plan", `Draft roadmap generated by ${result.model}.`);
-      send("done", { plan });
-    } catch (err) {
-      // Closing the request (the learner pressed Cancel or left the page) aborts the model call;
-      // nothing is saved and nothing is logged as a failure.
-      if (err instanceof CancelledError || abort.signal.aborted) {
-        if (!res.writableEnded && !res.destroyed) send("cancelled", {});
-      } else if (err instanceof PlannerError) send("error", { message: err.message, problems: err.problems });
-      else if (err instanceof ModelCallError) send("error", { message: friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") });
-      else if (!abort.signal.aborted) {
-        console.error("[gateway] planning failed", err);
-        send("error", { message: "Planning failed unexpectedly." });
-      }
+    res.flushHeaders(); // a page joining a quiet build learns at once that it's connected
+    const listener = (e: BuildEvent) => {
+      if (res.writableEnded || res.destroyed) return;
+      const { type, ...data } = e;
+      res.write(`event: ${type}\ndata: ${JSON.stringify(type === "progress" ? (e as { progress: PlanProgress }).progress : data)}\n\n`);
+    };
+    res.on("close", () => builds.leave(goal.id, listener));
+    if (body.join && !joining) {
+      // It ended while the page was away: say how, without building again.
+      const last = builds.status(goal.id).last;
+      const draft = store.currentPlan(goal.id);
+      if (last?.state === "done" && draft?.status === "draft") listener({ type: "done", plan: draft });
+      else if (last?.state === "failed") listener({ type: "error", message: last.message, ...(last.problems ? { problems: last.problems } : {}) });
+      else listener({ type: "cancelled" });
+      res.end();
+      return true;
     }
-    res.end();
+    await builds.build(goal.id, listener, async (signal, onProgress) => {
+      let lastWriting = 0;
+      try {
+        const result = await generatePlan({
+          streamer: deps.streamer,
+          config,
+          goal,
+          profile: store.getProfile(),
+          sources: store.sources(goal.id),
+          feedback: body.feedback ?? null,
+          known: knownFor(store, goal),
+          parent: parentTopic(store, goal),
+          signal,
+          onProgress: (p: PlanProgress) => {
+            // Throttle "writing" updates to roughly every 400 characters.
+            if (p.stage === "writing") {
+              if (p.chars - lastWriting < 400) return;
+              lastWriting = p.chars;
+            }
+            onProgress(p);
+          },
+        });
+        if (signal.aborted) return { type: "cancelled" };
+        // Nobody may have been watching while it was built: the goal can have been deleted, or an
+        // earlier draft approved, meanwhile. Then there's nothing to save this draft to.
+        try {
+          if (store.concepts(store.getGoal(goal.slug).id).length > 0) return { type: "cancelled" };
+        } catch {
+          return { type: "cancelled" };
+        }
+        const plan = store.saveDraftPlan(goal.id, { ...result, feedback: body.feedback ?? null });
+        store.addJournal(goal.id, "plan", `Draft roadmap generated by ${result.model}.`);
+        return { type: "done", plan };
+      } catch (err) {
+        // Cancelled: nothing is saved and nothing is logged as a failure.
+        if (err instanceof CancelledError || signal.aborted) return { type: "cancelled" };
+        if (err instanceof PlannerError) return { type: "error", message: err.message, problems: err.problems };
+        if (err instanceof ModelCallError) return { type: "error", message: friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") };
+        console.error("[gateway] planning failed", err);
+        return { type: "error", message: "Planning failed unexpectedly." };
+      }
+    });
+    if (!res.writableEnded && !res.destroyed) res.end();
+    return true;
+  }
+
+  // POST /plan/cancel — stop the build (its model call is aborted; nothing is saved).
+  if (m[2] === "plan/cancel" && method === "POST") {
+    const cancelled = builds.cancel(goal.id);
+    await builds.settled(goal.id);
+    sendJson(res, 200, { cancelled });
     return true;
   }
 

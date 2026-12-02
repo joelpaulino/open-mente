@@ -130,31 +130,36 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
   );
 }
 
-/** The session the learner asked to have prepared, kept across a reload so its toast can come back (D59). */
+/** What the learner asked to have made in the background, kept across a reload so its toast can come back (D59). */
 interface AskedSession { slug: string; statement: string; concept: { id: string; title: string } | null; context: string | null }
-const ASKED_KEY = "openmente.preparing";
-function rememberSessionJob(a: AskedSession): void {
+interface AskedPlan { slug: string; statement: string; kind: string; feedback: string | null }
+const ASKED_SESSION = "openmente.preparing";
+const ASKED_PLAN = "openmente.building";
+function remember(key: string, asked: AskedSession | AskedPlan): void {
   try {
-    sessionStorage.setItem(ASKED_KEY, JSON.stringify(a));
+    sessionStorage.setItem(key, JSON.stringify(asked));
   } catch {
     // no storage: the toast just won't come back after a reload
   }
 }
-function forgetSessionJob(): void {
+function forget(key: string): void {
   try {
-    sessionStorage.removeItem(ASKED_KEY);
+    sessionStorage.removeItem(key);
   } catch {
     // nothing to forget
   }
 }
-function rememberedSessionJob(): AskedSession | null {
+function remembered<T extends AskedSession | AskedPlan>(key: string): T | null {
   try {
-    const a = JSON.parse(sessionStorage.getItem(ASKED_KEY) ?? "null") as AskedSession | null;
+    const a = JSON.parse(sessionStorage.getItem(key) ?? "null") as T | null;
     return a && typeof a.slug === "string" && typeof a.statement === "string" ? a : null;
   } catch {
     return null;
   }
 }
+const rememberSessionJob = (a: AskedSession) => remember(ASKED_SESSION, a);
+const forgetSessionJob = () => forget(ASKED_SESSION);
+const rememberedSessionJob = () => remembered<AskedSession>(ASKED_SESSION);
 
 export function App() {
   const [setup, setSetup] = useState<SetupState | null>(null);
@@ -265,48 +270,81 @@ export function App() {
     void runPlan(g, feedback, source);
     return true;
   }
-  async function runPlan(g: { slug: string; statement: string; kind: string }, feedback: string | null, source: string | null) {
+  /** `resume`: after a reload, what the gateway says about the build the learner had asked for. */
+  async function runPlan(g: { slug: string; statement: string; kind: string }, feedback: string | null, source: string | null, resume?: api.PlanBuildStatus) {
     const run = ++jobRun.current;
     const mine = () => jobRun.current === run;
     const ctrl = new AbortController();
     jobActions.current = {
       open: () => void openGoal(g.slug).catch(() => load()),
       retry: () => void buildPlan(g, feedback, source),
-      // Closing the request stops the planner; nothing is saved.
-      cancel: () => ctrl.abort(),
+      // The gateway owns the build: tell it to stop (nothing is saved), and stop listening.
+      cancel: () => {
+        forget(ASKED_PLAN);
+        void api.cancelPlan(g.slug).catch(() => {});
+        ctrl.abort();
+      },
     };
-    setJob({ kind: "plan", slug: g.slug, what: g.statement, state: "running", stage: progressText(null), message: null, nudge: false });
+    const running: Job = { kind: "plan", slug: g.slug, what: g.statement, state: "running", stage: progressText(resume?.progress ?? null), message: null, nudge: false };
+    const says = (e: { message: string; problems?: string[] }) => (e.problems?.length ? `${e.message} (${e.problems.slice(0, 2).join("; ")})` : e.message);
+    const finish = (end: { type: "done" } | { type: "cancelled" } | { type: "error"; message: string }, quiet = false) => {
+      forget(ASKED_PLAN);
+      if (end.type === "cancelled") return setJob(null);
+      if (end.type === "error") return setJob({ ...running, state: "failed", message: end.message });
+      // Looking at that goal already: show the draft right away, and there's nothing to announce.
+      if (goalRef.current?.goal.slug === g.slug && viewRef.current === "goal") {
+        setJob(null);
+        if (!quiet) void openGoal(g.slug).catch(() => load());
+      } else {
+        setJob({ ...running, state: "ready" });
+        // On another page of the same goal (its settings, say): going back must show the draft, not "Build my roadmap".
+        if (goalRef.current?.goal.slug === g.slug)
+          void api.getGoal(g.slug).then((fresh) => goalRef.current?.goal.slug === g.slug && setGoal(fresh)).catch(() => {});
+      }
+    };
+    // It ended while the page was away: say how (the goal's page was just loaded, so a draft is already on it).
+    if (resume && !resume.building) {
+      if (resume.last?.state === "done") return finish({ type: "done" }, true);
+      if (resume.last?.state === "failed") return finish({ type: "error", message: says(resume.last) });
+      return forget(ASKED_PLAN);
+    }
+    setJob(running);
     try {
-      if (source && source.trim().length >= 20) await api.setSource(g.slug, g.kind === "exam" ? "exam_spec" : "syllabus", source.trim());
-      let failed: string | null = null;
-      await api.generatePlan(
-        g.slug,
-        feedback,
-        (e) => {
-          if (!mine()) return;
-          if (e.type === "progress") setJob((j) => (j ? { ...j, stage: progressText(e.progress) } : j));
-          else if (e.type === "error") failed = e.problems?.length ? `${e.message} (${e.problems.slice(0, 2).join("; ")})` : e.message;
-        },
-        ctrl.signal,
-      );
+      if (!resume && source && source.trim().length >= 20) await api.setSource(g.slug, g.kind === "exam" ? "exam_spec" : "syllabus", source.trim());
       if (!mine()) return;
-      if (failed) setJob((j) => (j ? { ...j, state: "failed", message: failed } : j));
-      else {
-        // Looking at that goal already: show the draft right away, and there's nothing to announce.
-        if (goalRef.current?.goal.slug === g.slug && viewRef.current === "goal") {
-          setJob(null);
-          void openGoal(g.slug).catch(() => load());
-        } else {
-          setJob((j) => (j ? { ...j, state: "ready" } : j));
-          // On another page of the same goal (its settings, say): going back must show the draft, not "Build my roadmap".
-          if (goalRef.current?.goal.slug === g.slug)
-            void api.getGoal(g.slug).then((fresh) => goalRef.current?.goal.slug === g.slug && setGoal(fresh)).catch(() => {});
+      remember(ASKED_PLAN, { slug: g.slug, statement: g.statement, kind: g.kind, feedback });
+      // The stream can drop while the gateway keeps building: ask where it stands and listen again.
+      for (let attempt = 0; ; attempt++) {
+        let end: Parameters<typeof finish>[0] | null = null;
+        let dropped: Error | null = null;
+        try {
+          await api.generatePlan(
+            g.slug,
+            feedback,
+            (e) => {
+              if (!mine()) return;
+              if (e.type === "progress") setJob((j) => (j ? { ...j, stage: progressText(e.progress) } : j));
+              else if (e.type === "error") end = { type: "error", message: says(e) };
+              else end = { type: e.type };
+            },
+            ctrl.signal,
+            // Back from a reload or a dropped stream: listen only, so a build is never paid for twice.
+            !!resume || attempt > 0,
+          );
+        } catch (err) {
+          if ((err as Error).name === "AbortError" || err instanceof api.ApiError) throw err;
+          dropped = err as Error;
         }
+        if (!mine()) return;
+        if (end) return finish(end);
+        if (attempt < 3) continue;
+        return finish({ type: "error", message: dropped?.message ?? "Lost touch with the build." });
       }
     } catch (err) {
       if (!mine()) return;
+      forget(ASKED_PLAN);
       if ((err as Error).name === "AbortError") setJob(null);
-      else setJob((j) => (j ? { ...j, state: "failed", message: (err as Error).message } : j));
+      else setJob({ ...running, state: "failed", message: (err as Error).message });
     }
   }
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
@@ -340,6 +378,13 @@ export function App() {
     // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
     if (resumed.current) return;
     resumed.current = true;
+    // A roadmap that was being built: the gateway kept building it. Listen again, or say how it ended.
+    const plan = remembered<AskedPlan>(ASKED_PLAN);
+    if (plan) {
+      const build = list.some((g) => g.slug === plan.slug) ? await api.getPlanBuild(plan.slug).catch(() => null) : null;
+      if (build) return void runPlan(plan, plan.feedback, null, build);
+      forget(ASKED_PLAN);
+    }
     const asked = rememberedSessionJob();
     if (!asked) return;
     if (!list.some((g) => g.slug === asked.slug)) return forgetSessionJob();
