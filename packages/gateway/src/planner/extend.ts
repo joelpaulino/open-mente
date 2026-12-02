@@ -72,7 +72,7 @@ export const EXTEND_SYSTEM = `You are OpenMente's curriculum planner. A learner 
 Return ONLY one JSON object, in a \`\`\`json code block:
 {
   "summary": "1–3 sentences: what the additions cover and why",
-  "concepts": [ { "key": "new-kebab-key", "title": "…", "masteryCriteria": "observable, testable", "estHours": 4, "pack": "${PACKS.join(" | ")}", "kind": "knowledge | skill", "prereqs": ["existing-or-new-key"], "anchorRef": null, "enrichment": false } ],
+  "concepts": [ { "key": "new-kebab-key", "title": "…", "masteryCriteria": "observable, testable", "estHours": 4, "pack": "${PACKS.join(" | ")}", "kind": "knowledge | skill", "prereqs": ["existing-or-new-key"], "anchorRef": null, "enrichment": false, "big": false } ],
   "milestones": [ { "title": "…", "conceptKeys": ["new-key", "…"], "checkpoint": "what the checkpoint asks" } ],
   "capstone": { "description": "a task that proves the new target level", "rubric": ["criterion", "…"] },
   "assumptions": []
@@ -81,6 +81,7 @@ Return ONLY one JSON object, in a \`\`\`json code block:
 Rules:
 - The existing roadmap stays exactly as it is. Don't repeat, rename or reorder its concepts; build on them (prereqs may name existing keys).
 - Add only what the new level genuinely requires beyond the existing concepts: typically 3–15 concepts of 1–10 hours each.
+- An addition that is a whole subject in itself gets one item with "big": true and honest estHours (up to 80); it gets its own roadmap later.
 - New concepts go in new milestones, placed after the existing ones; a concept's new prerequisites are in the same or an earlier new milestone.
 - capstone: a task that proves the new level (or null to keep the current one).
 - masteryCriteria must be checkable. Write in the learner's language.`;

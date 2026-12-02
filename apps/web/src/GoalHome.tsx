@@ -25,6 +25,7 @@ export function conceptLabel(
       ? { label: `${c.subgoal.mastered} of ${c.subgoal.total} in its roadmap`, badge: "soft", title: "This topic has its own roadmap; it's mastered when that roadmap is" }
       : { label: "Own roadmap, not planned yet", badge: "soft" };
   }
+  if (c.big && c.status !== "mastered") return { label: "Big topic", badge: "soft", title: "A whole subject in itself: it gets its own roadmap when you reach it" };
   if (c.optional && c.status !== "mastered") return { label: "Optional", badge: "muted", title: "Beyond your target since you lowered it. Study it any time; it's not required." };
   if (c.status === "mastered") return c.placed ? { label: "Placed out", badge: "ok", title: "You showed you know this in the starting-point check" } : { label: "Mastered", badge: "ok" };
   if (c.status === "locked" && c.gatedBy) return { label: `After checkpoint: ${c.gatedBy}`, badge: "muted", title: `Pass the "${c.gatedBy}" checkpoint first (strict mode)` };
@@ -77,6 +78,33 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [focusOpen, setFocusOpen] = useState(false);
   // "Break this down": the concept being given its own roadmap, and what the learner says it should cover.
   const [breaking, setBreaking] = useState<{ id: string; context: string; busy: boolean; error: string | null } | null>(null);
+  // A big topic that's up next: plan its roadmap (with what the learner says it should cover), or study it as one concept.
+  const [topicContext, setTopicContext] = useState("");
+  const [topicBusy, setTopicBusy] = useState(false);
+  const [topicError, setTopicError] = useState<string | null>(null);
+  async function planTopic(conceptId: string) {
+    setTopicBusy(true);
+    setTopicError(null);
+    try {
+      const sub = await api.createSubgoal(conceptId, topicContext.trim() || null);
+      onOpenGoal(sub.goal.slug);
+    } catch (e) {
+      setTopicError((e as Error).message);
+      setTopicBusy(false);
+    }
+  }
+  async function asOneConcept(conceptId: string) {
+    setTopicBusy(true);
+    setTopicError(null);
+    try {
+      await api.setConceptSize(conceptId, false);
+      onChanged();
+    } catch (e) {
+      setTopicError((e as Error).message);
+    } finally {
+      setTopicBusy(false);
+    }
+  }
   async function breakDown() {
     if (!breaking) return;
     setBreaking({ ...breaking, busy: true, error: null });
@@ -114,7 +142,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // Optional concepts (beyond a lowered target) aren't tested, counted or suggested next.
   const required = concepts.filter((c) => !c.optional);
   const optionalCount = concepts.length - required.length;
-  const testable = required.some((c) => c.practice && !c.subgoal && c.status !== "mastered");
+  const testable = required.some((c) => c.practice && !c.subgoal && !c.big && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
@@ -213,6 +241,26 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               </div>
               <div className="cta">
                 <button type="button" className="btn" onClick={() => onOpenGoal(next.subgoal!.slug)}>{next.subgoal.planned ? "Open its roadmap" : "Plan its roadmap"}</button>
+              </div>
+            </div>
+          ) : next?.big ? (
+            <div className="panel next">
+              <div>
+                <h2>Up next: {next.title}</h2>
+                <p className="muted">
+                  This is a big topic: a whole subject in itself, too big for a few sessions. It gets its own roadmap, planned now that you've reached it,
+                  and counts here once that roadmap is mastered.
+                </p>
+                <label className="field focus-box">
+                  <span>What should it cover? <em>optional: your planner reads this</em></span>
+                  <textarea rows={2} value={topicContext} maxLength={1000} placeholder="e.g. what you already know, what you need it for, a book you're following" onChange={(e) => setTopicContext(e.target.value)} />
+                </label>
+                {topicError && <p className="error-text" role="alert">{topicError}</p>}
+              </div>
+              <div className="cta">
+                <button type="button" className="btn" disabled={topicBusy} onClick={() => void planTopic(next.id)}>{topicBusy ? "Creating…" : "Plan this topic"}</button>
+                <span className="hint">Its estimate shows on the next page.</span>
+                <button type="button" className="link" disabled={topicBusy} onClick={() => void asOneConcept(next.id)}>Study it as one concept instead</button>
               </div>
             </div>
           ) : next && (
@@ -331,13 +379,13 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         <button
                           type="button"
                           className="btn ghost small"
-                          title="Too big for a few sessions? Give this topic its own roadmap"
+                          title={c.big ? "Plan this topic's own roadmap" : "Too big for a few sessions? Give this topic its own roadmap"}
                           onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}
                         >
-                          Break down
+                          {c.big ? "Plan this topic" : "Break down"}
                         </button>
                       )}
-                      {!c.subgoal && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {!c.subgoal && !c.big && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button
                           type="button"
                           className="btn ghost small"
@@ -347,7 +395,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           Study
                         </button>
                       )}
-                      {!c.subgoal && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {!c.subgoal && !c.big && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
                     </span>
@@ -374,6 +422,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           </button>
                           <button type="button" className="btn ghost small" disabled={breaking.busy} onClick={() => setBreaking(null)}>Cancel</button>
                           <span className="hint">Free to create; planning it shows its estimate on the next page.</span>
+                          {c.big && (
+                            <button type="button" className="link" disabled={breaking.busy} onClick={() => void asOneConcept(c.id).then(() => setBreaking(null))}>
+                              Study it as one concept instead
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}

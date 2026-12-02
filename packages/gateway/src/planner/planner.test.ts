@@ -428,6 +428,23 @@ describe("plan API and approval", () => {
     expect(store.listGoals()).toHaveLength(0);
   });
 
+  it("keeps a big topic out of this goal's sessions until it has a roadmap, or is studied as one concept (H3)", async () => {
+    const goal = store.createGoal({ ...GOAL, mode: "relaxed" });
+    const draft = structuredClone(DRAFT);
+    draft.concepts.find((c) => c.key === "vectors")!.big = true;
+    const plan = store.saveDraftPlan(goal.id, { draft, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const vectors = store.concepts(goal.id).find((c) => c.title === "Vectors")!;
+    expect(vectors).toMatchObject({ big: true, status: "ready" });
+    // The frontier is a big topic: no session of its own here, and relaxed mode doesn't skip past it.
+    expect(buildBlueprint(store, goal.id, new Date()).focus).toBeNull();
+    expect(buildBlueprint(store, goal.id, new Date(), vectors.id).focus).toBeNull();
+    // "Study it as one concept" turns that off.
+    const res = await post(`/api/concepts/${vectors.id}/size`, { big: false });
+    expect(res.status).toBe(200);
+    expect(buildBlueprint(store, goal.id, new Date()).focus?.title).toBe("Vectors");
+  });
+
   it("tells a sub-goal's planner where it sits and what the learner asked for (H2)", () => {
     const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "", context: "Lean on NumPy" };
     const p = plannerUserPrompt({ goal, profile: null, sources: [], parent: { path: ["Become a quant"], title: "Calculus for quants", criteria: "Optimize in several variables", earlier: ["Probability"], later: ["Python"] } });

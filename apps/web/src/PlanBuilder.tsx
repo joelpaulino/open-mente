@@ -156,6 +156,7 @@ function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsPr
                     <div className="title">
                       {c.title}
                       {c.enrichment && <span className="badge muted">Extra</span>}
+                      {c.big && <span className="badge soft" title="A whole subject in itself: it gets its own roadmap when you reach it">Big topic</span>}
                     </div>
                     <div className="hint">{c.masteryCriteria}</div>
                     {c.anchorRef && <div className="hint">Syllabus: {c.anchorRef}</div>}

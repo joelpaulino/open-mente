@@ -112,6 +112,8 @@ export interface ConceptView {
   placed: boolean;
   /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
   gatedBy: string | null;
+  /** A whole subject in itself (H3): not taught in this goal's sessions; it gets its own roadmap when reached. */
+  big: boolean;
   /** Broken down into its own roadmap (H2): studied there, and mastered when that roadmap is. */
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
   /** Beyond the goal's target since it was lowered (G2b): kept and studiable, but not required. */
@@ -649,6 +651,7 @@ export class Store {
         placed: placed.has(r.id),
         gatedBy,
         optional: !!(r as unknown as { optional: number }).optional,
+        big: !!(r as unknown as { big: number }).big,
         ...(sub ? { subgoal: sub } : {}),
       };
     });
@@ -676,6 +679,14 @@ export class Store {
       );
       return this.getGoal(goalId);
     });
+  }
+
+  /** Whether a concept is a big topic (H3). Turning it off lets it be studied in ordinary sessions. */
+  setBig(conceptId: string, big: boolean): void {
+    const { goal, concept } = this.conceptWithGoal(conceptId);
+    if (concept.big === big) return;
+    this.db.run("UPDATE concepts SET big = ? WHERE id = ?", big ? 1 : 0, conceptId);
+    this.addJournal(goal.id, "plan", big ? `"${concept.title}" marked as a big topic: it gets its own roadmap.` : `"${concept.title}" is studied in sessions, as one concept.`);
   }
 
   /** Titles of the goal's optional concepts. */
@@ -1002,7 +1013,7 @@ export class Store {
       for (const c of orderedConcepts(merged)) {
         if (idOf.has(c.key)) continue;
         const cid = this.addConcept(goalId, { title: c.title, pack: c.pack, kind: c.kind, masteryCriteria: c.masteryCriteria, estHours: c.estHours });
-        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, cid);
+        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, cid);
         idOf.set(c.key, cid);
       }
       for (const c of ext.concepts) {
@@ -1066,7 +1077,7 @@ export class Store {
           masteryCriteria: c.masteryCriteria,
           estHours: c.estHours,
         });
-        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, id);
+        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, id);
         idOf.set(c.key, id);
       }
       for (const c of draft.concepts) for (const p of c.prereqs) this.addPrereq(idOf.get(p)!, idOf.get(c.key)!);

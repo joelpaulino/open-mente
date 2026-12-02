@@ -106,6 +106,12 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
           ))}
         </p>
       )}
+      {lesson.tooBig && (
+        <p className="alert muted-alert" role="note">
+          <strong>This concept is too big for one session.</strong> {lesson.tooBig} You can give it its own roadmap with <strong>Break down</strong> on
+          the goal page.
+        </p>
+      )}
       <MathText text={lesson.intro} className="lede" />
       {lesson.sections.map((s) => (
         <section key={s.heading} className="lesson-section">

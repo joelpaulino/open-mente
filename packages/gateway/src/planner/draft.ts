@@ -24,6 +24,8 @@ export const ConceptDraftSchema = z.object({
   anchorRef: z.string().trim().max(200).nullish(),
   /** Beyond the syllabus (course/exam goals only). */
   enrichment: z.boolean().nullish(),
+  /** A whole subject in itself: too big for a few sessions, so it gets its own roadmap when reached (H3). */
+  big: z.boolean().nullish(),
 });
 
 export const MilestoneDraftSchema = z.object({

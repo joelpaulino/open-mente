@@ -520,4 +520,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE goals ADD COLUMN context TEXT;
   CREATE UNIQUE INDEX one_subgoal_per_concept ON goals (parent_concept_id) WHERE parent_concept_id IS NOT NULL;
   `,
+  // 24 — big topics (H3, DESIGN D57): the planner marks an item that is a whole subject in itself.
+  // It isn't taught in this goal's sessions; reaching it offers "Plan this topic" (a sub-goal).
+  `
+  ALTER TABLE concepts ADD COLUMN big INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

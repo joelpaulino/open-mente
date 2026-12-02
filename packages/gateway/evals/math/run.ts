@@ -45,7 +45,7 @@ for (const c of concepts) {
   const concept: ConceptView = {
     id: c.title, title: c.title, kind: "knowledge", pack: "math", masteryCriteria: c.masteryCriteria, estHours: null,
     prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, status: "ready", openMisconceptions: [],
-    placed: false, gatedBy: null, optional: false,
+    placed: false, gatedBy: null, optional: false, big: false,
   };
   const t0 = Date.now();
   process.stdout.write(`\n▶ ${c.title} … `);

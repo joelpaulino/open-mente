@@ -170,6 +170,8 @@ export interface ConceptView {
   gatedBy?: string | null;
   /** Beyond the goal's target since it was lowered: kept and studiable, not required (G2b). */
   optional?: boolean;
+  /** A whole subject in itself (H3): not taught in this goal's sessions until it has its own roadmap. */
+  big?: boolean;
   /** Broken down into its own roadmap (H2): studied there, mastered when that roadmap is. */
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
   status: "mastered" | "in_progress" | "ready" | "locked";
@@ -215,6 +217,8 @@ export interface ConceptDraft {
   prereqs: string[];
   anchorRef?: string | null;
   enrichment?: boolean | null;
+  /** A whole subject in itself: it gets its own roadmap when reached (H3). */
+  big?: boolean | null;
 }
 
 export interface TimeFit {
@@ -338,6 +342,8 @@ export const getReminders = () => call<{ reminders: ReminderSettings }>("/api/se
 export const saveReminders = (r: Partial<ReminderSettings>) => send<{ reminders: ReminderSettings }>("PUT", "/api/settings/reminders", r).then((x) => x.reminders);
 export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);
 export const listGoals = () => call<{ goals: (Goal & { parentSlug?: string | null })[] }>("/api/goals").then((r) => r.goals);
+/** Whether a concept is a big topic (H3); off, it's studied in ordinary sessions. */
+export const setConceptSize = (conceptId: string, big: boolean) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/size`, { big });
 /** Break a concept down into its own roadmap (a sub-goal); its roadmap is planned on its page. */
 export const createSubgoal = (conceptId: string, context: string | null) =>
   send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/subgoal`, { context });
@@ -560,6 +566,8 @@ export interface Lesson {
   sections: { heading: string; body: string }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];
+  /** The concept was too broad for one session: what this lesson left out (H3). */
+  tooBig?: string | null;
   commonMistakes: string[];
   cards: { front: string; back: string }[];
   checkQuestions: { question: string; rubric?: string[] }[];

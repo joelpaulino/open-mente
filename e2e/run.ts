@@ -585,7 +585,14 @@ try {
   const big = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
   if (await big.count()) {
     const topic = (await big.locator(".title").innerText()).trim();
-    await big.getByRole("button", { name: "Break down" }).click();
+    // H3: a big topic (here marked through the API; the planner marks them itself) shows as one and offers "Plan this topic".
+    const parentSlug = ((await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] }).goals[0]!.slug;
+    const topicId = ((await (await fetch(`${url}/api/goals/${parentSlug}`)).json()) as { concepts: { id: string; title: string }[] }).concepts.find((c) => c.title === topic)!.id;
+    await fetch(`${url}/api/concepts/${topicId}/size`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ big: true }) });
+    await page.reload();
+    await big.getByText("Big topic").waitFor({ timeout: 15_000 });
+    if (await big.getByRole("button", { name: "Study" }).count()) throw new Error("a big topic still offers Study");
+    await big.getByRole("button", { name: "Plan this topic" }).click();
     await big.getByLabel(/What should it cover/).fill("Keep it short: three or four concepts");
     await shot(page, "08a3-break-down");
     await big.getByRole("button", { name: "Give it its own roadmap" }).click();

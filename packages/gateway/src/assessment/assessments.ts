@@ -114,7 +114,7 @@ export class Assessments {
   pick(goal: Goal, kind: AssessmentKind, milestoneId: string | null): ConceptView[] {
     // Optional concepts (beyond a lowered target) aren't tested.
     // Nor are concepts with their own roadmap (H2): they're assessed there.
-    const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c) && !c.optional && !c.subgoal);
+    const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c) && !c.optional && !c.subgoal && !c.big);
     if (kind === "diagnostic") return spread(concepts.filter((c) => c.status !== "mastered"), MAX_CONCEPTS);
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) throw new StateError("not_found", "Milestone not found.");
