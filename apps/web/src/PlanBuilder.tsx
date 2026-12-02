@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -204,22 +204,19 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   const [plan, setPlan] = useState<PlanView | null>(summary.plan?.status === "draft" ? summary.plan : null);
   // A settings change recomputes the draft's time fit on the server; pick it up.
   useEffect(() => {
-    if (summary.plan?.status === "draft") setPlan(summary.plan);
+    if (summary.plan?.status !== "draft") return;
+    // A new draft answers the changes that were asked for; until then (a cancel, a failure) they stay typed.
+    if (summary.plan.id !== plan?.id) setFeedback("");
+    setPlan(summary.plan);
   }, [summary.plan]);
-  const [progress, setProgress] = useState<PlanProgress | null>(null);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
-  const [cancelled, setCancelled] = useState(false);
   const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}`);
   const costs = useActionEstimates();
   const [feedback, setFeedback] = useState("");
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
   const [hasSource, setHasSource] = useState(summary.sources.length > 0);
-  const abortRef = useRef<AbortController | null>(null);
   const anchored = goal.kind === "course" || goal.kind === "exam";
-
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   // Building happens in the background (D59): the app's shell runs it and shows the toast; the draft
   // appears here when it's done. One job at a time, so the buttons wait while one is running.
@@ -229,12 +226,12 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   function generate(withFeedback: string | null) {
     setError(null);
     const source = anchored && sourceText.trim().length >= 20 ? sourceText.trim() : null;
+    // Not started (something else is running; the toast says so): keep what was typed.
+    if (!jobs.buildPlan({ slug: goal.slug, statement: goal.statement, kind: goal.kind }, withFeedback, source)) return;
     if (source) {
       setHasSource(true);
       setSourceText("");
     }
-    setFeedback("");
-    jobs.buildPlan({ slug: goal.slug, statement: goal.statement, kind: goal.kind }, withFeedback, source);
   }
 
   async function approve() {
@@ -288,12 +285,6 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
             {estimate && <CostHint estimate={estimate.plan} />}
           </div>
         </div>
-      )}
-
-      {cancelled && (
-        <p className="alert muted-alert" role="status">
-          Roadmap {plan ? "redo" : "building"} cancelled. Nothing was saved{plan ? "; your previous draft is still here" : ""}.
-        </p>
       )}
 
       {error && (
