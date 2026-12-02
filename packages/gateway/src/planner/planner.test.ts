@@ -333,7 +333,13 @@ describe("plan API and approval", () => {
     expect(bad.status).toBe(400);
     expect((await bad.json()).message).toContain('needed by "Matrices"');
 
+    const all = store.concepts(goal.id).map((c) => c.id);
+    expect((await (await post(`/api/goals/${goal.slug}/plan/lower/apply`, { targetLevel: "working", conceptIds: all })).json()).message).toContain("at least one concept required");
+
     expect((await post(`/api/goals/${goal.slug}/plan/lower/apply`, { targetLevel: "working", targetNote: null, conceptIds: [byTitle("Eigenvalues").id] })).status).toBe(200);
+    // A milestone whose required concepts are all mastered passes; when raising makes Eigenvalues required, it opens again.
+    const spectral = store.milestones(goal.id).find((m) => m.title === "Spectral")!;
+    store.db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", "2026-12-01T00:00:00Z", spectral.id);
     const eigen = byTitle("Eigenvalues");
     expect(eigen).toMatchObject({ optional: true });
     expect(eigen.mastery.evidenceCount).toBe(1);
@@ -347,6 +353,7 @@ describe("plan API and approval", () => {
     const { extension } = JSON.parse(/event: done\ndata: (.*)\n/.exec(await (await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert" })).text())![1]!);
     await post(`/api/goals/${goal.slug}/plan/extend/${extension.id}/approve`, {});
     expect(byTitle("Eigenvalues").optional).toBe(false);
+    expect(store.milestones(goal.id).find((m) => m.title === "Spectral")!.passedAt).toBeNull();
     expect(store.journal(goal.id).some((j) => j.text.includes("1 optional concept is required again"))).toBe(true);
   });
 

@@ -256,7 +256,9 @@ export class Assessments {
         // A milestone whose every concept is placed or mastered counts as passed (skipping ahead, §10).
         const after = new Map(store.concepts(goal.id).map((c) => [c.id, c]));
         for (const m of store.milestones(goal.id)) {
-          if (!m.passedAt && m.conceptIds.length && m.conceptIds.every((c) => after.get(c)?.status === "mastered" || after.get(c)?.optional)) {
+          // Optional concepts don't hold a milestone back, but one needs something required to pass.
+          const required = m.conceptIds.filter((c) => !after.get(c)?.optional);
+          if (!m.passedAt && required.length && required.every((c) => after.get(c)?.status === "mastered")) {
             store.db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now, m.id);
           }
         }

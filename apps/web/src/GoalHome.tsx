@@ -280,6 +280,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         {openOf("checkpoint", g.id) ? "Continue checkpoint" : "Take checkpoint"}
                       </button>
                     </span>
+                  ) : g.id && g.items.length > 0 && g.items.every((c) => c.optional) ? (
+                    <span className="hint">Optional: beyond your target</span>
                   ) : g.id && goal.mode === "strict" ? (
                     <span className="hint">Opens when these are mastered</span>
                   ) : null}

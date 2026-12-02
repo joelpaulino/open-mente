@@ -574,6 +574,8 @@ export class Store {
         if (!mine.has(id)) throw new StateError("invalid", "Only this goal's concepts can be made optional.");
         this.db.run("UPDATE concepts SET optional = 1 WHERE id = ?", id);
       }
+      // Additions proposed for a higher target no longer fit; approving them would undo this.
+      this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       this.db.run("UPDATE goals SET target_level = ?, target_note = ?, updated_at = ? WHERE id = ?", targetLevel, targetNote, this.iso(), goalId);
       this.addJournal(
         goalId,
@@ -914,7 +916,17 @@ export class Store {
       });
       this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify({ ...plan.plan, draft: merged }), approved.id);
       // A higher target needs everything below it: concepts made optional by an earlier lowering are required again.
+      // A milestone passed while some of its concepts were optional is open again if one of them isn't mastered yet.
+      const wasOptional = this.db.all<{ id: string }>("SELECT id FROM concepts WHERE goal_id = ? AND optional = 1", goalId).map((r) => r.id);
       const restored = this.db.run("UPDATE concepts SET optional = 0 WHERE goal_id = ? AND optional = 1", goalId).changes;
+      if (wasOptional.length) {
+        const status = new Map(this.concepts(goalId).map((c) => [c.id, c.status]));
+        for (const m of this.milestones(goalId)) {
+          if (m.passedAt && m.conceptIds.some((c) => wasOptional.includes(c) && status.get(c) !== "mastered")) {
+            this.db.run("UPDATE milestones SET passed_at = NULL WHERE id = ?", m.id);
+          }
+        }
+      }
       const before = this.getGoal(goalId);
       this.db.run("UPDATE goals SET target_level = ?, target_note = ?, updated_at = ? WHERE id = ?", view.targetLevel, view.targetNote, this.iso(), goalId);
       this.db.run("UPDATE plan_extensions SET status = 'approved', approved_at = ? WHERE id = ?", this.iso(), id);

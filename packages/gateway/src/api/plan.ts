@@ -236,6 +236,7 @@ export async function handlePlan(
       const ids = new Set((body as z.infer<typeof LowerApplySchema>).conceptIds);
       // Anything already optional stays so; something still required can't build on an optional concept.
       const optional = new Set([...ids, ...concepts.filter((c) => c.optional).map((c) => c.id)]);
+      if (concepts.every((c) => optional.has(c.id))) throw new HttpError(400, "invalid_request", "Keep at least one concept required: there would be nothing left to study.");
       const problems = requiredDependents(concepts, optional);
       if (problems.length) throw new HttpError(400, "invalid_request", problems[0]!);
       try {
