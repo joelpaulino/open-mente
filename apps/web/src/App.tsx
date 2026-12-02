@@ -7,6 +7,8 @@ import { GoalHome } from "./GoalHome.tsx";
 import { ModelSettings } from "./ModelSettings.tsx";
 import { Practice } from "./Practice.tsx";
 import { prepText, Session } from "./Session.tsx";
+import { JobsContext, JobToast, type Job } from "./jobs.tsx";
+import { progressText } from "./PlanBuilder.tsx";
 import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
@@ -73,38 +75,6 @@ interface ShellProps {
   children: ReactNode;
 }
 
-/** A session being prepared in the background. */
-interface Prep {
-  slug: string;
-  statement: string;
-  concept: { id: string; title: string } | null;
-  context: string | null;
-  state: "preparing" | "ready" | "failed";
-  progress: api.PrepareProgress | null;
-  message: string | null;
-}
-
-/** The toast that follows you while a session is prepared: what's happening, Cancel, then Start. */
-function PrepToast({ prep, onOpen, onCancel, onRetry, onDismiss }: { prep: Prep; onOpen: () => void; onCancel: () => void; onRetry: () => void; onDismiss: () => void }) {
-  const what = prep.concept?.title ?? prep.statement;
-  return (
-    <div className={`toast ${prep.state}`} role="status" aria-live="polite">
-      <div className="toast-text">
-        <strong>{prep.state === "preparing" ? "Preparing your session" : prep.state === "ready" ? "Your session is ready" : "Couldn't prepare your session"}</strong>
-        <span className="muted toast-what" title={what}>{what}</span>
-        {prep.state === "preparing" && <span className="muted thinking">{prepText(prep.progress)}</span>}
-        {prep.state === "failed" && <span className="error-text">{prep.message ?? "Something went wrong."}</span>}
-      </div>
-      <div className="toast-actions">
-        {prep.state === "preparing" && <button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button>}
-        {prep.state === "ready" && <button type="button" className="btn small" onClick={onOpen}>Start</button>}
-        {prep.state === "failed" && <button type="button" className="btn secondary small" onClick={onRetry}>Try again</button>}
-        {prep.state !== "preparing" && <button type="button" className="btn ghost small" onClick={onDismiss}>Dismiss</button>}
-      </div>
-    </div>
-  );
-}
-
 /** Goals with their sub-goals right under them, each with its depth (H2). */
 function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G[]): { g: G; depth: number }[] {
   const slugs = new Set(goals.map((g) => g.slug));
@@ -167,19 +137,40 @@ export function App() {
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [view, setView] = useState<View>("loading");
+  // The latest goal and view, for work that finishes later (a background job).
+  const goalRef = useRef<GoalSummary | null>(null);
+  const viewRef = useRef<View>("loading");
+  goalRef.current = goal;
+  viewRef.current = view;
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   // A concept the learner chose to study (a session about it), or null for the roadmap's next one.
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
   const [sessionContext, setSessionContext] = useState<string | null>(null);
-  // A session being prepared in the background: you keep using the app, and a toast follows you.
-  const [prep, setPrep] = useState<Prep | null>(null);
-  const prepRun = useRef(0);
+  // One background job at a time (D59): preparing a session or building a roadmap, shown in a toast that follows you.
+  const [job, setJob] = useState<Job | null>(null);
+  const jobRun = useRef(0);
+  const resumed = useRef(false);
+  const jobAbort = useRef<AbortController | null>(null);
+  // How to open what a finished job made, and how to run it again.
+  const jobActions = useRef<{ open: () => void; retry: () => void; cancel: () => void }>({ open: () => {}, retry: () => {}, cancel: () => {} });
+  /** Something is running: say "one at a time" on its toast instead of starting another. */
+  const busy = () => {
+    if (job?.state !== "running") return false;
+    setJob((j) => (j ? { ...j, nudge: true } : j));
+    return true;
+  };
 
   /** Open a goal's session page (for what was asked: a chosen concept and a focus, or the next one). */
   async function openSession(slug: string, concept: { id: string; title: string } | null, context: string | null) {
-    if (goal?.goal.slug !== slug) setGoal(await api.getGoal(slug));
+    try {
+      if (goalRef.current?.goal.slug !== slug) setGoal(await api.getGoal(slug));
+    } catch {
+      return void load(); // the goal is gone: back to wherever makes sense
+    }
+    // A "ready" note for this goal has done its job.
+    setJob((j) => (j && j.kind === "session" && j.slug === slug && j.state !== "running" ? null : j));
     setStudyConcept(concept);
     setSessionContext(context);
     setView("session");
@@ -187,7 +178,7 @@ export function App() {
 
   /**
    * "Start session" / "Study": open the session when one is ready (or under way); otherwise prepare
-   * it in the background and say so in a toast, with Cancel, instead of holding the learner on a
+   * it in the background and say so in the toast, with Cancel, instead of holding the learner on a
    * waiting page.
    */
   async function startSession(slug: string, statement: string, concept: { id: string; title: string } | null, context: string | null) {
@@ -197,18 +188,24 @@ export function App() {
     const matches = usable && (!concept || cur!.blueprint.focus?.conceptId === concept.id) && (!context || cur!.blueprint.context === context);
     // Ready for what was asked, or one is under way (its page asks before switching): go there.
     if (matches || cur?.status === "active") return openSession(slug, concept, context);
-    const run = ++prepRun.current;
-    const mine = () => prepRun.current === run;
-    setPrep({ slug, statement, concept, context, state: "preparing", progress: null, message: null });
+    if (busy()) return;
+    const run = ++jobRun.current;
+    const mine = () => jobRun.current === run;
+    jobActions.current = {
+      open: () => void openSession(slug, concept, context),
+      retry: () => void startSession(slug, statement, concept, context),
+      cancel: () => void api.cancelPreparation(slug).catch(() => {}),
+    };
+    setJob({ kind: "session", slug, what: concept?.title ?? statement, state: "running", stage: prepText(null), message: null, nudge: false });
     try {
       await api.prepareSession(
         slug,
         (e) => {
           if (!mine()) return;
-          if (e.type === "progress") setPrep((p) => (p ? { ...p, progress: e.progress } : p));
-          else if (e.type === "done") setPrep((p) => (p ? { ...p, state: "ready" } : p));
-          else if (e.type === "cancelled") setPrep(null);
-          else setPrep((p) => (p ? { ...p, state: "failed", message: e.message } : p));
+          if (e.type === "progress") setJob((j) => (j ? { ...j, stage: prepText(e.progress) } : j));
+          else if (e.type === "done") setJob((j) => (j ? { ...j, state: "ready" } : j));
+          else if (e.type === "cancelled") setJob(null);
+          else setJob((j) => (j ? { ...j, state: "failed", message: e.message } : j));
         },
         undefined,
         false,
@@ -216,7 +213,50 @@ export function App() {
         context,
       );
     } catch (err) {
-      if (mine()) setPrep((p) => (p ? { ...p, state: "failed", message: (err as Error).message } : p));
+      if (mine()) setJob((j) => (j ? { ...j, state: "failed", message: (err as Error).message } : j));
+    }
+  }
+
+  /** Build (or redo) a roadmap in the background: the draft appears on the goal's page when it's done. */
+  async function buildPlan(g: { slug: string; statement: string; kind: string }, feedback: string | null, source: string | null) {
+    if (busy()) return;
+    const run = ++jobRun.current;
+    const mine = () => jobRun.current === run;
+    const ctrl = new AbortController();
+    jobAbort.current = ctrl;
+    jobActions.current = {
+      open: () => void openGoal(g.slug),
+      retry: () => void buildPlan(g, feedback, source),
+      // Closing the request stops the planner; nothing is saved.
+      cancel: () => ctrl.abort(),
+    };
+    setJob({ kind: "plan", slug: g.slug, what: g.statement, state: "running", stage: progressText(null), message: null, nudge: false });
+    try {
+      if (source && source.trim().length >= 20) await api.setSource(g.slug, g.kind === "exam" ? "exam_spec" : "syllabus", source.trim());
+      let failed: string | null = null;
+      await api.generatePlan(
+        g.slug,
+        feedback,
+        (e) => {
+          if (!mine()) return;
+          if (e.type === "progress") setJob((j) => (j ? { ...j, stage: progressText(e.progress) } : j));
+          else if (e.type === "error") failed = e.problems?.length ? `${e.message} (${e.problems.slice(0, 2).join("; ")})` : e.message;
+        },
+        ctrl.signal,
+      );
+      if (!mine()) return;
+      if (failed) setJob((j) => (j ? { ...j, state: "failed", message: failed } : j));
+      else {
+        // Looking at that goal already: show the draft right away, and there's nothing to announce.
+        if (goalRef.current?.goal.slug === g.slug && viewRef.current === "goal") {
+          setJob(null);
+          void openGoal(g.slug);
+        } else setJob((j) => (j ? { ...j, state: "ready" } : j));
+      }
+    } catch (err) {
+      if (!mine()) return;
+      if ((err as Error).name === "AbortError") setJob(null);
+      else setJob((j) => (j ? { ...j, state: "failed", message: (err as Error).message } : j));
     }
   }
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
@@ -244,6 +284,16 @@ export function App() {
     const target = list.find((g) => g.slug === preferSlug) ?? list.find((g) => g.status === "active") ?? list[0];
     if (!target) return setView("goal-new");
     await openGoal(target.slug);
+    // A session still being prepared from before a reload: pick its toast (and Cancel) up again. Once, at start.
+    if (resumed.current) return;
+    resumed.current = true;
+    for (const g of list) {
+      const st = await api.getSession(g.slug).catch(() => null);
+      if (st?.preparing) {
+        void startSession(g.slug, g.statement, null, null);
+        break;
+      }
+    }
   }
 
   useEffect(() => {
@@ -414,6 +464,7 @@ export function App() {
 
   if (onboarded) {
     return (
+      <JobsContext.Provider value={{ job, buildPlan: (g, feedback, source) => void buildPlan(g, feedback, source) }}>
       <AppShell
         goals={goals}
         progress={progress}
@@ -427,21 +478,20 @@ export function App() {
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
       >
-        {prep && (
-          <PrepToast
-            prep={prep}
+        {job && (
+          <JobToast
+            job={job}
             onOpen={() => {
-              const p = prep;
-              setPrep(null);
-              void openSession(p.slug, p.concept, p.context);
+              setJob(null);
+              jobActions.current.open();
             }}
             onCancel={() => {
-              prepRun.current++;
-              setPrep(null);
-              void api.cancelPreparation(prep.slug).catch(() => {});
+              jobRun.current++;
+              setJob(null);
+              jobActions.current.cancel();
             }}
-            onRetry={() => void startSession(prep.slug, prep.statement, prep.concept, prep.context)}
-            onDismiss={() => setPrep(null)}
+            onRetry={() => jobActions.current.retry()}
+            onDismiss={() => setJob(null)}
           />
         )}
         <div className="page">
@@ -449,6 +499,7 @@ export function App() {
           {content}
         </div>
       </AppShell>
+      </JobsContext.Provider>
     );
   }
 

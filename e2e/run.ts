@@ -230,6 +230,9 @@ try {
   if (!/tokens with /.test((await planEstimate.getAttribute("title")) ?? "")) throw new Error("the roadmap estimate has no tokens on hover");
   await page.getByRole("button", { name: "Build my roadmap" }).click();
   log("building roadmap…");
+  // Built in the background: the toast says so and can cancel it; the draft appears here when it's done.
+  await page.locator(".toast").getByText("Building your roadmap").waitFor({ timeout: 15_000 });
+  await page.locator(".toast").getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
   await Promise.race([
     page.getByText("Review your draft roadmap").waitFor({ timeout: 600_000 }),
     page.locator(".alert.error").waitFor({ timeout: 600_000 }).then(async () => {

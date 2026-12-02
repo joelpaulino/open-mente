@@ -574,7 +574,8 @@ input[type="date"].unset { color: var(--faint); }
 .panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
 
 /* A toast that follows you while something is prepared in the background */
-.toast { position: fixed; right: 20px; bottom: 20px; z-index: 50; max-width: 380px; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+/* Bottom centre: clear of the tutor drawer (right) and the sidebar (left). */
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 50; max-width: 380px; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 .toast.failed { border-color: var(--err); }
 .toast-text { display: grid; gap: 2px; min-width: 0; font-size: 13.5px; }
 .toast-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
