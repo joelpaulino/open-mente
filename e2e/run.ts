@@ -590,12 +590,13 @@ try {
     const topicId = ((await (await fetch(`${url}/api/goals/${parentSlug}`)).json()) as { concepts: { id: string; title: string }[] }).concepts.find((c) => c.title === topic)!.id;
     await fetch(`${url}/api/concepts/${topicId}/size`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ big: true }) });
     await page.reload();
-    await big.getByText("Big topic").waitFor({ timeout: 15_000 });
-    if (await big.getByRole("button", { name: "Study" }).count()) throw new Error("a big topic still offers Study");
-    await big.getByRole("button", { name: "Plan this topic" }).click();
-    await big.getByLabel(/What should it cover/).fill("Keep it short: three or four concepts");
+    const bigRow = page.locator("ol.concepts > li", { hasText: topic }).first();
+    await bigRow.getByText("Big topic").waitFor({ timeout: 15_000 });
+    if (await bigRow.getByRole("button", { name: "Study" }).count()) throw new Error("a big topic still offers Study");
+    await bigRow.getByRole("button", { name: "Plan this topic" }).click();
+    await bigRow.getByLabel(/What should it cover/).fill("Keep it short: three or four concepts");
     await shot(page, "08a3-break-down");
-    await big.getByRole("button", { name: "Give it its own roadmap" }).click();
+    await bigRow.getByRole("button", { name: "Give it its own roadmap" }).click();
     await page.getByRole("heading", { level: 1, name: topic }).waitFor({ timeout: 30_000 });
     await page.locator(".breadcrumb").getByRole("button", { name: GOAL.statement }).waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: "Build my roadmap" }).click();
