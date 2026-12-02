@@ -1,11 +1,12 @@
 import { z } from "zod";
 import type { Goal } from "../state/store.ts";
+import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 
 const OpenGradeSchema = z.object({
   score: z.coerce.number().min(0).max(1),
-  feedback: z.string().trim().min(3).max(1500),
-  misconception: z.string().trim().max(300).nullish(),
+  feedback: text(1500, 3),
+  misconception: optionalText(300),
 });
 export type OpenGrade = z.infer<typeof OpenGradeSchema>;
 
@@ -52,7 +53,7 @@ export async function gradeOriginalWork(deps: LlmDeps, goal: Goal, q: { problem:
   return { ...value, model };
 }
 
-const DiagnosisSchema = z.object({ misconceptions: z.array(z.string().trim().min(3).max(300)).max(3) });
+const DiagnosisSchema = z.object({ misconceptions: atMost(3, text(300, 3)) });
 
 const DIAGNOSE_SYSTEM = `You look at a learner's wrong answers to practice problems and name the misconceptions behind them.
 Return ONLY JSON in a \`\`\`json code block: { "misconceptions": ["..."] }

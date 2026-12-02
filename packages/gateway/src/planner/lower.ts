@@ -6,13 +6,14 @@ import { withUsage } from "../usage/scope.ts";
 import { extractJson } from "./draft.ts";
 import { PlannerError } from "./planner.ts";
 import { TARGET } from "./prompt.ts";
+import { text as lenientText } from "../lenient.ts";
 
 /**
  * Lowering the target of a goal with a roadmap (G2b, DESIGN D47): the planner suggests which concepts
  * the lower level doesn't need. The learner confirms; those become optional, never deleted.
  */
 export const LowerSchema = z.object({
-  summary: z.string().trim().min(5).max(800),
+  summary: lenientText(800, 5),
   beyond: z
     .array(z.object({ n: z.coerce.number().int().min(1), reason: z.string().trim().max(300).default("") }))
     .max(60)

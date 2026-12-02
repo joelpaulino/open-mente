@@ -7,6 +7,7 @@ import { withUsage } from "../usage/scope.ts";
 import { ladder } from "./ladders.ts";
 import { level } from "./text.ts";
 import { standingView, type SubfieldView } from "./view.ts";
+import { text } from "../lenient.ts";
 
 /**
  * The field tutor's transcript (K4, DESIGN §13a). The tutor is an expert in the field with no
@@ -154,10 +155,10 @@ const ExtractSchema = z.object({
       z.object({
         scope: z.enum(["field", "general"]).catch("field"),
         kind: z.enum(["mistake", "works", "prefers", "note"]).catch("note"),
-        text: z.string().trim().min(8).max(200),
+        text: text(200, 8),
       }),
     )
-    .max(3)
+    .transform((a) => a.slice(0, 3))
     .default([]),
 });
 

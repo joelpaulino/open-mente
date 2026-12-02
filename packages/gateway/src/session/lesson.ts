@@ -2,34 +2,38 @@ import { z } from "zod";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { atMost, optionalText, text, validItems } from "../lenient.ts";
+
+// A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
+// Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
+const WorkedExampleSchema = z.object({
+  problem: text(2000, 5),
+  steps: text(6000, 5),
+  answer: z.coerce.string().trim().max(500).nullish(),
+  /** Independent SymPy computation of the answer (math only). */
+  check: z.string().trim().max(2000).nullish(),
+  variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
+  /** Programming: the complete example program (Python), run against `tests` before it's shown. */
+  code: z.string().max(6000).nullish(),
+  /** Programming: assert statements, one per line, that the example's code must pass. */
+  tests: z.string().max(4000).nullish(),
+});
 
 export const LessonSchema = z.object({
-  title: z.string().trim().min(2).max(160),
-  intro: z.string().trim().min(10).max(2000),
-  sections: z.array(z.object({ heading: z.string().trim().min(2).max(120), body: z.string().trim().min(10).max(6000) })).min(1).max(6),
-  workedExamples: z
-    .array(
-      z.object({
-        problem: z.string().trim().min(5).max(2000),
-        steps: z.string().trim().min(5).max(6000),
-        answer: z.coerce.string().trim().max(500).nullish(),
-        /** Independent SymPy computation of the answer (math only). */
-        check: z.string().trim().max(2000).nullish(),
-        variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
-        /** Programming: the complete example program (Python), run against `tests` before it's shown. */
-        code: z.string().max(6000).nullish(),
-        /** Programming: assert statements, one per line, that the example's code must pass. */
-        tests: z.string().max(4000).nullish(),
-      }),
-    )
-    .max(4)
-    .default([]),
-  keyIdeas: z.array(z.string().trim().min(3).max(400)).min(1).max(6),
-  commonMistakes: z.array(z.string().trim().min(3).max(400)).max(5).default([]),
-  cards: z.array(z.object({ front: z.string().trim().min(3).max(400), back: z.string().trim().min(1).max(800) })).min(1).max(8),
-  checkQuestions: z.array(z.object({ question: z.string().trim().min(5).max(800), rubric: z.array(z.string().trim().min(3).max(300)).min(1).max(5) })).min(1).max(3),
+  title: text(160, 2),
+  intro: text(2000, 10),
+  sections: atMost(6, z.object({ heading: text(120, 2), body: text(6000, 10) })).refine((a) => a.length >= 1, "at least one section"),
+  // Code and checks can't be shortened: an example that doesn't fit is left out, not the lesson.
+  workedExamples: validItems(4, WorkedExampleSchema).default([]),
+  keyIdeas: atMost(6, text(400, 3)).refine((a) => a.length >= 1, "at least one key idea"),
+  commonMistakes: atMost(5, text(400, 3)).default([]),
+  cards: atMost(8, z.object({ front: text(400, 3), back: text(800, 1) })).refine((a) => a.length >= 1, "at least one flashcard"),
+  checkQuestions: atMost(3, z.object({ question: text(800, 5), rubric: atMost(5, text(300, 3)).refine((a) => a.length >= 1, "a rubric") })).refine(
+    (a) => a.length >= 1,
+    "at least one check question",
+  ),
   /** The concept is far too broad for one session: what this lesson had to leave out (H3). Null when it fits. */
-  tooBig: z.string().trim().max(400).nullish(),
+  tooBig: optionalText(400),
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 export type WorkedExample = Lesson["workedExamples"][number] & { verified: boolean };
