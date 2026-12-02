@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { BudgetStatus, ModelPrice, UsageGroup, UsageRange, UsageReport } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
+import { FEATURE_LABEL } from "./FeatureUsage.tsx";
 
 const RANGES: { range: UsageRange; label: string }[] = [
   { range: "week", label: "This week" },
@@ -265,6 +266,9 @@ export function Usage({ onDone, onBudgetChanged }: { onDone: () => void; onBudge
           <Daily days={report.byDay} />
           <Breakdown title="By goal" groups={report.byGoal} label={(g) => g.label || (g.key ? "Deleted goal" : "Not tied to a goal")} />
           <Breakdown title="By job" groups={report.byPurpose} label={(g) => PURPOSE_LABEL[g.key] ?? (g.key || "Other")} />
+          {report.byFeature.some((g) => g.key) && (
+            <Breakdown title="By feature" groups={report.byFeature} label={(g) => FEATURE_LABEL[g.key] ?? (g.key || "Core learning: roadmaps, sessions, practice")} />
+          )}
           <Breakdown title="By model" groups={report.byModel} label={(g) => g.key} />
           <Breakdown title="By role" groups={report.byRole} label={(g) => ROLE_LABEL[g.key] ?? (g.key || "Main model")} />
 

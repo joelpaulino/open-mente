@@ -5,9 +5,18 @@ import type { Role } from "../config.ts";
 export const PURPOSES = ["plan", "lesson", "practice", "grade", "diagnose", "answer_check", "tutor", "integrity", "standing", "transcript", "sources", "test"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
+/**
+ * Which feature a call served, beyond the kind of job (U2). A standing exam writes questions and
+ * grades answers like any practice does; the feature is what lets Usage say what the exam cost.
+ * Unset = core learning (plans, sessions, practice, assessments).
+ */
+export const FEATURES = ["fields", "standing_exam", "original_work", "connections", "transcript", "library", "vetting", "source_check"] as const;
+export type Feature = (typeof FEATURES)[number];
+
 /** Attribution for the model calls made inside `withUsage`. Nested scopes merge over outer ones. */
 export interface UsageScope {
   purpose?: Purpose;
+  feature?: Feature;
   role?: Role;
   goalId?: string;
   sessionId?: string;

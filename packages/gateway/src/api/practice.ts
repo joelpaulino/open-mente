@@ -34,6 +34,13 @@ const AppealSchema = z.strictObject({ reason: z.string().trim().max(1000).option
  * The model for a second opinion: the first grader-chain model that didn't grade the original, so
  * it's a genuinely independent read. With only one model connected, that model grades it afresh.
  */
+/** The feature an item's standing exam bills to (U2); undefined for ordinary items and per-goal assessments. */
+function examFeature(store: Store, assessmentId: string | null): "standing_exam" | "original_work" | undefined {
+  if (!assessmentId) return undefined;
+  const exam = store.db.get<{ kind: string }>("SELECT kind FROM standing_exams WHERE id = ?", assessmentId);
+  return exam ? (exam.kind === "original_work" ? "original_work" : "standing_exam") : undefined;
+}
+
 export function secondOpinionConfig(config: Config, originalModel: string | null): { config: Config; model: string | null; different: boolean } {
   const chain = chainFor(config, "grader");
   const others = chain.filter((ref) => ref !== originalModel);
@@ -170,7 +177,11 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       const { goal } = store.conceptWithGoal(row.conceptId);
       const second = secondOpinionConfig(await loadConfig(home), attempt.model);
       if (!second.model) throw new HttpError(409, "no_model", "Connect a model first.");
-      const g = await withUsage({ goalId: goal.id }, () => pack.grade(item, attempt.response!, { streamer: deps.streamer, config: second.config, verifier: deps.verifier, goal }));
+      // A second opinion on an answer given in a standing exam belongs to the exam's cost (U2).
+      const appealFeature = row.attempts[0]?.id === attempt.id ? examFeature(store, row.assessmentId) : undefined;
+      const g = await withUsage({ goalId: goal.id, ...(appealFeature ? { feature: appealFeature } : {}) }, () =>
+        pack.grade(item, attempt.response!, { streamer: deps.streamer, config: second.config, verifier: deps.verifier, goal }),
+      );
       const { mastery } = store.appealAttempt(row.id, attempt.id, {
         reason: reason ?? null,
         score: g.score,
@@ -215,7 +226,10 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         if (refusal) throw new HttpError(422, "not_an_answer", refusal);
         if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
         const config = await loadConfig(home);
-        feedback = await pack.grade(item, response, { streamer: deps.streamer, config, verifier: deps.verifier, goal });
+        // Billed to the item's goal; an answer in a standing exam or original work is billed to that feature (U2).
+        // Only while the exam is open: practising one of its questions afterwards is ordinary practice.
+        const feature = row.examOpen ? examFeature(store, row.assessmentId) : undefined;
+        feedback = await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () => pack.grade(item, response!, { streamer: deps.streamer, config, verifier: deps.verifier, goal }));
       }
       const { counted, mastery } = store.recordAttempt(row.id, {
         kind: reveal ? "reveal" : "answer",

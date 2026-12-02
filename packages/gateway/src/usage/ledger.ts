@@ -29,6 +29,8 @@ export interface UsageSummary {
   byDay: UsageGroup[];
   byRole: UsageGroup[];
   byPurpose: UsageGroup[];
+  /** By feature (U2); the group with an empty key is core learning. */
+  byFeature: UsageGroup[];
   byModel: UsageGroup[];
   byGoal: UsageGroup[];
 }
@@ -36,6 +38,7 @@ export interface UsageSummary {
 export interface CallView {
   ts: string;
   purpose: string | null;
+  feature: string | null;
   role: string | null;
   model: string;
   input: number;
@@ -99,11 +102,12 @@ export class UsageLedger {
   async record(r: ModelCallRecord, ts = this.#now().toISOString()): Promise<void> {
     const price = await resolvePrice(r.provider, r.model, await this.#config(), this.#openrouter).catch(() => null);
     this.#db.run(
-      `INSERT INTO model_calls (ts, purpose, role, provider, model, input, output, cache_read, cache_write, duration_ms,
+      `INSERT INTO model_calls (ts, purpose, feature, role, provider, model, input, output, cache_read, cache_write, duration_ms,
          status, fallback, background, goal_id, session_id, cost_usd, price_source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ts,
       r.purpose ?? null,
+      r.feature ?? null,
       r.role ?? null,
       r.provider,
       r.model,
@@ -160,6 +164,7 @@ export class UsageLedger {
       byDay: [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key)),
       byRole: group("role"),
       byPurpose: group("purpose"),
+      byFeature: group("feature"),
       byModel: group("provider || '/' || model"),
       byGoal: group("goal_id", "(SELECT statement FROM goals WHERE goals.id = model_calls.goal_id)"),
     };
@@ -172,6 +177,7 @@ export class UsageLedger {
       .map((r) => ({
         ts: r.ts as string,
         purpose: (r.purpose as string | null) ?? null,
+        feature: (r.feature as string | null) ?? null,
         role: (r.role as string | null) ?? null,
         model: `${r.provider as string}/${r.model as string}`,
         input: r.input as number,
@@ -198,6 +204,8 @@ export class UsageLedger {
 export interface UsageFilter {
   goalId?: string;
   sessionId?: string;
+  /** Only calls made for these features (U2). */
+  features?: readonly string[];
   from?: string;
   to?: string;
 }
@@ -213,6 +221,7 @@ function filter(where: UsageFilter): { sql: string; params: string[] } {
   const params: string[] = [];
   if (where.goalId) (clauses.push("goal_id = ?"), params.push(where.goalId));
   if (where.sessionId) (clauses.push("session_id = ?"), params.push(where.sessionId));
+  if (where.features?.length) (clauses.push(`feature IN (${where.features.map(() => "?").join(", ")})`), params.push(...where.features));
   if (where.from) (clauses.push("ts >= ?"), params.push(where.from));
   if (where.to) (clauses.push("ts < ?"), params.push(where.to));
   return { sql: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };

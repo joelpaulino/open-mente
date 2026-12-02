@@ -44,7 +44,7 @@ export async function assessSource(deps: VettingDeps, sourceId: number, response
   if (source.status !== "active") throw new StateError("conflict", "Keep the source first; then you can assess it.");
   const goal = store.getGoal(source.goalId);
   const config = await deps.config();
-  const g = await withUsage({ goalId: goal.id }, () => gradeOpenAnswer(llm(deps, config), goal, { question: vettingQuestion(source), rubric: [...VETTING_RUBRIC] }, response, []));
+  const g = await withUsage({ goalId: goal.id, feature: "vetting" }, () => gradeOpenAnswer(llm(deps, config), goal, { question: vettingQuestion(source), rubric: [...VETTING_RUBRIC] }, response, []));
   getSource(store, sourceId); // it may have been removed while the model was grading
   store.db.run(
     `INSERT INTO source_assessments (source_id, response, score, feedback, grader_model, answered_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -70,7 +70,7 @@ export async function appealAssessment(deps: VettingDeps, sourceId: number): Pro
   const second = secondOpinionConfig(await deps.config(), row.grader_model);
   if (!second.model) throw new StateError("conflict", "Connect a model first.");
   const goal = store.getGoal(source.goalId);
-  const g = await withUsage({ goalId: goal.id }, () => gradeOpenAnswer(llm(deps, second.config), goal, { question: vettingQuestion(source), rubric: [...VETTING_RUBRIC] }, row.response, []));
+  const g = await withUsage({ goalId: goal.id, feature: "vetting" }, () => gradeOpenAnswer(llm(deps, second.config), goal, { question: vettingQuestion(source), rubric: [...VETTING_RUBRIC] }, row.response, []));
   const changed = store.db.run(
     "UPDATE source_assessments SET original_score = score, score = ?, feedback = ?, appeal_model = ?, appealed_at = ? WHERE source_id = ? AND appealed_at IS NULL AND response = ?",
     g.score,

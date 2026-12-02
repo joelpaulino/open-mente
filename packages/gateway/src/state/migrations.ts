@@ -473,4 +473,11 @@ export const MIGRATIONS: readonly string[] = [
     appealed_at     TEXT
   );
   `,
+  // 19 — which feature a model call served (U2): the standing and connected-learning features each
+  // make calls of ordinary kinds (writing questions, grading), so the kind of job alone can't say
+  // what standing exams or connection questions cost. NULL = core learning (plans, sessions, practice).
+  `
+  ALTER TABLE model_calls ADD COLUMN feature TEXT;
+  CREATE INDEX model_calls_by_feature ON model_calls (feature, ts);
+  `,
 ];

@@ -184,6 +184,12 @@ export class StandingExams {
     return { rung: st.held, name: s.rungs[st.held]!.name, originalWork: false };
   }
 
+  /** How many questions the exam for a ready subfield would have (for its cost estimate). */
+  questions(s: SubfieldView): number {
+    const r = this.ready(s);
+    return r.rung === null ? 0 : r.originalWork ? 1 : this.#pick(s, r.rung).length;
+  }
+
   /** Mastered, testable concepts covering the rung's entries (most), and the rungs below (a few). */
   #pick(s: SubfieldView, rung: number): { concept: ConceptView; goal: Goal }[] {
     const { store } = this.#d;
@@ -248,7 +254,7 @@ export class StandingExams {
           `What the learner has mastered in it:\n${studied.slice(-40).map((t) => `- ${t}`).join("\n")}`,
           "Reply with the JSON only.",
         ].join("\n\n");
-        const { value, model } = await withUsage({ goalId: goal.id }, () =>
+        const { value, model } = await withUsage({ goalId: goal.id, feature: "original_work" }, () =>
           jsonCall(
             { streamer: this.#d.streamer, config, ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
             "planner",
@@ -267,7 +273,7 @@ export class StandingExams {
         onProgress({ stage: "writing", concept: concept.title, done: i, total: picks.length });
         const pack = packFor(concept)!;
         if (pack.needsVerifier && !this.#d.verifier) continue;
-        const r = await withUsage({ goalId: goal.id }, () =>
+        const r = await withUsage({ goalId: goal.id, feature: "standing_exam" }, () =>
           generateItems(
             pack,
             { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
@@ -351,7 +357,7 @@ export class StandingExams {
         }
         const { goal } = store.conceptWithGoal(row.conceptId);
         try {
-          const g = await withUsage({ goalId: goal.id }, () =>
+          const g = await withUsage({ goalId: goal.id, feature: exam.kind === "original_work" ? "original_work" : "standing_exam" }, () =>
             pack.grade(pack.schema.parse(row.body), first.response!, {
               streamer: this.#d.streamer,
               config: second.config,
