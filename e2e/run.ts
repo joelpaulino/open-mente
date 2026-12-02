@@ -1107,7 +1107,9 @@ try {
     if (!["note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold the kept reply and your question, got: ${[...kinds].join(",")}`);
     // An answer is kept as your explanation only when it was mostly right (0.6 or more): go by the grade it got.
     const graded = (await (await fetch(`${url}/api/goals/${spaceSlug}/session`)).json()) as { session?: { progress?: { checks?: { score: number }[] } } };
-    const score = graded.session?.progress?.checks?.[0]?.score ?? 0;
+    const answered = graded.session?.progress?.checks?.[0];
+    if (!answered) throw new Error("the session doesn't report the check answer that was just graded");
+    const score = answered.score;
     const explained = score >= 0.6;
     if (kinds.has("explanation") !== explained) throw new Error(`an answer graded ${Math.round(score * 100)}% should ${explained ? "" : "not "}be kept as your explanation`);
     if (explained && !kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");

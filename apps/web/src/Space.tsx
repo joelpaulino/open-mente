@@ -16,25 +16,19 @@ const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${
 export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
+  // Each way in keeps what was put there: switching by mistake loses nothing.
+  const [file, setFile] = useState<{ title: string; text: string; truncated: number } | null>(null);
+  const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pick = (next: typeof how) => {
-    setHow(next);
-    setError(null);
-    // What was read from a file doesn't carry over to another way in.
-    if (next !== how) {
-      setText("");
-      setTitle("");
-    }
-  };
+  const doc = how === "file" ? file : how === "text" ? pasted : null;
+  const setTitle = (title: string) => (how === "file" ? setFile((f) => (f ? { ...f, title } : f)) : setPasted((p) => ({ ...p, title })));
   async function create() {
     setBusy(true);
     setError(null);
     try {
-      const { slug } = await api.createSpace(how === "link" ? { url: url.trim() } : { title: title.trim(), text });
+      const { slug } = await api.createSpace(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
       onCreated(slug);
     } catch (e) {
       // Here a PDF link has a better answer than the reader's own.
@@ -43,8 +37,9 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
       setBusy(false);
     }
   }
-  const tooShort = how !== "link" && text.trim().length > 0 && text.trim().length < 400;
-  const ready = how === "link" ? url.trim().length > 0 : title.trim().length >= 2 && text.trim().length >= 400;
+  const tooShort = !!doc && doc.text.trim().length < 400;
+  const unnamed = !!doc && !tooShort && doc.title.trim().length < 2;
+  const ready = doc ? !tooShort && !unnamed : url.trim().length > 0;
 
   return (
     <section className="page space-new">
@@ -69,7 +64,17 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
                 ["text", "Pasted text"],
               ] as const
             ).map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={how === id} className={how === id ? "active" : ""} onClick={() => pick(id)}>
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={how === id}
+                className={how === id ? "active" : ""}
+                onClick={() => {
+                  setHow(id);
+                  setError(null);
+                }}
+              >
                 {label}
               </button>
             ))}
@@ -84,20 +89,14 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
         {how === "file" && (
           <div className="field">
             <span>File <em>a PDF or text file; it's read on this computer</em></span>
-            {!text ? (
-              <FileTextButton
-                maxChars={600000}
-                label="Choose a file"
-                onText={(read, name) => {
-                  setText(read);
-                  setTitle(name);
-                }}
-              />
+            {!file ? (
+              <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0 })} />
             ) : (
               <p className="hint" role="status">
-                Read {text.length.toLocaleString()} characters.{" "}
+                Read {file.text.length.toLocaleString()} characters
+                {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
                 {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : "You can read and check it in the space."}{" "}
-                <button type="button" className="link" onClick={() => setText("")}>Choose another</button>
+                <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
               </p>
             )}
           </div>
@@ -105,14 +104,15 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
         {how === "text" && (
           <label className="field">
             <span>Text <em>notes, a chapter, a transcript, anything you can paste</em></span>
-            <textarea rows={8} value={text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setText(e.target.value)} />
-            {tooShort && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
+            <textarea rows={8} value={pasted.text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setPasted((p) => ({ ...p, text: e.target.value }))} />
+            {tooShort && pasted.text.trim().length > 0 && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
           </label>
         )}
-        {how !== "link" && (how === "text" || text) && (
+        {doc && (
           <label className="field">
             <span>What to call it</span>
-            <input value={title} maxLength={300} placeholder="A short name for this material" onChange={(e) => setTitle(e.target.value)} />
+            <input value={doc.title} maxLength={300} placeholder="A short name for this material" onChange={(e) => setTitle(e.target.value)} />
+            {unnamed && <span className="hint">Give it a name of at least two characters.</span>}
           </label>
         )}
         {error && <p className="error-text" role="alert">{error}</p>}
