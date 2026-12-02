@@ -19,6 +19,8 @@ export interface Blueprint {
   refresh?: boolean;
   /** The learner picked this concept ("Study"), instead of the roadmap's next one. */
   chosen?: boolean;
+  /** What the learner asked this session to focus on, in their words (H1). */
+  context?: string;
   mode: Goal["mode"];
   nextSlot: { start: string; minutes: number } | null;
 }
@@ -90,7 +92,7 @@ function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
  * concept, in any order; strict: one that's open) — the session is about it, and a mastered one
  * gets a refresher.
  */
-export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId?: string | null): Blueprint {
+export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId?: string | null, context?: string | null): Blueprint {
   const goal = store.getGoal(goalId);
   const profile = store.getProfile();
   const all = store.concepts(goal.id);
@@ -123,6 +125,7 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
     practiceCount: pack ? practiceCountFor(plan.practiceMin, pack.minutesPerItem ?? 5) : 0,
     refresh,
     ...(chosen ? { chosen: true } : {}),
+    ...(context?.trim() && focus ? { context: context.trim() } : {}),
     mode: goal.mode,
     nextSlot: slot,
   };
@@ -142,6 +145,7 @@ export function inputsHash(store: Store, bp: Blueprint): string {
     refresh: bp.refresh ?? false,
     // Left out unless set, so sessions prepared before "Study" keep their hash.
     ...(bp.chosen ? { chosen: true } : {}),
+    ...(bp.context ? { context: bp.context } : {}),
     practiceCount: bp.practiceCount,
     mode: bp.mode,
     // The learner's sources for the focus (N1): attaching one, or assigning a reading, makes a prepared

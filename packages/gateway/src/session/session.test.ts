@@ -290,6 +290,16 @@ describe("studying a concept of your choosing", () => {
     expect(other.id).not.toBe(session.id);
     expect(other.blueprint.focus.conceptId).toBe(first);
 
+    // H1: a focus in the learner's words is kept with the session; the same request reuses it, a new one replaces it.
+    const focused = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: first, context: "Use NumPy; skip proofs" })).text()).session;
+    expect(focused.blueprint).toMatchObject({ chosen: true, context: "Use NumPy; skip proofs" });
+    expect(focused.id).not.toBe(other.id);
+    expect(sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { conceptId: first })).text()).session.id).toBe(focused.id);
+    expect(sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`)).text()).session.id).toBe(focused.id);
+    const refocused = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`, { context: "More geometry" })).text()).session;
+    expect(refocused.id).not.toBe(focused.id);
+    expect(refocused.blueprint.context).toBe("More geometry");
+
     const strict = store.createGoal({ kind: "competence", statement: "Linear algebra, in order", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
     const a = store.addConcept(strict.id, { title: "Vectors", pack: "math", masteryCriteria: "Add vectors" });
     const b = store.addConcept(strict.id, { title: "Eigenvalues", pack: "math", masteryCriteria: "Find eigenvalues" });

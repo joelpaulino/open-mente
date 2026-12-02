@@ -123,6 +123,8 @@ export function App() {
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   // A concept the learner chose to study (a session about it), or null for the roadmap's next one.
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
+  // What the learner asked the next session to focus on (typed on the goal page).
+  const [sessionContext, setSessionContext] = useState<string | null>(null);
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
   const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
   const [standingExam, setStandingExam] = useState<StandingExamStart | null>(null);
@@ -256,11 +258,12 @@ export function App() {
       case "session":
         return goal ? (
           <Session
-            key={`${goal.goal.id}-${studyConcept?.id ?? "next"}`}
+            key={`${goal.goal.id}-${studyConcept?.id ?? "next"}-${sessionContext ?? ""}`}
             slug={goal.goal.slug}
             goalStatement={goal.goal.statement}
             conceptId={studyConcept?.id ?? null}
             conceptTitle={studyConcept?.title ?? null}
+            context={sessionContext}
             onExit={() => void load(goal.goal.slug)}
           />
         ) : null;
@@ -299,12 +302,14 @@ export function App() {
               setPracticeConcept(id);
               setView("practice");
             }}
-            onSession={() => {
+            onSession={(context) => {
               setStudyConcept(null);
+              setSessionContext(context?.trim() || null);
               setView("session");
             }}
             onStudy={(c) => {
               setStudyConcept(c);
+              setSessionContext(null);
               setView("session");
             }}
             onAssessment={(start) => {

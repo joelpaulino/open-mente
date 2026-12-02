@@ -348,6 +348,9 @@ try {
   }
 
   // Study session: prepare → start → learn → check → practice → wrap-up
+  // H1: say what the session should focus on, in your own words, before it's generated.
+  await page.getByRole("button", { name: "Add a focus for this session…" }).click();
+  await page.getByLabel(/What should it focus on/).fill("Keep it concrete: one worked example per idea");
   await page.getByRole("button", { name: "Start session" }).click();
   log("preparing session…");
   await Promise.race([
@@ -357,6 +360,7 @@ try {
     }),
   ]);
   log("session ready");
+  await page.getByText("Your focus: Keep it concrete: one worked example per idea").waitFor({ timeout: 10_000 });
   await shot(page, "04-session-ready");
   await page.getByRole("button", { name: "Start", exact: true }).click();
 

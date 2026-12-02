@@ -75,7 +75,7 @@ function difficultyFor(estimate: number | null): number {
  */
 export class SessionPreparer {
   readonly #deps: PreparerDeps;
-  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController; chosenId: string | null }>();
+  readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController; chosenId: string | null; context: string | null }>();
 
   constructor(deps: PreparerDeps) {
     this.#deps = deps;
@@ -93,7 +93,7 @@ export class SessionPreparer {
   isFresh(session: SessionRow): boolean {
     // A session on a concept the learner picked stays about that concept.
     const prepared = session.blueprint as Blueprint;
-    const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now(), prepared.chosen ? prepared.focus?.conceptId : null);
+    const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now(), prepared.chosen ? prepared.focus?.conceptId : null, prepared.context ?? null);
     return inputsHash(this.#deps.store, bp) === session.inputsHash;
   }
 
@@ -101,29 +101,35 @@ export class SessionPreparer {
    * Return a fresh ready/active session, preparing (or re-preparing a stale one) if needed.
    * With `regenerate`, throw away the current unfinished session (even an active one) and make a new one.
    */
-  async ensure(goalId: string, onProgress?: (p: PrepareProgress) => void, regenerate = false, chosenId: string | null = null): Promise<SessionRow> {
+  async ensure(
+    goalId: string,
+    onProgress?: (p: PrepareProgress) => void,
+    regenerate = false,
+    chosenId: string | null = null,
+    context: string | null = null,
+  ): Promise<SessionRow> {
     const current = this.#deps.store.currentSession(goalId);
-    if (chosenId) {
-      // "Study" a concept: keep a session already about it, else replace whatever is unfinished.
-      const focus = (current?.blueprint as Blueprint | undefined)?.focus?.conceptId;
-      if (current && focus === chosenId && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
-      // Already being made for this concept (a second click, a remount): join it, with progress.
-      if (this.#inflight.get(goalId)?.chosenId === chosenId) return this.prepare(goalId, onProgress, chosenId);
-      if (this.#inflight.has(goalId)) this.cancel(goalId);
+    // What was asked for: a concept ("Study"), a focus in the learner's words (H1), or both. A part
+    // left out matches anything, so "Study X" keeps a session on X that was given a focus.
+    const asked = (bp: Blueprint | undefined) => (!chosenId || bp?.focus?.conceptId === chosenId) && (!context || bp?.context === context);
+    if ((chosenId || context) && !regenerate) {
+      if (current && asked(current.blueprint as Blueprint) && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
+      // Already being made for this request (a second click, a remount): join it, with progress.
+      const running = this.#inflight.get(goalId);
+      if (running && (!chosenId || running.chosenId === chosenId) && (!context || running.context === context)) return this.prepare(goalId, onProgress, running.chosenId, running.context);
+      if (running) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       const now = this.#deps.store.currentSession(goalId);
-      if (now?.status === "ready" && (now.blueprint as Blueprint | undefined)?.focus?.conceptId === chosenId && this.isFresh(now)) return now;
-      if (now && now.status !== "done" && (now.blueprint as Blueprint | undefined)?.focus?.conceptId !== chosenId) {
-        this.#deps.store.updateSession(now.id, { status: "discarded" });
-      }
-      return this.prepare(goalId, onProgress, chosenId);
+      if (now?.status === "ready" && asked(now.blueprint as Blueprint) && this.isFresh(now)) return now;
+      if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
+      return this.prepare(goalId, onProgress, chosenId, context);
     }
     if (regenerate) {
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       // Let a cancelled run record its "discarded" status before replacing it.
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       if (current && current.status !== "done") this.#deps.store.updateSession(current.id, { status: "discarded" });
-      return this.prepare(goalId, onProgress);
+      return this.prepare(goalId, onProgress, chosenId, context);
     }
     if (current?.status === "active") return current;
     if (current?.status === "ready" && this.isFresh(current)) return current;
@@ -148,7 +154,7 @@ export class SessionPreparer {
     await this.#inflight.get(goalId)?.promise.catch(() => {});
   }
 
-  prepare(goalId: string, onProgress?: (p: PrepareProgress) => void, chosenId: string | null = null): Promise<SessionRow> {
+  prepare(goalId: string, onProgress?: (p: PrepareProgress) => void, chosenId: string | null = null, context: string | null = null): Promise<SessionRow> {
     const running = this.#inflight.get(goalId);
     if (running) {
       if (onProgress) running.listeners.add(onProgress);
@@ -157,17 +163,17 @@ export class SessionPreparer {
     const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
     const emit = (p: PrepareProgress) => listeners.forEach((l) => l(p));
     const abort = new AbortController();
-    const promise = this.#run(goalId, emit, abort.signal, chosenId).finally(() => this.#inflight.delete(goalId));
-    this.#inflight.set(goalId, { promise, listeners, abort, chosenId });
+    const promise = this.#run(goalId, emit, abort.signal, chosenId, context).finally(() => this.#inflight.delete(goalId));
+    this.#inflight.set(goalId, { promise, listeners, abort, chosenId, context });
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
     if (!config.models.primary) throw new Error("Connect a model first.");
-    const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now(), chosenId);
+    const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now(), chosenId, context);
     const hash = inputsHash(store, blueprint);
     store.discardUnstartedSessions(goalId);
     const id = store.createSession(goalId, hash, blueprint);
@@ -206,6 +212,7 @@ export class SessionPreparer {
           refresh: blueprint.refresh ?? false,
           prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
           brief: tutorBrief(store, goal, concept.id),
+          focus: blueprint.context ?? null,
           sources: sourcesPrompt(own),
         });
         stopIfCancelled();
@@ -222,6 +229,7 @@ export class SessionPreparer {
               concept,
               count: blueprint.practiceCount,
               difficulty: difficultyFor(concept.mastery.estimate),
+              ...(blueprint.context ? { focus: blueprint.context } : {}),
               avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
               onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
             },
