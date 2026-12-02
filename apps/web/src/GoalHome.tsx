@@ -507,7 +507,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
         <Modal title="Start the roadmap over?" busy={redo.busy} onClose={() => setRedo(null)}>
           <p>
             <strong>This deletes your progress on this roadmap and can't be undone.</strong> A new roadmap is then planned from the goal's settings as they
-            are now (you can change them first: goal, target, starting point, document).
+            are now (you can change them first: goal, why it matters, target, starting point, document).
           </p>
           {redo.info ? (
             <ul className="rubric">
