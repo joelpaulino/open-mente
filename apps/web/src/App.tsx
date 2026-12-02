@@ -438,6 +438,7 @@ export function App() {
       case "goal":
         return goal ? (
           <GoalHome
+            key={goal.goal.id}
             summary={goal}
             onChanged={() => void load(goal.goal.slug)}
             onEdit={() => setView("goal-edit")}

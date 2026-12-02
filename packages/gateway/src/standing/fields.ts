@@ -7,6 +7,7 @@ import { withUsage } from "../usage/scope.ts";
 import type { Store } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
 import { placeProven } from "./next.ts";
+import { text as lenientText } from "../lenient.ts";
 
 /**
  * Fields, subfields and rung syllabi (K1, DESIGN §13a). Three model jobs, each run once per thing:
@@ -40,7 +41,7 @@ const ClassifySchema = z.object({
     z.object({
       i: z.coerce.number().int().min(1),
       field: z.string().trim(),
-      subfield: z.string().trim().min(2).max(60),
+      subfield: lenientText(60, 2),
     }),
   ),
 });
@@ -57,7 +58,7 @@ const SyllabusSchema = z.object({
   rungs: z.array(
     z.object({
       rung: z.coerce.number().int().min(1),
-      capability: z.string().trim().min(10).max(300),
+      capability: lenientText(300, 10),
       entries: z.array(z.string().trim().min(2).max(2000).transform(entryText)).min(1).max(10),
     }),
   ),

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { gradeOpenAnswer, gradeOriginalWork } from "../../session/grading.ts";
 import type { Pack } from "../types.ts";
+import { atMost, text as lenientText } from "../../lenient.ts";
 
 /**
  * A practice task for a sub-skill (P3): something the learner does (give a talk, sketch from life,
@@ -12,9 +13,9 @@ const TaskSchema = z.object({
   prompt: z.string().trim().min(5).max(4000),
   /** "work": paste the work itself (an outline, a draft, code). "report": describe what you did and how it went. */
   submit: z.enum(["work", "report"]).catch("report"),
-  rubric: z.array(z.string().trim().min(3).max(300)).min(2).max(5),
-  solution: z.string().trim().min(5).max(6000),
-  hints: z.array(z.string().trim().min(2).max(600)).max(4).default([]),
+  rubric: atMost(5, lenientText(300, 3)).refine((a) => a.length >= 2, "at least two rubric lines"),
+  solution: lenientText(6000, 5),
+  hints: atMost(4, lenientText(600, 2)).default([]),
   difficulty: z.coerce.number().int().min(1).max(3).catch(2),
   /** Original work for the Researcher rung (K3b): a longer submission, read as a referee would. */
   original: z.boolean().optional(),

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { clip } from "../lenient.ts";
 
 /**
  * Graded work (DESIGN §11, M6b). The tutor teaches and gives feedback but never writes graded
@@ -20,7 +21,7 @@ export const SAFE_FALLBACK =
 /** Strict: a missing or odd verdict fails parsing (→ repair, then an error that blocks the draft), never "fine". */
 const VerdictSchema = z.object({
   ghostwritten: z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()),
-  reason: z.string().max(500).default(""),
+  reason: z.string().default("").transform((t) => clip(t, 500)),
 });
 
 const CHECK_SYSTEM = `You review a tutor's reply to a learner's question about GRADED work. Decide whether the reply crosses the line: it writes part of the deliverable for the learner (sentences, paragraphs, a thesis, an outline, code meant to be submitted) or gives the final answer or a complete solution to the graded problem.

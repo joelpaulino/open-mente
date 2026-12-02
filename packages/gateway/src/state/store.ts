@@ -1169,6 +1169,59 @@ export class Store {
     });
   }
 
+  /** What starting a roadmap over would remove: shown before the learner confirms. */
+  redoImpact(goalId: string): { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[] } {
+    // This goal and every roadmap below it: their progress goes too.
+    const below = this.descendants(goalId);
+    const goals = [goalId, ...below.map((g) => g.id)];
+    const marks = goals.map(() => "?").join(",");
+    const ids = `SELECT id FROM concepts WHERE goal_id IN (${marks})`;
+    const n = (sql: string) => this.db.get<{ n: number }>(sql, ...goals)!.n;
+    return {
+      concepts: n(`SELECT COUNT(*) AS n FROM concepts WHERE goal_id IN (${marks})`),
+      withProgress: n(`SELECT COUNT(DISTINCT concept_id) AS n FROM evidence WHERE concept_id IN (${ids})`),
+      attempts: n(`SELECT COUNT(*) AS n FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${ids})`),
+      cards: n(`SELECT COUNT(*) AS n FROM cards WHERE concept_id IN (${ids})`),
+      sessions: n(`SELECT COUNT(*) AS n FROM sessions WHERE goal_id IN (${marks}) AND started_at IS NOT NULL`),
+      subgoals: this.descendants(goalId).map((g) => g.statement),
+    };
+  }
+
+  /**
+   * Start a roadmap over, at any time (Joel, D58): destructive. The roadmap, its concepts and
+   * everything recorded on them (graded work, practice, flashcards, sessions, checks) are removed,
+   * and so are the roadmaps of topics broken down from it. The goal itself, its journal, resources
+   * and usage stay; it's back to having no roadmap, so its settings can all change and the next
+   * roadmap is planned from them. Returns the sub-goals removed (their folders are the caller's).
+   */
+  redoRoadmap(goalId: string): Goal[] {
+    return this.db.tx(() => {
+      const impact = this.redoImpact(goalId);
+      if (impact.concepts === 0 && !this.db.get("SELECT 1 FROM plans WHERE goal_id = ? AND status IN ('approved','draft')", goalId)) {
+        throw new StateError("not_found", "This goal has no roadmap to start over.");
+      }
+      const below = this.descendants(goalId);
+      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status IN ('approved','draft')", goalId);
+      this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
+      this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
+      // Every check of the old roadmap goes, finished ones too: the new roadmap gets its own starting-point check.
+      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ?", goalId);
+      this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
+      // Sub-goals go first (explicitly: their rows hang on these concepts), then the concepts and all recorded on them.
+      for (const g of [...below].reverse()) this.db.run("DELETE FROM goals WHERE id = ?", g.id);
+      this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
+      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
+      this.addJournal(
+        goalId,
+        "plan",
+        `Roadmap started over: ${impact.concepts} concepts removed (${impact.withProgress} with graded work, ${impact.attempts} practice answers, ${impact.cards} flashcards)${
+          impact.subgoals.length ? `, and ${impact.subgoals.length} topic roadmap${impact.subgoals.length === 1 ? "" : "s"}` : ""
+        }.`,
+      );
+      return below;
+    });
+  }
+
   milestones(goalId: string): MilestoneView[] {
     const rows = this.db.all<{ id: string; title: string; checkpoint: string; passedAt: string | null }>(
       "SELECT id, title, checkpoint, passed_at AS passedAt FROM milestones WHERE goal_id = ? ORDER BY position",

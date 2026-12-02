@@ -3,13 +3,14 @@ import type { Artwork } from "../../art/library.ts";
 import { gradeOpenAnswer } from "../../session/grading.ts";
 import { jsonCall } from "../../session/llm.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
+import { atMost, text as lenientText } from "../../lenient.ts";
 
 const common = {
   /** Which work: an id from the candidates the gateway found ("aic-16568"). */
   artworkId: z.string().trim().min(3).max(80),
   prompt: z.string().trim().min(5).max(2000),
-  solution: z.string().trim().min(5).max(6000),
-  hints: z.array(z.string().trim().min(2).max(600)).max(4).default([]),
+  solution: lenientText(6000, 5),
+  hints: atMost(4, lenientText(600, 2)).default([]),
   difficulty: z.coerce.number().int().min(1).max(3).catch(2),
   /** Copied from the museum record (or the learner's upload) at verification; never trusted from the model. */
   work: z
@@ -29,7 +30,7 @@ const common = {
 /** Slide ID: name the artist and the date of the work shown. Graded by code against the record. */
 const IdentifySchema = z.object({ type: z.literal("identify"), ...common });
 /** Formal analysis of the work shown, graded against a rubric. */
-const AnalysisSchema = z.object({ type: z.literal("analysis"), ...common, rubric: z.array(z.string().trim().min(3).max(300)).min(2).max(5) });
+const AnalysisSchema = z.object({ type: z.literal("analysis"), ...common, rubric: atMost(5, lenientText(300, 3)).refine((a) => a.length >= 2, "at least two rubric lines") });
 
 export const ArtItemSchema = z.discriminatedUnion("type", [IdentifySchema, AnalysisSchema]);
 export type ArtItem = z.infer<typeof ArtItemSchema>;

@@ -3,6 +3,9 @@
  *
  *   pnpm pr:screenshots --pr 12                 # latest run in e2e/results/
  *   pnpm pr:screenshots --pr 12 --run e2e/results/<run>
+ *   pnpm pr:screenshots --pr 12 --only 03b,08a      # only shots whose names contain one of these
+ *
+ * Attach only the screenshots that show the PR's change (--only), not the whole run.
  *
  * Images are committed to the `pr-assets` branch (images only; never merged) under
  * pr-<n>/<run>/, and the PR description gets a "Screenshots" section between markers, so
@@ -19,7 +22,7 @@ const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const pr = Number(flag("--pr"));
 if (!Number.isInteger(pr) || pr <= 0) {
-  console.error("Usage: pnpm pr:screenshots --pr <number> [--run <results dir>]");
+  console.error("Usage: pnpm pr:screenshots --pr <number> [--only <name part>[,<name part>…]] [--run <results dir>]");
   process.exit(2);
 }
 const results = join(root, "e2e", "results");
@@ -32,8 +35,16 @@ const run =
       .sort()
       .at(-1)!,
   );
-const pngs = readdirSync(run).filter((f) => f.endsWith(".png") && !f.startsWith("zz-")).sort();
-if (!pngs.length) throw new Error(`No screenshots in ${run}`);
+if (args.includes("--only") && !flag("--only")) {
+  console.error("--only needs a value, e.g. --only 12-start-over,08a3");
+  process.exit(2);
+}
+const only = (flag("--only") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+const pngs = readdirSync(run)
+  .filter((f) => f.endsWith(".png") && !f.startsWith("zz-"))
+  .filter((f) => only.length === 0 || only.some((part) => f.includes(part)))
+  .sort();
+if (!pngs.length) throw new Error(`No screenshots in ${run}${only.length ? ` matching ${only.join(", ")}` : ""}`);
 
 const git = (...a: string[]) => execFileSync("git", a, { cwd: root, encoding: "utf8" }).trim();
 const repo = execFileSync("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { cwd: root, encoding: "utf8" }).trim();
@@ -53,8 +64,11 @@ try {
   for (const f of pngs) cpSync(join(run, f), join(dest, f));
   const g = (...a: string[]) => execFileSync("git", a, { cwd: wt, encoding: "utf8" }).trim();
   g("add", ".");
-  g("commit", "-q", "-m", `Screenshots for #${pr} (${runId})\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`);
-  g("push", "-q", "origin", "pr-assets");
+  // The same shots may already be there (a re-run after editing the PR text): then there's nothing to commit.
+  if (g("status", "--porcelain")) {
+    g("commit", "-q", "-m", `Screenshots for #${pr} (${runId})`);
+    g("push", "-q", "origin", "pr-assets");
+  }
 } finally {
   try {
     git("worktree", "remove", "--force", wt);

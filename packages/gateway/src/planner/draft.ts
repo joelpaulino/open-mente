@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { atMost, optionalText, text } from "../lenient.ts";
 
 /**
  * The roadmap a planner model proposes. Parsed leniently (models add stray fields), then
@@ -14,14 +15,14 @@ const key = z
 
 export const ConceptDraftSchema = z.object({
   key,
-  title: z.string().trim().min(2).max(120),
-  masteryCriteria: z.string().trim().min(5).max(500),
+  title: text(120, 2),
+  masteryCriteria: text(500, 5),
   estHours: z.coerce.number().positive().max(80),
   pack: z.enum(PACKS).catch("general"),
   kind: z.enum(["knowledge", "skill"]).catch("knowledge"),
   prereqs: z.array(key).default([]),
   /** For course/exam goals: the syllabus unit this concept covers. */
-  anchorRef: z.string().trim().max(200).nullish(),
+  anchorRef: optionalText(200),
   /** Beyond the syllabus (course/exam goals only). */
   enrichment: z.boolean().nullish(),
   /** A whole subject in itself: too big for a few sessions, so it gets its own roadmap when reached (H3). */
@@ -29,20 +30,22 @@ export const ConceptDraftSchema = z.object({
 });
 
 export const MilestoneDraftSchema = z.object({
-  title: z.string().trim().min(2).max(120),
+  title: text(120, 2),
   conceptKeys: z.array(key).min(1),
-  checkpoint: z.string().trim().min(5).max(600),
+  checkpoint: text(600, 5),
 });
 
 export const DraftSchema = z.object({
-  summary: z.string().trim().min(10).max(1500),
+  // Text and list limits are trimmed to (lenient.ts); the counts of concepts and milestones are real
+  // limits, since cutting those would break the plan's structure.
+  summary: text(1500, 10),
   capstone: z.object({
-    description: z.string().trim().min(10).max(800),
-    rubric: z.array(z.string().trim().min(3).max(300)).min(2).max(10),
+    description: text(800, 10),
+    rubric: atMost(10, text(300, 3)).refine((a) => a.length >= 2, "at least two rubric lines"),
   }),
   concepts: z.array(ConceptDraftSchema).min(3).max(60),
   milestones: z.array(MilestoneDraftSchema).min(1).max(16),
-  assumptions: z.array(z.string().trim().max(400)).max(12).default([]),
+  assumptions: atMost(12, text(400, 0)).default([]),
 });
 
 export type ConceptDraft = z.infer<typeof ConceptDraftSchema>;
