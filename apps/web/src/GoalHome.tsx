@@ -93,14 +93,18 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       setTopicBusy(false);
     }
   }
-  async function asOneConcept(conceptId: string) {
+  /** Returns whether it worked. */
+  async function asOneConcept(conceptId: string): Promise<boolean> {
     setTopicBusy(true);
     setTopicError(null);
     try {
       await api.setConceptSize(conceptId, false);
       onChanged();
+      return true;
     } catch (e) {
       setTopicError((e as Error).message);
+      setBreaking((b) => (b ? { ...b, error: (e as Error).message } : b));
+      return false;
     } finally {
       setTopicBusy(false);
     }
@@ -147,9 +151,16 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
   // This goal's own next concept first; a topic with its own roadmap only when nothing here is open.
-  const own = required.filter((c) => !c.subgoal);
+  // (Big topics rank like sub-goals: the gateway's sessions teach this goal's ordinary concepts first.)
+  const own = required.filter((c) => !c.subgoal && !c.big);
+  const apart = required.filter((c) => c.subgoal || c.big);
   const next =
-    own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? required.find((c) => c.subgoal && c.status === "in_progress") ?? required.find((c) => c.subgoal && c.status === "ready");
+    own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? apart.find((c) => c.status === "in_progress") ?? apart.find((c) => c.status === "ready");
+  // What was typed for one big topic isn't sent for the next.
+  useEffect(() => {
+    setTopicContext("");
+    setTopicError(null);
+  }, [next?.id]);
 
   async function reveal() {
     setRevealError(null);
@@ -423,7 +434,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           <button type="button" className="btn ghost small" disabled={breaking.busy} onClick={() => setBreaking(null)}>Cancel</button>
                           <span className="hint">Free to create; planning it shows its estimate on the next page.</span>
                           {c.big && (
-                            <button type="button" className="link" disabled={breaking.busy} onClick={() => void asOneConcept(c.id).then(() => setBreaking(null))}>
+                            <button type="button" className="link" disabled={breaking.busy} onClick={() => void asOneConcept(c.id).then((ok) => ok && setBreaking(null))}>
                               Study it as one concept instead
                             </button>
                           )}

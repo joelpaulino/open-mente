@@ -57,7 +57,7 @@ Rules:
 - For other concepts, set "answer", "check", "code" and "tests" to null.
 - If misconceptions are listed, address each one directly in the lesson and in commonMistakes.
 - 3–6 flashcards; 1–2 check questions with a short rubric each.
-- If the concept is a whole subject that can't honestly be taught in sessions of this length (several distinct topics, each needing its own lesson), don't cram it: teach the first part well, and set "tooBig" to one sentence naming what's left out. Otherwise "tooBig" is null.
+- A concept is normally taught over several sessions, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
 - Write everything in the learner's language. Keep the whole lesson readable in about the time given.`;
 
 export async function generateLesson(

@@ -136,6 +136,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       toHttp(err);
     }
     if (ctx.concept.subgoal) throw new HttpError(409, "has_roadmap", `"${ctx.concept.title}" has its own roadmap: practise its concepts there.`);
+    if (ctx.concept.big) throw new HttpError(409, "big_topic", `"${ctx.concept.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
     const pack = packFor(ctx.concept);
     if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${ctx.concept.pack} concepts isn't available yet.`);
     if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");

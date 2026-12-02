@@ -445,6 +445,38 @@ describe("plan API and approval", () => {
     expect(buildBlueprint(store, goal.id, new Date()).focus?.title).toBe("Vectors");
   });
 
+  it("strict mode: a milestone made of big topics holds the next one only until they're mastered in their roadmaps (H3)", () => {
+    const goal = store.createGoal({ ...GOAL, mode: "strict" });
+    const draft = structuredClone(DRAFT);
+    for (const c of draft.concepts) if (c.key !== "eigen") c.big = true;
+    const plan = store.saveDraftPlan(goal.id, { draft, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const of = (t: string) => store.concepts(goal.id).find((c) => c.title === t)!;
+    const master = (id: string) => {
+      for (let i = 0; i < 4; i++) store.recordEvidence(id, { kind: "problem", score: 1, grader: "deterministic" });
+    };
+    for (const title of ["Vectors", "Matrices"]) {
+      const sub = store.createSubgoal(of(title).id, null);
+      master(store.addConcept(sub.id, { title: `${title} basics`, pack: "math", masteryCriteria: "Do it well" }));
+    }
+    expect(of("Matrices").status).toBe("mastered");
+    // "Foundations" has nothing its checkpoint could ask: once its topics are mastered, "Spectral" opens.
+    expect(of("Eigenvalues")).toMatchObject({ status: "ready", gatedBy: null });
+  });
+
+  it("remembers that a big topic is studied as one concept, across a rebuild (H3)", () => {
+    const goal = store.createGoal({ ...GOAL, mode: "relaxed" });
+    const draft = structuredClone(DRAFT);
+    draft.concepts.find((c) => c.key === "vectors")!.big = true;
+    const plan = store.saveDraftPlan(goal.id, { draft, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    store.setBig(store.concepts(goal.id).find((c) => c.title === "Vectors")!.id, false);
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")).toMatchObject({ big: false, oneConcept: true });
+    const reopened = store.reopenPlan(goal.id);
+    store.approvePlan(goal.id, reopened.id);
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.big).toBe(false);
+  });
+
   it("tells a sub-goal's planner where it sits and what the learner asked for (H2)", () => {
     const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "", context: "Lean on NumPy" };
     const p = plannerUserPrompt({ goal, profile: null, sources: [], parent: { path: ["Become a quant"], title: "Calculus for quants", criteria: "Optimize in several variables", earlier: ["Probability"], later: ["Python"] } });

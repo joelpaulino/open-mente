@@ -226,6 +226,8 @@ export class SessionPreparer {
           sources: sourcesPrompt(own),
         });
         stopIfCancelled();
+        // The learner already chose to study this as one concept: don't suggest breaking it down again.
+        if (concept.oneConcept) lesson.tooBig = null;
         assets.lesson = lesson;
         assets.models.lesson = model;
 
