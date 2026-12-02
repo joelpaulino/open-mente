@@ -26,12 +26,16 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  // Module workers (pdf.js) are .mjs; browsers refuse a module served with another type.
+  ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
   ".wasm": "application/wasm",
 };
 

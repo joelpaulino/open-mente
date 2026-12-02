@@ -79,9 +79,9 @@ describe("editing a goal", () => {
     expect(journal.some((t) => t.includes("deadline 2027-02-25 → 2028-06-01"))).toBe(true);
   });
 
-  it("validates edits and keeps a date on courses", async () => {
+  it("validates edits; a course's date is optional", async () => {
     const { goal } = await (await call("POST", "/api/goals", { ...GOAL, kind: "course" })).json();
-    expect((await call("PATCH", `/api/goals/${goal.slug}`, { deadline: null })).status).toBe(400);
+    expect((await call("PATCH", `/api/goals/${goal.slug}`, { deadline: null })).status).toBe(200);
     expect((await call("PATCH", `/api/goals/${goal.slug}`, { kind: "exam" })).status).toBe(400);
     expect((await call("PATCH", `/api/goals/${goal.slug}`, { weeklyHours: -1 })).status).toBe(400);
     expect((await call("PATCH", "/api/goals/nope", { weeklyHours: 3 })).status).toBe(404);

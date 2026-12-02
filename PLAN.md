@@ -67,6 +67,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | U4 | **Cost first, tokens on hover**: an estimate shows the cost when the model has a price ("≈ $0.04–0.22 a session") with tokens and the model in its tooltip; tokens only for models on this computer or without a price | Hover "≈ $0.04–0.22": "~11k–65k tokens with anthropic/claude-haiku-5-5" | ✅ | [#61](https://github.com/joelpaulino/open-mente/pull/61) |
 | X1 | **Visual math editor** (MathLive, D48): numeric and expression answers use a math editor by default (fractions, powers, roots, matrices as you'd write them), with "Checked as …" showing the exact text the checker grades. "Type it instead" switches to plain typing (remembered). Loaded on demand, fonts bundled (works offline); the checker is unchanged | Type `2x` in the editor: "Checked as 2x" | ✅ | [#64](https://github.com/joelpaulino/open-mente/pull/64) |
 | S7 | **Study any concept** (D49): every concept on the roadmap has **Study**, which makes a session about it on the spot (lesson, check, practice; a refresher if it's mastered). Relaxed goals: any concept, any order, optional ones too; strict goals: only open ones. A chosen session stays about its concept (background preparation doesn't replace it); switching away from a session in progress asks first | "Study" on a "Not yet" concept → a session about it | 🔄 | |
+| N7 | **Upload a PDF or text file** (D50): the syllabus / exam outline, a new "Start from a document" for any goal (notes, a course outline or a reading list; the planner builds around it), and a resource's "Text from it" take a PDF or .txt/.md file, read in the browser (pdf.js, bundled, offline) into the same editable field. Course and exam dates are optional | Upload `reading-list.pdf` → "Read 104 characters from 1 page" | 🔄 | |
 
 ## Done in landed/open work (highlights)
 
@@ -91,7 +92,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 |---|---|---|
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | E2E runs in headless Chrome (Chromium); the app's macOS webview is WebKit, Windows WebView2 | Rendering can differ | Before Windows/Linux builds |
-| Syllabus is pasted text only (no PDF/photo upload) | Non-developers often have the syllabus as a PDF | Post-M3 |
+| Scanned PDFs and photos of a syllabus can't be read (no OCR); PDFs and text files can (N7) | Some syllabi only exist as scans | Later |
 | Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
 | Practice exists for every pack except "general" | Concepts in no pack get lessons and checks only | Later |
 | New visual-art practice needs internet (museum APIs); images already downloaded work offline. Museum search quality varies by concept | No new art practice offline; occasional thin results | Learner uploads fill gaps |

@@ -14,6 +14,7 @@ beforeAll(async () => {
   await mkdir(join(dir, "web", "assets"), { recursive: true });
   await writeFile(join(dir, "web", "index.html"), "<!doctype html><p>index</p>");
   await writeFile(join(dir, "web", "assets", "app.js"), "console.log(1)");
+await writeFile(join(dir, "web", "assets", "worker.mjs"), "console.log(1)");
   await writeFile(join(dir, "secret.txt"), "nope");
   server = createGateway({ webDir: join(dir, "web"), home: join(dir, "home"), streamer: { streamSimple: () => (async function* () {})() } });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
@@ -39,6 +40,12 @@ describe("gateway", () => {
 
   it("serves static assets with a content type", async () => {
     const res = await fetch(`${base}/assets/app.js`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/javascript");
+  });
+
+  it("serves module workers (.mjs) as JavaScript", async () => {
+    const res = await fetch(`${base}/assets/worker.mjs`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/javascript");
   });

@@ -100,6 +100,12 @@ export function plannerUserPrompt(opts: {
     goal.selfEstimate ? null : UNKNOWN_START,
   ];
   if (opts.known?.trim()) lines.push("", opts.known.trim());
+  if (sources.some((s) => s.kind === "notes")) {
+    lines.push(
+      "",
+      "The learner gave a document of their own to build from (below): their notes, a course outline or a reading list. Cover what it covers, following its order where that makes sense; anything you add beyond it, say so in assumptions.",
+    );
+  }
   for (const s of sources) {
     lines.push("", `--- ${s.title} (${s.kind}) ---`, s.text.trim(), `--- end of ${s.title} ---`);
   }

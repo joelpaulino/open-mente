@@ -91,10 +91,16 @@ describe("learner API", () => {
     expect((await send("POST", "/api/goals/nope/reveal", {})).status).toBe(404);
   });
 
-  it("requires a date for courses and exams", async () => {
+  it("takes courses and exams with or without a date, and keeps a document to build from", async () => {
     await send("PUT", "/api/profile", PROFILE);
-    expect((await send("POST", "/api/goals", { ...GOAL, kind: "course" })).status).toBe(400);
-    expect((await send("POST", "/api/goals", { ...GOAL, kind: "course", deadline: "2027-05-10" })).status).toBe(201);
+    expect((await send("POST", "/api/goals", { ...GOAL, kind: "course" })).status).toBe(201);
+    expect((await send("POST", "/api/goals", { ...GOAL, statement: "Pass the exam", kind: "exam", deadline: "2027-05-10" })).status).toBe(201);
+    // Any other goal can start from the learner's own document: stored as notes for the planner.
+    const res = await send("POST", "/api/goals", { ...GOAL, statement: "Learn from my notes", sourceText: "Chapter 1: Vectors. Chapter 2: Matrices. Chapter 3: Eigenvalues." });
+    expect(res.status).toBe(201);
+    const { goal } = (await res.json()) as { goal: { slug: string } };
+    const plan = (await (await fetch(`${base}/api/goals/${goal.slug}/plan`)).json()) as { sources: { kind: string; title: string }[] };
+    expect(plan.sources).toMatchObject([{ kind: "notes", title: "Your document" }]);
   });
 });
 

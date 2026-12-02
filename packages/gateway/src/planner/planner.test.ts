@@ -151,6 +151,9 @@ describe("planner prompt", () => {
     expect(p).toContain("If a syllabus is given it is authoritative");
     expect(p).toContain("Unit 1: Renaissance");
     expect(p).toContain("asked for these changes: fewer concepts");
+    const fromNotes = plannerUserPrompt({ goal: { ...goal, kind: "competence" }, profile: null, sources: [{ kind: "notes", title: "Your document", text: "Chapter 1: Vectors" }] });
+    expect(fromNotes).toContain("a document of their own to build from");
+    expect(fromNotes).toContain("Chapter 1: Vectors");
   });
 });
 
