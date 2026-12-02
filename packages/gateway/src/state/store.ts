@@ -462,6 +462,8 @@ export class Store {
     return this.db.tx(() => {
       const { goal: parent, concept } = this.conceptWithGoal(conceptId);
       if (this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", conceptId)) throw new StateError("conflict", "This concept already has its own roadmap.");
+      // Its progress would be replaced by an empty roadmap's, and what builds on it would lock again.
+      if (concept.status === "mastered") throw new StateError("conflict", "You've mastered this concept: it doesn't need its own roadmap.");
       if (this.ancestors(parent.id).length + 1 > MAX_SUBGOAL_DEPTH) {
         throw new StateError("conflict", `Roadmaps nest ${MAX_SUBGOAL_DEPTH} levels deep at most. Study this one in sessions.`);
       }

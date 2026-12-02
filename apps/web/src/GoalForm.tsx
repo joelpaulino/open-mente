@@ -334,7 +334,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
           {!confirmDelete ? (
             <div className="actions">
               <button type="button" className="btn danger secondary" onClick={() => setConfirmDelete(true)}>Delete this goal…</button>
-              <span className="hint">Its roadmap, progress and reviews are removed. Its files move to OpenMente's trash folder.</span>
+              <span className="hint">Its roadmap, progress and reviews are removed, along with any topics broken down into their own roadmaps. Its files move to OpenMente's trash folder.</span>
             </div>
           ) : (
             <div className="panel confirm" role="alertdialog" aria-label="Confirm delete">

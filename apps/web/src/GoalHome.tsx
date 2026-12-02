@@ -114,11 +114,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // Optional concepts (beyond a lowered target) aren't tested, counted or suggested next.
   const required = concepts.filter((c) => !c.optional);
   const optionalCount = concepts.length - required.length;
-  const testable = required.some((c) => c.practice && c.status !== "mastered");
+  const testable = required.some((c) => c.practice && !c.subgoal && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
-  const next = required.find((c) => c.status === "in_progress") ?? required.find((c) => c.status === "ready");
+  // This goal's own next concept first; a topic with its own roadmap only when nothing here is open.
+  const own = required.filter((c) => !c.subgoal);
+  const next =
+    own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? required.find((c) => c.subgoal && c.status === "in_progress") ?? required.find((c) => c.subgoal && c.status === "ready");
 
   async function reveal() {
     setRevealError(null);

@@ -36,7 +36,8 @@ function parentTopic(store: Store, goal: Goal): ParentTopic | null {
     path: [...store.ancestors(goal.id).map((g) => g.statement)],
     title: self.title,
     criteria: self.masteryCriteria,
-    siblings: siblings.filter((c) => c.id !== self.id).map((c) => c.title).slice(0, 40),
+    earlier: siblings.slice(0, siblings.indexOf(self)).map((c) => c.title).slice(-25),
+    later: siblings.slice(siblings.indexOf(self) + 1).map((c) => c.title).slice(0, 25),
   };
 }
 
@@ -274,7 +275,8 @@ export async function handlePlan(
         streamer: deps.streamer,
         config,
         goal,
-        concepts: concepts.filter((c) => !c.optional),
+        // Topics with their own roadmap aren't offered: setting one aside would leave that roadmap running.
+        concepts: concepts.filter((c) => !c.optional && !c.subgoal),
         target: body.targetLevel,
         targetNote: body.targetNote ?? null,
         signal: abort.signal,
@@ -318,6 +320,8 @@ export async function handlePlan(
     try {
       const plan = store.approvePlan(goal.id, Number(m[3]));
       await writeGoalWorkspace(store, home, goal.id);
+      // A sub-goal's roadmap changes what its parent's PLAN.md says about the topic.
+      if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);
       // Sort the new concepts into fields and write any new subfield's syllabus (K1), in the background.
       void deps.fields?.prepare();
       sendJson(res, 200, { plan });

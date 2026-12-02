@@ -412,14 +412,16 @@ describe("plan API and approval", () => {
     expect(of("Matrices")).toMatchObject({ status: "mastered", subgoal: { mastered: 3, total: 3 } });
     expect(of("Eigenvalues").status).toBe("ready");
 
+    // A mastered concept doesn't get a roadmap of its own.
+    expect(() => store.createSubgoal(of("Vectors").id, null)).toThrow(/mastered/);
     // Nesting stops at three levels below the top goal.
     let at = sub.goal.id;
+    let topic = store.addConcept(at, { title: "Level 1 topic", pack: "math", masteryCriteria: "Do it well" });
     for (let depth = 2; depth <= 3; depth++) {
-      const c = store.concepts(at)[0]!;
-      at = store.createSubgoal(c.id, null).id;
-      store.addConcept(at, { title: `Level ${depth}`, pack: "math", masteryCriteria: "Do it well" });
+      at = store.createSubgoal(topic, null).id;
+      topic = store.addConcept(at, { title: `Level ${depth} topic`, pack: "math", masteryCriteria: "Do it well" });
     }
-    expect(() => store.createSubgoal(store.concepts(at)[0]!.id, null)).toThrow(/3 levels/);
+    expect(() => store.createSubgoal(topic, null)).toThrow(/3 levels/);
 
     // Deleting the top goal takes its sub-goals with it.
     expect((await post(`/api/goals/${goal.slug}`, {}, "DELETE")).status).toBe(200);
@@ -428,10 +430,12 @@ describe("plan API and approval", () => {
 
   it("tells a sub-goal's planner where it sits and what the learner asked for (H2)", () => {
     const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "", context: "Lean on NumPy" };
-    const p = plannerUserPrompt({ goal, profile: null, sources: [], parent: { path: ["Become a quant"], title: "Calculus for quants", criteria: "Optimize in several variables", siblings: ["Probability", "Python"] } });
+    const p = plannerUserPrompt({ goal, profile: null, sources: [], parent: { path: ["Become a quant"], title: "Calculus for quants", criteria: "Optimize in several variables", earlier: ["Probability"], later: ["Python"] } });
     expect(p).toContain("one topic of a larger goal: Become a quant");
     expect(p).toContain('the item "Calculus for quants", mastered when: Optimize in several variables');
-    expect(p).toContain("Probability; Python");
+    expect(p).toContain("come before it in that roadmap (assume the learner has them; don't re-teach them): Probability");
+    expect(p).toContain("don't cover them): Python");
+    expect(p).not.toContain("Don't assume any background");
     expect(p).toContain('"Lean on NumPy"');
   });
 

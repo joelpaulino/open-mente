@@ -108,7 +108,8 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   const frontier = chosen ? null : goal.kind === "maintenance" ? null : insideSubgoal && !open ? null : pickFocus(concepts, goal.mode);
   const refresh = chosen
     ? chosen.status === "mastered"
-    : concepts.length > 0 && (goal.kind === "maintenance" || concepts.every((c) => c.status === "mastered"));
+    : // A refresher only once everything required is mastered, topics with their own roadmap included.
+      concepts.length > 0 && (goal.kind === "maintenance" || all.filter((c) => !c.optional).every((c) => c.status === "mastered"));
   const focus = chosen ?? frontier ?? (refresh ? pickStale(store, concepts) : null);
   const slot = nextSlot(profile, now);
   const minutes = slot?.minutes ?? DEFAULT_MINUTES;
