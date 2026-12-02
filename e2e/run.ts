@@ -436,6 +436,7 @@ try {
 
   // Explanations you keep (F4): the teach-back's explanation is kept; explain it again from memory.
   const keptPanel = page.locator(".explanations");
+  await keptPanel.waitFor({ timeout: 15_000 }).catch(() => {}); // it loads after the page
   if (await keptPanel.count()) {
     await keptPanel.getByRole("button", { name: "Explain it again" }).first().click();
     await keptPanel.locator(".reexplain textarea").fill("A limit describes what value a function approaches as the input gets close to some point, whether or not the function is defined there. You find it by looking at nearby inputs on both sides and seeing what the outputs settle towards.");

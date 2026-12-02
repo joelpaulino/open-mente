@@ -200,11 +200,13 @@ describe("teach-back in a session", () => {
     expect(store.db.get<{ score: number }>("SELECT score FROM evidence")!.score).toBe(0.85);
     // The clean second grade cleared the misconception the first one noted.
     expect(store.concepts(s.goal.id)[0]!.openMisconceptions).toEqual([]);
+    // The kept explanation follows the second opinion's grade.
+    expect(store.db.get<{ score: number }>("SELECT score FROM explanations")!.score).toBe(0.85);
     expect((await s.post("teach-appeal")).status).toBe(409); // once
   });
 
   it("simplifies: lists unexplained terms, then grades three sentences and an analogy as practice only (F3)", async () => {
-    const s = await session(model({ questions: [], grades: [{ score: 0.7, feedback: "Good.", gaps: [], jargon: ["open cover", "open cover", " subcover "] }, { score: 0.8, feedback: "Tight, and the analogy holds." }] }));
+    const s = await session(model({ questions: [], grades: [{ score: 0.7, feedback: "Good.", gaps: [], jargon: ["open cover", "Open Cover", 7, " subcover "] }, { score: 0.8, feedback: "Tight, and the analogy holds." }] }));
     expect((await s.post("teach-simplify", { short: "It is small enough to handle.", analogy: "Like packing a suitcase with finitely many bags." })).status).toBe(409); // explain in full first
     const done = (await (await s.post("teach", { explanation: EXPLANATION })).json()) as { attempt: { result: { jargon: string[] } } };
     expect(done.attempt.result.jargon).toEqual(["open cover", "subcover"]);
@@ -251,6 +253,10 @@ describe("teach-back helpers (F3–F4)", () => {
     expect(sentenceCount("The slope is $f'(x) = 2.5x$. That is all")).toBe(2);
     expect(sentenceCount("No full stop")).toBe(1);
     expect(sentenceCount("   ")).toBe(0);
+    // Abbreviations and list numbers aren't sentence ends; line breaks and CJK stops are.
+    expect(sentenceCount("A limit, e.g. of 1/x, is a value approached, i.e. never necessarily reached. It is used vs. direct substitution. Dr. Smith agrees.")).toBe(3);
+    expect(sentenceCount("One\nTwo\nThree\nFour")).toBe(4);
+    expect(sentenceCount("极限是一个值。函数趋近它。不必达到。还有一句。")).toBe(4);
   });
 
   it("marks an explanation due after two weeks, and keeps only a better one", () => {

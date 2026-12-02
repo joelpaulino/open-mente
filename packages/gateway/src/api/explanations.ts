@@ -59,7 +59,15 @@ export async function handleExplanations(deps: ExplanationsDeps, req: IncomingMe
         gradeTeachBack({ streamer: deps.streamer, config }, goal, { concept, audience, keyIdeas: [], places, explanation, questions: [], answers: [] }),
       );
       // A review counts once a day per concept: explaining it five times in a row isn't five proofs.
-      const ref = `reexplain:${concept.id}:${now.toISOString().slice(0, 10)}`;
+      // "A day" is the learner's day, not UTC's.
+      const tz = store.getProfile()?.timezone ?? "UTC";
+      let day = now.toISOString().slice(0, 10);
+      try {
+        day = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+      } catch {
+        // an unknown time zone: fall back to the UTC date
+      }
+      const ref = `reexplain:${concept.id}:${day}`;
       const counted = !store.db.get("SELECT 1 FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept.id, ref);
       if (counted) {
         store.recordEvidence(concept.id, { kind: "explain", score: g.score, grader: "llm", note: "re-explained from memory", artifactRef: ref });

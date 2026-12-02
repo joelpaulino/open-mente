@@ -407,6 +407,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       if (m) store.resolveMisconception(m.id);
     }
     if (g.misconception && g.misconception !== target.result.misconception) store.addMisconception(focus.conceptId, g.misconception);
+    // The kept explanation (F4) carries this attempt's grade when it is this attempt's text: keep it in step.
+    store.db.run("UPDATE explanations SET score = ? WHERE concept_id = ? AND text = ?", g.score, focus.conceptId, target.explanation);
     s = store.updateSession(s.id, { progress: { ...s.progress, teach: now.map((a) => (a === target ? updated : a)) } });
     store.addJournal(goal.id, "session", `Second opinion on a teach-back: ${Math.round(target.result.score * 100)}% → ${Math.round(g.score * 100)}%.`);
     await writeGoalWorkspace(store, home, goal.id);

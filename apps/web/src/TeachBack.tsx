@@ -18,6 +18,8 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
   const [explanation, setExplanation] = useState(open?.explanation ?? "");
   const [answers, setAnswers] = useState<string[]>([]);
   const [again, setAgain] = useState(false);
+  // Held here so the simplify result survives while a new attempt is open.
+  const [simplify, setSimplify] = useState<api.TeachSimplify | null>(initial.simplify ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -139,22 +141,21 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
           </button>
         </div>
       )}
-      {last && !open && <Simplify sessionId={sessionId} audience={initial.audience.label} rubric={initial.simplifyRubric ?? []} initial={initial.simplify ?? null} />}
+      {last && !open && <Simplify sessionId={sessionId} audience={initial.audience.label} rubric={initial.simplifyRubric ?? []} result={simplify} onResult={setSimplify} />}
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>
   );
 }
 
 /** The last Feynman step: boil it down to three sentences and an analogy. Practice only. */
-function Simplify({ sessionId, audience, rubric, initial }: { sessionId: string; audience: string; rubric: string[]; initial: api.TeachSimplify | null }) {
-  const [short, setShort] = useState(initial?.short ?? "");
-  const [analogy, setAnalogy] = useState(initial?.analogy ?? "");
-  const [result, setResult] = useState<api.TeachSimplify | null>(initial);
+function Simplify({ sessionId, audience, rubric, result, onResult }: { sessionId: string; audience: string; rubric: string[]; result: api.TeachSimplify | null; onResult: (r: api.TeachSimplify) => void }) {
+  const [short, setShort] = useState(result?.short ?? "");
+  const [analogy, setAnalogy] = useState(result?.analogy ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unchanged = !!result && result.short === short.trim() && result.analogy === analogy.trim();
   return (
-    <details className="teach-simplify" open={!!initial}>
+    <details className="teach-simplify" open={!!result}>
       <summary>Now simplify it: three sentences and an analogy</summary>
       <p className="muted">If you can't say it in three sentences to {audience}, you don't have the heart of it yet. This step is practice: it's graded and shown, and never counts.</p>
       {rubric.length > 0 && (
@@ -187,7 +188,7 @@ function Simplify({ sessionId, audience, rubric, initial }: { sessionId: string;
             setError(null);
             api
               .teachSimplify(sessionId, short.trim(), analogy.trim())
-              .then((r) => setResult(r.simplify))
+              .then((r) => onResult(r.simplify))
               .catch((e: Error) => setError(e.message))
               .finally(() => setBusy(false));
           }}

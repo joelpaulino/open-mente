@@ -104,10 +104,18 @@ const GradeSchema = z.object({
   misconception: z.string().trim().max(300).nullish().catch(null),
   // F3: terms the listener wouldn't know that the learner used without explaining.
   jargon: z
-    .array(z.string())
+    .array(z.unknown())
     .default([])
     .catch([])
-    .transform((j) => [...new Set(j.map((t) => t.trim().slice(0, 60)).filter((t) => t.length >= 2))].slice(0, 6)),
+    .transform((j) => {
+      // Strings only (one odd entry mustn't lose the list), one of each whatever its capitals.
+      const seen = new Map<string, string>();
+      for (const t of j) {
+        const term = typeof t === "string" ? t.trim().slice(0, 60) : "";
+        if (term.length >= 2 && !seen.has(term.toLowerCase())) seen.set(term.toLowerCase(), term);
+      }
+      return [...seen.values()].slice(0, 6);
+    }),
 });
 
 const GRADE_SYSTEM = `You grade a teach-back for OpenMente, a personal tutor: a learner explained a concept to a listener below their own level, then answered that listener's questions. Be fair and exact, as a careful examiner.
@@ -168,7 +176,10 @@ export async function gradeTeachBack(
 export function sentenceCount(text: string): number {
   return text
     .replace(/\$[^$]*\$/g, "x") // a formula's dots aren't sentence ends
-    .split(/[.!?…]+(?:\s+|$)/)
+    .replace(/\b(?:[A-Za-z]\.){2,}/g, "x") // e.g., i.e., U.S.
+    .replace(/\b(?:vs|etc|cf|approx|Dr|Mr|Mrs|Ms|Prof|St|No|Fig|Eq)\./gi, "x")
+    .replace(/(^|\s)\d+\.(?=\s)/g, "$1x") // "1. " as a list number
+    .split(/[。！？]+|[.!?…]+(?:\s+|$)|\n+/) // CJK stops need no space after them
     .filter((s) => s.trim().length > 0).length;
 }
 
