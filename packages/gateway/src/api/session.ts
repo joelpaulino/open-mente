@@ -487,9 +487,11 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   // POST /ask — the tutor answers a question in context, streamed.
   if (action === "ask") {
     const { question: asked, quote, graded } = AskSchema.parse(await readJsonBody(req));
-    // A highlighted passage travels with the question: kept in the conversation as a quote, and
-    // given to the tutor as the thing being asked about.
-    const question = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${asked}` : asked;
+    // A highlighted passage travels with the question: kept in the conversation as a quote after it
+    // (the question comes first, so whatever reads the start of a message — the journal, the
+    // learner's notes, the graded-work check — reads the question), and given to the tutor as the
+    // thing being asked about.
+    const question = quote ? `${asked}\n\n${quote.split("\n").map((l) => `> ${l}`).join("\n")}` : asked;
     const history = store.tutorMessages(s.id).slice(-10);
     store.addTutorMessage(s.id, "user", question);
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
@@ -507,7 +509,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
             config,
             {
               systemPrompt: extra ? `${system}\n\n${extra}` : system,
-              messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${quote ? "The learner highlighted the passage quoted below (the lines starting with >) in this session and asks about it.\n\n" : ""}${transcript ? "Learner: " : ""}${question}`, timestamp: Date.now() }],
+              messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${transcript ? "Learner: " : ""}${question}${quote ? "\n\n(The lines starting with > just above are a passage the learner highlighted in this session; this question is about it.)" : ""}`, timestamp: Date.now() }],
             },
             onDelta,
             resolveTarget,

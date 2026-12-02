@@ -242,15 +242,51 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
 
 // ---------- ask the tutor ----------
 
-/** A user message that starts with quoted lines ("> …"): the highlighted passage, then the question. */
+/** A user message that ends with a blank line and quoted lines ("> …"): the question, then the highlighted passage. */
 function quoted(text: string): { quote: string | null; rest: string } {
   const lines = text.split("\n");
-  let n = 0;
-  while (n < lines.length && lines[n]!.startsWith("> ")) n++;
-  return n ? { quote: lines.slice(0, n).map((l) => l.slice(2)).join("\n"), rest: lines.slice(n).join("\n").trim() } : { quote: null, rest: text };
+  let n = lines.length;
+  while (n > 0 && lines[n - 1]!.startsWith(">")) n--;
+  // Only the app's own shape counts: a question, a blank line, then the quote.
+  if (n === lines.length || n < 2 || lines[n - 1] !== "") return { quote: null, rest: text };
+  return { quote: lines.slice(n).map((l) => l.replace(/^> ?/, "")).join("\n"), rest: lines.slice(0, n - 1).join("\n").trim() };
 }
 
-function TutorDrawer({ session, open, onClose, quote, onClearQuote }: { session: SessionView; open: boolean; onClose: () => void; quote: string | null; onClearQuote: () => void }) {
+/**
+ * The text of a selection as the learner would write it: a rendered formula becomes its TeX
+ * ("$x^2$"), not KaTeX's hidden and visible copies run together, and blocks keep their line breaks.
+ */
+function selectionText(sel: Selection): string {
+  const frag = sel.getRangeAt(0).cloneContents();
+  for (const el of Array.from(frag.querySelectorAll(".katex"))) {
+    const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+    el.replaceWith(tex ? `$${tex}$` : (el.querySelector(".katex-html")?.textContent ?? ""));
+  }
+  for (const el of Array.from(frag.querySelectorAll("p, li, tr, br, h2, h3, pre"))) el.after("\n");
+  for (const el of Array.from(frag.querySelectorAll("td, th"))) el.after(" ");
+  return (frag.textContent ?? "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function TutorDrawer({
+  session,
+  open,
+  onClose,
+  quote,
+  onClearQuote,
+  onRestoreQuote,
+}: {
+  session: SessionView;
+  open: boolean;
+  onClose: () => void;
+  quote: string | null;
+  onClearQuote: () => void;
+  onRestoreQuote: (q: string) => void;
+}) {
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  // A new highlight: the question box is where the learner types next, also when the drawer was already open.
+  useEffect(() => {
+    if (quote && open) inputRef.current?.focus();
+  }, [quote, open]);
   const costs = useActionEstimates();
   const [messages, setMessages] = useState(session.messages);
   const [question, setQuestion] = useState("");
@@ -270,11 +306,12 @@ function TutorDrawer({ session, open, onClose, quote, onClearQuote }: { session:
     const q = question.trim() || (quote ? "Can you explain this?" : "");
     if (!q) return;
     const about = quote;
+    const typed = question;
     onClearQuote();
     setQuestion("");
     setBusy(true);
     setError(null);
-    const shown = about ? `${about.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${q}` : q;
+    const shown = about ? `${q}\n\n${about.split("\n").map((l) => `> ${l}`).join("\n")}` : q;
     const base = [...messages, { role: "user" as const, text: shown, ts: "" }];
     setMessages([...base, { role: "assistant", text: "", ts: "" }]);
     let text = "";
@@ -294,7 +331,10 @@ function TutorDrawer({ session, open, onClose, quote, onClearQuote }: { session:
       );
     } catch (e) {
       setError((e as Error).message);
-      setMessages(base);
+      setMessages(messages);
+      // Nothing was sent: put the question and the passage back.
+      setQuestion(typed);
+      if (about) onRestoreQuote(about);
     } finally {
       setBusy(false);
       setChecking(false);
@@ -315,8 +355,8 @@ function TutorDrawer({ session, open, onClose, quote, onClearQuote }: { session:
             {m.text ? (
               m.role === "user" && quoted(m.text).quote ? (
                 <>
-                  <blockquote className="asked-about"><MathText text={quoted(m.text).quote!} /></blockquote>
                   <MathText text={quoted(m.text).rest} />
+                  <blockquote className="asked-about"><MathText text={quoted(m.text).quote!} /></blockquote>
                 </>
               ) : (
                 <MathText text={m.text} />
@@ -339,8 +379,8 @@ function TutorDrawer({ session, open, onClose, quote, onClearQuote }: { session:
       <div className="tutor-input">
         <textarea
           rows={2}
+          ref={inputRef}
           value={question}
-          autoFocus={!!quote}
           placeholder={quote ? "What do you want to know about it? (or just send)" : "Ask a question…"}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
@@ -411,20 +451,27 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [quote, setQuote] = useState<string | null>(null);
   const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null);
   useEffect(() => {
+    const inside = (n: Node | null | undefined) => {
+      const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
+      return !!el?.closest(".page.session") && !el.closest(".tutor, textarea, input, math-field, .ask-selection");
+    };
     const onSelect = () => {
       const sel = window.getSelection();
-      const text = sel?.toString().trim() ?? "";
-      const node = sel?.anchorNode ? (sel.anchorNode.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode.parentElement) : null;
-      const inSession = !!node?.closest(".page.session") && !node.closest(".tutor, textarea, input, math-field, .ask-selection");
-      if (!sel || sel.isCollapsed || text.length < 3 || !inSession) return setPick(null);
+      const editing = /^(TEXTAREA|INPUT|MATH-FIELD)$/.test(document.activeElement?.tagName ?? "");
+      // Both ends in the session's own text: not dragged into the tutor, and not text being typed.
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0 || editing || !inside(sel.anchorNode) || !inside(sel.focusNode)) return setPick(null);
+      const text = selectionText(sel);
       const r = sel.getRangeAt(0).getBoundingClientRect();
+      if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 60), window.innerWidth - 140), y: Math.max(8, r.top - 40) });
     };
+    // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
+    const onScroll = () => setPick((p) => (p ? null : p));
     document.addEventListener("selectionchange", onSelect);
-    window.addEventListener("scroll", onSelect, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("selectionchange", onSelect);
-      window.removeEventListener("scroll", onSelect, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, []);
   const [busy, setBusy] = useState(false);
@@ -891,7 +938,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           type="button"
           className="btn small ask-selection"
           style={{ left: pick.x, top: pick.y }}
-          // Keep the selection while the button is pressed.
+          // Keep the selection while the button is pressed (mouse and touch).
+          onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             setQuote(pick.text);
@@ -903,7 +951,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           Ask the tutor
         </button>
       )}
-      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} />}
+      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} />}
     </section>
   );
 }
