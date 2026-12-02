@@ -1,3 +1,4 @@
+import { evidenceMastery } from "./view.ts";
 import { computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
 import type { Store } from "../state/store.ts";
 import { LINK_PROVEN } from "./connections.ts";
@@ -56,13 +57,7 @@ export function learningMap(store: Store, now: Date = new Date()): LearningMap {
   const view = standingView(store, now);
   // Mastery by graded evidence as of now (standing's rule), for every concept — also ones not yet
   // sorted into a subfield or matched to a syllabus entry, so the map agrees with what was proven.
-  const evidence = new Map<string, { score: number; grader: Grader; ts: string }[]>();
-  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string }>("SELECT concept_id, score, grader, ts FROM evidence")) {
-    const list = evidence.get(e.concept_id) ?? [];
-    list.push(e);
-    evidence.set(e.concept_id, list);
-  }
-  const isMastered = (id: string) => conceptStatus(computeMastery(evidence.get(id) ?? [], now), true, false) === "mastered";
+  const isMastered = evidenceMastery(store, now);
   const entries: MapEntry[] = [];
   const subfields: MapSubfield[] = [];
   const conceptEntry: LearningMap["conceptEntry"] = [];

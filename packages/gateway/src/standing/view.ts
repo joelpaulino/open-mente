@@ -78,6 +78,39 @@ export function provisionalRung(rungs: readonly { met: boolean }[]): number {
  * subfield's standing (K2). Mastery is recomputed from evidence as of `now`, so it reflects decay.
  * Records a newly reached rung (its only write).
  */
+/**
+ * Whether a concept is mastered by graded evidence as of `now` (standing's rule: placement doesn't
+ * count). A concept broken down into a sub-goal (H2) is proven when every required concept of that
+ * roadmap is, at any depth: the evidence lives there.
+ */
+export function evidenceMastery(store: Store, now: Date): (conceptId: string) => boolean {
+  const db = store.db;
+  const evidence = new Map<string, { score: number; grader: Grader; ts: string }[]>();
+  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string }>("SELECT concept_id, score, grader, ts FROM evidence")) {
+    const list = evidence.get(e.concept_id) ?? [];
+    list.push(e);
+    evidence.set(e.concept_id, list);
+  }
+  const kids = new Map<string, { id: string; optional: number }[]>();
+  for (const r of db.all<{ id: string; optional: number; parent: string }>(
+    "SELECT c.id, c.optional, g.parent_concept_id AS parent FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE g.parent_concept_id IS NOT NULL",
+  )) {
+    kids.set(r.parent, [...(kids.get(r.parent) ?? []), r]);
+  }
+  // A sub-goal with no roadmap yet proves nothing; the concept's own evidence (from before) still can.
+  const memo = new Map<string, boolean>();
+  const mastered = (id: string, depth = 0): boolean => {
+    const known = memo.get(id);
+    if (known !== undefined) return known;
+    const required = (kids.get(id) ?? []).filter((k) => !k.optional);
+    const own = conceptStatus(computeMastery(evidence.get(id) ?? [], now), true, false) === "mastered";
+    const value = required.length > 0 && depth < 6 ? required.every((k) => mastered(k.id, depth + 1)) : own;
+    memo.set(id, value);
+    return value;
+  };
+  return (id) => mastered(id);
+}
+
 export function standingView(store: Store, now: Date = new Date()): FieldView[] {
   const db = store.db;
   const subfields = db.all<{ id: string; field: string; name: string; ladder: string; n: number }>(
@@ -87,14 +120,7 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
   const concepts = db.all<{ id: string; title: string; slug: string; placed_at: string | null }>(
     "SELECT c.id, c.title, g.slug, c.placed_at FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id IS NOT NULL",
   );
-  const evidence = new Map<string, { score: number; grader: Grader; ts: string }[]>();
-  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string }>(
-    "SELECT e.concept_id, e.score, e.grader, e.ts FROM evidence e JOIN concepts c ON c.id = e.concept_id WHERE c.subfield_id IS NOT NULL",
-  )) {
-    const list = evidence.get(e.concept_id) ?? [];
-    list.push(e);
-    evidence.set(e.concept_id, list);
-  }
+  const proven = evidenceMastery(store, now);
   const conceptById = new Map(
     concepts.map((c) => [
       c.id,
@@ -105,7 +131,8 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
         // By graded evidence only, as of now. Being placed out (by a starting-point check, or past
         // material other goals proved) lets a goal skip a concept; it isn't proof for standing, so it
         // can't hold a rung up after the real evidence fades or its goal is deleted.
-        mastered: conceptStatus(computeMastery(evidence.get(c.id) ?? [], now), true, false) === "mastered",
+        // A topic with its own roadmap is proven there (H4).
+        mastered: proven(c.id),
       },
     ]),
   );
