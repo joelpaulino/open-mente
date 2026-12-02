@@ -332,11 +332,23 @@ interface Props {
   conceptId?: string | null;
   /** Its title, while its session is being prepared. */
   conceptTitle?: string | null;
+  /** What the learner asked this session to focus on, typed before starting (H1). */
+  context?: string | null;
   onExit: () => void;
 }
 
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
-export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, onExit }: Props) {
+/** "What should this session focus on?": optional words from the learner that shape the lesson and practice (H1). */
+function FocusBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="field focus-box">
+      <span>What should this session focus on? <em>optional</em></span>
+      <textarea rows={2} value={value} maxLength={1000} placeholder="e.g. constrained optimization; I know single-variable calculus; use NumPy" onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, onExit }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
@@ -368,6 +380,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   function adopt(s: SessionView) {
     setSession(s);
     if (s.blueprint.chosen && s.blueprint.focus) chosenRef.current = s.blueprint.focus.conceptId;
+    // The session's own focus is the one retries keep (none, if it has none).
+    contextRef.current = s.blueprint.context ?? null;
+    if (s.blueprint.context) setFocusText(s.blueprint.context);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
     if (s.status === "active") {
@@ -382,6 +397,18 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // The concept this page is about when the learner chose it ("Study"): every retry, "new session"
   // and regenerate stays on it rather than falling back to the roadmap's next concept.
   const chosenRef = useRef<string | null>(conceptId);
+  // The focus the learner typed: kept across retries the same way; edited before a new session.
+  const contextRef = useRef<string | null>(context?.trim() || null);
+  const [focusText, setFocusText] = useState(context ?? "");
+  const [different, setDifferent] = useState(false);
+  // A focus was typed, but a session is already under way: say so rather than drop it silently.
+  const [focusNote, setFocusNote] = useState(false);
+  /** A new session with the focus as typed now. */
+  const remake = () => {
+    contextRef.current = focusText.trim() || null;
+    setDifferent(false);
+    void prepare(true);
+  };
 
   async function prepare(regenerate = false, chosen: string | null = chosenRef.current) {
     abortRef.current?.abort();
@@ -412,6 +439,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         ctrl.signal,
         regenerate,
         chosen,
+        contextRef.current,
       );
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -446,10 +474,17 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         setDueCards(st.dueCards);
         const current = usable(st.session) ? st.session! : null;
         const focus = current?.blueprint.focus?.conceptId ?? null;
-        if (conceptId && focus !== conceptId) {
-          // Started but not finished: ask before replacing it. Otherwise prepare the chosen concept.
-          if (current?.status === "active") setSwitchFrom(current);
-          else void prepare();
+        const asked = contextRef.current;
+        if ((conceptId && focus !== conceptId) || (asked && current?.blueprint.context !== asked)) {
+          // Started but not finished: ask before replacing it (a new focus alone doesn't interrupt it).
+          // Otherwise prepare what was asked for.
+          if (current?.status === "active") {
+            if (conceptId && focus !== conceptId) setSwitchFrom(current);
+            else {
+              setFocusNote(true);
+              adopt(current);
+            }
+          } else void prepare();
         } else if (current) adopt(current);
         else void prepare();
         // While new material is prepared, the warm-up reviews keep the learner busy.
@@ -609,6 +644,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {error && <p className="alert error" role="alert">{error}</p>}
+      {focusNote && active && !summary && (
+        <p className="alert muted-alert" role="status">
+          You're partway through this session, so your focus wasn't applied. Use "New session…" to start one with it.
+        </p>
+      )}
 
       {confirmNew && active && !summary && (
         <div className="panel confirm" role="alertdialog" aria-label="Start over with a new session">
@@ -616,8 +656,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             Start over with a new session? Answers you've already given still count toward mastery, but this session's lesson and remaining
             questions are thrown away and a new one is prepared.
           </p>
+          <FocusBox value={focusText} onChange={setFocusText} />
           <div className="actions">
-            <button type="button" className="btn" onClick={() => void prepare(true)}>Make a new session</button>
+            <button type="button" className="btn" onClick={remake}>Make a new session</button>
             <ActionCost estimate={costs?.session} />
             <button type="button" className="btn ghost" onClick={() => setConfirmNew(false)}>Keep going</button>
           </div>
@@ -713,17 +754,26 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
               {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
               {!bp!.focus && <li>Everything on your roadmap is mastered. This session is reviews only.</li>}
+              {bp!.context && <li>Your focus: {bp!.context}</li>}
             </ul>
           </div>
           <div className="cta">
             <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
               {busy ? "Starting…" : "Start"}
             </button>
-            <button type="button" className="btn ghost small" disabled={busy} onClick={() => void prepare(true)}>
-              Make a different session
+            <button type="button" className="btn ghost small" disabled={busy} onClick={() => setDifferent(!different)}>
+              Make a different session…
             </button>
-            <ActionCost estimate={costs?.session} />
           </div>
+          {different && (
+            <div className="different-session">
+              {bp!.focus && <FocusBox value={focusText} onChange={setFocusText} />}
+              <div className="actions">
+                <button type="button" className="btn secondary small" disabled={busy} onClick={remake}>Make it</button>
+                <ActionCost estimate={costs?.session} />
+              </div>
+            </div>
+          )}
         </div>
       ) : step === "learn" && session!.lesson ? (
         <>

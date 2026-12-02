@@ -52,7 +52,8 @@ interface Props {
   onPractice: (conceptId: string) => void;
   /** Start a session about this concept: a lesson, a check and practice, on the spot. */
   onStudy: (concept: { id: string; title: string }) => void;
-  onSession: () => void;
+  /** Start the next session, optionally with what it should focus on (H1). */
+  onSession: (context?: string) => void;
   onAssessment: (start: AssessmentStart) => void;
 }
 
@@ -66,6 +67,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [focus, setFocus] = useState("");
   const [rebuilding, setRebuilding] = useState(false);
   const [rebuildError, setRebuildError] = useState<string | null>(null);
 
@@ -175,9 +178,17 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   {next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."} A session is a short
                   warm-up, a lesson, a few questions in your own words, and practice.
                 </p>
+                {focusOpen ? (
+                  <label className="field focus-box">
+                    <span>What should it focus on? <em>optional</em></span>
+                    <textarea rows={2} value={focus} maxLength={1000} placeholder="e.g. constrained optimization; I know single-variable calculus; use NumPy" onChange={(e) => setFocus(e.target.value)} />
+                  </label>
+                ) : (
+                  <button type="button" className="link" onClick={() => setFocusOpen(true)}>Add a focus for this session…</button>
+                )}
               </div>
               <div className="cta">
-                <button type="button" className="btn" onClick={onSession}>Start session</button>
+                <button type="button" className="btn" onClick={() => onSession(focus)}>Start session</button>
                 {dueCards > 0 && <span className="hint">{dueCards} review{dueCards === 1 ? "" : "s"} due</span>}
                 {estimate && <CostHint estimate={estimate.session} per="a session" />}
               </div>
