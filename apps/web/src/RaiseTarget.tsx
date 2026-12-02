@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, ExtensionView, Goal, GoalInput, PlanProgress } from "./api.ts";
+import type { Estimate, ExtensionView, Goal, GoalInput, LowerSuggestion, PlanProgress } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { FitBanner, progressText } from "./PlanBuilder.tsx";
 
@@ -14,18 +14,23 @@ const LEVELS: { value: Level; label: string; hint: string }[] = [
 const labelOf = (l: Level) => LEVELS.find((x) => x.value === l)?.label ?? l;
 
 /**
- * Raise the target of a goal whose roadmap has started (G2, DESIGN D46). The planner proposes only
- * what the higher level adds; the learner reviews it, and approving appends it and raises the
- * target. Everything already in the roadmap, and all progress on it, stays as it is.
+ * Change the target of a goal whose roadmap has started. Raising it (G2a, DESIGN D46): the planner
+ * proposes only what the higher level adds; the learner reviews it, and approving appends it.
+ * Lowering it (G2b, D47): the planner suggests what the lower level doesn't need; the learner
+ * confirms, and those concepts become optional. Either way, nothing done so far is lost.
  */
 export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Goal; pending: ExtensionView | null; onApproved: () => void; onChanged: () => void }) {
-  const higher = LEVELS.slice(LEVELS.findIndex((l) => l.value === goal.targetLevel) + 1);
+  const at = LEVELS.findIndex((l) => l.value === goal.targetLevel);
+  const higher = LEVELS.slice(at + 1);
+  const lowering = (l: Level | null) => !!l && LEVELS.findIndex((x) => x.value === l) < at;
   const [level, setLevel] = useState<Level | null>(pending?.targetLevel ?? null);
   const [note, setNote] = useState(pending?.targetNote ?? goal.targetNote ?? "");
   const [proposal, setProposal] = useState<ExtensionView | null>(pending);
   const [feedback, setFeedback] = useState("");
   const [progress, setProgress] = useState<PlanProgress | null>(null);
-  const [working, setWorking] = useState<"proposing" | "approving" | "discarding" | null>(null);
+  const [working, setWorking] = useState<"proposing" | "approving" | "discarding" | "suggesting" | "lowering" | null>(null);
+  const [suggestion, setSuggestion] = useState<LowerSuggestion | null>(null);
+  const [setAside, setSetAside] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -35,7 +40,33 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
     return () => abortRef.current?.abort();
   }, [goal.slug]);
 
-  if (higher.length === 0 && !proposal) return null;
+  async function suggest() {
+    if (!level) return;
+    setWorking("suggesting");
+    setError(null);
+    try {
+      const s = await api.suggestLowering(goal.slug, level, note.trim() || null);
+      setSuggestion(s);
+      setSetAside(new Set(s.beyond.map((b) => b.conceptId)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  async function lower() {
+    if (!level) return;
+    setWorking("lowering");
+    setError(null);
+    try {
+      await api.lowerTarget(goal.slug, level, note.trim() || null, [...setAside]);
+      onApproved();
+    } catch (e) {
+      setError((e as Error).message);
+      setWorking(null);
+    }
+  }
 
   async function propose(withFeedback: string | null) {
     if (!level) return;
@@ -143,13 +174,58 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
     );
   }
 
+  if (suggestion && level) {
+    return (
+      <div className="panel raise-target">
+        <h3>Lower the target to {labelOf(level)}</h3>
+        <p className="muted">{suggestion.summary}</p>
+        {suggestion.beyond.length ? (
+          <fieldset className="field">
+            <legend>Set these aside as optional. They keep your progress, you can still study them, and raising the target again makes them required.</legend>
+            {suggestion.beyond.map((b) => (
+              <label key={b.conceptId} className="check">
+                <input
+                  type="checkbox"
+                  checked={setAside.has(b.conceptId)}
+                  onChange={(e) => {
+                    const next = new Set(setAside);
+                    if (e.target.checked) next.add(b.conceptId);
+                    else next.delete(b.conceptId);
+                    setSetAside(next);
+                  }}
+                />
+                <span>
+                  <strong>{b.title}</strong>
+                  {b.reason ? ` — ${b.reason}` : ""}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <p className="hint">Everything in your roadmap is still needed at this level; only the target changes.</p>
+        )}
+        {error && <p className="alert error" role="alert">{error}</p>}
+        <div className="actions">
+          <button type="button" className="btn" disabled={!!working} onClick={() => void lower()}>
+            {working === "lowering" ? "Lowering…" : "Lower the target"}
+          </button>
+          <button type="button" className="btn ghost" disabled={!!working} onClick={() => setSuggestion(null)}>Back</button>
+        </div>
+      </div>
+    );
+  }
+
+  const others = LEVELS.filter((l) => l.value !== goal.targetLevel);
   return (
     <div className="raise-target">
-      <p className="hint">Aim higher: your planner proposes what the new level adds, and you review it before anything changes.</p>
-      <div className="pills" role="radiogroup" aria-label="Raise the target to">
-        {higher.map((l) => (
+      <p className="hint">
+        Change the target: aim higher and your planner proposes what the new level adds; aim lower and it suggests what to set aside. You review it
+        before anything changes.
+      </p>
+      <div className="pills" role="radiogroup" aria-label="Change the target to">
+        {others.map((l) => (
           <label key={l.value} className={`pill ${level === l.value ? "selected" : ""}`} title={l.hint}>
-            <input type="radio" name="raise" checked={level === l.value} onChange={() => setLevel(l.value)} />
+            <input type="radio" name="retarget" checked={level === l.value} onChange={() => setLevel(l.value)} />
             {l.label}
           </label>
         ))}
@@ -158,8 +234,14 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
         <>
           <input value={note} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setNote(e.target.value)} />
           <div className="actions">
-            <button type="button" className="btn secondary" onClick={() => void propose(null)}>Propose additions</button>
-            {estimate && <CostHint estimate={estimate} />}
+            {lowering(level) ? (
+              <button type="button" className="btn secondary" disabled={working === "suggesting"} onClick={() => void suggest()}>
+                {working === "suggesting" ? "Asking your planner…" : "See what to set aside"}
+              </button>
+            ) : (
+              <button type="button" className="btn secondary" onClick={() => void propose(null)}>Propose additions</button>
+            )}
+            {estimate && !lowering(level) && <CostHint estimate={estimate} />}
           </div>
         </>
       )}

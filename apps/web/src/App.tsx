@@ -128,8 +128,9 @@ export function App() {
   async function openGoal(slug: string) {
     const g = await api.getGoal(slug);
     setGoal(g);
-    const mastered = g.concepts.filter((c) => c.status === "mastered").length;
-    setProgress((p) => ({ ...p, [g.goal.slug]: g.concepts.length ? mastered / g.concepts.length : 0 }));
+    const required = g.concepts.filter((c) => !c.optional);
+    const mastered = required.filter((c) => c.status === "mastered").length;
+    setProgress((p) => ({ ...p, [g.goal.slug]: required.length ? mastered / required.length : 0 }));
     setView("goal");
   }
 

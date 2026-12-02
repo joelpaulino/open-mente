@@ -313,6 +313,50 @@ describe("plan API and approval", () => {
     expect((await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert" })).status).toBe(400); // already expert
   });
 
+  it("lowers the target: suggests what the lower level doesn't need, then makes it optional, keeping it (G2b)", async () => {
+    const goal = store.createGoal(GOAL);
+    const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const byTitle = (t: string) => store.concepts(goal.id).find((c) => c.title === t)!;
+    store.recordEvidence(byTitle("Eigenvalues").id, { kind: "problem", score: 0.5, grader: "deterministic" });
+
+    expect((await post(`/api/goals/${goal.slug}/plan/lower`, { targetLevel: "expert" })).status).toBe(400);
+    // Vectors (1) is suggested too, but Matrices still needs it, so code drops it.
+    // Scripted replies go by call number: the suggestion, then the later raise.
+    replies.splice(0, replies.length, JSON.stringify({ summary: "Working level stops before eigen-things.", beyond: [{ n: 3, reason: "beyond working" }, { n: 1 }] }), JSON.stringify(EXTENSION));
+    const suggestion = await (await post(`/api/goals/${goal.slug}/plan/lower`, { targetLevel: "working" })).json();
+    expect(suggestion.beyond.map((b: { title: string }) => b.title)).toEqual(["Eigenvalues"]);
+    expect(store.getGoal(goal.id).targetLevel).toBe("proficient"); // nothing changes yet
+
+    // A required concept can't build on an optional one.
+    const bad = await post(`/api/goals/${goal.slug}/plan/lower/apply`, { targetLevel: "working", conceptIds: [byTitle("Vectors").id] });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).message).toContain('needed by "Matrices"');
+
+    const all = store.concepts(goal.id).map((c) => c.id);
+    expect((await (await post(`/api/goals/${goal.slug}/plan/lower/apply`, { targetLevel: "working", conceptIds: all })).json()).message).toContain("at least one concept required");
+
+    expect((await post(`/api/goals/${goal.slug}/plan/lower/apply`, { targetLevel: "working", targetNote: null, conceptIds: [byTitle("Eigenvalues").id] })).status).toBe(200);
+    // A milestone whose required concepts are all mastered passes; when raising makes Eigenvalues required, it opens again.
+    const spectral = store.milestones(goal.id).find((m) => m.title === "Spectral")!;
+    store.db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", "2026-12-01T00:00:00Z", spectral.id);
+    const eigen = byTitle("Eigenvalues");
+    expect(eigen).toMatchObject({ optional: true });
+    expect(eigen.mastery.evidenceCount).toBe(1);
+    expect(store.getGoal(goal.id).targetLevel).toBe("working");
+    expect(store.currentPlan(goal.id)!.plan.timeFit.studyHours).toBe(8);
+    expect(await readFile(join(home, "workspace", "goals", goal.slug, "PLAN.md"), "utf8")).toContain("plus 1 optional, beyond your target");
+    const summary = await (await fetch(`${base}/api/goals/${goal.slug}`)).json();
+    expect(summary.concepts.find((c: { title: string }) => c.title === "Eigenvalues").optional).toBe(true);
+
+    // Raising the target again makes it required again.
+    const { extension } = JSON.parse(/event: done\ndata: (.*)\n/.exec(await (await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert" })).text())![1]!);
+    await post(`/api/goals/${goal.slug}/plan/extend/${extension.id}/approve`, {});
+    expect(byTitle("Eigenvalues").optional).toBe(false);
+    expect(store.milestones(goal.id).find((m) => m.title === "Spectral")!.passedAt).toBeNull();
+    expect(store.journal(goal.id).some((j) => j.text.includes("1 optional concept is required again"))).toBe(true);
+  });
+
   it("stores a syllabus as the goal's anchor", async () => {
     const goal = store.createGoal({ ...GOAL, kind: "course", deadline: "2027-05-14" });
     expect((await post(`/api/goals/${goal.slug}/sources`, { kind: "syllabus", text: "short" }, "PUT")).status).toBe(400);

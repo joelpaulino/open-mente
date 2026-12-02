@@ -501,7 +501,7 @@ try {
   // G2: raise the target of the started goal: the planner proposes additions; approving appends them.
   const slugNow = ((await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] }).goals[0]!.slug;
   const before = ((await (await fetch(`${url}/api/goals/${slugNow}`)).json()) as { concepts: unknown[] }).concepts.length;
-  await page.getByRole("radiogroup", { name: "Raise the target to" }).getByText("Expert").click();
+  await page.getByRole("radiogroup", { name: "Change the target to" }).getByText("Expert").click();
   await page.getByRole("button", { name: "Propose additions" }).click();
   await page.getByRole("button", { name: "Add them and raise the target" }).waitFor({ timeout: 240_000 });
   await page.locator(".raise-target").scrollIntoViewIfNeeded();
@@ -511,6 +511,19 @@ try {
   const after = ((await (await fetch(`${url}/api/goals/${slugNow}`)).json()) as { concepts: unknown[]; goal: { targetLevel: string } });
   if (after.goal.targetLevel !== "expert" || after.concepts.length <= before) throw new Error(`raising the target didn't add concepts (${before} → ${after.concepts.length})`);
   log(`target raised to expert: ${before} → ${after.concepts.length} concepts`);
+
+  // G2b: lower it again: the planner suggests what to set aside; those become optional, not deleted.
+  await page.getByRole("button", { name: "Edit goal" }).click();
+  await page.getByRole("radiogroup", { name: "Change the target to" }).getByText("Working").click();
+  await page.getByRole("button", { name: "See what to set aside" }).click();
+  await page.getByRole("button", { name: "Lower the target" }).waitFor({ timeout: 120_000 });
+  await page.locator(".raise-target").scrollIntoViewIfNeeded();
+  await shot(page, "08b1c-lower-target");
+  await page.getByRole("button", { name: "Lower the target" }).click();
+  await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  const lowered = (await (await fetch(`${url}/api/goals/${slugNow}`)).json()) as { concepts: { optional?: boolean }[]; goal: { targetLevel: string } };
+  if (lowered.goal.targetLevel !== "working" || lowered.concepts.length !== after.concepts.length) throw new Error("lowering the target changed the roadmap's concepts");
+  log(`target lowered to working: ${lowered.concepts.filter((c) => c.optional).length} concept(s) now optional, none removed`);
 
   // Explanations you keep (F4): the teach-back's explanation is kept; explain it again from memory.
   const keptPanel = page.locator(".explanations");

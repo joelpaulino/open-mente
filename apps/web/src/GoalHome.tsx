@@ -20,6 +20,7 @@ export function conceptLabel(
   byId: Map<string, ConceptView>,
   mode: "relaxed" | "strict",
 ): { label: string; badge: string; title?: string } {
+  if (c.optional && c.status !== "mastered") return { label: "Optional", badge: "muted", title: "Beyond your target since you lowered it. Study it any time; it's not required." };
   if (c.status === "mastered") return c.placed ? { label: "Placed out", badge: "ok", title: "You showed you know this in the starting-point check" } : { label: "Mastered", badge: "ok" };
   if (c.status === "locked" && c.gatedBy) return { label: `After checkpoint: ${c.gatedBy}`, badge: "muted", title: `Pass the "${c.gatedBy}" checkpoint first (strict mode)` };
   if (c.id === next?.id) return { label: "Up next", badge: "accent" };
@@ -86,11 +87,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     assess?.assessments.find((a) => a.kind === kind && a.status === "open" && (a.milestoneId ?? null) === milestoneId);
   // A check finished without answering anything can be taken again.
   const diagnosticDone = assess?.assessments.some((a) => a.kind === "diagnostic" && a.status === "done" && (a.result?.concepts.some((c) => c.answered > 0) ?? false));
-  const testable = concepts.some((c) => c.practice && c.status !== "mastered");
+  // Optional concepts (beyond a lowered target) aren't tested, counted or suggested next.
+  const required = concepts.filter((c) => !c.optional);
+  const optionalCount = concepts.length - required.length;
+  const testable = required.some((c) => c.practice && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
-  const mastered = concepts.filter((c) => c.status === "mastered").length;
-  const pct = concepts.length ? Math.round((mastered / concepts.length) * 100) : 0;
-  const next = concepts.find((c) => c.status === "in_progress") ?? concepts.find((c) => c.status === "ready");
+  const mastered = required.filter((c) => c.status === "mastered").length;
+  const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
+  const next = required.find((c) => c.status === "in_progress") ?? required.find((c) => c.status === "ready");
 
   async function reveal() {
     setRevealError(null);
@@ -136,7 +140,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           <div className="stats">
             <div className="stat">
               <strong>{pct}%</strong>
-              <span>{mastered} of {concepts.length} concepts mastered</span>
+              <span>{mastered} of {required.length} concepts mastered{optionalCount ? ` (+${optionalCount} optional)` : ""}</span>
               <div className="bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
             </div>
             <div className="stat">
@@ -276,6 +280,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         {openOf("checkpoint", g.id) ? "Continue checkpoint" : "Take checkpoint"}
                       </button>
                     </span>
+                  ) : g.id && g.items.length > 0 && g.items.every((c) => c.optional) ? (
+                    <span className="hint">Optional: beyond your target</span>
                   ) : g.id && goal.mode === "strict" ? (
                     <span className="hint">Opens when these are mastered</span>
                   ) : null}

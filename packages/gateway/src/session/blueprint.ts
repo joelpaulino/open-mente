@@ -86,7 +86,8 @@ function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
 export function buildBlueprint(store: Store, goalId: string, now: Date): Blueprint {
   const goal = store.getGoal(goalId);
   const profile = store.getProfile();
-  const concepts = store.concepts(goal.id);
+  // Optional concepts (beyond a lowered target) are studied only when the learner picks them.
+  const concepts = store.concepts(goal.id).filter((c) => !c.optional);
   // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
   const frontier = goal.kind === "maintenance" ? null : pickFocus(concepts, goal.mode);
   const refresh = concepts.length > 0 && (goal.kind === "maintenance" || concepts.every((c) => c.status === "mastered"));
