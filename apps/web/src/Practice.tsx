@@ -358,7 +358,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
           value={response}
           onChange={setResponse}
           onEnter={() => {
-            if (response.trim() && !busy) void check();
+            if (response.trim() && !busy && !(item.exam && attempted)) void check();
           }}
           placeholder={TYPE_HINT[item.type]}
           disabled={busy || (!!item.exam && attempted)}

@@ -38,6 +38,47 @@ function roots(s: string): string {
   return out;
 }
 
+const TRIG = "sin|cos|tan|sec|csc|cot|sinh|cosh|tanh";
+
+/**
+ * Function powers and log bases, which ASCIIMath writes in a way SymPy can't read:
+ * "sin ^2x" → (sin(x))^2, "sin ^(-1)(x)" → asin(x), "log _2(8)" → log(8, 2).
+ */
+function functionForms(s: string): string {
+  const arg = (from: number): { text: string; end: number } | null => {
+    let i = from;
+    while (s[i] === " ") i++;
+    const g = group(s, i);
+    if (g) return { text: g.inner, end: g.end };
+    const m = /^[A-Za-z0-9.]+/.exec(s.slice(i));
+    return m ? { text: m[0], end: i + m[0].length } : null;
+  };
+  const head = new RegExp(`^(${TRIG}|log) ?(\\^|_)(\\((-?[A-Za-z0-9.]+)\\)|-?[A-Za-z0-9.])`);
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const prev = s[i - 1];
+    const m = prev && /[A-Za-z]/.test(prev) ? null : head.exec(s.slice(i));
+    if (m) {
+      const [, name, op, , inner] = m;
+      const value = inner ?? m[3]!;
+      const a = arg(i + m[0].length);
+      if (a) {
+        const x = functionForms(a.text);
+        if (op === "_" && name === "log") out += `log(${x}, ${value})`;
+        else if (op === "^" && value === "-1" && name !== "log") out += `a${name}(${x})`;
+        else if (op === "^") out += `(${name}(${x}))^(${value})`;
+        else out += m[0] + `(${x})`;
+        i = a.end;
+        continue;
+      }
+    }
+    out += s[i];
+    i++;
+  }
+  return out;
+}
+
 const MATRIX = /^\\begin\{([pbBvV]?matrix)\}([\s\S]*)\\end\{\1\}$/;
 
 /** LaTeX from the editor → the text the checker reads. */
@@ -54,9 +95,17 @@ export function latexToAnswer(latex: string, toAscii: (latex: string) => string)
       .map((r) => `[${r.split("&").map((c) => latexToAnswer(c, toAscii)).join(",")}]`);
     return `[${rows.join(",")}]`;
   }
-  const named = t.replace(/\\operatorname\{([a-zA-Z]+)\}/g, (all, name: string) => (FUNCTIONS.has(name) ? `\\${name}` : all));
+  const named = t
+    .replace(/\\operatorname\{([a-zA-Z]+)\}/g, (all, name: string) => (FUNCTIONS.has(name) ? `\\${name}` : all))
+    // A mixed number (2⅓) is 2 + 1/3, not 2 × 1/3; a digit before a fraction with a letter stays a product.
+    .replace(/(^|[\s+\-=(,])(\d+)\s*\\frac\{(\d+)\}\{(\d+)\}/g, "$1\\left($2+\\frac{$3}{$4}\\right)")
+    // Degrees: the checker compares the number.
+    .replace(/\^\{?\\circ\}?|\\degree|°/g, "");
   let a = toAscii(named);
   a = roots(a);
+  a = functionForms(a);
   a = a.replace(/\|([^|]+)\|/g, "Abs($1)");
+  // ± has no single value, and ASCIIMath writes it "+-", which would read as minus: keep it visible.
+  if (/\\pm|±/.test(t)) a = a.replace(/\+-/g, "±");
   return a.replace(/\s+/g, " ").trim();
 }

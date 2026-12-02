@@ -22,4 +22,22 @@ describe("editor LaTeX → checker text", () => {
     expect(conv("\\begin{pmatrix}1&2\\\\3&\\frac{1}{2}\\end{pmatrix}")).toBe("[[1,2],[3,(1)/(2)]]");
     expect(conv("\\begin{bmatrix}x\\\\y\\end{bmatrix}")).toBe("[[x],[y]]");
   });
+
+  it("reads what learners write in the editor the way it looks", () => {
+    // Mixed numbers are sums; a digit before a fraction with a letter, or after a power, stays a product.
+    expect(conv("2\\frac{1}{3}")).toBe("(2+(1)/(3))");
+    expect(conv("-2\\frac{1}{3}")).toBe("-(2+(1)/(3))");
+    expect(conv("2\\frac{x}{3}")).toBe("2(x)/(3)");
+    expect(conv("x^2\\frac{1}{3}")).not.toContain("+");
+    // Function powers, inverses and log bases.
+    expect(conv("\\sin^2 x")).toBe("(sin(x))^(2)");
+    expect(conv("\\cos^{2}(x+1)")).toBe("(cos(x+1))^(2)");
+    expect(conv("\\sin^{-1}(x)")).toBe("asin(x)");
+    expect(conv("\\log_2(8)")).toBe("log(8, 2)");
+    expect(conv("\\log_{2}8")).toBe("log(8, 2)");
+    // Degrees compare as the number; ± can't pass as a single value.
+    expect(conv("90^\\circ")).toBe("90");
+    expect(conv("\\pm2")).not.toBe("+-2");
+    expect(conv("\\pm2")).toContain("±");
+  });
 });

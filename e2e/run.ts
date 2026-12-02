@@ -418,6 +418,9 @@ try {
     await first.locator('math-field, input, textarea, .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const text = first.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
     // The visual math editor (MathLive): what's typed is shown as the text the checker reads.
+    // Math practice is all numeric/expression items: the editor must be there (not a silent fallback).
+    const mathSession = !(programming || history || writing || artGoal || skill || science);
+    if (mathSession && !(await first.locator("math-field").count())) throw new Error("math practice shows no math editor");
     if (await typeMath(page, first, "2x")) {
       await first.getByText("Checked as").waitFor({ timeout: 10_000 });
       const checked = await first.locator(".math-answer code").innerText();

@@ -46,8 +46,9 @@ export function MathAnswer({
   const [failed, setFailed] = useState(false);
   const host = useRef<HTMLDivElement | null>(null);
   const field = useRef<MathField | null>(null);
-  const latest = useRef({ onChange, onEnter, value });
-  latest.current = { onChange, onEnter, value };
+  const [note, setNote] = useState<string | null>(null);
+  const latest = useRef({ onChange, onEnter, value, disabled });
+  latest.current = { onChange, onEnter, value, disabled };
 
   useEffect(() => {
     if (!editor) return;
@@ -58,13 +59,15 @@ export function MathAnswer({
         const mf = new ml.MathfieldElement() as unknown as MathField;
         mf.setAttribute("aria-label", "Your answer (math editor)");
         mf.setAttribute("math-virtual-keyboard-policy", "manual");
+        // Set before it's shown: an answered exam question must not become editable on a remount.
+        mf.readOnly = latest.current.disabled;
         // Start from what's already typed, if anything.
         if (latest.current.value) mf.value = ml.convertAsciiMathToLatex(latest.current.value);
         mf.addEventListener("input", () => latest.current.onChange(latexToAnswer(mf.getValue("latex"), (l) => ml.convertLatexToAsciiMath(l))));
         mf.addEventListener("keydown", (e) => {
           if ((e as KeyboardEvent).key === "Enter") {
             e.preventDefault();
-            latest.current.onEnter();
+            if (!latest.current.disabled) latest.current.onEnter();
           }
         });
         host.current.replaceChildren(mf);
@@ -82,7 +85,22 @@ export function MathAnswer({
     if (field.current) field.current.readOnly = disabled;
   }, [disabled, editor]);
 
-  function choose(useEditor: boolean) {
+  async function choose(useEditor: boolean) {
+    setNote(null);
+    // Typed text goes into the editor only if it comes back unchanged; names like asin or x**2 wouldn't.
+    if (useEditor && value.trim()) {
+      try {
+        const ml = await loadMathLive();
+        const back = latexToAnswer(ml.convertAsciiMathToLatex(value), (l) => ml.convertLatexToAsciiMath(l));
+        if (back.replace(/\s+/g, "") !== value.replace(/\s+/g, "")) {
+          setNote("The math editor can't show this answer as typed. Keep typing it, or clear it to use the editor.");
+          return;
+        }
+      } catch {
+        setFailed(true);
+        return;
+      }
+    }
     setEditor(useEditor);
     try {
       localStorage.setItem(PREF, useEditor ? "editor" : "text");
@@ -97,7 +115,7 @@ export function MathAnswer({
       {useEditor ? (
         <>
           <div ref={host} className="math-field-host" />
-          <p className="hint">
+          <p className="hint" aria-live="polite">
             {value ? (
               <>
                 Checked as <code>{value}</code>
@@ -105,7 +123,7 @@ export function MathAnswer({
             ) : (
               "Type as you would write it: / for a fraction, ^ for a power, sqrt for a root."
             )}{" "}
-            <button type="button" className="link" onClick={() => choose(false)}>Type it instead</button>
+            <button type="button" className="link" onClick={() => void choose(false)}>Type it instead</button>
           </p>
         </>
       ) : (
@@ -119,12 +137,13 @@ export function MathAnswer({
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") onEnter();
+              if (e.key === "Enter" && !disabled) onEnter();
             }}
           />
           {!failed && (
             <p className="hint">
-              <button type="button" className="link" onClick={() => choose(true)}>Use the math editor</button>
+              {note ? `${note} ` : ""}
+              <button type="button" className="link" onClick={() => void choose(true)}>Use the math editor</button>
             </p>
           )}
         </>

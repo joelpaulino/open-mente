@@ -44,6 +44,11 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     expect((await g("expression", "arctan (x)", "atan(x)", ["x"])).correct).toBe(true);
     expect((await g("expression", "ln (x)", "log(x)", ["x"])).correct).toBe(true);
     expect((await g("expression", "[[1,2],[3,(1)/(2)]]", "[[1, 2], [3, 1/2]]")).correct).toBe(true);
+    expect((await g("numeric", "(2+(1)/(3))", "7/3")).correct).toBe(true);
+    expect((await g("numeric", "log(8, 2)", "3")).correct).toBe(true);
+    expect((await g("expression", "(sin(x))^(2)", "sin(x)**2", ["x"])).correct).toBe(true);
+    expect((await g("expression", "asin(x)", "asin(x)", ["x"])).correct).toBe(true);
+    expect((await g("numeric", "±2", "2")).correct).toBe(false);
     const bad = await g("numeric", "3 +* 4", "7");
     expect(bad).toMatchObject({ correct: false });
     expect(bad.feedback).toMatch(/couldn't read/);
