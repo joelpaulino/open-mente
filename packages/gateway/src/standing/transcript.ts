@@ -230,7 +230,7 @@ export class Transcript {
       .filter(Boolean)
       .join("\n\n");
     const config = await this.#d.config();
-    const { value } = await withUsage({ goalId: goal.id, sessionId }, () =>
+    const { value } = await withUsage({ goalId: goal.id, sessionId, feature: "transcript" }, () =>
       jsonCall({ streamer: this.#d.streamer, config, ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) }, "grader", "transcript", EXTRACT_SYSTEM, user, ExtractSchema, { maxTokens: 1500 }),
     );
     let added = 0;

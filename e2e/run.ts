@@ -420,6 +420,8 @@ try {
   log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
   await page.locator(".standing-text h2").first().waitFor({ timeout: 10_000 });
   log(`standing text: ${await page.locator(".standing-text h2").first().innerText()}`);
+  await page.locator(".standing .feature-usage").waitFor({ timeout: 10_000 });
+  log(`standing usage: ${(await page.locator(".standing .feature-usage").innerText()).slice(0, 160)}`);
   // The tutors' transcript (K4): notes from the session just finished, if it showed anything worth noting.
   // Notes are written in the background after the session ends: give them a moment, then reload the page.
   if (!(await page.locator(".transcript").count())) {
@@ -530,6 +532,12 @@ try {
   for (const job of ["Building roadmaps", "Writing lessons"]) {
     if (!(await page.getByText(job).count())) throw new Error(`Usage page is missing "${job}"`);
   }
+  // U2: the standing and connected-learning features are broken out by feature, with tokens and cost.
+  await page.getByRole("heading", { name: "By feature" }).waitFor({ timeout: 10_000 });
+  for (const feature of ["Sorting concepts and writing syllabi", "Tutor's notes", "Suggesting sources", "Assessing sources"]) {
+    if (!(await page.getByText(feature, { exact: true }).count())) throw new Error(`Usage page is missing the feature "${feature}"`);
+  }
+  log("usage page breaks the features out");
   log("usage page lists the run's model calls");
   await shot(page, "09-usage", true);
 

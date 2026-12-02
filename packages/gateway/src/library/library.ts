@@ -320,7 +320,7 @@ export async function suggestSources(deps: LibraryDeps, goal: Goal): Promise<Lib
     .filter(Boolean)
     .join("\n\n");
   const config = await deps.config();
-  const { value } = await withUsage({ goalId: goal.id }, () =>
+  const { value } = await withUsage({ goalId: goal.id, feature: "library" }, () =>
     jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", SUGGEST_SYSTEM, user, SuggestSchema, { maxTokens: 4000 }),
   );
   const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

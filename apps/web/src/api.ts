@@ -659,6 +659,8 @@ export interface UsageReport {
   byDay: UsageGroup[];
   byRole: UsageGroup[];
   byPurpose: UsageGroup[];
+  /** By feature (standing, connections, library…); the empty key is core learning. */
+  byFeature: UsageGroup[];
   byModel: UsageGroup[];
   byGoal: UsageGroup[];
   recent: ModelCall[];
@@ -818,6 +820,10 @@ export interface StandingSubfield {
   rungs: StandingRung[] | null;
   standing: StandingOf | null;
 }
+export interface FeatureUsage {
+  total: UsageTotals;
+  byFeature: Record<string, UsageTotals>;
+}
 export interface StandingDiversity {
   kinds: { kind: string; label: string; count: number }[];
   /** Studied from one kind only. */
@@ -850,6 +856,10 @@ export interface StandingExamView {
 export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
   text: StandingText[];
+  /** Tokens and cost of the standing features so far. */
+  usage: FeatureUsage;
+  /** What the next actions would cost; null without a model. */
+  estimates: { exam: Record<string, Estimate>; sorting: Estimate | null } | null;
   /** Per subfield: what separates you from the next rung (absent at the top of a ladder). */
   gaps: Record<string, StandingGap>;
   /** Per subfield: the kinds of source you've studied it from (absent until you've studied something). */
@@ -941,7 +951,7 @@ export interface SessionSource {
   note: string | null;
 }
 const lib = (r: { sources: LibrarySource[] }) => r.sources;
-export const getLibrary = (slug: string) => call<{ sources: LibrarySource[]; vettingRubric: string[] }>(`/api/goals/${encodeURIComponent(slug)}/library`);
+export const getLibrary = (slug: string) => call<{ sources: LibrarySource[]; vettingRubric: string[]; usage: FeatureUsage; estimates: { suggest: Estimate; vet: Estimate } | null }>(`/api/goals/${encodeURIComponent(slug)}/library`);
 export const assessSource = (id: number, response: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/assess`, { response }).then(lib);
 export const appealSourceAssessment = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/assess/appeal`, {}).then(lib);
 export const addSource = (slug: string, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/library`, s).then(lib);
@@ -982,6 +992,10 @@ export interface ConnectionsState {
   answered: LinkQuestion[];
   /** How many pairs of your mastered concepts could be asked about now. */
   available: number;
+  /** What the next question would cost (only on the list). */
+  estimate?: Estimate | null;
+  /** What connection questions have cost so far (only on the list). */
+  usage?: UsageTotals;
 }
 export const getConnections = () => call<ConnectionsState>("/api/connections");
 export const nextConnection = () => send<ConnectionsState>("POST", "/api/connections", {});

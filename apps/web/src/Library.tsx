@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { LibrarySource, SourceInput, SourceKind } from "./api.ts";
+import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
+import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
 
 const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "text", label: "Book or text" },
@@ -113,7 +114,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
  * Vetting a source (N4): you assess it against a fixed rubric before relying on it. Graded by your
  * grader model, with one second opinion; recorded with the source, and never part of your standing.
  */
-function Vetting({ source, rubric, onChange, onClose }: { source: LibrarySource; rubric: string[]; onChange: (s: LibrarySource[]) => void; onClose: () => void }) {
+function Vetting({ source, rubric, estimate, onChange, onClose }: { source: LibrarySource; rubric: string[]; estimate: Estimate | undefined; onChange: (s: LibrarySource[]) => void; onClose: () => void }) {
   const [response, setResponse] = useState(source.assessment?.response ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,6 +146,7 @@ function Vetting({ source, rubric, onChange, onClose }: { source: LibrarySource;
         <button type="button" className="btn small" disabled={!!busy || response.trim().length === 0 || response.trim() === a?.response} onClick={() => run("assess", () => api.assessSource(source.id, response.trim()))}>
           {busy === "assess" ? "Grading…" : a ? "Assess again" : "Submit assessment"}
         </button>
+        <EstimateNote estimate={estimate} />
         {a?.appealable && (
           <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => run("appeal", () => api.appealSourceAssessment(source.id))}>
             {busy === "appeal" ? "Getting a second opinion…" : "This grade looks wrong"}
@@ -169,6 +171,8 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [rubric, setRubric] = useState<string[]>([]);
+  const [usage, setUsage] = useState<FeatureUsage | undefined>(undefined);
+  const [estimates, setEstimates] = useState<{ suggest: Estimate; vet: Estimate } | null>(null);
   const [vetting, setVetting] = useState<number | null>(null);
   useEffect(
     () =>
@@ -177,6 +181,8 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
         .then((r) => {
           setSources(r.sources);
           setRubric(r.vettingRubric);
+          setUsage(r.usage);
+          setEstimates(r.estimates);
         })
         .catch((e: Error) => setError(e.message)),
     [slug],
@@ -216,6 +222,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
           <button type="button" className="btn ghost small" disabled={busy} onClick={() => void suggest()} title="Your tutor model proposes well-known sources; you decide which to keep">
             {busy ? "Asking your tutor…" : "Suggest sources"}
           </button>
+          <EstimateNote estimate={estimates?.suggest} />
           <button type="button" className="btn secondary small" onClick={() => setEditing("new")}>Add a source</button>
         </span>
       </div>
@@ -289,7 +296,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
                     <button type="button" className="link" onClick={() => setVetting(s.id)}>Assess it</button>
                   </span>
                 )}
-                {vetting === s.id && <Vetting source={s} rubric={rubric} onChange={setSources} onClose={() => setVetting(null)} />}
+                {vetting === s.id && <Vetting source={s} rubric={rubric} estimate={estimates?.vet} onChange={setSources} onClose={() => setVetting(null)} />}
               </span>
               <span className="row-end">
                 <button type="button" className="btn ghost small" onClick={() => setVetting(vetting === s.id ? null : s.id)}>
@@ -302,6 +309,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
           ),
         )}
       </ul>
+      <FeatureUsageLine what="this goal's library" usage={usage} />
     </div>
   );
 }

@@ -3,11 +3,14 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { Connections } from "../standing/connections.ts";
+import { estimateConnection, featureUsage } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError } from "./setup.ts";
 
 export interface ConnectionsApiDeps {
+  openrouterPrices?: OpenRouterPrices;
   store?: Store;
   streamer: Streamer;
   home?: string;
@@ -42,7 +45,10 @@ export async function handleConnections(deps: ConnectionsApiDeps, req: IncomingM
   };
   try {
     if (!m[1] && method === "GET") {
-      sendJson(res, 200, connections.list());
+      // With what the next question would cost (U2); the estimate never blocks the list.
+      const config = await loadConfig(home);
+      const estimate = config.models.primary ? await estimateConnection({ db: store.db, config, openrouter: deps.openrouterPrices }).catch(() => null) : null;
+      sendJson(res, 200, { ...connections.list(), estimate, usage: featureUsage(store.db, ["connections"]).total });
       return true;
     }
     if (!m[1] && method === "POST") {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { ConnectionsState, LinkQuestion } from "./api.ts";
+import type { ConnectionsState, Estimate, LinkQuestion } from "./api.ts";
+import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathText } from "./MathText.tsx";
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
@@ -24,7 +25,19 @@ export function Connections() {
   const [response, setResponse] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => void api.getConnections().then(setState).catch(() => {}), []);
+  // The estimate comes with the list only; keep it across answers.
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  useEffect(
+    () =>
+      void api
+        .getConnections()
+        .then((s) => {
+          setState(s);
+          setEstimate(s.estimate ?? null);
+        })
+        .catch(() => {}),
+    [],
+  );
 
   const run = (label: string, p: () => Promise<ConnectionsState>, after?: () => void) => {
     setBusy(label);
@@ -78,6 +91,7 @@ export function Connections() {
                 {busy === "next" ? "Writing a question…" : latest ? "Another connection question" : "Ask me a connection question"}
               </button>
               <span className="muted">{state.available} pair{state.available === 1 ? "" : "s"} of your mastered concepts to connect</span>
+              <EstimateNote estimate={estimate} per="a question" />
             </div>
           )
         )}

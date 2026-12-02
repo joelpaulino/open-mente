@@ -87,7 +87,7 @@ export interface EstimateContext {
   since?: string;
 }
 
-interface Part {
+export interface Part {
   purpose: Exclude<Purpose, "test">;
   calls: [number, number];
 }
@@ -168,6 +168,11 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     calibrated,
     models,
   };
+}
+
+/** A one-off action made of known jobs (a standing exam, a connection question, suggesting sources). */
+export function estimateCalls(ctx: EstimateContext, parts: Part[]): Promise<Estimate> {
+  return estimateParts(ctx, parts);
 }
 
 /** Building (or rebuilding) a roadmap once. */

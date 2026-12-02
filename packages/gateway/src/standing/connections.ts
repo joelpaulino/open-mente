@@ -227,7 +227,7 @@ export class Connections {
         `Concept B: ${b.title} (${b.field} → ${b.subfield}). The learner can: ${criteria(b.id)}`,
         "Reply with the JSON only.",
       ].join("\n");
-      const { value, model } = await withUsage({ goalId: goal.id }, () =>
+      const { value, model } = await withUsage({ goalId: goal.id, feature: "connections" }, () =>
         jsonCall({ streamer: this.#d.streamer, config, ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) }, "tutor", "practice", QUESTION_SYSTEM, user, QuestionSchema, { maxTokens: 4000 }),
       );
       const now = this.#now().toISOString();
@@ -273,7 +273,7 @@ export class Connections {
     if (r.status !== "open") throw new StateError("conflict", "This question is already answered.");
     const goal = store.conceptWithGoal(r.concept_a).goal;
     const config = await this.#d.config();
-    const g = await withUsage({ goalId: goal.id }, () =>
+    const g = await withUsage({ goalId: goal.id, feature: "connections" }, () =>
       gradeOpenAnswer({ streamer: this.#d.streamer, config, ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) }, goal, { question: r.question!, rubric: JSON.parse(r.rubric!) as string[] }, response, []),
     );
     const changed = store.db.run(
@@ -298,7 +298,7 @@ export class Connections {
     const goal = store.conceptWithGoal(r.concept_a).goal;
     const second = secondOpinionConfig(await this.#d.config(), r.grader_model);
     if (!second.model) throw new StateError("conflict", "Connect a model first.");
-    const g = await withUsage({ goalId: goal.id }, () =>
+    const g = await withUsage({ goalId: goal.id, feature: "connections" }, () =>
       gradeOpenAnswer({ streamer: this.#d.streamer, config: second.config, ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) }, goal, { question: r.question!, rubric: JSON.parse(r.rubric!) as string[] }, r.response!, []),
     );
     const changed = store.db.run(

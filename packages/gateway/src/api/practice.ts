@@ -215,7 +215,10 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         if (refusal) throw new HttpError(422, "not_an_answer", refusal);
         if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
         const config = await loadConfig(home);
-        feedback = await pack.grade(item, response, { streamer: deps.streamer, config, verifier: deps.verifier, goal });
+        // Billed to the item's goal; an answer in a standing exam or original work is billed to that feature (U2).
+        const exam = row.assessmentId ? store.db.get<{ kind: string }>("SELECT kind FROM standing_exams WHERE id = ?", row.assessmentId) : undefined;
+        const feature = exam ? (exam.kind === "original_work" ? ("original_work" as const) : ("standing_exam" as const)) : undefined;
+        feedback = await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () => pack.grade(item, response!, { streamer: deps.streamer, config, verifier: deps.verifier, goal }));
       }
       const { counted, mastery } = store.recordAttempt(row.id, {
         kind: reveal ? "reveal" : "answer",

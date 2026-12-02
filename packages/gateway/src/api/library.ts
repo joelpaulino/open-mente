@@ -5,12 +5,15 @@ import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from 
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { estimateSuggestSources, estimateVetting, featureUsage, LIBRARY_FEATURES } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError } from "./setup.ts";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
 
 export interface LibraryApiDeps {
+  openrouterPrices?: OpenRouterPrices;
   store?: Store;
   streamer: Streamer;
   home?: string;
@@ -52,7 +55,15 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     if (goalRoute) {
       const goal = store.getGoal(goalRoute[1]!);
       if (!goalRoute[2] && method === "GET") {
-        sendJson(res, 200, body(store, goal.id));
+        // With what the library has cost for this goal, and what its two model actions would (U2).
+        const config = await loadConfig(deps.home ?? openmenteHome());
+        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+        const estimates = config.models.primary
+          ? await Promise.all([estimateSuggestSources(ctx), estimateVetting(ctx)])
+              .then(([suggest, vet]) => ({ suggest, vet }))
+              .catch(() => null)
+          : null;
+        sendJson(res, 200, { ...body(store, goal.id), usage: featureUsage(store.db, LIBRARY_FEATURES, goal.id), estimates });
         return true;
       }
       if (!goalRoute[2] && method === "POST") {

@@ -8,6 +8,8 @@ import { Fields } from "../standing/fields.ts";
 import { fieldText } from "../standing/text.ts";
 import { createNextRungGoal, gap } from "../standing/next.ts";
 import { diversity } from "../standing/diversity.ts";
+import { estimateExam, estimateOriginalWork, estimateSorting, featureUsage, STANDING_FEATURES } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import { learningMap } from "../standing/map.ts";
 import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
@@ -19,6 +21,8 @@ import { publicItem } from "./practice.ts";
 import { friendlyModelError } from "./setup.ts";
 
 export interface StandingDeps {
+  /** Live OpenRouter prices, for estimates (U2). */
+  openrouterPrices?: OpenRouterPrices;
   store?: Store;
   streamer: Streamer;
   home?: string;
@@ -75,10 +79,31 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
   const method = req.method ?? "GET";
   const examView = (e: ExamRow) => ({ ...e, items: exams.itemIds(e.id).map((id) => publicItem(store.item(id))) });
 
-  const body = () => {
+  // What the next action would cost, with the learner's models (U2). Never blocks the page.
+  const estimates = async (view: ReturnType<typeof standingView>) => {
+    try {
+      const ctx = { db: store.db, config: await loadConfig(home), openrouter: deps.openrouterPrices };
+      if (!ctx.config.models.primary) return null;
+      const exam: Record<string, Awaited<ReturnType<typeof estimateExam>>> = {};
+      for (const s of view.flatMap((f) => f.subfields)) {
+        const r = exams.ready(s);
+        if (r.rung !== null) exam[s.id] = r.originalWork ? await estimateOriginalWork(ctx) : await estimateExam(ctx, exams.questions(s));
+      }
+      const p = fields.pending();
+      const jobs = store.db.get<{ n: number }>("SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL")!.n + p.noSyllabus + (p.unmapped > 0 ? 1 : 0);
+      return { exam, sorting: jobs > 0 ? await estimateSorting(ctx, jobs) : null };
+    } catch (err) {
+      console.error(`standing: estimates skipped: ${(err as Error).message}`);
+      return null;
+    }
+  };
+  const body = async () => {
     const view = standingView(store);
     const all = exams.list();
     return {
+      /** Tokens and cost of the standing features so far, by feature (U2). */
+      usage: featureUsage(store.db, STANDING_FEATURES),
+      estimates: await estimates(view),
       fields: view,
       text: view.map(fieldText).filter(Boolean),
       pending: fields.pending(),
@@ -100,7 +125,7 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
   };
 
   if (path === "/api/standing" && method === "GET") {
-    sendJson(res, 200, body());
+    sendJson(res, 200, await body());
     // Best effort, after answering: a read shouldn't fail because the file couldn't be written.
     writeStandingFile(store, home).catch(logWriteError);
     return true;
@@ -120,7 +145,7 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
     void fields.prepare();
-    sendJson(res, 202, body());
+    sendJson(res, 202, await body());
     return true;
   }
 

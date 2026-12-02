@@ -361,7 +361,7 @@ export class Fields {
       const problem = check(v as z.infer<S>);
       if (problem) ctx.addIssue({ code: "custom", message: problem });
     }) : schema;
-    return withUsage(goalId ? { goalId } : {}, () =>
+    return withUsage({ feature: "fields", ...(goalId ? { goalId } : {}) }, () =>
       jsonCall(deps, role, "standing", system, user, checked as unknown as S, { maxTokens: 12_000 }),
     );
   }

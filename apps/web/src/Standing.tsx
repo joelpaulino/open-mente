@@ -5,6 +5,8 @@ import type { StandingDiversity, StandingGap } from "./api.ts";
 import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import { Connections } from "./Connections.tsx";
+import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
+import type { Estimate } from "./api.ts";
 
 const entryMastered = (e: StandingEntry) => e.mastered;
 
@@ -62,7 +64,7 @@ function StandingBadge({ s }: { s: StandingSubfield }) {
   );
 }
 
-function ExamRow({ s, ready, latest, onExam }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; onExam: (x: StandingExamStart) => void }) {
+function ExamRow({ s, ready, latest, estimate, onExam }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; estimate: Estimate | undefined; onExam: (x: StandingExamStart) => void }) {
   if (latest && (latest.status === "open" || latest.status === "grading")) {
     return (
       <div className="exam-row">
@@ -82,6 +84,7 @@ function ExamRow({ s, ready, latest, onExam }: { s: StandingSubfield; ready: Exa
         <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: ready.name, originalWork: ready.originalWork })}>
           {ready.originalWork ? "Start the original work" : "Take the standing exam"}
         </button>
+        <EstimateNote estimate={estimate} />
       </div>
     );
   }
@@ -143,7 +146,7 @@ function StudiedFrom({ d }: { d: StandingDiversity | undefined }) {
   );
 }
 
-function Subfield({ s, ready, latest, gap, diversity, onExam, onGoal }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; gap: StandingGap | undefined; diversity: StandingDiversity | undefined; onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
+function Subfield({ s, ready, latest, gap, diversity, examEstimate, onExam, onGoal }: { s: StandingSubfield; ready: ExamReady | undefined; latest: Omit<StandingExamView, "items"> | undefined; gap: StandingGap | undefined; diversity: StandingDiversity | undefined; examEstimate: Estimate | undefined; onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
   // Open the rungs your goals touch; if none yet, the first one, so the ladder isn't all closed.
   const anyCovered = !!s.rungs?.some((r) => r.entries.some((e) => e.concepts.length));
   return (
@@ -154,7 +157,7 @@ function Subfield({ s, ready, latest, gap, diversity, onExam, onGoal }: { s: Sta
         {s.standing && s.rungs && <StandingBadge s={s} />}
         <span className="muted">{s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals</span>
       </div>
-      <ExamRow s={s} ready={ready} latest={latest} onExam={onExam} />
+      <ExamRow s={s} ready={ready} latest={latest} estimate={examEstimate} onExam={onExam} />
       <NextRung s={s} gap={gap} onGoal={onGoal} />
       <StudiedFrom d={diversity} />
       {s.rungs ? s.rungs.map((r, i) => <Rung key={r.rung} rung={r} open={r.entries.some((e) => e.concepts.length) || (i === 0 && !anyCovered)} />) : <p className="muted">The syllabus for this subfield hasn't been written yet.</p>}
@@ -250,6 +253,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
           </p>
           <div className="actions">
             <button type="button" className="btn" onClick={start}>{state.prepare.error ? "Try again" : "Sort them now"}</button>
+            <EstimateNote estimate={state.estimates?.sorting} />
           </div>
         </div>
       )}
@@ -287,11 +291,12 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
       {state?.fields.map((f) => (
         <div key={f.field} className="section">
           <h2>{f.field}</h2>
-          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} onExam={onExam} onGoal={onGoal} />)}
+          {f.subfields.map((s) => <Subfield key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} examEstimate={state.estimates?.exam[s.id]} onExam={onExam} onGoal={onGoal} />)}
           <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}
       <Connections />
+      <FeatureUsageLine what="standing, exams, connections and your tutors' notes" usage={state?.usage} />
 
       {/* Notes for a field with no goals left stay visible (and deletable): they'd be used again if you came back to it. */}
       {[...new Set(facts.map((x) => x.field).filter((f): f is string => f !== null && !(state?.fields ?? []).some((v) => v.field === f)))].map((f) => (
