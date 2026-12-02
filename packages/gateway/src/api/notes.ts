@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { addNote, deleteNote, getNote, getNotebook, goalNotebook, listNotebooks, listNotes, MAX_DOC_CHARS, NoteInputSchema, searchNotes, setTutorReads, updateNote } from "../notes/notes.ts";
+import { getSnapshot, quoteInSnapshot } from "../library/reader.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
@@ -43,7 +44,13 @@ export async function handleNotes(deps: { store?: Store }, req: IncomingMessage,
         return true;
       }
       if (book[2] && method === "POST") {
-        sendJson(res, 201, { note: addNote(store, id, NoteInputSchema.parse(await readJsonBody(req, MAX_BODY))) });
+        const input = NoteInputSchema.parse(await readJsonBody(req, MAX_BODY));
+        // A passage quoted from a resource counts only if code finds it in the saved copy (§13d).
+        if (input.quote && input.origin?.kind === "resource") {
+          const snapshot = input.origin.resourceId ? getSnapshot(store, input.origin.resourceId) : null;
+          if (!snapshot || !quoteInSnapshot(snapshot, input.quote)) throw new HttpError(400, "quote_not_found", "That passage isn't in the saved copy of this resource.");
+        }
+        sendJson(res, 201, { note: addNote(store, id, input) });
         return true;
       }
     }

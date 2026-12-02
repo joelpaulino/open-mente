@@ -553,4 +553,20 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX notes_by_notebook ON notes (notebook_id, updated_at);
   `,
+  // 26 — the reader (RD1, DESIGN §13d, D52): a saved copy of a web article (or pasted text), as plain
+  // blocks, with when it was retrieved. One per resource; reading, highlights and quotes use it.
+  `
+  CREATE TABLE snapshots (
+    source_id     INTEGER PRIMARY KEY REFERENCES library_sources(id) ON DELETE CASCADE,
+    url           TEXT,
+    title         TEXT NOT NULL,
+    byline        TEXT,
+    site          TEXT,
+    published     TEXT,
+    retrieved_at  TEXT NOT NULL,
+    via           TEXT NOT NULL CHECK (via IN ('link','paste')),
+    blocks        TEXT NOT NULL,   -- [{ type, text }]
+    words         INTEGER NOT NULL
+  );
+  `,
 ];

@@ -662,3 +662,19 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .notes-drawer-body { flex: 1; overflow-y: auto; padding-right: 4px; }
 @media (min-width: 1200px) { .session.with-tutor:has(.notes-drawer) { padding-right: 440px; } }
 .toast.note-added { bottom: 84px; }
+
+/* The reader (RD1) */
+.add-link { margin: 4px 0 6px; }
+.add-link-row { display: flex; gap: 8px; }
+.add-link-row input { flex: 1; min-width: 0; }
+.paste-copy { display: grid; gap: 8px; margin-top: 10px; }
+.reader { max-width: 760px; }
+.reader-copy { margin-top: 6px; }
+.reader-body { font-size: 17px; line-height: 1.7; display: grid; gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
+.reader-body h2 { font-size: 20px; margin-top: 10px; }
+.reader-body blockquote { margin: 0; padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.reader-body pre { padding: 12px 14px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; font-size: 14px; line-height: 1.5; }
+.reader-body .reader-item { padding-left: 22px; position: relative; }
+.reader-body .reader-item::before { content: "•"; position: absolute; left: 6px; color: var(--muted); }
+.reader-body mark { background: var(--accent-soft); color: inherit; border-bottom: 2px solid var(--accent); padding: 1px 0; }
+@media (max-width: 700px) { .reader-body { padding: 18px 16px; } }

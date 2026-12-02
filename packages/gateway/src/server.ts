@@ -22,6 +22,8 @@ export const VERSION = "0.1.0";
 export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps, ArtDeps, AssessmentDeps, StandingDeps, ConnectionsApiDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
+  /** How the reader downloads a page (RD1); tests replace it. */
+  fetchPage?: import("./library/reader.ts").Fetch;
 }
 
 const MIME: Record<string, string> = {

@@ -170,7 +170,82 @@ function Vetting({ source, rubric, estimate, onChange, onClose }: { source: Libr
  * cover. Lessons cite them; a source you assign for a concept becomes that session's reading. Your
  * tutor can suggest well-known sources, and nothing is used until you confirm it.
  */
-export function Library({ slug, concepts }: { slug: string; concepts: Concept[] }) {
+/** Save a web article from its link; when the page can't be downloaded, say why (the error says to paste instead). */
+function AddFromLink({ slug, onSaved }: { slug: string; onSaved: (sources: LibrarySource[], saved: api.SavedArticle) => void }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.addFromLink(slug, url.trim());
+      setUrl("");
+      onSaved(r.sources, r.saved);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      className="add-link"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (url.trim() && !busy) void save();
+      }}
+    >
+      <label className="field">
+        <span>Save an article from the web <em>its text is kept so you can read and highlight it here</em></span>
+        <span className="add-link-row">
+          <input type="url" value={url} placeholder="https://…" maxLength={2000} onChange={(e) => setUrl(e.target.value)} />
+          <button type="submit" className="btn secondary" disabled={busy || !url.trim()}>{busy ? "Saving…" : "Save article"}</button>
+        </span>
+      </label>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+/** For a page that can't be downloaded: paste its text as the copy to read. */
+function PasteCopy({ source, onSaved, onClose }: { source: LibrarySource; onSaved: (sources: LibrarySource[]) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="paste-copy">
+      <label className="field">
+        <span>Paste the text of "{source.title}"</span>
+        <textarea rows={6} value={text} maxLength={600000} placeholder="Open it in your browser, select the article, copy, and paste it here." onChange={(e) => setText(e.target.value)} />
+      </label>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button
+          type="button"
+          className="btn small"
+          disabled={busy || text.trim().length < 200}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            void api
+              .pasteSnapshot(source.id, text.trim())
+              .then(onSaved)
+              .catch((e: Error) => setError(e.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? "Saving…" : "Save as the copy to read"}
+        </button>
+        <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+export function Library({ slug, concepts, onRead }: { slug: string; concepts: Concept[]; onRead: (sourceId: number) => void }) {
   const [sources, setSources] = useState<LibrarySource[] | null>(null);
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -180,6 +255,23 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
   const [usage, setUsage] = useState<FeatureUsage | undefined>(undefined);
   const [estimates, setEstimates] = useState<{ suggest: Estimate; vet: Estimate } | null>(null);
   const [vetting, setVetting] = useState<number | null>(null);
+  // Saving a copy of a resource's link: which one is being downloaded, and which one needs pasting instead.
+  const [copying, setCopying] = useState<number | null>(null);
+  const [pasting, setPasting] = useState<number | null>(null);
+  async function saveCopy(id: number) {
+    setCopying(id);
+    setError(null);
+    setNote(null);
+    try {
+      setSources(await api.refreshSnapshot(id));
+    } catch (e) {
+      // The message says why; pasting is the way around it.
+      setError((e as Error).message);
+      setPasting(id);
+    } finally {
+      setCopying(null);
+    }
+  }
   useEffect(
     () =>
       void api
@@ -234,7 +326,15 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
         </span>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
-      {note && <p className="muted">{note}</p>}
+      {note && <p className="muted" role="status">{note}</p>}
+      <AddFromLink
+        slug={slug}
+        onSaved={(list, saved) => {
+          setSources(list);
+          setError(null);
+          setNote(`Saved ${saved.words.toLocaleString()} words${saved.site ? ` from ${saved.site}` : ""}, retrieved ${savedDay(saved.retrievedAt)}: "${saved.title}".`);
+        }}
+      />
 
       {editing === "new" && (
         <SourceForm
@@ -295,8 +395,19 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
                   {s.concepts.length
                     ? `Covers: ${coversText(s.concepts, name)}`
                     : "Not attached to a concept yet."}
-                  {s.excerpt ? " · has pasted text" : ""}
+                  {s.snapshot ? ` · ${s.snapshot.via === "link" ? "copy saved" : "text pasted"} ${savedDay(s.snapshot.retrievedAt)}, ${s.snapshot.words.toLocaleString()} words` : s.excerpt ? " · has pasted text" : ""}
                 </span>
+                {pasting === s.id && (
+                  <PasteCopy
+                    source={s}
+                    onClose={() => setPasting(null)}
+                    onSaved={(list) => {
+                      setSources(list);
+                      setPasting(null);
+                      setError(null);
+                    }}
+                  />
+                )}
                 {s.needsVetting && vetting !== s.id && (
                   <span className="vet-nudge">
                     You've assigned this as a reading but haven't assessed it.{" "}
@@ -306,6 +417,15 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
                 {vetting === s.id && <Vetting source={s} rubric={rubric} estimate={estimates?.vet} onChange={setSources} onClose={() => setVetting(null)} />}
               </span>
               <span className="row-end">
+                {s.snapshot ? (
+                  <button type="button" className="btn secondary small" onClick={() => onRead(s.id)}>Read</button>
+                ) : s.url ? (
+                  <button type="button" className="btn ghost small" disabled={copying === s.id} onClick={() => void saveCopy(s.id)} title="Keep a copy of this page's text to read and highlight here">
+                    {copying === s.id ? "Saving…" : "Save a copy to read"}
+                  </button>
+                ) : (
+                  <button type="button" className="btn ghost small" onClick={() => setPasting(s.id)}>Paste text to read</button>
+                )}
                 <button type="button" className="btn ghost small" onClick={() => setVetting(vetting === s.id ? null : s.id)}>
                   {s.assessment ? `Assessed ${Math.round(s.assessment.score * 100)}%` : "Assess it"}
                 </button>
