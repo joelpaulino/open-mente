@@ -201,7 +201,8 @@ export class StandingExams {
       return views.get(id);
     };
     const covering = (r: number) => [
-      ...new Set(s.rungs![r]!.entries.flatMap((e) => e.concepts.filter((c) => c.mastered).map((c) => c.id))),
+      // A topic with its own roadmap is examined through that roadmap's concepts, not itself.
+      ...new Set(s.rungs![r]!.entries.flatMap((e) => e.concepts.filter((c) => c.mastered && !c.expanded).map((c) => c.id))),
     ];
     // Only what can be tested here: a pack, and the checker when the pack needs it.
     const testable = (ids: string[]) =>
@@ -224,7 +225,7 @@ export class StandingExams {
     if (ready.rung === null) throw new StateError("conflict", ready.reason);
     const original = ready.originalWork;
     // Original work hangs on one concept of the rung (items belong to concepts): its first mastered one.
-    const anchorId = original ? s.rungs![ready.rung]!.entries.flatMap((e) => e.concepts).find((c) => c.mastered)?.id : undefined;
+    const anchorId = original ? s.rungs![ready.rung]!.entries.flatMap((e) => e.concepts).find((c) => c.mastered && !c.expanded)?.id : undefined;
     if (original && !anchorId) throw new StateError("conflict", "No mastered concept on this rung to attach the work to.");
     const picks = original ? [store.conceptWithGoal(anchorId!)] : this.#pick(s, ready.rung);
     const minutes = original ? ORIGINAL_WORK_MINUTES : Math.max(10, Math.round(picks.reduce((m, p) => m + (packFor(p.concept)!.minutesPerItem ?? 5), 0) * 1.5));

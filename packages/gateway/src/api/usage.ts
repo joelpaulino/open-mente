@@ -63,9 +63,24 @@ function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: 
   if (!plan || plan.status === "discarded") return null;
   const total = plan.plan.timeFit.totalHours;
   if (plan.status === "draft") return { hours: total, planStatus: "draft" };
-  const concepts = store.concepts(goal.id).filter((c) => !c.optional);
-  const all = concepts.reduce((s, c) => s + (c.estHours ?? 1), 0);
-  const left = concepts.filter((c) => c.status !== "mastered").reduce((s, c) => s + (c.estHours ?? 1), 0);
+  // A topic with its own roadmap counts with that roadmap's hours and progress, at any depth (H4).
+  const study = (goalId: string, depth = 0): { all: number; left: number } => {
+    let all = 0;
+    let left = 0;
+    for (const c of store.concepts(goalId).filter((x) => !x.optional)) {
+      if (c.subgoal?.planned && depth < 6) {
+        const sub = study(store.getGoal(c.subgoal.slug).id, depth + 1);
+        all += sub.all;
+        left += sub.left;
+        continue;
+      }
+      const h = c.estHours ?? 1;
+      all += h;
+      if (c.status !== "mastered") left += h;
+    }
+    return { all, left };
+  };
+  const { all, left } = study(goal.id);
   return { hours: all > 0 ? (total * left) / all : 0, planStatus: "approved" };
 }
 

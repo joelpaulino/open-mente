@@ -15,6 +15,7 @@ import { generatePlan, PlannerError } from "./planner.ts";
 import { ExtensionSchema, headroom, validateExtension } from "./extend.ts";
 import { plannerUserPrompt } from "./prompt.ts";
 import { buildBlueprint } from "../session/blueprint.ts";
+import { evidenceMastery, topicsAbove } from "../standing/view.ts";
 import { timeFit } from "./timefit.ts";
 
 const DRAFT: Draft = DraftSchema.parse({
@@ -408,7 +409,13 @@ describe("plan API and approval", () => {
     expect(buildBlueprint(store, goal.id, new Date()).focus).toBeNull();
     expect(buildBlueprint(store, goal.id, new Date(), of("Matrices").id).focus).toBeNull(); // not studied here
     expect(buildBlueprint(store, sub.goal.id, new Date()).focus?.title).toBe("Inverses");
+    // Standing reads the same roll-up (H4): the topic isn't proven by its own (absent) evidence, but by its roadmap's.
+    expect(evidenceMastery(store, new Date())(of("Matrices").id)).toBe(false);
     for (const c of subConcepts.slice(1)) master(c.id);
+    expect(evidenceMastery(store, new Date())(of("Matrices").id)).toBe(true);
+    // A topic and its roadmap's concepts are one piece of work: standing, exams and connections count them once.
+    expect(topicsAbove(store)(subConcepts[0]!.id)).toEqual([of("Matrices").id]);
+    expect(topicsAbove(store)(of("Vectors").id)).toEqual([]);
     expect(of("Matrices")).toMatchObject({ status: "mastered", subgoal: { mastered: 3, total: 3 } });
     expect(of("Eigenvalues").status).toBe("ready");
 
