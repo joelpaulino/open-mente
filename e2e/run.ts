@@ -216,15 +216,15 @@ try {
 
   // Library (N1): add a source for the first concept and assign it as that concept's reading; then
   // ask the tutor for suggestions (kept only if the learner says so).
-  await page.getByRole("button", { name: "Add a source" }).click();
+  await page.getByRole("button", { name: "Add a resource" }).click();
   await page.getByPlaceholder("Author, title (edition) — or a name").fill("My course textbook");
   await page.locator(".source-form").getByLabel(/^Note/).fill("The book my course follows");
   const firstConcept = page.locator(".source-form .source-concept").first();
   await firstConcept.locator('input[type="checkbox"]').first().check();
   await firstConcept.locator(".locator").fill("chapter 1");
   await firstConcept.getByLabel("Assign as my reading").check();
-  await page.getByRole("button", { name: "Add to my library" }).click();
-  await page.getByText(/assigned reading/).waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Add resource" }).click();
+  await page.getByText(/assigned reading/i).waitFor({ timeout: 15_000 });
   // Vetting (N4): an assigned reading that hasn't been assessed is flagged; assess it and get it graded.
   await page.locator(".vet-nudge").getByRole("button", { name: "Assess it" }).click();
   await page.locator(".vetting textarea").fill("It's the textbook my course is built around, written by a university mathematics professor and used widely, so I trust its definitions and theorems. It proves its results and gives worked examples. It's light on applications and data-science uses, so I'll check those against lecture videos, and I'll use it for the core theory.");
@@ -234,13 +234,20 @@ try {
   await page.locator(".vetting").scrollIntoViewIfNeeded();
   await shot(page, "03c-vetting");
   await page.locator(".vetting").getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Suggest sources" }).click();
+  await page.getByRole("button", { name: "Suggest resources" }).click();
   await page.getByText(/Suggested by your tutor|No new suggestions this time/).waitFor({ timeout: 120_000 });
   const kept = page.getByRole("button", { name: "Keep", exact: true });
-  log(`library: 1 source added and assigned; tutor suggested ${await kept.count()}`);
-  if (await kept.count()) await kept.first().click();
+  log(`resources: 1 added and assigned; tutor suggested ${await kept.count()}`);
+  if (await kept.count()) {
+    // Suggestions come without URLs; "find it" searches the web for the title instead.
+    const find = page.locator(".suggested .find-link").first();
+    if (!(await find.getAttribute("href"))?.startsWith("https://duckduckgo.com/?q=")) throw new Error("a suggested resource has no search link");
+    await page.locator(".suggested").scrollIntoViewIfNeeded();
+    await shot(page, "03b1-suggested-resources");
+    await kept.first().click();
+  }
   await page.locator(".library").scrollIntoViewIfNeeded();
-  await shot(page, "03b-library");
+  await shot(page, "03b2-library");
   await page.evaluate(() => window.scrollTo(0, 0));
 
   // Estimates next to model actions, for the models that would do them: tokens and, for priced models, cost.
@@ -635,7 +642,7 @@ try {
   // U2: the standing and connected-learning features are broken out by feature, with tokens and cost.
   await page.getByRole("heading", { name: "By feature" }).waitFor({ timeout: 10_000 });
   const byFeature = page.locator(".usage-breakdown", { has: page.getByRole("heading", { name: "By feature" }) });
-  for (const feature of ["Sorting concepts and writing syllabi", "Tutor's notes", "Suggesting sources", "Assessing sources"]) {
+  for (const feature of ["Sorting concepts and writing syllabi", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
     if (!(await byFeature.getByText(feature, { exact: true }).count())) throw new Error(`"By feature" is missing "${feature}"`);
   }
   log("usage page breaks the features out");

@@ -114,7 +114,7 @@ export function listSources(store: Store, goalId: string): LibrarySource[] {
 
 export function getSource(store: Store, id: number): LibrarySource {
   const r = store.db.get<Row>("SELECT * FROM library_sources WHERE id = ?", id);
-  if (!r) throw new StateError("not_found", "Source not found.");
+  if (!r) throw new StateError("not_found", "Resource not found.");
   return toSource(store, r);
 }
 
@@ -124,7 +124,7 @@ function setLinks(store: Store, sourceId: number, goalId: string, links: SourceI
   const mine = new Set(db.all<{ id: string }>("SELECT id FROM concepts WHERE goal_id = ?", goalId).map((c) => c.id));
   db.run("DELETE FROM source_concepts WHERE source_id = ?", sourceId);
   for (const l of links) {
-    if (!mine.has(l.conceptId)) throw new StateError("invalid", "A source can only be attached to concepts of its own goal.");
+    if (!mine.has(l.conceptId)) throw new StateError("invalid", "A resource can only be attached to concepts of its own goal.");
     if (l.assign) db.run("UPDATE source_concepts SET assign = 0 WHERE concept_id = ?", l.conceptId);
     db.run(
       "INSERT OR REPLACE INTO source_concepts (source_id, concept_id, locator, assign) VALUES (?, ?, ?, ?)",
@@ -307,7 +307,7 @@ export interface LibraryDeps {
 export async function suggestSources(deps: LibraryDeps, goal: Goal): Promise<LibrarySource[]> {
   const { store } = deps;
   const concepts = store.concepts(goal.id);
-  if (!concepts.length) throw new StateError("conflict", "Build and approve the roadmap first: sources are suggested for its concepts.");
+  if (!concepts.length) throw new StateError("conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");
   const have = listSources(store, goal.id);
   const user = [
     `Goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,

@@ -9,9 +9,9 @@ export const FEATURE_LABEL: Record<string, string> = {
   original_work: "Original work",
   connections: "Connection questions",
   transcript: "Tutor's notes",
-  library: "Suggesting sources",
-  vetting: "Assessing sources",
-  source_check: "Checking questions against your sources",
+  library: "Suggesting resources",
+  vetting: "Assessing resources",
+  source_check: "Checking questions against your resources",
   teach_back: "Teach-back",
 };
 

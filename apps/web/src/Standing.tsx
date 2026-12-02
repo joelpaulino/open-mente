@@ -134,12 +134,12 @@ function StudiedFrom({ d }: { d: StandingDiversity | undefined }) {
       {d.single && (
         <span>
           {" "}
-          One kind of source so far.{" "}
+          One kind of resource so far.{" "}
           {d.kinds[0]!.kind === "lesson"
-            ? "Add a book, paper or video to this goal's library and assign it as a reading, or answer a connection question."
+            ? "Add a book, paper or video to this goal's resources and assign it as a reading, or answer a connection question."
             : d.kinds[0]!.kind === "link"
-              ? "Study it directly too: a session on one of its concepts, or a source from your library."
-              : "Try a different kind too: another source in your library, or a connection question."}
+              ? "Study it directly too: a session on one of its concepts, or one of your resources."
+              : "Try a different kind too: another of your resources, or a connection question."}
         </span>
       )}
     </p>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
+import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
 
 const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "text", label: "Book or text" },
@@ -87,10 +88,10 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
                   value={links[c.id]!.locator}
                   maxLength={120}
                   placeholder="Where? ch. 3, 12:30–20:00"
-                  aria-label={`Where in the source: ${c.title}`}
+                  aria-label={`Where in the resource: ${c.title}`}
                   onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, locator: e.target.value } })}
                 />
-                <label className="check" title="Sessions on this concept give you a guide to this reading instead of a written lesson. One reading per concept: this replaces another source's.">
+                <label className="check" title="Sessions on this concept give you a guide to this reading instead of a written lesson. One reading per concept: this replaces another resource's.">
                   <input type="checkbox" checked={links[c.id]!.assign} onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, assign: e.target.checked } })} />
                   <span>Assign as my reading</span>
                 </label>
@@ -101,7 +102,7 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
       </fieldset>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
-        <button type="button" className="btn" disabled={busy || f.title.trim().length < 2} onClick={() => void save()}>{busy ? "Saving…" : initial ? "Save" : "Add to my library"}</button>
+        <button type="button" className="btn" disabled={busy || f.title.trim().length < 2} onClick={() => void save()}>{busy ? "Saving…" : initial ? "Save" : "Add resource"}</button>
         <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -154,7 +155,7 @@ function Vetting({ source, rubric, estimate, onChange, onClose }: { source: Libr
         )}
         <button type="button" className="btn ghost small" onClick={onClose}>Close</button>
       </div>
-      <p className="muted">This is practice in judging sources. It's kept with the source and doesn't change your mastery or standing.</p>
+      <p className="muted">This is practice in judging resources. It's kept with the resource and doesn't change your mastery or standing.</p>
     </div>
   );
 }
@@ -188,6 +189,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
     [slug],
   );
   const title = new Map(concepts.map((c) => [c.id, c.title]));
+  const name = (id: string) => title.get(id) ?? "?";
   const run = (p: Promise<LibrarySource[]>) => {
     setError(null);
     return p.then(setSources).catch((e: Error) => setError(e.message));
@@ -215,15 +217,15 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
     <div className="panel library">
       <div className="head-row">
         <div>
-          <h2>Your library</h2>
-          <p className="muted">The books, papers, videos, sites and people you learn from. Lessons cite them, and a source you assign becomes that session's reading.</p>
+          <h2>Resources</h2>
+          <p className="muted">The books, papers, videos, sites and people you learn from. Lessons cite them, and a resource you assign becomes that session's reading.</p>
         </div>
         <span className="row-end">
-          <button type="button" className="btn ghost small" disabled={busy} onClick={() => void suggest()} title="Your tutor model proposes well-known sources; you decide which to keep">
-            {busy ? "Asking your tutor…" : "Suggest sources"}
+          <button type="button" className="btn ghost small" disabled={busy} onClick={() => void suggest()} title="Your tutor model proposes well-known resources; you decide which to keep">
+            {busy ? "Asking your tutor…" : "Suggest resources"}
           </button>
           <EstimateNote estimate={estimates?.suggest} />
-          <button type="button" className="btn secondary small" onClick={() => setEditing("new")}>Add a source</button>
+          <button type="button" className="btn secondary small" onClick={() => setEditing("new")}>Add a resource</button>
         </span>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
@@ -243,14 +245,14 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
       {suggested.length > 0 && (
         <div className="suggested">
           <h3>Suggested by your tutor</h3>
-          <p className="muted">Check that each one exists and suits you before keeping it. Nothing here is used until you do.</p>
+          <p className="muted">Check that each one exists and suits you before keeping it ("find it" searches the web for the title). Nothing here is used until you do.</p>
           <ul className="source-list">
             {suggested.map((s) => (
               <li key={s.id}>
                 <span>
-                  <span className="tag">{KIND_LABEL[s.kind]}</span> <strong>{s.title}</strong>
+                  <span className="tag">{KIND_LABEL[s.kind]}</span> <ResourceTitle title={s.title} url={s.url} search />
                   {s.note ? ` — ${s.note}` : ""}
-                  {s.concepts.length > 0 && <span className="muted source-covers"> Covers: {s.concepts.map((c) => `${title.get(c.conceptId) ?? "?"}${c.locator ? ` (${c.locator})` : ""}`).join("; ")}</span>}
+                  {s.concepts.length > 0 && <span className="muted source-covers"> Covers: {coversText(s.concepts, name)}</span>}
                 </span>
                 <span className="row-end">
                   <button type="button" className="btn small" onClick={() => void run(api.confirmSource(s.id))}>Keep</button>
@@ -262,7 +264,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
         </div>
       )}
 
-      {sources && active.length === 0 && suggested.length === 0 && editing !== "new" && <p className="muted">Nothing yet. Add what you're already reading or watching for this goal.</p>}
+      {sources && active.length === 0 && suggested.length === 0 && editing !== "new" && <p className="muted">No resources yet. Add what you're already reading or watching for this goal.</p>}
       <ul className="source-list">
         {active.map((s) =>
           editing === s.id ? (
@@ -281,12 +283,12 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
             <li key={s.id}>
               <span>
                 <span className="tag">{KIND_LABEL[s.kind]}</span>{" "}
-                {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a> : <strong>{s.title}</strong>}
+                <ResourceTitle title={s.title} url={s.url} />
                 {s.note ? ` — ${s.note}` : ""}
                 <span className="muted source-covers">
                   {" "}
                   {s.concepts.length
-                    ? `Covers: ${s.concepts.map((c) => `${title.get(c.conceptId) ?? "?"}${c.locator ? ` (${c.locator})` : ""}${c.assign ? " — assigned reading" : ""}`).join("; ")}`
+                    ? `Covers: ${coversText(s.concepts, name)}`
                     : "Not attached to a concept yet."}
                   {s.excerpt ? " · has pasted text" : ""}
                 </span>
@@ -309,7 +311,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
           ),
         )}
       </ul>
-      <FeatureUsageLine what="this goal's library" usage={usage} />
+      <FeatureUsageLine what="this goal's resources" usage={usage} />
     </div>
   );
 }

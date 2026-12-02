@@ -96,7 +96,7 @@ export function LearningMap() {
     <section className="page learning-map">
       <div className="page-head">
         <h1>Map</h1>
-        <p className="lede">Your network: the sources you learn from, the concepts in your goals, the syllabus entries they cover, and the links you've proven between concepts.</p>
+        <p className="lede">Your network: the resources you learn from, the concepts in your goals, the syllabus entries they cover, and the links you've proven between concepts.</p>
       </div>
       {error && <p className="alert error" role="alert">{error}</p>}
       {!map && !error && <p className="muted thinking">Drawing</p>}
@@ -107,11 +107,11 @@ export function LearningMap() {
           <p className="muted map-legend">
             <span className="dot mastered" /> mastered <span className="dot" /> not yet · solid line: covers the whole entry · dashed: part of it · <span className="swatch link" /> a link you've proven · “+n more”:
             syllabus entries none of your goals cover yet · point at anything to trace its connections.
-            {map.sources.length === 0 && " Add sources in a goal's library to see them here."}
+            {map.sources.length === 0 && " Add resources on a goal's page to see them here."}
             {map.links.length === 0 && " Answer a connection question on the Standing page to draw your first link."}
           </p>
           <div className="map-scroll">
-            <svg viewBox={`0 0 ${W} ${g.height}`} width="100%" role="group" aria-label="Your learning map: sources, concepts and syllabus entries" onMouseLeave={() => setHover(null)}>
+            <svg viewBox={`0 0 ${W} ${g.height}`} width="100%" role="group" aria-label="Your learning map: resources, concepts and syllabus entries" onMouseLeave={() => setHover(null)}>
               {edges.map((e, i) => {
                 const a = pos.get(e.a);
                 const b = pos.get(e.b);
@@ -149,7 +149,7 @@ export function LearningMap() {
                   onBlur={() => setHover(null)}
                   tabIndex={0}
                   role="img"
-                  aria-label={`${n.col === "source" ? "Source" : n.col === "concept" ? "Concept" : "Syllabus entry"}: ${n.title}${n.col !== "source" ? (n.mastered ? ", mastered" : ", not yet mastered") : ""}`}
+                  aria-label={`${n.col === "source" ? "Resource" : n.col === "concept" ? "Concept" : "Syllabus entry"}: ${n.title}${n.col !== "source" ? (n.mastered ? ", mastered" : ", not yet mastered") : ""}`}
                 >
                   <title>{n.title}</title>
                   <rect width={COL[n.col].w - 8} height={ROW - 6} rx={6} />

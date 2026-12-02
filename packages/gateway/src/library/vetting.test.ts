@@ -75,7 +75,7 @@ describe("vetting sources (N4)", () => {
     const t = setup();
     const s = t.src();
     const deps = { store, streamer: grader([0.5, 0.85, 0.9]).streamer, config: async () => config, resolve };
-    await expect(appealAssessment(deps, s.id)).rejects.toThrow(/Assess the source first/);
+    await expect(appealAssessment(deps, s.id)).rejects.toThrow(/Assess the resource first/);
     await assessSource(deps, s.id, "First try.");
     expect((await appealAssessment(deps, s.id)).assessment).toMatchObject({ score: 0.85, originalScore: 0.5, appealable: false });
     await expect(appealAssessment(deps, s.id)).rejects.toThrow(/already has a second opinion/);
@@ -98,7 +98,7 @@ describe("vetting sources (N4)", () => {
     const deps = { store, streamer: grader([0.8]).streamer, config: async () => config, resolve };
     const suggested = t.src({ title: "Suggested" }, "suggested");
     expect(suggested.needsVetting).toBe(false);
-    await expect(assessSource(deps, suggested.id, "x")).rejects.toThrow(/Keep the source first/);
+    await expect(assessSource(deps, suggested.id, "x")).rejects.toThrow(/Keep the resource first/);
     const s = t.src();
     await assessSource(deps, s.id, "Fine.");
     store.db.run("DELETE FROM library_sources WHERE id = ?", s.id);
