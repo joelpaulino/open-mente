@@ -713,8 +713,22 @@ export async function prepareSession(
 export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
 
 /** `graded`: the question is about graded work; the reply is checked before it's shown (DESIGN §11). */
-export async function askTutor(sessionId: string, question: string, onDelta: (t: string) => void, signal?: AbortSignal, graded = false, onChecking?: () => void): Promise<void> {
-  const res = await fetch(`/api/sessions/${sessionId}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question, ...(graded ? { graded: true } : {}) }), ...(signal ? { signal } : {}) });
+export async function askTutor(
+  sessionId: string,
+  question: string,
+  onDelta: (t: string) => void,
+  signal?: AbortSignal,
+  graded = false,
+  onChecking?: () => void,
+  /** A passage highlighted in the session that the question is about. */
+  quote: string | null = null,
+): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/ask`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question, ...(quote ? { quote } : {}), ...(graded ? { graded: true } : {}) }),
+    ...(signal ? { signal } : {}),
+  });
   let error: string | null = null;
   await readEvents(res, (name, data) => {
     if (name === "checking") onChecking?.();

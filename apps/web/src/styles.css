@@ -598,3 +598,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 /* Lists in lessons and worked solutions: one step per item, with room between them */
 .md-list { margin: 8px 0; padding-left: 26px; display: grid; gap: 8px; }
 .md-list li { padding-left: 2px; }
+/* Ask the tutor about a highlight */
+.ask-selection { position: fixed; z-index: 40; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
+.asking-about { display: grid; gap: 4px; margin-bottom: 6px; }

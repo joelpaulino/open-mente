@@ -386,6 +386,20 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+
+  // Highlight something in the lesson and ask the tutor about it.
+  await page.locator(".lesson .lede").first().click({ clickCount: 3 });
+  await page.locator(".ask-selection").waitFor({ timeout: 10_000 });
+  await shot(page, "05c-highlight");
+  await page.locator(".ask-selection").click();
+  const drawer = page.locator("aside.tutor");
+  await drawer.getByText("Asking about what you highlighted:").waitFor({ timeout: 10_000 });
+  await drawer.getByRole("button", { name: "Send" }).click(); // an empty box asks to explain it
+  await drawer.locator(".bubble.user blockquote").waitFor({ timeout: 10_000 });
+  await drawer.locator(".bubble.assistant .math-text").first().waitFor({ timeout: 120_000 });
+  await shot(page, "05d-asked-about-highlight");
+  log("asked the tutor about a highlighted passage");
+  await drawer.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "I've got it, check me" }).click();
   log("lesson read");
 
