@@ -242,7 +242,15 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
 
 // ---------- ask the tutor ----------
 
-function TutorDrawer({ session, open, onClose }: { session: SessionView; open: boolean; onClose: () => void }) {
+/** A user message that starts with quoted lines ("> …"): the highlighted passage, then the question. */
+function quoted(text: string): { quote: string | null; rest: string } {
+  const lines = text.split("\n");
+  let n = 0;
+  while (n < lines.length && lines[n]!.startsWith("> ")) n++;
+  return n ? { quote: lines.slice(0, n).map((l) => l.slice(2)).join("\n"), rest: lines.slice(n).join("\n").trim() } : { quote: null, rest: text };
+}
+
+function TutorDrawer({ session, open, onClose, quote, onClearQuote }: { session: SessionView; open: boolean; onClose: () => void; quote: string | null; onClearQuote: () => void }) {
   const costs = useActionEstimates();
   const [messages, setMessages] = useState(session.messages);
   const [question, setQuestion] = useState("");
@@ -258,12 +266,16 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
   }, [messages, open]);
 
   async function ask() {
-    const q = question.trim();
+    // With a highlighted passage, an empty box means "explain this".
+    const q = question.trim() || (quote ? "Can you explain this?" : "");
     if (!q) return;
+    const about = quote;
+    onClearQuote();
     setQuestion("");
     setBusy(true);
     setError(null);
-    const base = [...messages, { role: "user" as const, text: q, ts: "" }];
+    const shown = about ? `${about.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${q}` : q;
+    const base = [...messages, { role: "user" as const, text: shown, ts: "" }];
     setMessages([...base, { role: "assistant", text: "", ts: "" }]);
     let text = "";
     try {
@@ -278,6 +290,7 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
         undefined,
         graded,
         () => setChecking(true),
+        about,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -298,16 +311,37 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
       <div className="tutor-log">
         {messages.length === 0 && <p className="hint">Stuck on something in the lesson? Ask. For practice problems, the tutor gives hints, not answers.</p>}
         {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>{m.text ? <MathText text={m.text} /> : <span className="muted thinking">{checking ? "Checking the reply" : "Thinking"}</span>}</div>
+          <div key={i} className={`bubble ${m.role}`}>
+            {m.text ? (
+              m.role === "user" && quoted(m.text).quote ? (
+                <>
+                  <blockquote className="asked-about"><MathText text={quoted(m.text).quote!} /></blockquote>
+                  <MathText text={quoted(m.text).rest} />
+                </>
+              ) : (
+                <MathText text={m.text} />
+              )
+            ) : (
+              <span className="muted thinking">{checking ? "Checking the reply" : "Thinking"}</span>
+            )}
+          </div>
         ))}
         <div ref={endRef} />
       </div>
       {error && <p className="error-text">{error}</p>}
+      {quote && (
+        <div className="asking-about">
+          <span className="hint">Asking about what you highlighted:</span>
+          <blockquote className="asked-about">{quote.length > 280 ? `${quote.slice(0, 280)}…` : quote}</blockquote>
+          <button type="button" className="link" onClick={onClearQuote}>Remove</button>
+        </div>
+      )}
       <div className="tutor-input">
         <textarea
           rows={2}
           value={question}
-          placeholder="Ask a question…"
+          autoFocus={!!quote}
+          placeholder={quote ? "What do you want to know about it? (or just send)" : "Ask a question…"}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !busy) {
@@ -316,7 +350,7 @@ function TutorDrawer({ session, open, onClose }: { session: SessionView; open: b
             }
           }}
         />
-        <button type="button" className="btn small" disabled={busy || !question.trim()} onClick={() => void ask()}>Send</button>
+        <button type="button" className="btn small" disabled={busy || (!question.trim() && !quote)} onClick={() => void ask()}>Send</button>
       </div>
       <ActionCost estimate={costs?.tutor} per="a reply" />
       <label className="check graded-switch">
@@ -372,6 +406,27 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
   const [tutorOpen, setTutorOpen] = useState(false);
+  // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
+  // button by the selection; the passage then travels with the question.
+  const [quote, setQuote] = useState<string | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const onSelect = () => {
+      const sel = window.getSelection();
+      const text = sel?.toString().trim() ?? "";
+      const node = sel?.anchorNode ? (sel.anchorNode.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode.parentElement) : null;
+      const inSession = !!node?.closest(".page.session") && !node.closest(".tutor, textarea, input, math-field, .ask-selection");
+      if (!sel || sel.isCollapsed || text.length < 3 || !inSession) return setPick(null);
+      const r = sel.getRangeAt(0).getBoundingClientRect();
+      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 60), window.innerWidth - 140), y: Math.max(8, r.top - 40) });
+    };
+    document.addEventListener("selectionchange", onSelect);
+    window.addEventListener("scroll", onSelect, true);
+    return () => {
+      document.removeEventListener("selectionchange", onSelect);
+      window.removeEventListener("scroll", onSelect, true);
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
@@ -831,7 +886,24 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         </div>
       )}
 
-      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} />}
+      {session && active && !summary && pick && (
+        <button
+          type="button"
+          className="btn small ask-selection"
+          style={{ left: pick.x, top: pick.y }}
+          // Keep the selection while the button is pressed.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setQuote(pick.text);
+            setPick(null);
+            setTutorOpen(true);
+            window.getSelection()?.removeAllRanges();
+          }}
+        >
+          Ask the tutor
+        </button>
+      )}
+      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} />}
     </section>
   );
 }

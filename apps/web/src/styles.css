@@ -572,3 +572,8 @@ input[type="date"].unset { color: var(--faint); }
 /* A "next" panel with a form in it: the content takes the full width and the action sits under it */
 .panel.next.stacked { grid-template-columns: 1fr; }
 .panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
+
+/* Ask the tutor about a highlight */
+.ask-selection { position: fixed; z-index: 40; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
+.asking-about { display: grid; gap: 4px; margin-bottom: 6px; }

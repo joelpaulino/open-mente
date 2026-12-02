@@ -188,6 +188,10 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(ask).toContain("event: delta");
     expect(store.tutorMessages(sessionId).map((m) => m.role)).toEqual(["user", "assistant"]);
 
+    // Asking about a highlighted passage: it's kept with the question, as a quote.
+    await (await post(`/api/sessions/${sessionId}/ask`, { question: "Can you explain this?", quote: "the inner function\nscales things" })).text();
+    expect(store.tutorMessages(sessionId).at(-2)!.text).toBe("> the inner function\n> scales things\n\nCan you explain this?");
+
     const evidence = store.db.all<{ kind: string; grader: string }>("SELECT kind, grader FROM evidence WHERE concept_id = ? ORDER BY id", chain);
     expect(evidence[0]).toEqual({ kind: "explain", grader: "llm" });
   });
