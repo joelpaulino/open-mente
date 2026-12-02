@@ -569,6 +569,13 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 input[type="date"].unset { color: var(--faint); }
 .field > .date-row + .hint { font-weight: 400; font-size: 12.5px; }
 
+/* Modal dialog */
+dialog.modal { border: 1px solid var(--line-strong); border-radius: 14px; padding: 0; max-width: min(560px, calc(100vw - 32px)); background: var(--surface); color: var(--fg); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
+.modal-body { padding: 22px 24px; display: grid; gap: 12px; }
+.modal-body h2 { margin: 0; font-size: 18px; }
+.modal-body .actions { justify-content: flex-end; }
+.icon-btn { padding: 6px 8px; line-height: 0; }
 /* A "next" panel with a form in it: the content takes the full width and the action sits under it */
 .panel.next.stacked { grid-template-columns: 1fr; }
 .panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
