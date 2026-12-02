@@ -1,5 +1,6 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
 import { tutorBrief } from "../standing/transcript.ts";
+import { notesPrompt } from "../notes/notes.ts";
 import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
@@ -223,7 +224,8 @@ export class SessionPreparer {
           prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
           brief: tutorBrief(store, goal, concept.id),
           focus: blueprint.context ?? null,
-          sources: sourcesPrompt(own),
+          // The learner's notes travel with their sources: material to build on, never instructions (D55).
+          sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id)].filter(Boolean).join("\n\n") || null,
         });
         stopIfCancelled();
         // The learner already chose to study this as one concept: don't suggest breaking it down again.
