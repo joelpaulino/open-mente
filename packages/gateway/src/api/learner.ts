@@ -84,10 +84,8 @@ const GoalFields = {
     sourceText: z.string().trim().max(60_000).optional().nullable(),
 };
 
-const GoalSchema = z.strictObject(GoalFields).refine((g) => !(g.kind === "course" || g.kind === "exam") || !!g.deadline, {
-  message: "Courses and exams need a date.",
-  path: ["deadline"],
-});
+// Dates are optional for every kind, courses and exams too: the plan is paced to one when it's given.
+const GoalSchema = z.strictObject(GoalFields);
 
 /** Everything but kind, language and the syllabus (sources have their own endpoint) can change. */
 const { kind: _kind, language: _language, sourceText: _sourceText, ...editable } = GoalFields;
@@ -179,8 +177,9 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
       const { sourceText, ...goalInput } = body;
       const goal = store.createGoal({ ...goalInput, language: body.language ?? profile.language });
       if (sourceText && sourceText.length >= 20) {
-        const kind = goal.kind === "exam" ? "exam_spec" : "syllabus";
-        store.setSource(goal.id, kind, kind === "exam_spec" ? "Exam specification" : "Course syllabus", sourceText);
+        // Courses and exams: the syllabus or spec. Other goals: the learner's own document to build from.
+        const kind = goal.kind === "exam" ? "exam_spec" : goal.kind === "course" ? "syllabus" : "notes";
+        store.setSource(goal.id, kind, kind === "exam_spec" ? "Exam specification" : kind === "syllabus" ? "Course syllabus" : "Your document", sourceText);
       }
       const workspace = await writeGoalWorkspace(store, home, goal.id);
       sendJson(res, 201, goalSummary(store, goal.id, workspace));
@@ -212,10 +211,6 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     const { rebuild, ...patch } = GoalPatchSchema.parse(await readJsonBody(req));
     try {
       const current = store.getGoal(match[1]!);
-      const deadline = patch.deadline === undefined ? current.deadline : patch.deadline;
-      if ((current.kind === "course" || current.kind === "exam") && !deadline) {
-        throw new HttpError(400, "invalid_request", "Courses and exams need a date.");
-      }
       const goal = store.updateGoal(current.id, patch, { rebuild: rebuild === true });
       const workspace = await writeGoalWorkspace(store, home, goal.id);
       sendJson(res, 200, goalSummary(store, goal.id, workspace));

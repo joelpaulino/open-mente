@@ -25,7 +25,7 @@ const KIND_RULES: Record<Goal["kind"], string> = {
   competence:
     "This is an open-ended competence goal. You choose the scope: cover what the target level genuinely requires, no more.",
   course:
-    "This is a course the learner must pass. If a syllabus is given it is authoritative: every syllabus unit must be covered by at least one concept whose anchorRef names that unit; anything beyond the syllabus must have enrichment: true. Align milestones with the course's exams and due dates. If no syllabus is given, plan a typical version of this course and say in assumptions that adding the real syllabus will sharpen the plan.",
+    "This is a course the learner must pass. If a syllabus is given it is authoritative: every syllabus unit must be covered by at least one concept whose anchorRef names that unit; anything beyond the syllabus must have enrichment: true. Align milestones with the course's exams and due dates if they're known; never invent dates. If no syllabus is given, plan a typical version of this course and say in assumptions that adding the real syllabus will sharpen the plan.",
   exam:
     "This is an exam the learner must pass. If an exam spec or syllabus is given it is authoritative: every listed area must be covered (anchorRef names the area). Weight time toward heavily tested areas. End with mock-exam practice in the final milestone.",
   skill:
@@ -100,6 +100,12 @@ export function plannerUserPrompt(opts: {
     goal.selfEstimate ? null : UNKNOWN_START,
   ];
   if (opts.known?.trim()) lines.push("", opts.known.trim());
+  if (sources.some((s) => s.kind === "notes")) {
+    lines.push(
+      "",
+      "The learner gave a document of their own to build from (below): their notes, a course outline or a reading list. Cover what it covers, following its order where that makes sense; anything you add beyond it, say so in assumptions.",
+    );
+  }
   for (const s of sources) {
     lines.push("", `--- ${s.title} (${s.kind}) ---`, s.text.trim(), `--- end of ${s.title} ---`);
   }

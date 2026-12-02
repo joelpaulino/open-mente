@@ -47,7 +47,7 @@ export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; appr
   const [error, setError] = useState<string | null>(null);
   const tone = tf.fit === "infeasible" ? "error" : tf.fit === "tight" ? "warn" : "ok";
   const headline = {
-    no_deadline: `About ${tf.weeks} weeks at ${tf.weeklyHours} h/week`,
+    no_deadline: `About ${tf.weeks} weeks at ${tf.weeklyHours} h/week: done around ${formatDate(tf.projectedFinish)}`,
     on_track: `Fits before ${formatDate(tf.deadline!)}`,
     tight: `Tight for ${formatDate(tf.deadline!)}`,
     infeasible: `Doesn't fit before ${formatDate(tf.deadline!)}`,

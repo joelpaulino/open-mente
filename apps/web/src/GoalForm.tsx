@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as api from "./api.ts";
 import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary } from "./api.ts";
 import { RaiseTarget } from "./RaiseTarget.tsx";
+import { FileTextButton } from "./FileTextButton.tsx";
 
 const KINDS: { value: GoalKind; label: string; hint: string }[] = [
   { value: "competence", label: "Get good at something", hint: "Build real competence, at your own pace" },
@@ -160,7 +161,8 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
           targetLevel: target,
           targetNote: targetNote.trim() || null,
           mode,
-          ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback", sourceText: sourceText.trim() || null } : {}),
+          sourceText: sourceText.trim() || null,
+          ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
         }),
       );
     } catch (err) {
@@ -211,14 +213,26 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         </label>
       </div>
 
-      {dated && !editing && (
+      {!editing && (
         <div className="section">
-          <h2>{kind === "exam" ? "Exam outline" : "Syllabus"}</h2>
+          <h2>{kind === "exam" ? "Exam outline" : dated ? "Syllabus" : "Start from a document"}</h2>
           <label className="field">
             <span>
-              Paste {kind === "exam" ? "the exam outline or spec" : "your course syllabus"} <em>optional, but your roadmap follows it exactly</em>
+              {kind === "exam"
+                ? "Upload or paste the exam outline or spec"
+                : dated
+                  ? "Upload or paste your course syllabus"
+                  : "Notes, a course outline or a reading list"}{" "}
+              <em>{dated ? "optional, but your roadmap follows it exactly" : "optional: your roadmap is built around what it covers"}</em>
             </span>
-            <textarea rows={5} value={sourceText} maxLength={60000} placeholder="Weeks, units, readings, exam and due dates…" onChange={(e) => setSourceText(e.target.value)} />
+            <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} />
+            <textarea
+              rows={5}
+              value={sourceText}
+              maxLength={60000}
+              placeholder={dated ? "Weeks, units, readings, exam and due dates…" : "Or paste it here"}
+              onChange={(e) => setSourceText(e.target.value)}
+            />
           </label>
         </div>
       )}
@@ -227,8 +241,11 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         <h2>Time</h2>
         <div className="grid-2">
           <label className="field">
-            <span>{dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"} {!dated && <em>optional</em>}</span>
-            <input type="date" value={deadline} min={today} required={dated} onChange={(e) => setDeadline(e.target.value)} />
+            <span>
+              {dated ? (kind === "exam" ? "Exam date" : "Final exam or course end") : "Deadline"}{" "}
+              <em>optional: without one, your finish date comes from your hours per week and the roadmap's estimate</em>
+            </span>
+            <input type="date" value={deadline} min={today} onChange={(e) => setDeadline(e.target.value)} />
           </label>
           <label className="field">
             <span>Hours per week</span>

@@ -139,6 +139,29 @@ async function typeMath(page: Page, scope: ReturnType<Page["locator"]>, text: st
   return true;
 }
 
+/** A small, valid one-page PDF with these lines of text (Helvetica), to test reading PDFs in the browser. */
+function makePdf(lines: string[]): Buffer {
+  const esc = (t: string) => t.replace(/[\\()]/g, (c) => `\\${c}`);
+  const stream = `BT /F1 12 Tf 72 720 Td 16 TL ${lines.map((l) => `(${esc(l)}) Tj T*`).join(" ")} ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
@@ -181,6 +204,15 @@ try {
   await page.locator("textarea").first().fill(GOAL.why);
   await page.getByText("Rusty", { exact: true }).click();
   await page.locator('input[type="number"]').fill("2");
+  // Start from a document: a PDF read in the browser fills the field the planner reads.
+  if (!(science || programming || history || writing || artGoal || skill)) {
+    const pdf = makePdf(["My reading list", "1. Limits and continuity", "2. The derivative as a rate of change", "3. The chain rule"]);
+    await page.locator(".file-text input[type=file]").first().setInputFiles({ name: "reading-list.pdf", mimeType: "application/pdf", buffer: pdf });
+    await page.getByText(/Read \d+ characters from 1 page of reading-list\.pdf/).waitFor({ timeout: 20_000 });
+    const docText = await page.getByPlaceholder("Or paste it here").inputValue();
+    if (!docText.includes("3. The chain rule")) throw new Error(`the PDF's text didn't reach the field: ${JSON.stringify(docText)}`);
+    log("goal starts from a PDF read in the browser");
+  }
   await shot(page, "01-goal-form");
   await page.getByRole("button", { name: "Create goal" }).click();
   await page.getByRole("heading", { name: GOAL.statement }).waitFor({ timeout: 15_000 });
@@ -236,6 +268,9 @@ try {
   const firstConcept = page.locator(".source-form .source-concept").first();
   await firstConcept.locator('input[type="checkbox"]').first().check();
   await firstConcept.locator(".locator").fill("chapter 1");
+  // A text file fills "Text from it".
+  await page.locator(".source-form .file-text input[type=file]").setInputFiles({ name: "chapter-1.txt", mimeType: "text/plain", buffer: Buffer.from("Chapter 1. A limit describes the value a function approaches as its input approaches a point.\n") });
+  await page.getByText(/Read \d+ characters of chapter-1\.txt/).waitFor({ timeout: 10_000 });
   await firstConcept.getByLabel("Assign as my reading").check();
   await page.getByRole("button", { name: "Add resource" }).click();
   await page.getByText(/assigned reading/i).waitFor({ timeout: 15_000 });

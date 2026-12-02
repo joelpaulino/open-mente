@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
 import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
+import { FileTextButton } from "./FileTextButton.tsx";
 
 const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "text", label: "Book or text" },
@@ -70,7 +71,8 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
         <input value={f.note} maxLength={600} onChange={(e) => setF({ ...f, note: e.target.value })} />
       </label>
       <label className="field">
-        <span>Text from it <em>optional: paste a passage your lessons can teach from and quote (they read the first 6,000 characters); history questions are checked against it</em></span>
+        <span>Text from it <em>optional: upload or paste a passage your lessons can teach from and quote (they read the first 6,000 characters); history questions are checked against it</em></span>
+        <FileTextButton maxChars={60000} onText={(text, name) => setF((cur) => ({ ...cur, excerpt: text, title: cur.title.trim() ? cur.title : name }))} />
         <textarea rows={4} value={f.excerpt} maxLength={60000} onChange={(e) => setF({ ...f, excerpt: e.target.value })} />
       </label>
       <fieldset className="field source-concepts">
