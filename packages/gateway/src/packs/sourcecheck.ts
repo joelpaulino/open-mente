@@ -57,7 +57,7 @@ export async function checkAgainstSources(ctx: PackContext, items: { prompt: str
   for (const source of usable.slice(0, 2)) {
     const user = [
       `Passage from "${source.title.replace(/\s+/g, " ")}":`,
-      `<<<passage\n${source.excerpt.replace(/<<<|>>>/g, "").slice(0, PASSAGE_CHARS)}\npassage>>>`,
+      `<<<passage\n${source.excerpt.replace(/[<>]{3,}/g, " ").slice(0, PASSAGE_CHARS)}\npassage>>>`,
       `Questions:\n${items.map((it, i) => `${i + 1}. ${it.prompt.replace(/\s+/g, " ").slice(0, 800)}\n   Answer key: ${it.expected.replace(/\s+/g, " ").slice(0, 800)}`).join("\n")}`,
       "Reply with the JSON only.",
     ].join("\n\n");

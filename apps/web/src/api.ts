@@ -532,6 +532,8 @@ export interface SessionView {
   /** Your own sources for this concept, and the reading this session assigned (N1). */
   sources?: SessionSource[];
   reading?: SessionSource | null;
+  /** Teach-back: who to explain to, the rubric and your attempts. Null when the session has no lesson. */
+  teach?: TeachState | null;
   progress: { step: SessionStep | null; checks: CheckResult[]; reviews: number };
   messages: { role: "user" | "assistant"; text: string; ts: string }[];
   summary: SessionSummary | null;
@@ -1015,3 +1017,27 @@ export interface LearningMap {
   links: [string, string, number][];
 }
 export const getMap = () => call<LearningMap>("/api/map");
+
+// ---------- teach-back (F1–F2, the Feynman technique) ----------
+
+export interface TeachGap {
+  gap: string;
+  /** Where to re-read: a section of today's lesson, or one of your sources. */
+  place: { kind: "lesson" | "source"; label: string } | null;
+}
+export interface TeachAttempt {
+  explanation: string;
+  questions: string[];
+  answers?: string[];
+  result?: { score: number; feedback: string; gaps: TeachGap[]; misconception: string | null; counted: boolean };
+  appeal?: { originalScore: number } | null;
+}
+export interface TeachState {
+  audience: { label: string; knows: string };
+  rubric: string[];
+  attempts: TeachAttempt[];
+}
+type TeachReply = { attempt: TeachAttempt; attempts: TeachAttempt[] };
+export const teachExplain = (sessionId: string, explanation: string) => send<TeachReply>("POST", `/api/sessions/${sessionId}/teach`, { explanation });
+export const teachAnswer = (sessionId: string, answers: string[]) => send<TeachReply>("POST", `/api/sessions/${sessionId}/teach-answer`, { answers });
+export const teachAppeal = (sessionId: string) => send<TeachReply>("POST", `/api/sessions/${sessionId}/teach-appeal`, {});
