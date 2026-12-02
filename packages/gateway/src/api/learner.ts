@@ -91,7 +91,8 @@ const GoalSchema = z.strictObject(GoalFields).refine((g) => !(g.kind === "course
 
 /** Everything but kind, language and the syllabus (sources have their own endpoint) can change. */
 const { kind: _kind, language: _language, sourceText: _sourceText, ...editable } = GoalFields;
-const GoalPatchSchema = z.strictObject(editable).partial();
+/** `rebuild`: a change to the goal, target or starting point of an unstarted roadmap reopens it (Store.updateGoal). */
+const GoalPatchSchema = z.strictObject({ ...editable, rebuild: z.boolean() }).partial();
 
 function stateToHttp(err: unknown): never {
   if (err instanceof StateError) {
@@ -202,17 +203,18 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
 
   const match = /^\/api\/goals\/([A-Za-z0-9-]+)$/.exec(path);
 
-  // PATCH /api/goals/:id — edit settings. The plan's time fit is recomputed on the next read.
+  // PATCH /api/goals/:id — edit settings. The plan's time fit is recomputed on the next read; the goal, target and
+  // starting point of an approved roadmap change only with `rebuild` and before any progress (409 otherwise).
   if (match && method === "PATCH") {
     const store = requireStore(deps);
-    const patch = GoalPatchSchema.parse(await readJsonBody(req));
+    const { rebuild, ...patch } = GoalPatchSchema.parse(await readJsonBody(req));
     try {
       const current = store.getGoal(match[1]!);
       const deadline = patch.deadline === undefined ? current.deadline : patch.deadline;
       if ((current.kind === "course" || current.kind === "exam") && !deadline) {
         throw new HttpError(400, "invalid_request", "Courses and exams need a date.");
       }
-      const goal = store.updateGoal(current.id, patch);
+      const goal = store.updateGoal(current.id, patch, { rebuild: rebuild === true });
       const workspace = await writeGoalWorkspace(store, home, goal.id);
       sendJson(res, 200, goalSummary(store, goal.id, workspace));
     } catch (err) {

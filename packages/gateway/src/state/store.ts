@@ -55,6 +55,9 @@ const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
   integrity: "integrity",
 };
 
+/** What a roadmap is planned from: once one is approved, changing these needs a new roadmap. */
+const SCOPE_FIELDS = new Set<keyof GoalPatch>(["statement", "targetLevel", "targetNote", "selfEstimate", "selfEstimateNote"]);
+
 const PATCH_LABELS: Record<keyof GoalPatch, string> = {
   statement: "goal",
   why: "why",
@@ -347,13 +350,28 @@ export class Store {
   }
 
   /** Change a goal's settings. The slug (and so the workspace folder) never changes. */
-  updateGoal(id: string, patch: GoalPatch): Goal {
+  /**
+   * Edit a goal's settings. The goal, target and starting point (SCOPE_FIELDS) are what its roadmap was
+   * planned from: with an approved roadmap they change only together with a rebuild (`rebuild`, which
+   * reopens it as a draft, as "Rebuild roadmap" does), and not at all once there's progress.
+   */
+  updateGoal(id: string, patch: GoalPatch, opts: { rebuild?: boolean } = {}): Goal {
     return this.db.tx(() => {
       const before = this.getGoal(id);
       const changed = (Object.keys(patch) as (keyof GoalPatch)[]).filter(
         (k) => patch[k] !== undefined && (patch[k] ?? null) !== ((before as unknown as Record<string, unknown>)[k] ?? null),
       );
       if (changed.length === 0) return before;
+      const rescoped = changed.some((k) => SCOPE_FIELDS.has(k)) && !!this.db.get("SELECT 1 FROM concepts WHERE goal_id = ?", before.id);
+      if (rescoped && this.hasProgress(before.id)) {
+        throw new StateError(
+          "conflict",
+          "You've started this roadmap, so the goal, target and starting point it was planned for can't change. To learn something else, create a new goal.",
+        );
+      }
+      if (rescoped && !opts.rebuild) {
+        throw new StateError("conflict", "This roadmap was planned for the goal as it is: changing the goal, target or starting point means rebuilding it.");
+      }
       const sets = changed.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
       const values = changed.map((k) => (patch[k] ?? null) as string | number | null);
       this.db.run(`UPDATE goals SET ${sets}, updated_at = ? WHERE id = ?`, ...values, this.iso(), before.id);
@@ -365,6 +383,7 @@ export class Store {
         return PATCH_LABELS[k];
       };
       this.addJournal(before.id, "goal", `Goal updated: ${changed.map(describe).join("; ")}.`);
+      if (rescoped) this.reopenPlan(before.id);
       return after;
     });
   }

@@ -63,13 +63,15 @@ interface Props {
   weeklyHours: number;
   /** Edit an existing goal instead of creating one. */
   editing?: Goal;
+  /** The editing goal's roadmap: none approved yet, approved but unstarted (can be rebuilt), or started. */
+  roadmap?: "none" | "unstarted" | "started";
   onCreated: (g: GoalSummary) => void;
   onDeleted?: () => void;
   onCancel?: () => void;
 }
 
 /** Onboarding step 3, "New goal", and "Edit goal": what you want to learn, why, and how far. */
-export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, onCancel }: Props) {
+export function GoalForm({ first, weeklyHours, editing, roadmap = "none", onCreated, onDeleted, onCancel }: Props) {
   const [kind, setKind] = useState<GoalKind>(editing?.kind ?? "competence");
   const [statement, setStatement] = useState(editing?.statement ?? "");
   const [why, setWhy] = useState(editing?.why ?? "");
@@ -87,6 +89,23 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
   const [error, setError] = useState<string | null>(null);
 
   const dated = kind === "course" || kind === "exam";
+  // The goal, target and starting point are what the roadmap was planned from (DESIGN D44).
+  const started = !!editing && roadmap === "started";
+  const scope = {
+    statement: statement.trim(),
+    selfEstimate: start,
+    selfEstimateNote: start ? startNote.trim() || null : null,
+    targetLevel: target,
+    targetNote: targetNote.trim() || null,
+  };
+  const rescoped =
+    !!editing &&
+    roadmap === "unstarted" &&
+    (scope.statement !== editing.statement ||
+      scope.selfEstimate !== (editing.selfEstimate ?? null) ||
+      scope.selfEstimateNote !== (editing.selfEstimate ? editing.selfEstimateNote ?? null : null) ||
+      scope.targetLevel !== editing.targetLevel ||
+      scope.targetNote !== (editing.targetNote ?? null));
   const today = new Date().toISOString().slice(0, 10);
 
   async function remove() {
@@ -110,14 +129,11 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
       if (editing) {
         onCreated(
           await api.updateGoal(editing.slug, {
-            statement: statement.trim(),
+            ...(started ? {} : scope),
+            ...(rescoped ? { rebuild: true } : {}),
             why: why.trim() || null,
             deadline: deadline || null,
             weeklyHours: hours,
-            selfEstimate: start,
-            selfEstimateNote: start ? startNote.trim() || null : null,
-            targetLevel: target,
-            targetNote: targetNote.trim() || null,
             mode,
             ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
           }),
@@ -152,7 +168,9 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
         <h1>{editing ? "Edit goal" : first ? "Set your first goal" : "New goal"}</h1>
         <p className="lede">
           {editing
-            ? "Changes apply right away. If you have a roadmap, its time estimate updates to match."
+            ? started
+              ? "Your roadmap and progress belong to this goal, so what it was planned for stays fixed. Time and how your tutor works can change any time."
+              : "Changes apply right away. If you have a roadmap, its time estimate updates to match."
             : 'Be specific. "Pass ARTH 101 with a B" gives your tutor more to work with than "learn art".'}
         </p>
       </div>
@@ -169,10 +187,16 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
             <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
           </fieldset>
         )}
-        <label className="field">
-          <span>Your goal</span>
-          <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
-        </label>
+        {started ? (
+          <p className="hint">
+            Your goal: <strong>{editing!.statement}</strong>. To learn something else, create a new goal.
+          </p>
+        ) : (
+          <label className="field">
+            <span>Your goal</span>
+            <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
+          </label>
+        )}
         <label className="field">
           <span>Why it matters to you <em>optional, but it helps your tutor</em></span>
           <textarea rows={2} value={why} maxLength={1000} placeholder="e.g. I start ML coursework next term" onChange={(e) => setWhy(e.target.value)} />
@@ -205,28 +229,39 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
         </div>
       </div>
 
-      <div className="section">
-        <h2>Level</h2>
-        <fieldset className="field">
-          <legend>Where you're starting <em>— optional; if you skip it, the plan starts with a short review of the basics</em></legend>
-          <div className="pills" role="radiogroup">
-            {STARTS.map((s) => (
-              <label key={s.label} className={`pill ${start === s.value ? "selected" : ""}`}>
-                <input type="radio" name="start" checked={start === s.value} onChange={() => setStart(s.value)} />
-                {s.label}
-              </label>
-            ))}
-          </div>
-          {start && (
-            <input value={startNote} maxLength={500} placeholder="Anything specific? e.g. took Calc II five years ago" onChange={(e) => setStartNote(e.target.value)} />
-          )}
-        </fieldset>
-        <fieldset className="field">
-          <legend>How good you want to get</legend>
-          <Options name="target" value={target} options={TARGETS} onChange={setTarget} />
-          <input value={targetNote} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setTargetNote(e.target.value)} />
-        </fieldset>
-      </div>
+      {started ? (
+        <div className="section">
+          <h2>Level</h2>
+          <p className="hint">
+            Target: <strong>{TARGETS.find((t) => t.value === editing!.targetLevel)?.label}</strong>
+            {editing!.targetNote ? ` (${editing!.targetNote})` : ""}. Your roadmap was planned for this level.
+          </p>
+          <p className="hint">Where you started no longer applies: your roadmap now goes by what you've shown in practice and checks.</p>
+        </div>
+      ) : (
+        <div className="section">
+          <h2>Level</h2>
+          <fieldset className="field">
+            <legend>Where you're starting <em>— optional; if you skip it, the plan starts with a short review of the basics</em></legend>
+            <div className="pills" role="radiogroup">
+              {STARTS.map((s) => (
+                <label key={s.label} className={`pill ${start === s.value ? "selected" : ""}`}>
+                  <input type="radio" name="start" checked={start === s.value} onChange={() => setStart(s.value)} />
+                  {s.label}
+                </label>
+              ))}
+            </div>
+            {start && (
+              <input value={startNote} maxLength={500} placeholder="Anything specific? e.g. took Calc II five years ago" onChange={(e) => setStartNote(e.target.value)} />
+            )}
+          </fieldset>
+          <fieldset className="field">
+            <legend>How good you want to get</legend>
+            <Options name="target" value={target} options={TARGETS} onChange={setTarget} />
+            <input value={targetNote} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setTargetNote(e.target.value)} />
+          </fieldset>
+        </div>
+      )}
 
       <div className="section">
         <h2>How your tutor works</h2>
@@ -253,10 +288,16 @@ export function GoalForm({ first, weeklyHours, editing, onCreated, onDeleted, on
         )}
       </div>
 
+      {rescoped && (
+        <p className="alert muted-alert" role="status">
+          Your roadmap was planned for the goal as it was. Saving sends it back to a draft so you can build one for the new goal. Lessons and
+          practice already prepared for it are removed (what they cost stays on the Usage page).
+        </p>
+      )}
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
         <button type="submit" className="btn" disabled={busy || !statement.trim()}>
-          {busy ? "Saving…" : editing ? "Save changes" : "Create goal"}
+          {busy ? "Saving…" : rescoped ? "Save and rebuild roadmap" : editing ? "Save changes" : "Create goal"}
         </button>
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
