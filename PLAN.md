@@ -155,5 +155,5 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 1. Branch from `main` for each step; open the PR against `main` with this file updated.
 2. A separate agent reviews the diff; fix what it confirms.
-3. Merge (merge commit) once CI (`js`, `desktop`) passes, then start the next step from `main`.
+3. Merge (merge commit) once CI (`js`, `desktop`) passes, then start the next step from `main`. Docs-only PRs don't wait for CI: merge after the review (see [`AGENTS.md`](AGENTS.md)).
 4. Commits pushed after a PR merges aren't in it: open a new PR for them.
