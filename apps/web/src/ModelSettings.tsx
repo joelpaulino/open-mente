@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { AvailableModel, Estimate, Role } from "./api.ts";
-import { costText } from "./CostEstimate.tsx";
+import { costText, modelsText } from "./CostEstimate.tsx";
 
 const ROLES: { role: Role; label: string; hint: string; advice: string }[] = [
   {
@@ -129,8 +129,8 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
         )}
         {preview && (
           <div className="estimate-preview" aria-live="polite">
-            <div><span className="muted">Building a roadmap</span> <strong>{costText(preview.plan)}</strong></div>
-            <div><span className="muted">A study session</span> <strong>{costText(preview.session)}</strong></div>
+            <div><span className="muted">Building a roadmap</span> <strong title={modelsText(preview.plan)}>{costText(preview.plan)}</strong></div>
+            <div><span className="muted">A study session</span> <strong title={modelsText(preview.session)}>{costText(preview.session)}</strong></div>
             <p className="hint">
               With the models chosen above{preview.session.calibrated ? ", based on your own sessions" : "; a rough estimate until you've done a few sessions"}.
             </p>
