@@ -380,10 +380,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   function adopt(s: SessionView) {
     setSession(s);
     if (s.blueprint.chosen && s.blueprint.focus) chosenRef.current = s.blueprint.focus.conceptId;
-    if (s.blueprint.context) {
-      contextRef.current = s.blueprint.context;
-      setFocusText(s.blueprint.context);
-    }
+    // The session's own focus is the one retries keep (none, if it has none).
+    contextRef.current = s.blueprint.context ?? null;
+    if (s.blueprint.context) setFocusText(s.blueprint.context);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
     if (s.status === "active") {
@@ -402,6 +401,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const contextRef = useRef<string | null>(context?.trim() || null);
   const [focusText, setFocusText] = useState(context ?? "");
   const [different, setDifferent] = useState(false);
+  // A focus was typed, but a session is already under way: say so rather than drop it silently.
+  const [focusNote, setFocusNote] = useState(false);
   /** A new session with the focus as typed now. */
   const remake = () => {
     contextRef.current = focusText.trim() || null;
@@ -479,7 +480,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           // Otherwise prepare what was asked for.
           if (current?.status === "active") {
             if (conceptId && focus !== conceptId) setSwitchFrom(current);
-            else adopt(current);
+            else {
+              setFocusNote(true);
+              adopt(current);
+            }
           } else void prepare();
         } else if (current) adopt(current);
         else void prepare();
@@ -640,6 +644,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {error && <p className="alert error" role="alert">{error}</p>}
+      {focusNote && active && !summary && (
+        <p className="alert muted-alert" role="status">
+          You're partway through this session, so your focus wasn't applied. Use "New session…" to start one with it.
+        </p>
+      )}
 
       {confirmNew && active && !summary && (
         <div className="panel confirm" role="alertdialog" aria-label="Start over with a new session">
@@ -758,7 +767,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </div>
           {different && (
             <div className="different-session">
-              <FocusBox value={focusText} onChange={setFocusText} />
+              {bp!.focus && <FocusBox value={focusText} onChange={setFocusText} />}
               <div className="actions">
                 <button type="button" className="btn secondary small" disabled={busy} onClick={remake}>Make it</button>
                 <ActionCost estimate={costs?.session} />

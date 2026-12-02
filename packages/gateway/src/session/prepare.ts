@@ -121,6 +121,8 @@ export class SessionPreparer {
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       const now = this.#deps.store.currentSession(goalId);
       if (now?.status === "ready" && asked(now.blueprint as Blueprint) && this.isFresh(now)) return now;
+      // A focus alone never interrupts a session in progress; only "Study" (confirmed in the app) or a new session does.
+      if (now?.status === "active" && !chosenId) return now;
       if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
       return this.prepare(goalId, onProgress, chosenId, context);
     }
@@ -159,6 +161,14 @@ export class SessionPreparer {
     if (running) {
       if (onProgress) running.listeners.add(onProgress);
       return running.promise;
+    }
+    // Re-preparing a session that went out of date keeps what the learner asked of it: the concept
+    // they chose and the focus they typed.
+    if (!chosenId && !context) {
+      const stale = this.#deps.store.currentSession(goalId);
+      const bp = stale?.status === "ready" ? (stale.blueprint as Blueprint | undefined) : undefined;
+      if (bp?.chosen && bp.focus) chosenId = bp.focus.conceptId;
+      if (bp?.context) context = bp.context;
     }
     const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
     const emit = (p: PrepareProgress) => listeners.forEach((l) => l(p));
