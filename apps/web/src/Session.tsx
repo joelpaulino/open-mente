@@ -271,7 +271,7 @@ function TutorDrawer({
   open: boolean;
   onClose: () => void;
   /** Keep a reply in the notebook, under the question it answered. */
-  onKeep?: (question: string, reply: string) => Promise<void>;
+  onKeep?: (question: string, reply: string, about: string | null) => Promise<void>;
   quote: string | null;
   onClearQuote: () => void;
   onRestoreQuote: (q: string) => void;
@@ -296,7 +296,8 @@ function TutorDrawer({
     if (!reply?.text || !onKeep) return;
     setKept((k) => new Set(k).add(i));
     try {
-      await onKeep(asked?.role === "user" ? quoted(asked.text).rest : "", reply.text);
+      const q = asked?.role === "user" ? quoted(asked.text) : { rest: "", quote: null };
+      await onKeep(q.rest, reply.text, q.quote);
     } catch (e) {
       setKept((k) => {
         const next = new Set(k);
@@ -344,6 +345,8 @@ function TutorDrawer({
     } catch (e) {
       setError((e as Error).message);
       setMessages(messages);
+      // The reply that failed is gone, and with it anything said about keeping it.
+      setKept((k) => new Set([...k].filter((n) => n < messages.length)));
       // Nothing was sent: put the question and the passage back.
       setQuestion(typed);
       if (about) onRestoreQuote(about);
@@ -373,7 +376,8 @@ function TutorDrawer({
               ) : (
                 <>
                   <MathText text={m.text} />
-                  {m.role === "assistant" && onKeep && i > 0 && (
+                  {/* Only a reply that has finished: one still being written would be kept as a fragment. */}
+                  {m.role === "assistant" && onKeep && i > 0 && !(busy && i === messages.length - 1) && (
                     <button type="button" className="link keep-reply" disabled={kept.has(i)} onClick={() => void keep(i)}>
                       {kept.has(i) ? "Kept in your notebook" : "Keep in notebook"}
                     </button>
@@ -485,13 +489,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     return () => clearTimeout(t);
   }, [added]);
   /** Keep a tutor reply as a note, titled with the question it answered and linked to this session. */
-  async function keepReply(question: string, reply: string) {
+  async function keepReply(question: string, reply: string, about: string | null) {
     if (!notebookId || !session) return;
     const focus = session.blueprint.focus;
     await api.addNote(notebookId, {
       title: (question || "From your tutor").replace(/\s+/g, " ").slice(0, 200),
       doc: api.textToDoc(reply),
-      origin: { kind: "session", label: focus?.title ?? goalStatement, sessionId: session.id, ...(focus ? { conceptId: focus.conceptId } : {}) },
+      // The passage the question was about travels with the answer; the note says these are the tutor's words.
+      ...(about ? { quote: about.slice(0, 4000) } : {}),
+      origin: { kind: "session", label: focus?.title ?? goalStatement, sessionId: session.id, by: "tutor", ...(focus ? { conceptId: focus.conceptId } : {}) },
     });
     setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
   }

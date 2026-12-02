@@ -1097,8 +1097,8 @@ try {
     await page.getByRole("button", { name: "Submit" }).first().click();
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     const kept = (await (await fetch(`${url}/api/goals/${spaceSlug}/notebook`)).json()) as { notes: { kind: string; title: string; text: string; answered: boolean }[] };
-    const kinds = kept.notes.map((n) => n.kind).sort().join(",");
-    if (kinds !== "explanation,note,question") throw new Error(`the space's notebook should hold your explanation, the kept reply and your question, got: ${kinds}`);
+    const kinds = new Set(kept.notes.map((n) => n.kind));
+    if (!["explanation", "note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold your explanation, the kept reply and your question, got: ${[...kinds].join(",")}`);
     if (!kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
 
     // The page you leave with is built from that notebook.

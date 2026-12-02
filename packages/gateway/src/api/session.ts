@@ -304,7 +304,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     }
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
-    if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title }, q.question, body.answer);
+    if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
     // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.
     s = store.session(s.id);

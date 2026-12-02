@@ -116,7 +116,17 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
-  const [notes, setNotes] = useState<{ open: boolean; refresh: number }>({ open: false, refresh: 0 });
+  const [notes, setNotes] = useState<{ open: boolean; refresh: number; noteId: number | null; openSeq: number }>({ open: false, refresh: 0, noteId: null, openSeq: 0 });
+  const [lastAdded, setLastAdded] = useState<number | null>(null);
+  /** The passages highlighted in this copy, from the goal's notebook. */
+  const readHighlights = (slug: string) =>
+    api
+      .getGoalNotebook(slug)
+      .then((book) => {
+        setNotebookId(book.notebook.id);
+        setHighlights(book.notes.filter((n) => n.quote && n.origin?.kind === "resource" && n.origin.resourceId === sourceId));
+      })
+      .catch(() => {});
   const body = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -193,6 +203,7 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
     try {
       const { doc: _doc, ...note } = await api.addNote(notebookId, { quote: text, origin: { kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id } });
       setHighlights((h) => [...h, note]);
+      setLastAdded(note.id);
       setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
       setSaid({ ok: true, text: "Added to your notebook" });
     } catch (e) {
@@ -284,7 +295,9 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
       {said && (
         <div className="toast note-added" role="status">
           {said.ok ? <span className="toast-text"><strong>{said.text}</strong></span> : <span className="error-text">{said.text}</span>}
-          {said.ok && !notes.open && <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ open: true, refresh: n.refresh + 1 }))}>Open</button>}
+          {said.ok && lastAdded !== null && (
+            <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 }))}>Open</button>
+          )}
         </div>
       )}
       {notebookId && notes.open && (
@@ -294,7 +307,7 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane notebookId={notebookId} refresh={notes.refresh} compact />
+            <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onChanged={() => data && void readHighlights(data.source.goalSlug)} />
           </div>
         </aside>
       )}

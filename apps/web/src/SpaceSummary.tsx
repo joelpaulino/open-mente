@@ -28,11 +28,13 @@ export function SpaceSummary({ slug, version, onNotebooks }: { slug: string; /**
   if (!notes) return null;
 
   const explanations = notes.filter((n) => n.kind === "explanation");
-  const quotes = notes.filter((n) => n.quote);
-  const questions = notes.filter((n) => n.kind === "question");
+  const quotes = notes.filter((n) => n.quote && n.origin?.by !== "tutor");
+  // A question started and left empty isn't one yet.
+  const questions = notes.filter((n) => n.kind === "question" && (n.title.trim() || n.text.trim()));
+  const fromTutor = notes.filter((n) => n.origin?.by === "tutor");
   const open = questions.filter((q) => !q.answered);
-  const own = notes.filter((n) => n.kind === "note" && !n.quote && n.text.trim());
-  const empty = !explanations.length && !quotes.length && !questions.length && !own.length;
+  const own = notes.filter((n) => n.kind === "note" && n.origin?.by !== "tutor" && n.text.trim());
+  const empty = !explanations.length && !quotes.length && !questions.length && !own.length && !fromTutor.length;
   // Explanations under the idea they're about, in the order they were first written.
   const byIdea = new Map<string, NoteSummary[]>();
   for (const e of [...explanations].reverse()) byIdea.set(e.origin?.label ?? "Other", [...(byIdea.get(e.origin?.label ?? "Other") ?? []), e]);
@@ -83,9 +85,9 @@ export function SpaceSummary({ slug, version, onNotebooks }: { slug: string; /**
           {quotes.length > 8 && <p className="hint">And {quotes.length - 8} more in your notebook.</p>}
         </div>
       )}
-      {(own.length > 0 || questions.length > open.length) && (
+      {(own.length > 0 || fromTutor.length > 0 || questions.length > open.length) && (
         <p className="hint">
-          {[own.length ? `${own.length} ${own.length === 1 ? "note" : "notes"} of your own` : null, questions.length > open.length ? `${questions.length - open.length} ${questions.length - open.length === 1 ? "question" : "questions"} answered` : null].filter(Boolean).join(" · ")}
+          {[own.length ? `${own.length} ${own.length === 1 ? "note" : "notes"} of your own` : null, fromTutor.length ? `${fromTutor.length} tutor ${fromTutor.length === 1 ? "reply" : "replies"} kept` : null, questions.length > open.length ? `${questions.length - open.length} ${questions.length - open.length === 1 ? "question" : "questions"} answered` : null].filter(Boolean).join(" · ")}
         </p>
       )}
     </div>
