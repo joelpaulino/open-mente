@@ -176,7 +176,7 @@ try {
   log("goal created");
 
   // Roadmap: build → review → approve. Cost estimates (C1b) show before building and on the draft.
-  await page.getByText(/^≈ \$/).first().waitFor({ timeout: 10_000 });
+  await page.getByText(/tokens, ≈ \$/).first().waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Build my roadmap" }).click();
   log("building roadmap…");
   await Promise.race([
@@ -224,7 +224,7 @@ try {
   await firstConcept.locator(".locator").fill("chapter 1");
   await firstConcept.getByLabel("Assign as my reading").check();
   await page.getByRole("button", { name: "Add resource" }).click();
-  await page.getByText(/assigned reading/).waitFor({ timeout: 15_000 });
+  await page.getByText(/assigned reading/i).waitFor({ timeout: 15_000 });
   // Vetting (N4): an assigned reading that hasn't been assessed is flagged; assess it and get it graded.
   await page.locator(".vet-nudge").getByRole("button", { name: "Assess it" }).click();
   await page.locator(".vetting textarea").fill("It's the textbook my course is built around, written by a university mathematics professor and used widely, so I trust its definitions and theorems. It proves its results and gives worked examples. It's light on applications and data-science uses, so I'll check those against lecture videos, and I'll use it for the core theory.");
@@ -243,12 +243,33 @@ try {
     const find = page.locator(".suggested .find-link").first();
     if (!(await find.getAttribute("href"))?.startsWith("https://duckduckgo.com/?q=")) throw new Error("a suggested resource has no search link");
     await page.locator(".suggested").scrollIntoViewIfNeeded();
-    await shot(page, "03b0-suggested-resources");
+    await shot(page, "03b1-suggested-resources");
     await kept.first().click();
   }
   await page.locator(".library").scrollIntoViewIfNeeded();
-  await shot(page, "03b-library");
+  await shot(page, "03b2-library");
   await page.evaluate(() => window.scrollTo(0, 0));
+
+  // Estimates next to model actions, for the models that would do them: tokens and, for priced models, cost.
+  const checkEstimate = page.locator(".diagnostic .estimate-note");
+  // The check panel appears once the assessments list has loaded.
+  await page.getByRole("button", { name: "Start the check" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  if (await page.getByRole("button", { name: "Start the check" }).count()) {
+    await checkEstimate.waitFor({ timeout: 10_000 });
+    const text = await checkEstimate.innerText();
+    if (!/tokens, ≈ \$/.test(text)) throw new Error(`the starting-point check's estimate shows no tokens and cost: ${text}`);
+    log(`starting-point check estimate: ${text} (${await checkEstimate.getAttribute("title")})`);
+  }
+  const practiceButton = page.getByRole("button", { name: "Practice", exact: true }).first();
+  if (await practiceButton.count()) {
+    await practiceButton.click();
+    const note = page.locator(".panel.next .estimate-note");
+    await note.waitFor({ timeout: 15_000 });
+    log(`practice estimate: ${await note.innerText()}`);
+    await shot(page, "03e-practice-estimate");
+    await page.getByRole("button", { name: /^← / }).first().click();
+    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  }
 
   // M6: the starting-point check — exam rules (no grade shown), then results and placement.
   if (assess) {

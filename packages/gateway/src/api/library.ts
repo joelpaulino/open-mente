@@ -49,7 +49,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
   const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal))?$/.exec(path);
   if (!goalRoute && !one) return false;
   const { store } = deps;
-  if (!store) throw new HttpError(503, "state_unavailable", "The library isn't available.");
+  if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
   const method = req.method ?? "GET";
   try {
     if (goalRoute) {

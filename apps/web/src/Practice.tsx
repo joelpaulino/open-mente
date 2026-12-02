@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
+import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathText } from "./MathText.tsx";
 
 const TYPE_HINT: Record<PracticeItem["type"], string> = {
@@ -530,7 +531,10 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
             {generating ? (
               <button type="button" className="btn ghost" onClick={() => abortRef.current?.abort()}>Cancel</button>
             ) : (
-              <button type="button" className="btn" onClick={() => void generate()}>{state.items.length ? "5 more problems" : "Make 5 problems"}</button>
+              <div className="cta">
+                <button type="button" className="btn" onClick={() => void generate()}>{state.items.length ? "5 more problems" : "Make 5 problems"}</button>
+                <EstimateNote estimate={state.estimate} />
+              </div>
             )}
           </div>
           {error && <p className="alert error" role="alert">{error}</p>}

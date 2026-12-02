@@ -1,6 +1,6 @@
 import type { Estimate, UsageTotals } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
-import { costText } from "./CostEstimate.tsx";
+import { costText, modelsText } from "./CostEstimate.tsx";
 
 /** What each feature is called on the Usage page and in the per-feature lines (U2). */
 export const FEATURE_LABEL: Record<string, string> = {
@@ -30,8 +30,8 @@ export function FeatureUsageLine({ what, usage }: { what: string; usage: { total
   );
 }
 
-/** The small "≈ $0.01–0.03" next to a button that will spend tokens. */
+/** The small "~20k tokens, ≈ $0.01–0.03" next to a button that will spend tokens (model names in the tooltip). */
 export function EstimateNote({ estimate, per }: { estimate: Estimate | null | undefined; per?: string }) {
   if (!estimate) return null;
-  return <span className="hint estimate-note">{costText(estimate, per)}</span>;
+  return <span className="hint estimate-note" title={modelsText(estimate)}>{costText(estimate, per)}</span>;
 }

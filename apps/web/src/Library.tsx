@@ -250,7 +250,7 @@ export function Library({ slug, concepts }: { slug: string; concepts: Concept[] 
             {suggested.map((s) => (
               <li key={s.id}>
                 <span>
-                  <span className="tag">{KIND_LABEL[s.kind]}</span> <ResourceTitle title={s.title} url={s.url} />
+                  <span className="tag">{KIND_LABEL[s.kind]}</span> <ResourceTitle title={s.title} url={s.url} search />
                   {s.note ? ` — ${s.note}` : ""}
                   {s.concepts.length > 0 && <span className="muted source-covers"> Covers: {coversText(s.concepts, name)}</span>}
                 </span>

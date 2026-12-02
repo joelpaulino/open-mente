@@ -41,7 +41,7 @@ const llm = (deps: VettingDeps, config: Config) => ({ streamer: deps.streamer, c
 export async function assessSource(deps: VettingDeps, sourceId: number, response: string): Promise<LibrarySource> {
   const { store } = deps;
   const source = getSource(store, sourceId);
-  if (source.status !== "active") throw new StateError("conflict", "Keep the source first; then you can assess it.");
+  if (source.status !== "active") throw new StateError("conflict", "Keep the resource first; then you can assess it.");
   const goal = store.getGoal(source.goalId);
   const config = await deps.config();
   const g = await withUsage({ goalId: goal.id, feature: "vetting" }, () => gradeOpenAnswer(llm(deps, config), goal, { question: vettingQuestion(source), rubric: [...VETTING_RUBRIC] }, response, []));
@@ -65,7 +65,7 @@ export async function appealAssessment(deps: VettingDeps, sourceId: number): Pro
   const { store } = deps;
   const source = getSource(store, sourceId);
   const row = store.db.get<{ response: string; grader_model: string | null; appealed_at: string | null }>("SELECT response, grader_model, appealed_at FROM source_assessments WHERE source_id = ?", sourceId);
-  if (!row) throw new StateError("conflict", "Assess the source first.");
+  if (!row) throw new StateError("conflict", "Assess the resource first.");
   if (row.appealed_at) throw new StateError("conflict", "This assessment already has a second opinion.");
   const second = secondOpinionConfig(await deps.config(), row.grader_model);
   if (!second.model) throw new StateError("conflict", "Connect a model first.");
