@@ -230,6 +230,9 @@ try {
   if (!/tokens with /.test((await planEstimate.getAttribute("title")) ?? "")) throw new Error("the roadmap estimate has no tokens on hover");
   await page.getByRole("button", { name: "Build my roadmap" }).click();
   log("building roadmap…");
+  // Built in the background: the toast says so and can cancel it; the draft appears here when it's done.
+  await page.locator(".toast").getByText("Building your roadmap").waitFor({ timeout: 15_000 });
+  await page.locator(".toast").getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
   await Promise.race([
     page.getByText("Review your draft roadmap").waitFor({ timeout: 600_000 }),
     page.locator(".alert.error").waitFor({ timeout: 600_000 }).then(async () => {
@@ -358,12 +361,22 @@ try {
   await page.getByLabel(/What should it focus on/).fill("Keep it concrete: one worked example per idea");
   await page.getByRole("button", { name: "Start session" }).click();
   log("preparing session…");
+  // The session is prepared in the background: a toast (with Cancel) follows you to other pages.
+  const toast = page.locator(".toast");
+  await toast.getByText("Preparing your session").waitFor({ timeout: 15_000 });
+  await toast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
+  await page.getByRole("button", { name: "Standing", exact: true }).click();
+  await toast.getByText("Preparing your session").waitFor({ timeout: 15_000 });
+  await shot(page, "04a-preparing-toast");
   await Promise.race([
-    page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 600_000 }),
-    page.getByText("Couldn't prepare a session").waitFor({ timeout: 600_000 }).then(async () => {
-      throw new Error(`session failed: ${await page.locator(".panel.working").innerText()}`);
+    toast.getByText("Your session is ready").waitFor({ timeout: 600_000 }),
+    toast.getByText("Couldn't prepare your session").waitFor({ timeout: 600_000 }).then(async () => {
+      throw new Error(`session failed: ${await toast.innerText()}`);
     }),
   ]);
+  await toast.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 30_000 });
+  if (await toast.count()) throw new Error("the toast stayed after opening the session");
   log("session ready");
   await page.getByText("Your focus: Keep it concrete: one worked example per idea").waitFor({ timeout: 10_000 });
   await shot(page, "04-session-ready");
@@ -591,7 +604,9 @@ try {
   if (await notYet.count()) {
     const title = (await notYet.locator(".title").innerText()).trim();
     await notYet.getByRole("button", { name: "Study" }).click();
-    await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 300_000 });
+    await page.locator(".toast").getByText("Your session is ready").waitFor({ timeout: 300_000 });
+    await page.locator(".toast").getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
     // Ready to start, or due flashcards first (the warm-up).
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
     await shot(page, "08a2-study-any-concept");

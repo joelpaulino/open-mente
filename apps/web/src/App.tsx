@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { BudgetStatus, Goal, GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
@@ -6,7 +6,9 @@ import { GoalForm } from "./GoalForm.tsx";
 import { GoalHome } from "./GoalHome.tsx";
 import { ModelSettings } from "./ModelSettings.tsx";
 import { Practice } from "./Practice.tsx";
-import { Session } from "./Session.tsx";
+import { prepText, Session } from "./Session.tsx";
+import { JobsContext, JobToast, type Job } from "./jobs.tsx";
+import { progressText } from "./PlanBuilder.tsx";
 import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
@@ -128,6 +130,32 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
   );
 }
 
+/** The session the learner asked to have prepared, kept across a reload so its toast can come back (D59). */
+interface AskedSession { slug: string; statement: string; concept: { id: string; title: string } | null; context: string | null }
+const ASKED_KEY = "openmente.preparing";
+function rememberSessionJob(a: AskedSession): void {
+  try {
+    sessionStorage.setItem(ASKED_KEY, JSON.stringify(a));
+  } catch {
+    // no storage: the toast just won't come back after a reload
+  }
+}
+function forgetSessionJob(): void {
+  try {
+    sessionStorage.removeItem(ASKED_KEY);
+  } catch {
+    // nothing to forget
+  }
+}
+function rememberedSessionJob(): AskedSession | null {
+  try {
+    const a = JSON.parse(sessionStorage.getItem(ASKED_KEY) ?? "null") as AskedSession | null;
+    return a && typeof a.slug === "string" && typeof a.statement === "string" ? a : null;
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -135,12 +163,152 @@ export function App() {
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [view, setView] = useState<View>("loading");
+  // The latest goal and view, for work that finishes later (a background job).
+  const goalRef = useRef<GoalSummary | null>(null);
+  const viewRef = useRef<View>("loading");
+  goalRef.current = goal;
+  viewRef.current = view;
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   // A concept the learner chose to study (a session about it), or null for the roadmap's next one.
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
   const [sessionContext, setSessionContext] = useState<string | null>(null);
+  // One background job at a time (D59): preparing a session or building a roadmap, shown in a toast that follows you.
+  const [job, setJob] = useState<Job | null>(null);
+  const jobRef = useRef<Job | null>(null);
+  jobRef.current = job;
+  const jobRun = useRef(0);
+  const resumed = useRef(false);
+  // How to open what a finished job made, and how to run it again.
+  const jobActions = useRef<{ open: () => void; retry: () => void; cancel: () => void }>({ open: () => {}, retry: () => {}, cancel: () => {} });
+  /** Something is running: say "one at a time" on its toast instead of starting another. */
+  const busy = () => {
+    if (jobRef.current?.state !== "running") return false;
+    setJob((j) => (j ? { ...j, nudge: true } : j));
+    return true;
+  };
+
+  /** Open a goal's session page (for what was asked: a chosen concept and a focus, or the next one). */
+  async function openSession(slug: string, concept: { id: string; title: string } | null, context: string | null) {
+    try {
+      if (goalRef.current?.goal.slug !== slug) setGoal(await api.getGoal(slug));
+    } catch {
+      return void load(); // the goal is gone: back to wherever makes sense
+    }
+    // A "ready" note for this goal has done its job.
+    setJob((j) => (j && j.kind === "session" && j.slug === slug && j.state !== "running" ? null : j));
+    setStudyConcept(concept);
+    setSessionContext(context);
+    setView("session");
+  }
+
+  /**
+   * "Start session" / "Study": open the session when one is ready (or under way); otherwise prepare
+   * it in the background and say so in the toast, with Cancel, instead of holding the learner on a
+   * waiting page.
+   */
+  async function startSession(slug: string, statement: string, concept: { id: string; title: string } | null, context: string | null, resuming = false) {
+    const st = await api.getSession(slug).catch(() => null);
+    const cur = st?.session ?? null;
+    const usable = !!cur && (cur.status === "active" || (cur.status === "ready" && cur.fresh));
+    const matches = usable && (!concept || cur!.blueprint.focus?.conceptId === concept.id) && (!context || cur!.blueprint.context === context);
+    // Ready for what was asked, or one is under way (its page asks before switching): go there.
+    // Picking a job up after a reload never moves the learner: if it finished meanwhile, the toast says so.
+    if (!resuming && (matches || cur?.status === "active")) return openSession(slug, concept, context);
+    if (resuming && cur?.status === "active") return forgetSessionJob();
+    if (busy()) return;
+    const run = ++jobRun.current;
+    const mine = () => jobRun.current === run;
+    jobActions.current = {
+      open: () => void openSession(slug, concept, context),
+      retry: () => void startSession(slug, statement, concept, context),
+      cancel: () => {
+        forgetSessionJob();
+        void api.cancelPreparation(slug).catch(() => {});
+      },
+    };
+    if (resuming && matches) {
+      forgetSessionJob();
+      return setJob({ kind: "session", slug, what: concept?.title ?? statement, state: "ready", stage: "", message: null, nudge: false });
+    }
+    // Nothing is being prepared any more (it failed or was cancelled while the app was closed): don't start one unasked.
+    if (resuming && !st?.preparing) return forgetSessionJob();
+    rememberSessionJob({ slug, statement, concept, context });
+    setJob({ kind: "session", slug, what: concept?.title ?? statement, state: "running", stage: prepText(null), message: null, nudge: false });
+    try {
+      await api.prepareSession(
+        slug,
+        (e) => {
+          if (!mine()) return;
+          if (e.type !== "progress") forgetSessionJob();
+          if (e.type === "progress") setJob((j) => (j ? { ...j, stage: prepText(e.progress) } : j));
+          else if (e.type === "done") setJob((j) => (j ? { ...j, state: "ready" } : j));
+          else if (e.type === "cancelled") setJob(null);
+          else setJob((j) => (j ? { ...j, state: "failed", message: e.message } : j));
+        },
+        undefined,
+        false,
+        concept?.id ?? null,
+        context,
+      );
+    } catch (err) {
+      if (!mine()) return;
+      forgetSessionJob();
+      setJob((j) => (j ? { ...j, state: "failed", message: (err as Error).message } : j));
+    }
+  }
+
+  /** Build (or redo) a roadmap in the background: the draft appears on the goal's page when it's done. */
+  function buildPlan(g: { slug: string; statement: string; kind: string }, feedback: string | null, source: string | null): boolean {
+    if (busy()) return false;
+    void runPlan(g, feedback, source);
+    return true;
+  }
+  async function runPlan(g: { slug: string; statement: string; kind: string }, feedback: string | null, source: string | null) {
+    const run = ++jobRun.current;
+    const mine = () => jobRun.current === run;
+    const ctrl = new AbortController();
+    jobActions.current = {
+      open: () => void openGoal(g.slug).catch(() => load()),
+      retry: () => void buildPlan(g, feedback, source),
+      // Closing the request stops the planner; nothing is saved.
+      cancel: () => ctrl.abort(),
+    };
+    setJob({ kind: "plan", slug: g.slug, what: g.statement, state: "running", stage: progressText(null), message: null, nudge: false });
+    try {
+      if (source && source.trim().length >= 20) await api.setSource(g.slug, g.kind === "exam" ? "exam_spec" : "syllabus", source.trim());
+      let failed: string | null = null;
+      await api.generatePlan(
+        g.slug,
+        feedback,
+        (e) => {
+          if (!mine()) return;
+          if (e.type === "progress") setJob((j) => (j ? { ...j, stage: progressText(e.progress) } : j));
+          else if (e.type === "error") failed = e.problems?.length ? `${e.message} (${e.problems.slice(0, 2).join("; ")})` : e.message;
+        },
+        ctrl.signal,
+      );
+      if (!mine()) return;
+      if (failed) setJob((j) => (j ? { ...j, state: "failed", message: failed } : j));
+      else {
+        // Looking at that goal already: show the draft right away, and there's nothing to announce.
+        if (goalRef.current?.goal.slug === g.slug && viewRef.current === "goal") {
+          setJob(null);
+          void openGoal(g.slug).catch(() => load());
+        } else {
+          setJob((j) => (j ? { ...j, state: "ready" } : j));
+          // On another page of the same goal (its settings, say): going back must show the draft, not "Build my roadmap".
+          if (goalRef.current?.goal.slug === g.slug)
+            void api.getGoal(g.slug).then((fresh) => goalRef.current?.goal.slug === g.slug && setGoal(fresh)).catch(() => {});
+        }
+      }
+    } catch (err) {
+      if (!mine()) return;
+      if ((err as Error).name === "AbortError") setJob(null);
+      else setJob((j) => (j ? { ...j, state: "failed", message: (err as Error).message } : j));
+    }
+  }
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
   const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
   const [standingExam, setStandingExam] = useState<StandingExamStart | null>(null);
@@ -148,6 +316,8 @@ export function App() {
   async function openGoal(slug: string) {
     const g = await api.getGoal(slug);
     setGoal(g);
+    // A "draft is ready" note for this goal has done its job.
+    setJob((j) => (j && j.kind === "plan" && j.slug === slug && j.state === "ready" ? null : j));
     const required = g.concepts.filter((c) => !c.optional);
     const mastered = required.filter((c) => c.status === "mastered").length;
     setProgress((p) => ({ ...p, [g.goal.slug]: required.length ? mastered / required.length : 0 }));
@@ -166,6 +336,17 @@ export function App() {
     const target = list.find((g) => g.slug === preferSlug) ?? list.find((g) => g.status === "active") ?? list[0];
     if (!target) return setView("goal-new");
     await openGoal(target.slug);
+    // A session the learner asked for before a reload: pick its toast (and Cancel) up again. Once, at start.
+    // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
+    if (resumed.current) return;
+    resumed.current = true;
+    const asked = rememberedSessionJob();
+    if (!asked) return;
+    if (!list.some((g) => g.slug === asked.slug)) return forgetSessionJob();
+    const st = await api.getSession(asked.slug).catch(() => null);
+    const ready = st?.session?.status === "ready" && st.session.fresh;
+    if (st?.preparing || ready) void startSession(asked.slug, asked.statement, asked.concept, asked.context, true);
+    else forgetSessionJob();
   }
 
   useEffect(() => {
@@ -320,16 +501,8 @@ export function App() {
               setView("practice");
             }}
             onOpenGoal={(slug) => void load(slug)}
-            onSession={(context) => {
-              setStudyConcept(null);
-              setSessionContext(context?.trim() || null);
-              setView("session");
-            }}
-            onStudy={(c) => {
-              setStudyConcept(c);
-              setSessionContext(null);
-              setView("session");
-            }}
+            onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
+            onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
             onAssessment={(start) => {
               setAssessment(start);
               setView("assessment");
@@ -345,6 +518,7 @@ export function App() {
 
   if (onboarded) {
     return (
+      <JobsContext.Provider value={{ job, buildPlan }}>
       <AppShell
         goals={goals}
         progress={progress}
@@ -358,11 +532,28 @@ export function App() {
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
       >
+        {job && (
+          <JobToast
+            job={job}
+            onOpen={() => {
+              setJob(null);
+              jobActions.current.open();
+            }}
+            onCancel={() => {
+              jobRun.current++;
+              setJob(null);
+              jobActions.current.cancel();
+            }}
+            onRetry={() => jobActions.current.retry()}
+            onDismiss={() => setJob(null)}
+          />
+        )}
         <div className="page">
           {errors}
           {content}
         </div>
       </AppShell>
+      </JobsContext.Provider>
     );
   }
 

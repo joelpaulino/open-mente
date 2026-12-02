@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { useJobs } from "./jobs.tsx";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 
 const PACK_LABEL: Record<string, string> = {
@@ -203,55 +204,33 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
   const [plan, setPlan] = useState<PlanView | null>(summary.plan?.status === "draft" ? summary.plan : null);
   // A settings change recomputes the draft's time fit on the server; pick it up.
   useEffect(() => {
-    if (summary.plan?.status === "draft") setPlan(summary.plan);
+    if (summary.plan?.status !== "draft") return;
+    // A new draft answers the changes that were asked for; until then (a cancel, a failure) they stay typed.
+    if (summary.plan.id !== plan?.id) setFeedback("");
+    setPlan(summary.plan);
   }, [summary.plan]);
-  const [progress, setProgress] = useState<PlanProgress | null>(null);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
-  const [cancelled, setCancelled] = useState(false);
   const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}`);
   const costs = useActionEstimates();
   const [feedback, setFeedback] = useState("");
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
   const [hasSource, setHasSource] = useState(summary.sources.length > 0);
-  const abortRef = useRef<AbortController | null>(null);
   const anchored = goal.kind === "course" || goal.kind === "exam";
 
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  async function generate(withFeedback: string | null) {
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    setGenerating(true);
-    setCancelled(false);
+  // Building happens in the background (D59): the app's shell runs it and shows the toast; the draft
+  // appears here when it's done. One job at a time, so the buttons wait while one is running.
+  const jobs = useJobs();
+  const building = jobs.job?.state === "running" && jobs.job.kind === "plan" && jobs.job.slug === goal.slug;
+  const otherJob = jobs.job?.state === "running" && !building;
+  function generate(withFeedback: string | null) {
     setError(null);
-    setProgress(null);
-    try {
-      if (anchored && sourceText.trim().length >= 20) {
-        await api.setSource(goal.slug, goal.kind === "exam" ? "exam_spec" : "syllabus", sourceText.trim());
-        setHasSource(true);
-        setSourceText("");
-      }
-      await api.generatePlan(
-        goal.slug,
-        withFeedback,
-        (e) => {
-          if (e.type === "progress") setProgress(e.progress);
-          else if (e.type === "done") {
-            setPlan(e.plan);
-            setFeedback("");
-          } else setError({ message: e.message, ...(e.problems ? { problems: e.problems } : {}) });
-        },
-        ctrl.signal,
-      );
-    } catch (e) {
-      // Cancel closes the request; the gateway aborts the model call and saves nothing.
-      if ((e as Error).name === "AbortError") setCancelled(true);
-      else setError({ message: (e as Error).message });
-    } finally {
-      setGenerating(false);
+    const source = anchored && sourceText.trim().length >= 20 ? sourceText.trim() : null;
+    // Not started (something else is running; the toast says so): keep what was typed.
+    if (!jobs.buildPlan({ slug: goal.slug, statement: goal.statement, kind: goal.kind }, withFeedback, source)) return;
+    if (source) {
+      setHasSource(true);
+      setSourceText("");
     }
   }
 
@@ -268,15 +247,14 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
     }
   }
 
-  if (generating) {
+  if (building) {
     return (
       <div className="panel next working" aria-live="polite">
         <div>
-          <h2>Building your roadmap</h2>
-          <p className="muted thinking">{progressText(progress)}</p>
-          <p className="hint">This takes a minute or two with a hosted model, longer with a local one.</p>
+          <h2>{plan ? "Redoing your roadmap" : "Building your roadmap"}</h2>
+          <p className="muted thinking">{jobs.job!.stage}</p>
+          <p className="hint">It's being built in the background: you can keep using the app, and the draft will be here when it's ready. Cancel it from the note in the corner.</p>
         </div>
-        <button type="button" className="btn secondary" onClick={() => abortRef.current?.abort()}>Cancel</button>
       </div>
     );
   }
@@ -303,16 +281,10 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
             {anchored && hasSource && <p className="hint" style={{ marginTop: 8 }}>✓ Using your {goal.kind === "exam" ? "exam outline" : "syllabus"}.</p>}
           </div>
           <div className="cta">
-            <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
+            <button type="button" className="btn" disabled={otherJob} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => generate(null)}>Build my roadmap</button>
             {estimate && <CostHint estimate={estimate.plan} />}
           </div>
         </div>
-      )}
-
-      {cancelled && (
-        <p className="alert muted-alert" role="status">
-          Roadmap {plan ? "redo" : "building"} cancelled. Nothing was saved{plan ? "; your previous draft is still here" : ""}.
-        </p>
       )}
 
       {error && (
@@ -353,7 +325,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
                 await api.updateGoal(goal.slug, patch);
                 onChanged();
               },
-              onNarrow: (feedback) => void generate(feedback),
+              onNarrow: (feedback) => generate(feedback),
               onEditStudyTimes,
             }}
           />
@@ -367,7 +339,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
               onChange={(e) => setFeedback(e.target.value)}
             />
             <div className="actions">
-              <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null)}>
+              <button type="button" className="btn secondary" disabled={otherJob} onClick={() => generate(feedback.trim() || null)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
               {estimate && <CostHint estimate={estimate.plan} />}

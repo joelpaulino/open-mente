@@ -11,7 +11,7 @@ const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrap
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
 const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Learn", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
 
-function prepText(p: PrepareProgress | null): string {
+export function prepText(p: PrepareProgress | null): string {
   if (!p || p.stage === "planning") return "Choosing what to cover…";
   if (p.stage === "lesson") return "Writing your lesson…";
   if (p.stage === "practice") return `Making practice problems${p.detail ? ` (${p.detail})` : ""}…`;
