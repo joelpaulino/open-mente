@@ -106,7 +106,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       const goalId = getSource(store, id).goalId;
       // POST /api/library/:id/snapshot — {}: download its link (again); { text }: save pasted text instead.
       if (one[2] === "snapshot") {
-        const { text } = z.strictObject({ text: z.string().trim().min(200, "Paste at least a few paragraphs.").max(600_000).optional() }).parse(await readJsonBody(req, 1_500_000));
+        const { text } = z.strictObject({ text: z.string().trim().min(200, "Paste at least a few paragraphs.").max(600_000).optional() }).parse(await readJsonBody(req, 2_500_000));
         if (text) pasteSnapshot(store, id, text);
         else await refreshSnapshot(store, id, deps.fetchPage);
         sendJson(res, 200, body(store, goalId));

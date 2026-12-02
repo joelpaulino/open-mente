@@ -261,6 +261,7 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
   async function saveCopy(id: number) {
     setCopying(id);
     setError(null);
+    setNote(null);
     try {
       setSources(await api.refreshSnapshot(id));
     } catch (e) {

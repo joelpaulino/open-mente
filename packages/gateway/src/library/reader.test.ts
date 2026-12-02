@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addSource, getSource } from "./library.ts";
+import { addSource, getSource, updateSource } from "./library.ts";
 import { addFromLink, extractArticle, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, type Fetch } from "./reader.ts";
 
 const para = (n: number) => `Paragraph ${n}: the eigenvalues of a symmetric matrix are real, and its eigenvectors can be chosen orthogonal, which is why the spectral theorem matters so much in practice.`;
@@ -47,6 +47,44 @@ describe("the reader (RD1)", () => {
     expect(all).not.toMatch(/alert|onclick|onerror|<p|Subscribe|About/);
   });
 
+  it("keeps every piece of text once, in order, whatever the page's nesting", () => {
+    const filler = [1, 2, 3].map((n) => `<p>${para(n)}</p>`).join("");
+    const page = (inner: string) => `<html><head><title>T</title></head><body><article><h1>T</h1>${filler}${inner}${filler}</article></body></html>`;
+    const texts = (inner: string) => extractArticle(page(inner), "https://x.test/a").blocks.slice(3, -3);
+    // Wrappers that aren't block tags, and text next to nested blocks.
+    expect(texts("<div><main><span><p>One here.</p><p>Two here.</p></span></main></div>").map((b) => b.text)).toEqual(["One here.", "Two here."]);
+    expect(texts("<ul><li>Parent text<ul><li>child a</li></ul></li><li><strong>Term</strong>: explained</li></ul>")).toEqual([
+      { type: "item", text: "Parent text" },
+      { type: "item", text: "child a" },
+      { type: "item", text: "Term: explained" },
+    ]);
+    expect(texts("<blockquote>Bare quote with <em>emphasis</em> and more.<br>Second line <cite>Author</cite></blockquote>")).toEqual([{ type: "quote", text: "Bare quote with emphasis and more. Second line Author" }]);
+    // Code and captions inside figures; table rows as lines; line breaks keep words apart.
+    expect(texts('<figure class="highlight"><pre><code>x = 1\n  y = 2</code></pre><figcaption>Listing 1</figcaption></figure>')).toEqual([
+      { type: "code", text: "x = 1\n  y = 2" },
+      { type: "paragraph", text: "Listing 1" },
+    ]);
+    expect(texts("<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Bob</td><td>12</td></tr></tbody></table>").map((b) => b.text)).toEqual(["Name | Age", "Bob | 12"]);
+    expect(texts("<p>Line one<br>Line two</p>").map((b) => b.text)).toEqual(["Line one Line two"]);
+    expect(texts("<dl><dt>Term1</dt><dd>Def one</dd></dl>").map((b) => b.text)).toEqual(["Term1", "Def one"]);
+  });
+
+  it("reads a page in the encoding it names for itself, and stops at the size limit however much is sent", async () => {
+    const latin = Buffer.from(`<html><head><meta charset="windows-1252"><title>Café</title></head><body><p>café</p></body></html>`, "latin1");
+    const html = await fetchPage("https://x.test/a", async () => new Response(latin, { headers: { "content-type": "text/html" } }));
+    expect(html).toContain("café");
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        sent += 1;
+        c.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+    await expect(fetchPage("https://x.test/big", async () => new Response(endless, { headers: { "content-type": "text/html" } }))).rejects.toThrow(/too large/);
+    expect(sent).toBeLessThan(12);
+    await expect(fetchPage("https://x.test/a", serves("")).then((h) => extractArticle(h, "https://x.test/a"))).rejects.toThrow(/paste its text/);
+  });
+
   it("says what to do when there is no article, a sign-in wall, a PDF, or something that isn't a link", async () => {
     expect(() => extractArticle("<html><body><div id=app></div></body></html>", "https://x.test/")).toThrow(/paste its text/);
     await expect(fetchPage("ftp://x.test/a", serves(""))).rejects.toThrow(/http/);
@@ -70,6 +108,15 @@ describe("the reader (RD1)", () => {
     expect(again.source.id).toBe(first.source.id);
     expect(again.snapshot.retrievedAt).toBe("2026-12-03T10:00:00.000Z");
     expect(getSource(store, first.source.id).excerpt).toContain("Paragraph one:");
+
+    // The same page by another spelling of its link is the same resource; a suggestion saved this way is kept.
+    const third = await addFromLink(store, g.id, "https://example.org/posts/symmetric/?utm_source=x#top", serves(PAGE));
+    expect(third.source.id).toBe(first.source.id);
+    const suggested = addSource(store, g.id, { kind: "site", title: "A suggestion", url: "https://example.org/other", concepts: [] }, "suggested");
+    expect((await addFromLink(store, g.id, "https://example.org/other", serves(PAGE))).source).toMatchObject({ id: suggested.id, status: "active" });
+    // A different link is a different page: the downloaded copy goes.
+    updateSource(store, suggested.id, { kind: "site", title: "A suggestion", url: "https://example.org/moved", concepts: [] });
+    expect(getSnapshot(store, suggested.id)).toBeNull();
 
     const snap = getSnapshot(store, first.source.id)!;
     // Spacing, line breaks, hyphenation and quote marks don't matter; words do.

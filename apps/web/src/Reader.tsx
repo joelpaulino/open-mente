@@ -11,19 +11,37 @@ const published = (p: string | null) => {
 };
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 
-/** A block's text with the passages already highlighted marked in it. */
-function marked(text: string, quotes: string[]): ReactNode {
-  const spans: [number, number][] = [];
+/**
+ * Where each saved passage is marked: in the first block that contains it, once (a short phrase
+ * isn't marked everywhere it occurs). A passage that runs across blocks isn't marked; it is still
+ * in the notebook.
+ */
+function placeMarks(blocks: Snapshot["blocks"], quotes: string[]): Map<number, [number, number][]> {
+  const at = new Map<number, [number, number][]>();
   for (const q of quotes) {
-    const at = q.length >= 3 ? text.indexOf(q) : -1;
-    if (at >= 0) spans.push([at, at + q.length]);
+    if (q.length < 3) continue;
+    for (let i = 0; i < blocks.length; i++) {
+      const from = blocks[i]!.text.indexOf(q);
+      if (from < 0) continue;
+      at.set(i, [...(at.get(i) ?? []), [from, from + q.length]]);
+      break;
+    }
   }
-  if (!spans.length) return text;
-  spans.sort((a, b) => a[0] - b[0]);
+  return at;
+}
+
+/** A block's text with its marked spans; overlapping ones run together. */
+function marked(text: string, spans: [number, number][] | undefined): ReactNode {
+  if (!spans?.length) return text;
+  const merged: [number, number][] = [];
+  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const last = merged[merged.length - 1];
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else merged.push([from, to]);
+  }
   const out: ReactNode[] = [];
   let pos = 0;
-  for (const [from, to] of spans) {
-    if (from < pos) continue;
+  for (const [from, to] of merged) {
     if (from > pos) out.push(text.slice(pos, from));
     out.push(<mark key={from}>{text.slice(from, to)}</mark>);
     pos = to;
@@ -72,9 +90,14 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
     const inside = (n: Node | null | undefined) => !!n && !!body.current?.contains(n);
     const onSelect = () => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !inside(sel.anchorNode) || !inside(sel.focusNode)) return setPick(null);
-      const text = squash(sel.toString());
-      const r = sel.getRangeAt(0).getBoundingClientRect();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !body.current) return setPick(null);
+      // The part of the selection that's in the article (a triple click on the last paragraph ends just outside it).
+      const range = sel.getRangeAt(0).cloneRange();
+      if (!inside(range.startContainer) && !inside(range.endContainer)) return setPick(null);
+      if (!inside(range.startContainer)) range.setStart(body.current, 0);
+      if (!inside(range.endContainer)) range.setEnd(body.current, body.current.childNodes.length);
+      const text = squash(range.toString());
+      const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       setPick({ text: text.slice(0, 4000), x: Math.min(Math.max(8, r.left + r.width / 2 - 70), window.innerWidth - 160), y: Math.max(8, r.top - 40) });
     };
@@ -104,6 +127,8 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
   }
   async function refresh() {
     if (!data) return;
+    // Text the learner pasted (often because the page couldn't be downloaded) isn't replaced without asking.
+    if (data.snapshot.via === "paste" && !window.confirm("Replace the text you pasted with a copy downloaded from the link?")) return;
     setBusy(true);
     setError(null);
     try {
@@ -125,7 +150,7 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
     );
   }
   const { source, snapshot } = data;
-  const quotes = highlights.map((h) => squash(h.quote ?? ""));
+  const marks = placeMarks(snapshot.blocks, highlights.map((h) => squash(h.quote ?? "")));
   const when = published(snapshot.published);
   return (
     <section className="page reader">
@@ -149,10 +174,10 @@ export function Reader({ sourceId, onBack, onNotebooks }: { sourceId: number; on
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="panel reader-body" ref={body}>
         {snapshot.blocks.map((b, i) => {
-          const text = marked(b.text, quotes);
+          const text = marked(b.text, marks.get(i));
           if (b.type === "heading") return <h2 key={i}>{text}</h2>;
           if (b.type === "quote") return <blockquote key={i}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i}>{b.text}</pre>;
+          if (b.type === "code") return <pre key={i}>{text}</pre>;
           if (b.type === "item") return <p key={i} className="reader-item">{text}</p>;
           return <p key={i}>{text}</p>;
         })}

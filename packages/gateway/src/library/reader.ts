@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { StateError, type Store } from "../state/store.ts";
-import { addSource, getSource, type LibrarySource } from "./library.ts";
+import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
 
 /**
  * The reader (RD1, DESIGN §13d, D52): a web article is saved as a snapshot — its readable text, when
@@ -39,35 +39,62 @@ const clean = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").t
 const words = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0);
 export const snapshotText = (blocks: Block[]) => blocks.map((b) => b.text).join("\n\n");
 
-type El = { tagName?: string; textContent: string | null; children?: ArrayLike<El>; childNodes?: ArrayLike<El & { nodeType: number }> };
+type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; childNodes: ArrayLike<DomNode> };
 
-/** The article's HTML as plain blocks: no markup is kept, so nothing from the page can run or restyle the app. */
+/** Tags that start a new block of text. */
+const BLOCK = new Set("p div section article main aside header footer ul ol li table thead tbody tfoot tr dl dt dd details summary figure figcaption blockquote address hr center caption".split(" "));
+/** Tags whose content isn't the article's text. */
+const SKIP = new Set("script style noscript svg form nav iframe button template select textarea canvas video audio".split(" "));
+
+/**
+ * The article's HTML as plain blocks: no markup is kept, so nothing from the page can run or restyle
+ * the app. Every piece of text is kept once, in order: text runs are gathered until a block-level
+ * tag starts or ends, wherever in the nesting that happens.
+ */
 function toBlocks(html: string): Block[] {
   const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
   const out: Block[] = [];
+  let buf = "";
+  type Ctx = { quote: boolean; item: boolean };
   const push = (type: Block["type"], text: string) => {
-    const t = type === "code" ? text.replace(/\s+$/, "") : clean(text);
-    if (t && out.length < MAX_BLOCKS) out.push({ type, text: t });
+    if (text && out.length < MAX_BLOCKS) out.push({ type, text });
   };
-  const walk = (el: El, inQuote: boolean) => {
-    for (const child of Array.from(el.children ?? [])) {
+  const flush = (ctx: Ctx) => {
+    const text = clean(buf);
+    buf = "";
+    push(ctx.quote ? "quote" : ctx.item ? "item" : "paragraph", text);
+  };
+  const walk = (node: DomNode, ctx: Ctx) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3) {
+        buf += child.nodeValue ?? "";
+        continue;
+      }
+      if (child.nodeType !== 1) continue;
       const tag = (child.tagName ?? "").toLowerCase();
-      if (/^h[1-6]$/.test(tag)) push("heading", child.textContent ?? "");
-      else if (tag === "p") push(inQuote ? "quote" : "paragraph", child.textContent ?? "");
-      else if (tag === "pre") push("code", child.textContent ?? "");
-      else if (tag === "li") {
-        // A list item with blocks inside is read through them; a plain one is one item.
-        if (Array.from(child.children ?? []).some((c) => /^(p|ul|ol|pre|blockquote|div)$/i.test(c.tagName ?? ""))) walk(child, inQuote);
-        else push("item", child.textContent ?? "");
-      } else if (tag === "blockquote") {
-        if (Array.from(child.children ?? []).length) walk(child, true);
-        else push("quote", child.textContent ?? "");
-      } else if (/^(script|style|noscript|svg|form|nav|iframe|button|figure)$/.test(tag)) continue;
-      else if (Array.from(child.children ?? []).some((c) => /^(p|h[1-6]|ul|ol|pre|blockquote|div|section|article|table|li|tr)$/i.test(c.tagName ?? ""))) walk(child, inQuote);
-      else push(inQuote ? "quote" : "paragraph", child.textContent ?? "");
+      if (SKIP.has(tag)) continue;
+      if (tag === "br") buf += "\n";
+      else if (tag === "pre") {
+        flush(ctx);
+        push("code", (child.textContent ?? "").replace(/^\n+|\s+$/g, ""));
+      } else if (/^h[1-6]$/.test(tag)) {
+        flush(ctx);
+        push("heading", clean(child.textContent));
+      } else if (tag === "td" || tag === "th") {
+        // A table row reads as one line, its cells apart.
+        if (buf.trim()) buf += " | ";
+        walk(child, ctx);
+      } else if (BLOCK.has(tag)) {
+        flush(ctx);
+        const inner = { quote: ctx.quote || tag === "blockquote", item: tag === "li" ? true : tag === "blockquote" ? false : ctx.item };
+        walk(child, inner);
+        flush(inner);
+      } else walk(child, ctx);
     }
   };
-  walk(document.body as unknown as El, false);
+  const top = { quote: false, item: false };
+  walk(document.body as unknown as DomNode, top);
+  flush(top);
   return out;
 }
 
@@ -88,7 +115,12 @@ export function extractArticle(html: string, url: string): Article {
   } catch {
     host = null;
   }
-  const parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
+  let parsed: ReturnType<Readability["parse"]> = null;
+  try {
+    parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
+  } catch {
+    parsed = null; // not a page it can read (an empty reply, say): the message below says what to do
+  }
   const blocks = parsed?.content ? toBlocks(parsed.content) : [];
   if (!parsed || words(blocks) < 40) {
     throw new ReaderError("There's no readable article at that link (it may need a sign-in, or be built by scripts). Open it in your browser and paste its text instead.");
@@ -102,11 +134,11 @@ export function extractArticle(html: string, url: string): Article {
   };
 }
 
-/** Text the learner pasted, as blocks: a blank line starts a new paragraph. */
+/** Text the learner pasted, as blocks: a blank line starts a new paragraph (or each line, when there are no blank lines). */
 export function pastedBlocks(text: string): Block[] {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split(/\n{2,}/)
+  const unix = text.replace(/\r\n?/g, "\n").trim();
+  return unix
+    .split(/\n{2,}/.test(unix) ? /\n{2,}/ : /\n+/)
     .map((p) => clean(p))
     .filter(Boolean)
     .slice(0, MAX_BLOCKS)
@@ -144,9 +176,34 @@ export async function fetchPage(url: string, fetchImpl: Fetch = fetch): Promise<
   const type = (res.headers.get("content-type") ?? "").toLowerCase();
   if (type.includes("pdf")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
   if (type && !/html|text\/plain|xml/.test(type)) throw new ReaderError("That link isn't a web page with text.");
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > MAX_PAGE_BYTES) throw new ReaderError("That page is too large to save.");
-  const charset = /charset=([\w-]+)/.exec(type)?.[1] ?? "utf-8";
+  // Read no more than the limit, however much the page sends.
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const body = res.body?.getReader();
+  try {
+    for (;;) {
+      const next = await body?.read();
+      if (!next || next.done) break;
+      size += next.value.length;
+      if (size > MAX_PAGE_BYTES) {
+        await body?.cancel().catch(() => {});
+        throw new ReaderError("That page is too large to save.");
+      }
+      parts.push(next.value);
+    }
+  } catch (err) {
+    if (err instanceof ReaderError) throw err;
+    throw new ReaderError("The page stopped answering before it was all downloaded. Try again, or paste the article's text instead.");
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.length;
+  }
+  // The encoding the server names, else the one the page names in its first lines, else UTF-8.
+  const named = (t: string) => /charset\s*=\s*["']?\s*([\w-]+)/i.exec(t)?.[1];
+  const charset = named(type) ?? named(new TextDecoder("latin1").decode(bytes.subarray(0, 2048))) ?? "utf-8";
   let html: string;
   try {
     html = new TextDecoder(charset).decode(bytes);
@@ -154,7 +211,7 @@ export async function fetchPage(url: string, fetchImpl: Fetch = fetch): Promise<
     html = new TextDecoder("utf-8").decode(bytes);
   }
   // A plain-text page reads as paragraphs.
-  if (type.includes("text/plain")) return `<html><body><article>${html.split(/\n{2,}/).map((p) => `<p>${p.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</p>`).join("")}</article></body></html>`;
+  if (type.includes("text/plain")) return `<html><body><article>${html.replace(/\r\n?/g, "\n").split(/\n{2,}/).map((p) => `<p>${p.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</p>`).join("")}</article></body></html>`;
   return html;
 }
 
@@ -202,19 +259,40 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
       words(blocks),
     );
     // The passage facts are checked against follows the snapshot, unless it's text the learner pasted themselves.
-    const fromSnapshot = !source.excerpt || (before && source.excerpt === snapshotText(before.blocks).slice(0, 60_000));
-    if (fromSnapshot) store.db.run("UPDATE library_sources SET excerpt = ? WHERE id = ?", snapshotText(blocks).slice(0, 60_000), sourceId);
+    // (Compared trimmed: saving the resource's form trims what it re-sends.)
+    const passage = (b: Block[]) => snapshotText(b).slice(0, 60_000).trim();
+    const fromSnapshot = !source.excerpt || (before && source.excerpt.trim() === passage(before.blocks));
+    if (fromSnapshot) store.db.run("UPDATE library_sources SET excerpt = ? WHERE id = ?", passage(blocks), sourceId);
   });
   return getSnapshot(store, sourceId)!;
 }
 
 /** Add a web article to a goal's resources from its link, with its snapshot. The same link again refreshes the copy. */
 export async function addFromLink(store: Store, goalId: string, url: string, fetchImpl?: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
+  const link = sameLink(url);
   const article = extractArticle(await fetchPage(url, fetchImpl), url);
-  const existing = store.db.get<{ id: number }>("SELECT id FROM library_sources WHERE goal_id = ? AND url = ?", goalId, url);
-  const id = existing?.id ?? addSource(store, goalId, { kind: "site", title: article.title.slice(0, 300), url, concepts: [] }, "active", now).id;
-  const snapshot = saveSnapshot(store, id, article, "link", url, now);
-  return { source: getSource(store, id), snapshot };
+  // Nothing is added unless its copy is saved with it.
+  return store.db.tx(() => {
+    const existing = store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", goalId).find((r) => sameLink(r.url) === link);
+    // A tutor's suggestion the learner has now saved a copy of is theirs.
+    if (existing?.status === "suggested") confirmSource(store, existing.id);
+    const title = article.title.length >= 2 ? article.title : `Article: ${article.title}`;
+    const id = existing?.id ?? addSource(store, goalId, SourceInputSchema.parse({ kind: "site", title: title.slice(0, 300), url: new URL(url).toString(), concepts: [] }), "active", now).id;
+    const snapshot = saveSnapshot(store, id, article, "link", url, now);
+    return { source: getSource(store, id), snapshot };
+  });
+}
+
+/** A link as compared with another: the part after # and tracking parameters don't make it a different page, nor does a final slash. */
+function sameLink(url: string): string {
+  try {
+    const u = new URL(url);
+    u.hash = "";
+    for (const k of [...u.searchParams.keys()]) if (/^(utm_\w+|fbclid|gclid|ref)$/i.test(k)) u.searchParams.delete(k);
+    return u.toString().replace(/\/$/, "").replace(/^https?:\/\/(www\.)?/i, "");
+  } catch {
+    return url.trim();
+  }
 }
 
 /** Download a source's own link again (or for the first time). */
