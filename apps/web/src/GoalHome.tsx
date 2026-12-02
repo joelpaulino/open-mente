@@ -3,7 +3,7 @@ import type { AssessmentStart } from "./Assessment.tsx";
 import * as api from "./api.ts";
 import type { ConceptView, GoalSummary } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
-import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
+import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
 import { EstimateNote } from "./FeatureUsage.tsx";
@@ -168,7 +168,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div className="cta">
                 <button type="button" className="btn" onClick={onSession}>Start session</button>
                 {dueCards > 0 && <span className="hint">{dueCards} review{dueCards === 1 ? "" : "s"} due</span>}
-                {estimate && <span className="hint">{costText(estimate.session, "a session")}</span>}
+                {estimate && <CostHint estimate={estimate.session} per="a session" />}
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import { costText, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
+import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 
 const PACK_LABEL: Record<string, string> = {
@@ -294,7 +294,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
           </div>
           <div className="cta">
             <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
-            {estimate && <span className="hint" title={`With ${estimate.plan.models.planner ?? "your model"}`}>{costText(estimate.plan)}</span>}
+            {estimate && <CostHint estimate={estimate.plan} />}
           </div>
         </div>
       )}

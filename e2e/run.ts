@@ -176,7 +176,10 @@ try {
   log("goal created");
 
   // Roadmap: build → review → approve. Cost estimates (C1b) show before building and on the draft.
-  await page.getByText(/tokens, ≈ \$/).first().waitFor({ timeout: 10_000 });
+  // Priced models show the cost; the tokens are in the tooltip.
+  const planEstimate = page.getByText(/^≈ \$/).first();
+  await planEstimate.waitFor({ timeout: 10_000 });
+  if (!/tokens with /.test((await planEstimate.getAttribute("title")) ?? "")) throw new Error("the roadmap estimate has no tokens on hover");
   await page.getByRole("button", { name: "Build my roadmap" }).click();
   log("building roadmap…");
   await Promise.race([
@@ -257,7 +260,8 @@ try {
   if (await page.getByRole("button", { name: "Start the check" }).count()) {
     await checkEstimate.waitFor({ timeout: 10_000 });
     const text = await checkEstimate.innerText();
-    if (!/tokens, ≈ \$/.test(text)) throw new Error(`the starting-point check's estimate shows no tokens and cost: ${text}`);
+    const title = (await checkEstimate.getAttribute("title")) ?? "";
+    if (!/^≈ \$/.test(text) || !/tokens with /.test(title)) throw new Error(`the starting-point check's estimate should show cost, tokens on hover: ${text} / ${title}`);
     log(`starting-point check estimate: ${text} (${await checkEstimate.getAttribute("title")})`);
   }
   const practiceButton = page.getByRole("button", { name: "Practice", exact: true }).first();

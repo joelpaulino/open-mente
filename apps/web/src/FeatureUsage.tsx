@@ -30,7 +30,7 @@ export function FeatureUsageLine({ what, usage }: { what: string; usage: { total
   );
 }
 
-/** The small "~20k tokens, ≈ $0.01–0.03" next to a button that will spend tokens (model names in the tooltip). */
+/** The small "≈ $0.01–0.03" (or "~20k tokens" without a price) next to a button that spends tokens; tokens and models in the tooltip. */
 export function EstimateNote({ estimate, per }: { estimate: Estimate | null | undefined; per?: string }) {
   if (!estimate) return null;
   return <span className="hint estimate-note" title={modelsText(estimate)}>{costText(estimate, per)}</span>;
