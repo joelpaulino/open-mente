@@ -27,6 +27,8 @@ export const ConceptDraftSchema = z.object({
   enrichment: z.boolean().nullish(),
   /** A whole subject in itself: too big for a few sessions, so it gets its own roadmap when reached (H3). */
   big: z.boolean().nullish(),
+  /** In a research space (RS1): the material's headings that teach this concept. Anything that isn't a list of text is dropped. */
+  sections: z.preprocess((v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").map((x: string) => x.trim().slice(0, 300)).slice(0, 12) : typeof v === "string" ? [v.trim().slice(0, 300)] : null), z.array(z.string()).nullable()).optional(),
 });
 
 export const MilestoneDraftSchema = z.object({

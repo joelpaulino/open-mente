@@ -1006,6 +1006,54 @@ try {
   const btn = await buildPanel.getByRole("button", { name: "Build my roadmap" }).boundingBox();
   if (!box || !btn || btn.y < box.y + box.height) throw new Error("Build my roadmap isn't below the outline box");
   await shot(page, "11b-exam-build-panel");
+
+  // Research space (RS1): give it a link and get a space that guides you through that material.
+  // Nothing is sent to a model until the path is built; the path is planned from the material for
+  // the depth chosen, and each step's reading is the sections that teach it.
+  {
+    const part = (topic: string) => [1, 2, 3].map((n) => `<p>${topic}, paragraph ${n}. This part of the paper explains ${topic} in ordinary words, at enough length to be a paragraph a reader would study and answer a question about afterwards.</p>`).join("");
+    const paper = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(
+        `<!doctype html><html><head><title>Sleep and Memory: A Short Review</title></head><body><article><h1>Sleep and Memory: A Short Review</h1><p>Abstract. We review how sleep after learning helps memories last, in enough words here to be the opening of a short paper.</p><h2>1 Why sleep matters for memory</h2>${part("why sleep after learning matters")}<h2>2 Replay during slow-wave sleep</h2>${part("how the hippocampus replays the day during slow-wave sleep")}<h2>3 What the experiments found</h2>${part("what nap and sleep-deprivation experiments found")}<h2>References</h2><p>[1] Someone. Something. 2015.</p></article></body></html>`,
+      );
+    });
+    await new Promise<void>((r) => paper.listen(0, "127.0.0.1", r));
+    try {
+      await page.getByRole("button", { name: "+ Research a link or PDF" }).click();
+      await page.getByRole("heading", { level: 1, name: "Research a link or PDF" }).waitFor({ timeout: 10_000 });
+      await page.locator(".space-new input[type=url]").fill(`http://127.0.0.1:${(paper.address() as { port: number }).port}/sleep`);
+      await page.getByRole("button", { name: "Create the space" }).click();
+      await page.getByRole("heading", { name: "How deeply do you want to understand it?" }).waitFor({ timeout: 20_000 });
+    } finally {
+      paper.close();
+    }
+    // The map is the material's own sections.
+    if ((await page.locator(".section-map li").count()) !== 5) throw new Error("the space's map doesn't list the paper's five sections");
+    // Each depth says what it costs before anything is built; the page says where the material goes.
+    const depths = page.locator(".depth-option");
+    if ((await depths.count()) !== 4) throw new Error("the space doesn't offer its four depths");
+    await depths.first().getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await page.getByText(/the passages each step needs are sent to that provider|runs on this computer/).waitFor({ timeout: 5_000 });
+    await depths.filter({ hasText: "Gist" }).click();
+    await page.locator(".space-depth").scrollIntoViewIfNeeded();
+    await shot(page, "15-space-depth");
+    await page.getByRole("button", { name: "Build my gist path" }).click();
+    await page.getByText("Review your draft roadmap").waitFor({ timeout: 300_000 });
+    await page.getByRole("button", { name: "Approve roadmap" }).first().click();
+    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+    const spaceGoal = (await (await fetch(`${url}/api/goals`)).json()) as { goals?: { slug: string; statement: string }[] } | { slug: string; statement: string }[];
+    const spaceSlug = (Array.isArray(spaceGoal) ? spaceGoal : (spaceGoal.goals ?? [])).find((g) => g.statement.includes("Sleep and Memory"))!.slug;
+    const path = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string; targetLevel: string }; concepts: { title: string }[] };
+    if (path.goal.depth !== "gist" || path.goal.targetLevel !== "familiar" || path.concepts.length !== 3) throw new Error(`a gist path should be 3 concepts at the familiar level, got ${path.concepts.length} at ${path.goal.targetLevel}`);
+    const lib = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { concepts: { locator: string | null; assign: boolean }[] }[] };
+    const readings = lib.sources.flatMap((x) => x.concepts);
+    if (readings.length !== 3 || !readings.every((r) => r.assign)) throw new Error("each concept of the path should have the material as its reading");
+    if (!readings.every((r) => r.locator)) throw new Error("a concept's reading doesn't name the sections that teach it");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, "15b-space-path");
+    log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${readings.map((r) => r.locator ?? "the whole material").join(" / ")}`);
+  }
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);

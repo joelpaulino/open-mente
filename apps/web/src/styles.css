@@ -696,3 +696,22 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .reader-body figure figcaption { font-size: 14px; }
 .reader-body .reader-formula { display: block; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 .reader-body .katex-display { margin: 0.4em 0; }
+
+/* Research spaces (RS1) */
+.space-new { max-width: 720px; }
+.space-new form { display: grid; gap: 14px; }
+.space-material .material { display: grid; gap: 8px; }
+.space-material details summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+.section-map { margin: 8px 0 0; padding-left: 24px; display: grid; gap: 4px; font-size: 14.5px; }
+.section-map li { padding-left: 2px; }
+.section-map li > span:first-child { margin-right: 10px; }
+.section-map .muted { font-size: 13px; white-space: nowrap; }
+.space-depth { display: grid; gap: 12px; }
+.depth-options { display: grid; gap: 8px; }
+.depth-option { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.depth-option:hover { border-color: var(--line-strong); }
+.depth-option.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.depth-option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+.depth-option .depth-text { flex: 1; min-width: 0; }
+.depth-text { display: grid; gap: 2px; }
+.depth-text .muted { font-size: 13.5px; }

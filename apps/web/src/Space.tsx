@@ -1,0 +1,210 @@
+import { useEffect, useState } from "react";
+import * as api from "./api.ts";
+import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
+import { CostHint } from "./CostEstimate.tsx";
+import { FileTextButton } from "./FileTextButton.tsx";
+import { useJobs } from "./jobs.tsx";
+
+const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
+
+/**
+ * Start a research space (RS1): give it a link, or a PDF or text file. The material is saved and
+ * mapped on this computer; no model is called until you choose a depth and build the path.
+ */
+export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
+  const [url, setUrl] = useState("");
+  const [doc, setDoc] = useState<{ title: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { slug } = await api.createSpace(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
+      onCreated(slug);
+    } catch (e) {
+      // On this page a PDF link has a better answer than the reader's own.
+      const message = (e as Error).message;
+      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then choose the file below instead." : message);
+      setBusy(false);
+    }
+  }
+  const tooShort = !!doc && doc.text.trim().length < 400;
+  const ready = doc ? doc.title.trim().length >= 2 && doc.text.trim().length >= 400 : url.trim().length > 0;
+
+  return (
+    <section className="page space-new">
+      <div className="page-head">
+        <h1>Research a link or PDF</h1>
+        <p className="muted">
+          Give it something you want to understand: an article, a paper, a chapter. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it.
+        </p>
+      </div>
+      <form
+        className="panel"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && !busy) void create();
+        }}
+      >
+        {!doc && (
+          <label className="field">
+            <span>A link <em>the page's text and figures are saved so you can read it here</em></span>
+            <input type="url" value={url} maxLength={2000} placeholder="https://arxiv.org/html/1706.03762v7" autoFocus onChange={(e) => setUrl(e.target.value)} />
+          </label>
+        )}
+        {!url.trim() && (
+          <div className="field">
+            <span>{doc ? "Your document" : "Or a document"} <em>a PDF or text file; it's read on this computer</em></span>
+            {!doc && <FileTextButton maxChars={600000} onText={(text, name) => setDoc({ title: name, text })} />}
+            {doc && (
+              <>
+                <p className="hint" role="status">Read {doc.text.length.toLocaleString()} characters. {tooShort ? "That's too little text to study: a scanned PDF has no text to read." : "You can read and check it in the space."}</p>
+                <label className="field">
+                  <span>What to call it</span>
+                  <input value={doc.title} maxLength={300} onChange={(e) => setDoc({ ...doc, title: e.target.value })} />
+                </label>
+                <button type="button" className="link" onClick={() => setDoc(null)}>Use a link instead</button>
+              </>
+            )}
+          </div>
+        )}
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <p className="hint">Saving and mapping the material costs nothing: no model is called until you choose how deeply to study it.</p>
+        <div className="actions">
+          <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : "Create the space"}</button>
+          <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** One depth to choose: what you'll be able to do, how long the path is, and what it costs. */
+function DepthOption({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; onChoose: () => void }) {
+  return (
+    <label className={`depth-option ${chosen ? "chosen" : ""}`}>
+      <input type="radio" name="depth" checked={chosen} onChange={onChoose} />
+      <span className="depth-text">
+        <strong>{d.label}</strong>
+        <span>You'll be able to {d.can}.</span>
+        <span className="muted">
+          About {range(d.concepts)} short sessions.
+          {d.estimate && (
+            <>
+              {" "}
+              <CostHint estimate={d.estimate.plan} per="to plan the path" />, then <CostHint estimate={d.estimate.sessions} per="for its sessions" />.
+            </>
+          )}
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/**
+ * A research space before it has a path: its material with the map of its sections (free), and the
+ * depth to choose, each with its estimate. Building the path is the first thing that calls a model,
+ * and the page says which model and where the material goes.
+ */
+export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: (sourceId: number) => void }) {
+  const { goal } = summary;
+  const [space, setSpace] = useState<SpaceView | null>(null);
+  const [depth, setDepth] = useState<SpaceDepth["id"]>(goal.depth ?? "conversational");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const jobs = useJobs();
+  const otherJob = jobs.job?.state === "running";
+
+  useEffect(() => {
+    let live = true;
+    api
+      .getSpace(goal.slug)
+      .then((s) => {
+        if (!live) return;
+        setSpace(s);
+        if (s.depth) setDepth(s.depth);
+      })
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [goal.slug]);
+
+  async function build() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.chooseSpaceDepth(goal.slug, depth);
+      // Built in the background, like any roadmap: the toast follows you and the draft appears here.
+      jobs.buildPlan({ slug: goal.slug, statement: goal.statement, kind: goal.kind }, null, null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!space) return error ? <p className="error-text" role="alert">{error}</p> : <p className="muted thinking">Opening your material…</p>;
+  const chosen = space.depths.find((d) => d.id === depth);
+  return (
+    <>
+      <div className="panel space-material">
+        <h2>Your material</h2>
+        {space.material.length === 0 && <p className="muted">This space has no material yet. Add an article in Resources below.</p>}
+        {space.material.map((m) => (
+          <div key={m.sourceId} className="material">
+            <div className="head-row">
+              <div>
+                <strong>{m.title}</strong>
+                <p className="muted">
+                  {[m.site, `${m.words.toLocaleString()} words`, `saved ${savedDay(m.retrievedAt)}`].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <button type="button" className="btn secondary small" onClick={() => onRead(m.sourceId)}>Read</button>
+            </div>
+            <details open={m.sections.length <= 12}>
+              <summary>{m.sections.length === 1 ? "1 section" : `${m.sections.length} sections`}</summary>
+              <ol className="section-map">
+                {m.sections.map((s, i) => (
+                  <li key={i}>
+                    <span>{s.heading}</span>
+                    <span className="muted">{s.words.toLocaleString()} words</span>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </div>
+        ))}
+      </div>
+
+      <div className="panel space-depth">
+        <h2>How deeply do you want to understand it?</h2>
+        <p className="muted">Your path is planned from the material for the depth you choose: each step is a reading pass over a few sections, with questions and your own explanation. You can go deeper later.</p>
+        <div className="depth-options" role="radiogroup" aria-label="Depth">
+          {space.depths.map((d) => (
+            <DepthOption key={d.id} d={d} chosen={d.id === depth} onChoose={() => setDepth(d.id)} />
+          ))}
+        </div>
+        {error && <p className="error-text" role="alert">{error}</p>}
+        {space.model ? (
+          <p className="hint">
+            {space.model.local
+              ? `Planning, teaching and grading use ${space.model.refs.join(", ")}, on this computer: your material stays here.`
+              : `Planning, teaching and grading use ${space.model.refs.join(", ")}: the passages each step needs are sent to ${space.model.refs.length === 1 ? "that provider" : "those providers"}. Reading, the section map, search and your notes stay on this computer.`}
+          </p>
+        ) : (
+          <p className="hint">Connect a model to build the path.</p>
+        )}
+        <div className="actions">
+          <button type="button" className="btn" disabled={busy || otherJob || !space.model || space.material.length === 0} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => void build()}>
+            {busy ? "Starting…" : `Build my ${chosen ? chosen.label.toLowerCase() : ""} path`}
+          </button>
+          {chosen?.estimate && <CostHint estimate={chosen.estimate.plan} />}
+        </div>
+      </div>
+    </>
+  );
+}

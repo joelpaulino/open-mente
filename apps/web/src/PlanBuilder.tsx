@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -196,10 +196,12 @@ interface Props {
   /** Reload the goal (after approval or a settings change). */
   onChanged: () => void;
   onEditStudyTimes: () => void;
+  /** Shown in place of "Next: build your roadmap" while there is no draft (a research space's own start). */
+  start?: ReactNode;
 }
 
 /** Build, review and approve a goal's roadmap (DESIGN §8.2). */
-export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
+export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Props) {
   const { goal } = summary;
   const [plan, setPlan] = useState<PlanView | null>(summary.plan?.status === "draft" ? summary.plan : null);
   // A settings change recomputes the draft's time fit on the server; pick it up.
@@ -251,7 +253,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
     return (
       <div className="panel next working" aria-live="polite">
         <div>
-          <h2>{plan ? "Redoing your roadmap" : "Building your roadmap"}</h2>
+          <h2>{plan ? "Redoing your roadmap" : goal.space ? "Planning your path through the material" : "Building your roadmap"}</h2>
           <p className="muted thinking">{jobs.job!.stage}</p>
           <p className="hint">It's being built in the background: you can keep using the app, and the draft will be here when it's ready. Cancel it from the note in the corner.</p>
         </div>
@@ -261,7 +263,8 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes }: Props) {
 
   return (
     <>
-      {!plan && (
+      {!plan && start}
+      {!plan && !start && (
         <div className={`panel next ${anchored && !hasSource ? "stacked" : ""}`}>
           <div>
             <h2>Next: build your roadmap</h2>

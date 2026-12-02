@@ -6,6 +6,7 @@ import { formatTokens, formatUsd } from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
+import { SpaceStart } from "./Space.tsx";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
@@ -247,7 +248,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       )}
 
       {concepts.length === 0 ? (
-        <PlanBuilder summary={summary} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} />
+        <PlanBuilder summary={summary} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} {...(goal.space ? { start: <SpaceStart summary={summary} onRead={onRead} /> } : {})} />
 ) : (
         <>
           <div className="stats">

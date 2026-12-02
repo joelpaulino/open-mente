@@ -79,6 +79,10 @@ export interface Goal extends Required<Omit<GoalInput, "integrity">> {
   status: "active" | "paused" | "done" | "maintenance";
   createdAt: string;
   updatedAt: string;
+  /** A research space (RS1): the goal owns its material, and its path is planned from it. */
+  space?: boolean;
+  /** How deeply the learner chose to understand a space's material. */
+  depth?: "gist" | "conversational" | "working" | "expert" | null;
   /** A sub-goal (H2): the goal and the concept of it that this goal expands. */
   parentGoalId?: string | null;
   parentConceptId?: string | null;
@@ -246,6 +250,8 @@ interface GoalRow {
   parent_goal_id: string | null;
   parent_concept_id: string | null;
   context: string | null;
+  space: number | null;
+  depth: Goal["depth"];
 }
 
 const toGoal = (r: GoalRow): Goal => ({
@@ -269,6 +275,9 @@ const toGoal = (r: GoalRow): Goal => ({
   parentGoalId: r.parent_goal_id ?? null,
   parentConceptId: r.parent_concept_id ?? null,
   context: r.context ?? null,
+  space: !!r.space,
+  // Chosen once; after that it is whatever the target says (Edit goal can change the target, so they can't disagree).
+  depth: r.depth ? ({ familiar: "gist", working: "conversational", proficient: "working", expert: "expert" } as const)[r.target_level] : null,
 });
 
 export class StateError extends Error {
