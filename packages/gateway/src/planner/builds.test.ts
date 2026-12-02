@@ -54,7 +54,7 @@ describe("PlanBuilds", () => {
     expect(builds.status("g").last).toBeNull();
     d2.end({ type: "cancelled" });
     await p2;
-    expect(builds.status("g").last).toBeNull();
+    expect(builds.status("g").last).toEqual({ state: "cancelled" });
   });
 
   it("cancel aborts the build's signal; a start that throws is a failure, not a crash", async () => {
@@ -62,6 +62,7 @@ describe("PlanBuilds", () => {
     expect(builds.cancel("g")).toBe(false);
     const p = builds.build("g", () => {}, (signal) => new Promise<BuildEnd>((r) => signal.addEventListener("abort", () => r({ type: "cancelled" }))));
     expect(builds.cancel("g")).toBe(true);
+    expect(builds.isStopping("g")).toBe(true);
     await builds.settled("g");
     await p;
     expect(builds.isBuilding("g")).toBe(false);

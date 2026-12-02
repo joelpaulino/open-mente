@@ -287,14 +287,14 @@ export function App() {
     };
     const running: Job = { kind: "plan", slug: g.slug, what: g.statement, state: "running", stage: progressText(resume?.progress ?? null), message: null, nudge: false };
     const says = (e: { message: string; problems?: string[] }) => (e.problems?.length ? `${e.message} (${e.problems.slice(0, 2).join("; ")})` : e.message);
-    const finish = (end: { type: "done" } | { type: "cancelled" } | { type: "error"; message: string }, quiet = false) => {
+    const finish = (end: { type: "done" } | { type: "cancelled" } | { type: "error"; message: string }) => {
       forget(ASKED_PLAN);
       if (end.type === "cancelled") return setJob(null);
       if (end.type === "error") return setJob({ ...running, state: "failed", message: end.message });
       // Looking at that goal already: show the draft right away, and there's nothing to announce.
       if (goalRef.current?.goal.slug === g.slug && viewRef.current === "goal") {
         setJob(null);
-        if (!quiet) void openGoal(g.slug).catch(() => load());
+        void openGoal(g.slug).catch(() => load());
       } else {
         setJob({ ...running, state: "ready" });
         // On another page of the same goal (its settings, say): going back must show the draft, not "Build my roadmap".
@@ -302,11 +302,12 @@ export function App() {
           void api.getGoal(g.slug).then((fresh) => goalRef.current?.goal.slug === g.slug && setGoal(fresh)).catch(() => {});
       }
     };
-    // It ended while the page was away: say how (the goal's page was just loaded, so a draft is already on it).
+    // It ended while the page was away: say how.
     if (resume && !resume.building) {
-      if (resume.last?.state === "done") return finish({ type: "done" }, true);
+      if (resume.last?.state === "done") return finish({ type: "done" });
+      if (resume.last?.state === "cancelled") return finish({ type: "cancelled" });
       if (resume.last?.state === "failed") return finish({ type: "error", message: says(resume.last) });
-      return forget(ASKED_PLAN);
+      return finish({ type: "error", message: "The build was interrupted before it finished, so nothing was saved." });
     }
     setJob(running);
     try {
@@ -337,7 +338,12 @@ export function App() {
         }
         if (!mine()) return;
         if (end) return finish(end);
-        if (attempt < 3) continue;
+        if (attempt < 3) {
+          // Give a gateway that is briefly out of reach a moment before listening again.
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+          if (!mine()) return;
+          continue;
+        }
         return finish({ type: "error", message: dropped?.message ?? "Lost touch with the build." });
       }
     } catch (err) {

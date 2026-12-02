@@ -1,4 +1,4 @@
-import type { PlanView } from "../state/store.ts";
+import type { PlanView, Store } from "../state/store.ts";
 import type { PlanProgress } from "./planner.ts";
 
 /** How a build ended. */
@@ -14,8 +14,8 @@ export interface BuildStatus {
   building: boolean;
   /** The latest stage of the build that's running. */
   progress: PlanProgress | null;
-  /** How the last build ended, until the next one starts. A cancelled build leaves nothing. */
-  last: { state: "done" } | { state: "failed"; message: string; problems?: string[] } | null;
+  /** How the last build ended, until the next one starts. Null: none is known (the gateway restarted, or never built). */
+  last: { state: "done" } | { state: "cancelled" } | { state: "failed"; message: string; problems?: string[] } | null;
 }
 
 /**
@@ -71,10 +71,16 @@ export class PlanBuilds {
       .then((end) => {
         this.#running.delete(goalId);
         if (end.type === "done") this.#last.set(goalId, { state: "done" });
+        else if (end.type === "cancelled") this.#last.set(goalId, { state: "cancelled" });
         else if (end.type === "error") this.#last.set(goalId, { state: "failed", message: end.message, ...(end.problems ? { problems: end.problems } : {}) });
         emit(end);
       });
     return entry.promise;
+  }
+
+  /** Cancelled, and still winding down. */
+  isStopping(goalId: string): boolean {
+    return this.#running.get(goalId)?.abort.signal.aborted ?? false;
   }
 
   /** Stop listening (the page went away). The build goes on. */
@@ -94,4 +100,12 @@ export class PlanBuilds {
   async settled(goalId: string): Promise<void> {
     await this.#running.get(goalId)?.promise;
   }
+}
+
+/** Each store's roadmap builds: they outlive the request that started them (D59). */
+const buildsByStore = new WeakMap<Store, PlanBuilds>();
+export function planBuildsFor(store: Store): PlanBuilds {
+  let b = buildsByStore.get(store);
+  if (!b) buildsByStore.set(store, (b = new PlanBuilds()));
+  return b;
 }

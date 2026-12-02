@@ -72,10 +72,28 @@ describe("roadmap building belongs to the gateway (D59)", () => {
     expect(modelCalls).toBe(1); // the fallback model was never asked
     expect(store.currentPlan(goal.id)).toBeUndefined();
     expect(store.journal(goal.id).some((j) => j.kind === "plan")).toBe(false);
-    expect((await (await fetch(`${base}/plan`)).json()).build).toEqual({ building: false, progress: null, last: null });
+    expect((await (await fetch(`${base}/plan`)).json()).build).toEqual({ building: false, progress: null, last: { state: "cancelled" } });
     expect(await (await fetch(`${base}/plan/cancel`, { method: "POST", headers: json, body: "{}" })).json()).toEqual({ cancelled: false });
     // Listening again after it ended never starts a build.
     expect(await (await fetch(`${base}/plan`, { method: "POST", headers: json, body: JSON.stringify({ join: true }) })).text()).toContain("event: cancelled");
     expect(modelCalls).toBe(1);
+  });
+
+  it("a build nothing is known of (the gateway restarted) is reported, not started again; deleting a goal stops its build", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Learn topology", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const base = `http://127.0.0.1:${port}/api/goals/${goal.slug}`;
+    const calls = modelCalls;
+    const joined = await (await fetch(`${base}/plan`, { method: "POST", headers: json, body: JSON.stringify({ join: true }) })).text();
+    expect(joined).toContain("event: error");
+    expect(joined).toContain("interrupted");
+    expect(modelCalls).toBe(calls);
+
+    const stopped = aborted;
+    const building = fetch(`${base}/plan`, { method: "POST", headers: json, body: "{}" });
+    await wait(100);
+    expect(modelCalls).toBe(calls + 1);
+    expect((await fetch(base, { method: "DELETE", headers: json, body: "{}" })).status).toBe(200);
+    expect(aborted).toBe(stopped + 1);
+    expect(await (await building).text()).toContain("event: cancelled");
   });
 });

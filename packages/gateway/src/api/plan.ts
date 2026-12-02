@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
-import { PlanBuilds, type BuildEvent } from "../planner/builds.ts";
+import { planBuildsFor, type BuildEvent } from "../planner/builds.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -46,14 +46,6 @@ function parentTopic(store: Store, goal: Goal): ParentTopic | null {
     earlier: siblings.slice(0, siblings.indexOf(self)).map((c) => c.title).slice(-25),
     later: siblings.slice(siblings.indexOf(self) + 1).map((c) => c.title).slice(0, 25),
   };
-}
-
-/** Each store's roadmap builds: they outlive the request that started them (D59). */
-const buildsByStore = new WeakMap<Store, PlanBuilds>();
-export function planBuildsFor(store: Store): PlanBuilds {
-  let b = buildsByStore.get(store);
-  if (!b) buildsByStore.set(store, (b = new PlanBuilds()));
-  return b;
 }
 
 const SourceSchema = z.strictObject({
@@ -127,10 +119,13 @@ export async function handlePlan(
   // so a reload loses nothing; POST /plan/cancel stops it.
   if (m[2] === "plan" && method === "POST") {
     const body = GenerateSchema.parse(await readJsonBody(req));
-    const joining = builds.isBuilding(goal.id);
-    if (!joining && store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
     const config = await loadConfig(home);
-    if (!joining && !config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    // A build that was just cancelled is let finish first, so this request never joins a dying one.
+    if (builds.isStopping(goal.id)) await builds.settled(goal.id);
+    // Read after the last await: whether to join, answer or start is decided on what is true now.
+    const joining = builds.isBuilding(goal.id);
+    if (!joining && !body.join && store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
+    if (!joining && !body.join && !config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
 
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
     res.flushHeaders(); // a page joining a quiet build learns at once that it's connected
@@ -146,7 +141,9 @@ export async function handlePlan(
       const draft = store.currentPlan(goal.id);
       if (last?.state === "done" && draft?.status === "draft") listener({ type: "done", plan: draft });
       else if (last?.state === "failed") listener({ type: "error", message: last.message, ...(last.problems ? { problems: last.problems } : {}) });
-      else listener({ type: "cancelled" });
+      else if (last?.state === "cancelled") listener({ type: "cancelled" });
+      // Nothing is known of it (the app was restarted while it was building): say so, don't just go quiet.
+      else listener({ type: "error", message: "The build was interrupted before it finished, so nothing was saved." });
       res.end();
       return true;
     }
@@ -176,7 +173,8 @@ export async function handlePlan(
         // Nobody may have been watching while it was built: the goal can have been deleted, or an
         // earlier draft approved, meanwhile. Then there's nothing to save this draft to.
         try {
-          if (store.concepts(store.getGoal(goal.slug).id).length > 0) return { type: "cancelled" };
+          const now = store.getGoal(goal.slug);
+          if (now.id !== goal.id || store.concepts(goal.id).length > 0) return { type: "cancelled" };
         } catch {
           return { type: "cancelled" };
         }
@@ -214,7 +212,8 @@ export async function handlePlan(
   }
   if (m[2] === "plan/redo" && method === "POST") {
     z.strictObject({ confirm: z.literal(true) }).parse(await readJsonBody(req));
-    // Nothing should be preparing for a roadmap that's about to go.
+    // Nothing should be preparing or building for a roadmap that's about to go.
+    for (const g of [goal, ...store.descendants(goal.id)]) if (builds.cancel(g.id)) await builds.settled(g.id);
     if (deps.preparer?.cancel(goal.id)) await deps.preparer.settled(goal.id);
     for (const g of store.descendants(goal.id)) if (deps.preparer?.cancel(g.id)) await deps.preparer.settled(g.id);
     try {

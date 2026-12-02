@@ -331,8 +331,8 @@ export type PlanEvent =
 export interface PlanBuildStatus {
   building: boolean;
   progress: PlanProgress | null;
-  /** How the last build ended, until the next one starts; nothing after a cancel. */
-  last: { state: "done" } | { state: "failed"; message: string; problems?: string[] } | null;
+  /** How the last build ended, until the next one starts. Null: none is known (the app was restarted). */
+  last: { state: "done" } | { state: "cancelled" } | { state: "failed"; message: string; problems?: string[] } | null;
 }
 
 async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
