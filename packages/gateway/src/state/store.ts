@@ -349,9 +349,8 @@ export class Store {
     return toGoal(row);
   }
 
-  /** Change a goal's settings. The slug (and so the workspace folder) never changes. */
   /**
-   * Edit a goal's settings. The goal, target and starting point (SCOPE_FIELDS) are what its roadmap was
+   * Edit a goal's settings; the slug (and so the workspace folder) never changes. The goal, target and starting point (SCOPE_FIELDS) are what its roadmap was
    * planned from: with an approved roadmap they change only together with a rebuild (`rebuild`, which
    * reopens it as a draft, as "Rebuild roadmap" does), and not at all once there's progress.
    */

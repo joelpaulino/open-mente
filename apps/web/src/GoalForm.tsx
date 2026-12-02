@@ -94,7 +94,8 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", onCrea
   const scope = {
     statement: statement.trim(),
     selfEstimate: start,
-    selfEstimateNote: start ? startNote.trim() || null : null,
+    // Without a starting point the note isn't shown; keep a stored one rather than clear it unasked.
+    selfEstimateNote: start ? startNote.trim() || null : start === (editing?.selfEstimate ?? null) ? editing?.selfEstimateNote ?? null : null,
     targetLevel: target,
     targetNote: targetNote.trim() || null,
   };
@@ -103,7 +104,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", onCrea
     roadmap === "unstarted" &&
     (scope.statement !== editing.statement ||
       scope.selfEstimate !== (editing.selfEstimate ?? null) ||
-      scope.selfEstimateNote !== (editing.selfEstimate ? editing.selfEstimateNote ?? null : null) ||
+      scope.selfEstimateNote !== (editing.selfEstimateNote ?? null) ||
       scope.targetLevel !== editing.targetLevel ||
       scope.targetNote !== (editing.targetNote ?? null));
   const today = new Date().toISOString().slice(0, 10);
