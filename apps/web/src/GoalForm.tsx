@@ -179,7 +179,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         <p className="lede">
           {editing
             ? started
-              ? "Your roadmap and progress belong to this goal, so what it was planned for stays fixed. Time and how your tutor works can change any time."
+              ? "Your roadmap and progress belong to this goal, so what it was planned for stays fixed. Time and how your tutor works can change any time. To change the rest, start the roadmap over from the goal page (that deletes your progress on it)."
               : "Changes apply right away. If you have a roadmap, its time estimate updates to match."
             : 'Be specific. "Pass ARTH 101 with a B" gives your tutor more to work with than "learn art".'}
         </p>

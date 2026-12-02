@@ -835,6 +835,22 @@ try {
   log("model settings show cost previews");
   await shot(page, "11-model-costs", true);
 
+  // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
+  await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
+  await page.getByRole("button", { name: "Start the roadmap over…" }).click(); // the refresh icon by "Edit goal"
+  const redoPanel = page.getByRole("dialog", { name: "Start the roadmap over?" });
+  await redoPanel.getByText(/concepts? (is|are) removed/).waitFor({ timeout: 15_000 });
+  if (!(await redoPanel.getByText(/^≈ \$/).count())) throw new Error("starting over shows no estimate for the new roadmap");
+  await shot(page, "12-start-over");
+  // Escape keeps the roadmap.
+  await page.keyboard.press("Escape");
+  await redoPanel.waitFor({ state: "detached", timeout: 5_000 });
+  await page.getByRole("button", { name: "Start the roadmap over…" }).click();
+  await redoPanel.getByText(/concepts? (is|are) removed/).waitFor({ timeout: 15_000 });
+  await redoPanel.getByRole("button", { name: "Delete progress and start over" }).click();
+  await page.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 30_000 });
+  await shot(page, "12b-started-over");
+  log("roadmap started over: back to Build my roadmap");
   // An exam goal without an outline: the build panel stacks (text, outline box with upload, then the button and estimate).
   await fetch(`${url}/api/goals`, {
     method: "POST",

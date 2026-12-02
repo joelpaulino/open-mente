@@ -495,6 +495,34 @@ describe("plan API and approval", () => {
     expect(p).toContain('"Lean on NumPy"');
   });
 
+  it("starts a roadmap over at any time: says what goes, removes it, and leaves the goal free to change (D58)", async () => {
+    const goal = store.createGoal({ ...GOAL, mode: "relaxed" });
+    const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    const of = (t: string) => store.concepts(goal.id).find((c) => c.title === t)!;
+    store.recordEvidence(of("Vectors").id, { kind: "problem", score: 1, grader: "deterministic" });
+    const sub = store.createSubgoal(of("Matrices").id, null);
+    store.addConcept(sub.id, { title: "Inverses", pack: "math", masteryCriteria: "Invert" });
+    // Started: the goal itself can't change.
+    expect((await post(`/api/goals/${goal.slug}`, { statement: "Learn Spanish", rebuild: true }, "PATCH")).status).toBe(409);
+
+    const info = await (await fetch(`${base}/api/goals/${goal.slug}/plan/redo`)).json();
+    expect(info.impact).toMatchObject({ concepts: 4, withProgress: 1, subgoals: ["Matrices"] }); // the sub-goal's concept counts
+    expect(info.estimate.tokens[1]).toBeGreaterThan(0);
+    expect((await post(`/api/goals/${goal.slug}/plan/redo`, {})).status).toBe(400); // must be confirmed
+
+    expect((await post(`/api/goals/${goal.slug}/plan/redo`, { confirm: true })).status).toBe(200);
+    expect(store.concepts(goal.id)).toHaveLength(0);
+    expect(store.currentPlan(goal.id)).toBeUndefined();
+    expect(store.listGoals().map((g) => g.statement)).toEqual([GOAL.statement]); // the sub-goal went with it
+    expect(store.journal(goal.id).some((j) => j.text.startsWith("Roadmap started over: 4 concepts removed (1 with graded work"))).toBe(true);
+    // Back to no roadmap: every setting can change, and the next roadmap is planned from them.
+    expect((await post(`/api/goals/${goal.slug}`, { statement: "Learn Spanish", targetLevel: "expert" }, "PATCH")).status).toBe(200);
+    expect((await post(`/api/goals/${goal.slug}/plan`, {})).status).toBe(200);
+    expect((await post(`/api/goals/${goal.slug}/plan/redo`, { confirm: true })).status).toBe(200); // a draft counts as a roadmap to start over
+    expect((await post(`/api/goals/${goal.slug}/plan/redo`, { confirm: true })).status).toBe(404);
+  });
+
   it("stores a syllabus as the goal's anchor", async () => {
     const goal = store.createGoal({ ...GOAL, kind: "course", deadline: "2027-05-14" });
     expect((await post(`/api/goals/${goal.slug}/sources`, { kind: "syllabus", text: "short" }, "PUT")).status).toBe(400);
