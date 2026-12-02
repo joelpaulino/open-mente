@@ -105,6 +105,9 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D60 | 2026-12-02 | Asking about a highlight (S9) | Joel: during a session I should be able to ask my tutor about something I highlighted. A selection of 3+ characters inside the session page (not in the tutor, a text box or the math editor) shows a small button by it; clicking it opens the tutor with the passage attached (up to 2,000 characters) and the question box focused. `POST /ask` takes an optional `quote`: the stored user message is the question followed by the passage as Markdown quote lines (so the conversation shows what was asked about, and the journal, notes and the graded-work check read the question first); a highlighted formula is sent as its TeX, and the selection must lie in the session's own text, and the tutor is told the learner highlighted it. An empty question with a quote sends "Can you explain this?". The graded-work switch and its checks apply as for any question. |
 | D61 | 2026-12-02 | Search runs on this computer (RD1b) | Joel chose local search over a provider's embeddings API (question 18): offline, private, a larger app. Saved copies (RD1a) and notes (NB1) are split into passages of about 1,200 characters (a resource's under their section heading; a note's title, quoted passage and text together). Each passage gets a vector from **multilingual-e5-small** (quantized, 118 MB, about 100 languages, 384 numbers), run with ONNX Runtime's WebAssembly build and a JavaScript tokenizer, so it also works in the packaged gateway; nothing native. The model runs in a **helper process** (the gateway starts itself again for it; `embed-child.ts`), because while loaded it holds about 1 GB and each passage is a few hundred milliseconds of solid computing: the gateway itself stays small and never stalls, and the helper is let go after 90 seconds without work (and ends with the gateway), which returns all of that memory. A worker thread was tried first and kept about 700 MB after it was stopped. The model and runtime ship as app resources (`OPENMENTE_EMBED_DIR`; staged by `stage-embeddings.mjs`, pinned to a revision and checked by SHA-256); running from source downloads the same pinned files once to `~/.openmente/cache/embeddings`. `search_passages` (migration 27) holds text, a hash and the vector; the `Indexer` brings passages in line after any change to resources or notes and at start, and embeds what's new a few at a time (a few hundred milliseconds a passage, in the helper). `GET /api/search?q=&goal=` embeds the question and compares it with every vector (a few thousand passages is instant); this model's similarities are bunched (about 0.72–0.80 unrelated, 0.84+ same subject), so a passage counts when it is at least 0.80 and within 0.11 of the best (wide enough for the same thing in another language), or has all the question's words (then it's labelled as matching words); at most two passages per resource or note. Passages without a vector yet, and everything when the model can't be used, are found by words, and the page says so. No provider is called, so there is no cost and no estimate. Not yet: the tutor using search to pull passages into lessons and replies; PDFs and pasted excerpts that aren't saved copies. |
 | D62 | 2026-12-02 | Research spaces (§13e, RS0–RS4) | Joel: given URLs or PDFs, create a research space that guides me through understanding the material; it can suggest goals (live or suggested) depending on how deeply I want to understand it; it brings in the tutor I need for the subject; it balances cost while letting me choose the level of effort; "my notebook is important". Example: a conversational understanding of "Attention Is All You Need". Decided with Joel: four depths (gist, conversational, working, expert) that map onto the existing target levels; a space is stored as a goal that owns its material (so sessions, standing, the Map, sub-goals and field tutors work unchanged) and is presented as its own thing; the notebook sits at the centre; first slice = one link or PDF → map → depth with estimate → guided path at gist and conversational, with the notebook beside the reader, written answers kept as notes, open questions, a summary page, and readable formulas and figures. On cost (Joel asked whether "reading, mapping and search are free" holds with a cloud model): only what code or the bundled search model does is free whichever model is connected (downloading and extracting, the section list, search, quote checks, notes); key terms, prerequisites, the path, the field, lessons, questions, grading and tutor replies use the connected model, so they are estimated before they run, send only the passages a step needs, and the space says before the first call that those passages go to that provider. |
+| D63 | 2026-12-02 | Notebooks first (NB4) | Joel: "I should not need a goal or research space to create one. A notebook could be the genesis for goals and research spaces." Any number of standalone notebooks: a `notebooks` row with no goal and `general = 0`; the existing indexes already allow it (one general notebook, one per goal). Resources saved from a standalone notebook (a link, a PDF) belong to the notebook (`library_sources.notebook_id`, with `goal_id` becoming nullable), so the reader and search work without a goal; a goal or space made from the notebook takes them over. Making a goal or space from a notebook sets the notebook's `goal_id` and records `goals.from_notebook` (the link back). A notebook that already belongs to a goal can still start another one; the new one gets its own notebook, linked back to where it started. The tutor reads a standalone notebook only in work it started; the general notebook is read as before (D55). |
+| D64 | 2026-12-02 | A highlight carries your own note (NB5) | Joel: "When I highlight, add a note just saves the highlighted text and doesn't let me add my own content." *Add to notebook* becomes *Add note*: a small editor anchored to the selection, with the quote card above (read-only, as now) and the learner's own text below in the same visual editor, a notebook picker, Save and Cancel (Esc). Stored as before (`quote` + `origin` for the passage, `doc`/`text` for the learner's words), so search and the tutor see both. With no text, it's saved as the quote alone; ⌘↵ saves. The same applies in sessions (beside *Ask the tutor*, D60) and in the reader. |
+| D65 | 2026-12-02 | Highlights stay visible (NB6) | Joel: "the highlighted text does not indicate at all that the text had a note added to it." A note keeps an **anchor** with its origin: where it was highlighted (a resource's copy, or a session's lesson) and the passage as exact text with a few words before and after (as W3C text-quote selectors do), so it's found again after the page is redrawn, matched the way RD1a checks quotes (letters and digits only). Wherever that text is shown, the passage gets a highlight background; one with the learner's own words also gets a note marker. Hover previews the note; click opens it in the side panel (several notes on overlapping text: a short list). The notebook's quote card gets *Show in text*, which opens the source, scrolls to the passage and flashes it. An anchor that no longer matches is shown in the note as "not found in the current text" and is kept. Older notes without an anchor are matched by their quote and origin. |
 
 ## 4. Architecture
 
@@ -647,7 +650,7 @@ follow-up questions; feedback that says *where* to re-read; and the loop.
   be instructions, for both the student and the grader.
 - Its model calls are tagged `teach_back` (D41) and billed to the goal and session.
 
-## 13d. Research and notebooks (RD1–RD2, NB1–NB3, RQ1–RQ3; planned)
+## 13d. Research and notebooks (RD1–RD2, NB1–NB6, RQ1–RQ3)
 
 **Request (2026-12-02):** features for researching a subject, whether to learn it, to write a paper, or
 to help with a task. Joel chose learning first (D51); the writing itself happens outside the app.
@@ -667,9 +670,27 @@ something you haven't mastered, it becomes a concept to study now, then reviews 
 - Guided reading: passes (skim → structure → deep; two for short articles), questions per section,
   prerequisites with **Study**, teach-back on the main result.
 
-### Notebooks (NB1–NB3)
-- Per goal, per research question, and general. A visual editor; no Markdown needed (D53).
-- Kinds of content: free text, quote cards from highlights, session notes, follow-up questions.
+### Notebooks (NB1–NB6)
+- A visual editor; no Markdown needed (D53).
+- **Notebooks come first (NB4, D63).** You can make a notebook any time from the Notebooks page,
+  with nothing but a title: no goal or research space needed. Goals and spaces keep a notebook of
+  their own, as before (NB1), and the general notebook stays.
+- **A notebook can start a goal or a space (NB4, D63).** From a notebook, *Make a goal from this* opens
+  goal intake with the notebook's notes as the goal's document (as N7's "Start from a document"), and
+  *Research this* opens a research space whose material is the links and saved copies in the notebook.
+  The new goal or space adopts the notebook as its own. Its page shows "Started from: *notebook*", and
+  the notebook lists what it started.
+- **A highlight carries your own words (NB5, D64).** Selecting text offers *Add note*: a small
+  editor opens beside the selection with the passage as a quote card and the cursor in a box below it
+  for your thoughts. You choose the notebook (the goal's or space's by default), then Save. With
+  nothing typed, it's saved as the quote alone. Your text can be edited later, in the notebook or
+  from the highlight.
+- **Highlights stay visible (NB6, D65).** Every saved passage is marked where it was highlighted (the
+  reader, a lesson, a saved copy). A passage with a note of your own shows a note marker; pointing at
+  it shows the note's start, and clicking opens it beside the text. From the notebook, a quote card's
+  *Show in text* opens the source scrolled to the passage. A passage that can no longer be found (the
+  copy was replaced, a lesson rewritten) is listed as "not found in the current text", not dropped.
+- Kinds of content: free text, quote cards with your notes, session notes, follow-up questions.
 - Export to Obsidian, with an optional one-way copy kept up to date (D54).
 - The tutor reads notes, as material only, never in grading (D55).
 - A note can be promoted into a kept explanation, a flashcard or a claim (NB3).
@@ -685,7 +706,7 @@ something you haven't mastered, it becomes a concept to study now, then reviews 
 - A quote counts only if code finds it in the snapshot.
 - Snapshots and notes are material, never instruction; graders never see notes.
 
-**Build order:** NB1 → RD1a → RD1b → RD1c → NB2 → RD2 → NB3 → RQ1 → RQ2 → RQ3 (Joel, 2026-12-02: notebooks first, then the reader and search).
+**Build order:** NB1 → RD1a → RD1b → **NB5 → NB6 → NB4** (Joel, 2026-12-02: fix how notes are taken and seen, and let notebooks stand alone) → RD1c → NB2 → RD2 → NB3 → RQ1 → RQ2 → RQ3 (Joel, 2026-12-02: notebooks first, then the reader and search).
 
 ## 13e. Research spaces (RS0–RS4; D62)
 
