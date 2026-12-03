@@ -1171,6 +1171,18 @@ try {
     if (!quoted || !(await tutor.locator(".tutor-reply .tutor-sources li").count())) throw new Error(`the tutor's answer about the document shows no source: ${await tutor.locator(".tutor-reply").innerText()}`);
     await tutor.getByRole("button", { name: "Keep in notebook" }).click();
     await tutor.getByText("Kept in your notebook").waitFor({ timeout: 15_000 });
+    // Check my understanding (RN2b): explain the reply back; it is graded (the cost is by the button) and the result stays on the reply.
+    await tutor.getByRole("button", { name: "Check my understanding" }).click();
+    const checkBox = tutor.locator(".tutor-check");
+    await checkBox.locator("textarea").fill("Sleep after learning helps memories last: during slow-wave sleep the hippocampus replays the day, which strengthens what was learned.");
+    await checkBox.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await checkBox.getByRole("button", { name: "Check it" }).click();
+    await checkBox.locator("strong", { hasText: /%$/ }).waitFor({ timeout: 120_000 });
+    await checkBox.scrollIntoViewIfNeeded();
+    await shot(page, "15d2-space-check-understanding");
+    log(`space: an explanation given back was checked: ${(await checkBox.locator("p").first().innerText()).replace(/\s+/g, " ")}`);
+    await checkBox.getByRole("button", { name: "Close" }).click();
+    await tutor.getByRole("button", { name: /Your explanation: \d+%/ }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-reply .tutor-prose .cite").first().click();
     await room.locator(".reader-body .reader-found").waitFor({ timeout: 10_000 });
 

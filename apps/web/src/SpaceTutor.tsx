@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
+import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
@@ -78,6 +79,8 @@ export function SpaceTutor({
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
   const { started, setStarted } = useStartedGoals(slug);
   const [keeping, setKeeping] = useState(false);
+  /** The reply being explained back (Check my understanding). */
+  const [checking, setChecking] = useState<number | null>(null);
   /** The reply that just finished: what follows its text (sources, goals, actions) eases in, once. */
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +167,7 @@ export function SpaceTutor({
   async function startOver() {
     try {
       setMessages(await api.clearSpaceTutor(slug));
+      setChecking(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -257,11 +261,26 @@ export function SpaceTutor({
                     {cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
+                    {who && checking !== m.id && (
+                      <button type="button" className="link" onClick={() => setChecking(m.id)}>{m.check ? `Your explanation: ${Math.round(m.check.score * 100)}%` : "Check my understanding"}</button>
+                    )}
                     {/* Ask more about a defined term: it is attached, from the document it was selected in, to the next question. */}
                     {m.term && m.termSourceId !== null && messages[i - 1]?.quote && (
                       <button type="button" className="link" onClick={() => { setAbout({ sourceId: m.termSourceId!, text: messages[i - 1]!.quote! }); input.current?.focus(); }}>Ask about it</button>
                     )}
                   </div>
+                )}
+                {checking === m.id && (
+                  <CheckUnderstanding
+                    slug={slug}
+                    message={m}
+                    estimate={view?.check?.estimate}
+                    onChecked={(next) => {
+                      setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
+                      if (next.check?.kept) onKept();
+                    }}
+                    onClose={() => setChecking(null)}
+                  />
                 )}
               </div>
             </div>

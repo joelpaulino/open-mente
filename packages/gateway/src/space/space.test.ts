@@ -1,4 +1,5 @@
 import { askTutor, spaceMessages, termOf } from "./tutor.ts";
+import { goalNotebook, listNotes } from "../notes/notes.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -471,6 +472,58 @@ describe("research spaces (RS1)", () => {
     const failed = await post(`/api/goals/${slug}/space/tutor`, { question: "Will this fail?", stream: true });
     expect(await failed.text()).toMatch(/event: error\ndata: \{"message":/);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM space_messages")!.n).toBe(count);
+  });
+
+  it("check my understanding: a reply explained back is graded against what it said, and a good one is kept as the learner's own (RN2b)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    replies.push({ sentences: [{ text: "Positional encoding tells the model where each word sits.", passage: null, quote: null }, { text: "The paper explains it at some length.", passage: 1, quote: "this part of the paper explains positional encoding at some length" }] });
+    const turn = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What is positional encoding?" })).json();
+    const reply = turn.messages[1];
+    expect(reply.check).toBeNull();
+    // Too short to be an explanation: refused before any model is asked.
+    expect((await post(`/api/goals/${slug}/space/tutor/${reply.id}/check`, { explanation: "It's order." })).status).toBe(400);
+    // The question isn't a reply to explain back.
+    replies.push({ score: 0.9, feedback: "x" });
+    expect((await post(`/api/goals/${slug}/space/tutor/${turn.messages[0].id}/check`, { explanation: "It gives every word a marker of its place in the sentence." })).status).toBe(404);
+    replies.length = 0;
+
+    replies.push({ score: 0.8, feedback: "Right: it marks each word's place. What would be lost without it?", misconception: null });
+    const mine = "It gives every word a marker of its place, so the model knows the order of the sentence.";
+    const checked = (await (await post(`/api/goals/${slug}/space/tutor/${reply.id}/check`, { explanation: mine })).json()).message;
+    expect(checked.check).toMatchObject({ explanation: mine, score: 0.8, kept: true, feedback: "Right: it marks each word's place. What would be lost without it?" });
+    // Copying the reply back isn't understanding it: the grader is told so.
+    expect(prompts.at(-1)).toContain("scores at most 0.4");
+    // The grader gets the reply's sentences as the points to have understood, and the learner's words.
+    const graded = prompts.at(-1)!;
+    expect(graded).toContain("- Positional encoding tells the model where each word sits.");
+    expect(graded).toContain("- The paper explains it at some length.");
+    expect(graded).toContain('when you asked: "What is positional encoding?"');
+    expect(graded).toContain(mine);
+    // Kept in the space's notebook as the learner's own explanation, linked to the document the reply quoted.
+    const book = goalNotebook(store, store.getGoal(slug).id);
+    const kept = listNotes(store, book.id).find((n) => n.id === checked.check.noteId)!;
+    expect(kept).toMatchObject({ kind: "explanation", title: "What is positional encoding?", text: mine, origin: { kind: "resource", label: "Attention Is Enough" } });
+    // The check stays with the reply in the conversation.
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages[1].check.score).toBe(0.8);
+
+    // A weaker second try is shown, and the kept explanation stays as it was; a better one replaces it.
+    replies.push({ score: 0.3, feedback: "That describes attention, not position.", misconception: null });
+    const weak = (await (await post(`/api/goals/${slug}/space/tutor/${reply.id}/check`, { explanation: "It lets every word look at every other word in the sentence." })).json()).message;
+    expect(weak.check).toMatchObject({ score: 0.3, kept: false, noteId: kept.id });
+    expect(listNotes(store, book.id).find((n) => n.id === kept.id)!.text).toBe(mine);
+    replies.push({ score: 0.95, feedback: "Yes.", misconception: null });
+    const better = "Each word gets a number pattern for its position, added to it, so word order isn't lost.";
+    await post(`/api/goals/${slug}/space/tutor/${reply.id}/check`, { explanation: better });
+    expect(listNotes(store, book.id).filter((n) => n.kind === "explanation")).toMatchObject([{ id: kept.id, text: better }]);
+
+    // The kept note deleted, and its number taken by another note: a new try makes a note of its own and leaves that one alone.
+    store.db.run("DELETE FROM notes WHERE id = ?", kept.id);
+    store.db.run("INSERT INTO notes (id, notebook_id, title, doc, text, quote, origin, tutor_reads, kind, created_at, updated_at) VALUES (?, ?, 'Another', '{}', 'someone else''s words', NULL, NULL, 1, 'explanation', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')", kept.id, book.id);
+    replies.push({ score: 0.9, feedback: "Yes.", misconception: null });
+    const fresh = (await (await post(`/api/goals/${slug}/space/tutor/${reply.id}/check`, { explanation: better })).json()).message;
+    expect(fresh.check.kept).toBe(true);
+    expect(fresh.check.noteId).not.toBe(kept.id);
+    expect(listNotes(store, book.id).find((n) => n.id === kept.id)!.text).toBe("someone else's words");
   });
 
   it("the Goals tab: goals recommended for the document name its real sections, and a started one takes them as its document (RN3b)", async () => {
