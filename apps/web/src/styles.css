@@ -922,3 +922,4 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .phone-button svg { width: 16px; height: 16px; }
 .more-checks .btn { display: inline-flex; align-items: center; gap: 6px; }
 .more-checks .btn svg { width: 16px; height: 16px; }
+.check-question > .badge { justify-self: start; width: fit-content; }
