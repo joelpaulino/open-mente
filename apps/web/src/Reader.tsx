@@ -107,7 +107,33 @@ function rendered(block: Snapshot["blocks"][number], spans: [number, number][] |
  * card in the goal's notebook, linked to this resource; the gateway keeps it only if the passage is
  * really in the copy.
  */
-export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceId: number; /** A passage to scroll to and point out (a search result). */ find?: string | null; onBack: () => void; onNotebooks: () => void }) {
+export function Reader({
+  sourceId,
+  find = null,
+  goto = null,
+  embedded = false,
+  marksVersion = 0,
+  onNoted,
+  onOpenNote,
+  onBack,
+  onNotebooks,
+}: {
+  sourceId: number;
+  /** A passage to scroll to and point out (a search result). */
+  find?: string | null;
+  /** Where to bring the text to (`seq` changes with each request): a block of the copy to put at the top, or `find` again. */
+  goto?: { block: number | null; seq: number } | null;
+  /** Inside a research space: the page around it has the way back and the notebook, so the reader shows neither. */
+  embedded?: boolean;
+  /** Changes when the notebook changed outside the reader: the marks are read again. */
+  marksVersion?: number;
+  /** A highlight was added. */
+  onNoted?: () => void;
+  /** Open a note where the page around the reader keeps the notebook. */
+  onOpenNote?: (noteId: number) => void;
+  onBack: () => void;
+  onNotebooks: () => void;
+}) {
   const [data, setData] = useState<{ source: { id: number; title: string; url: string | null; goalSlug: string }; snapshot: Snapshot } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notebookId, setNotebookId] = useState<number | null>(null);
@@ -187,11 +213,21 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
     }
     return lines[0] ? data.snapshot.blocks.findIndex((b) => b.text.includes(lines[0]!)) : -1;
   })();
+  const loaded = !!data;
   useEffect(() => {
-    if (found < 0) return;
+    // Asked for a section instead: that wins over a passage found earlier.
+    if (found < 0 || (goto && goto.block !== null)) return;
     const el = body.current?.children[found];
     el?.scrollIntoView({ block: "center" });
-  }, [found]);
+  }, [found, goto?.seq]);
+  // A section picked in a space's contents: the block it starts at goes to the top.
+  useEffect(() => {
+    if (!goto || goto.block === null || !loaded) return;
+    (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [goto?.seq, loaded]);
+  useEffect(() => {
+    if (marksVersion && data) void readHighlights(data.source.goalSlug);
+  }, [marksVersion]);
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 6000);
@@ -205,6 +241,7 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
       setHighlights((h) => [...h, note]);
       setLastAdded(note.id);
       setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
+      onNoted?.();
       setSaid({ ok: true, text: "Added to your notebook" });
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
@@ -229,7 +266,7 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
   if (!data) {
     return (
       <section className="page reader">
-        <div className="page-head"><button type="button" className="btn ghost small" onClick={onBack}>← Back</button></div>
+        {!embedded && <div className="page-head"><button type="button" className="btn ghost small" onClick={onBack}>← Back</button></div>}
         {error ? <p className="error-text" role="alert">{error}</p> : <p className="muted thinking">Opening your saved copy…</p>}
       </section>
     );
@@ -237,20 +274,21 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
   const { source, snapshot } = data;
   const marks = placeMarks(snapshot.blocks, highlights.map((h) => squash(h.quote ?? "")));
   const when = published(snapshot.published);
-  const at = (i: number) => (i === found ? "reader-found" : undefined);
+  const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
   return (
     <section className={`page reader ${notes.open ? "with-notes" : ""}`}>
       <div className="page-head">
         <div className="head-row">
-          <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>
+          {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
           <span className="row-end">
-            {highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
+            {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
             {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open the original</a>}
-            {notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
+            {!embedded && notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
           </span>
         </div>
-        <h1>{snapshot.title}</h1>
-        <p className="muted">{[snapshot.byline, snapshot.site, when].filter(Boolean).join(" · ")}</p>
+        {/* In a space the page around the reader names the document. */}
+        {!embedded && <h1>{snapshot.title}</h1>}
+        <p className="muted">{[snapshot.byline, embedded ? null : snapshot.site, when].filter(Boolean).join(" · ")}</p>
         <p className="hint reader-copy">
           {snapshot.via === "link" ? "A copy saved" : "Text you pasted"} on {day(snapshot.retrievedAt)} · {snapshot.words.toLocaleString()} words. Highlights and quotes use this copy, even if the page changes.{" "}
           {source.url && (
@@ -296,7 +334,7 @@ export function Reader({ sourceId, find = null, onBack, onNotebooks }: { sourceI
         <div className="toast note-added" role="status">
           {said.ok ? <span className="toast-text"><strong>{said.text}</strong></span> : <span className="error-text">{said.text}</span>}
           {said.ok && lastAdded !== null && (
-            <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 }))}>Open</button>
+            <button type="button" className="btn ghost small" onClick={() => (onOpenNote ? onOpenNote(lastAdded) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 })))}>Open</button>
           )}
         </div>
       )}

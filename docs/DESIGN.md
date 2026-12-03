@@ -782,6 +782,22 @@ actions, checked quotes, keep, check my understanding) → RN3 recommended goals
 existing spaces' data and remove the first design's code. The research-question rows (RQ1–RQ3)
 build on these.
 
+### As built (RN1): the space is the document
+- **New research space** takes the level (four cards, Conversational by default) and the material;
+  `POST /api/spaces` accepts `depth` and calls no model.
+- A space's page (`SpaceRoom`) is the reader for its copy, embedded: the contents are the copy's
+  sections (`spaceMaterial`), and picking one scrolls the text to it. The side panel has two tabs so
+  far: Tutor (the first design's "Ask your material", unchanged, until RN2) and Notebook (the
+  space's notebook; a highlight appears in it at once). Both stay mounted, so a half-typed question
+  or note survives a look at the other tab. In a narrow window the contents sit above the text.
+- The level is a select on the page and can be changed at any time; material can be added at any
+  time. With several documents the contents list each, and one can be removed.
+- Existing spaces open this way. The session scheduler and reminders skip spaces, so a path left
+  from the first design is not prepared or reminded about.
+- Known limits until the later steps: no Goals tab (RN3); the tutor answers one question at a time
+  (RN2); a leftover path and its sessions still exist in the data, and still count in Usage and the
+  Map (RN4); the first design's space pages are unreachable but not yet deleted (RN4).
+
 ### Reading papers (RS0)
 Formulas are kept as TeX (`$…$`, `$$…$$`) from the page's MathML and typeset in the reader; figures
 are saved with the copy (a bounded number and size) and shown with their captions; a highlight that

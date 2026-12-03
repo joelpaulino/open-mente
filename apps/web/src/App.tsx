@@ -16,6 +16,7 @@ import { Notebooks } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
 import { Search } from "./Search.tsx";
 import { SpaceNew } from "./Space.tsx";
+import { SpaceRoom } from "./SpaceRoom.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
@@ -603,6 +604,21 @@ export function App() {
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "goal":
+        // A research space is its document, not a roadmap (D66).
+        if (goal?.goal.space) {
+          return (
+            <SpaceRoom
+              key={goal.goal.id}
+              summary={goal}
+              onChanged={() => void load(goal.goal.slug)}
+              onEdit={() => setView("goal-edit")}
+              onNotebooks={() => {
+                setNoteAt(null);
+                setView("notebooks");
+              }}
+            />
+          );
+        }
         return goal ? (
           <GoalHome
             key={goal.goal.id}

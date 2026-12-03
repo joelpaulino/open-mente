@@ -15,7 +15,7 @@ type MaterialInput = { url: string } | { title: string; text: string };
  * Something to study, three ways in: a link, a file, or pasted text. Used to start a space and to
  * add more material to one. Each way keeps what was put there, so switching by mistake loses nothing.
  */
-function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says. */ submit: string; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
+export function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says. */ submit: string; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<{ title: string; text: string; truncated: number } | null>(null);
@@ -108,7 +108,7 @@ function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says
         </label>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
-      <p className="hint">Saving and mapping it costs nothing: no model is called until you choose how deeply to study it.</p>
+      <p className="hint">Saving it costs nothing: no model is called until you ask the tutor something.</p>
       <div className="actions">
         <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : submit}</button>
         <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
@@ -119,21 +119,40 @@ function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says
 
 /**
  * Start a research space (RS1) from whatever you want to understand. The material is saved and
- * mapped on this computer; no model is called until you choose a depth and build the path. More
- * material can be added in the space before its path is built.
+ * mapped on this computer; no model is called until you ask the tutor something (D66). More
+ * material can be added in the space at any time.
  */
 export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
   // The link already has a space: say so and offer it, instead of landing there unexplained.
   const [existing, setExisting] = useState<string | null>(null);
+  const [level, setLevel] = useState<SpaceDepth["id"]>("conversational");
   return (
     <section className="page space-new">
       <div className="page-head">
         <h1>New research space</h1>
-        <p className="muted">Start with something you want to understand. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it. You can add more material once it's made.</p>
+        <p className="muted">A place to read something closely, with your tutor and your notebook beside it. Opening it is free: nothing is sent to a model until you ask the tutor something. You can add more to read once it's made.</p>
+      </div>
+      <div className="panel space-depth">
+        <div>
+          <h2>How well do you want to understand it?</h2>
+          <p className="muted">This sets how the tutor talks to you. You can change it later.</p>
+        </div>
+        <div className="depth-cards levels" role="radiogroup" aria-label="Level">
+          {LEVELS.map((l) => (
+            <label key={l.id} className={`depth-card ${level === l.id ? "chosen" : ""}`}>
+              <input type="radio" name="level" className="visually-hidden" checked={level === l.id} onChange={() => setLevel(l.id)} />
+              <span className="depth-name">
+                {l.label}
+                <span className="depth-check" aria-hidden="true">{level === l.id ? "✓" : ""}</span>
+              </span>
+              <span className="depth-can">{l.can}</span>
+            </label>
+          ))}
+        </div>
       </div>
       <div className="panel">
         <div className="field">
-          <span>What do you want to understand?</span>
+          <span>What do you want to read?</span>
         </div>
         {existing ? (
           <div className="actions" role="status">
@@ -143,9 +162,9 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
           </div>
         ) : (
           <MaterialForm
-            submit="Create the space"
+            submit="Open the space"
             onSubmit={async (input) => {
-              const made = await api.createSpace(input);
+              const made = await api.createSpace({ ...input, depth: level });
               if (made.existing) setExisting(made.slug);
               else onCreated(made.slug);
             }}
@@ -156,6 +175,14 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
     </section>
   );
 }
+
+/** The levels a space can be read at (D66), as the gateway names them. */
+const LEVELS: { id: SpaceDepth["id"]; label: string; can: string }[] = [
+  { id: "gist", label: "Gist", can: "Say what it is and why it matters." },
+  { id: "conversational", label: "Conversational", can: "Explain it to a colleague and follow a discussion about it." },
+  { id: "working", label: "Working", can: "Reproduce its argument and read its formulas and results." },
+  { id: "expert", label: "Expert", can: "Critique it, build on it, place it among related work." },
+];
 
 /** Two estimates as one: what the whole thing comes to. Unpriced if either part is. */
 function total(a: Estimate, b: Estimate): Estimate {
@@ -420,7 +447,7 @@ const lastAsked = new Map<string, { question: string; answer: SpaceAnswer; kept:
  * picked on this computer; the tutor model answers from them, and every sentence shown carries
  * words of the material that were checked to be there. An answer can be kept in the notebook.
  */
-export function SpaceAsk({ slug, onRead }: { slug: string; onRead: (sourceId: number, passage?: string) => void }) {
+export function SpaceAsk({ slug, onRead, onKept }: { slug: string; onRead: (sourceId: number, passage?: string) => void; /** An answer was kept in the notebook. */ onKept?: () => void }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [question, setQuestion] = useState("");
   const [asked, setAskedState] = useState(lastAsked.get(slug) ?? null);
@@ -466,6 +493,7 @@ export function SpaceAsk({ slug, onRead }: { slug: string; onRead: (sourceId: nu
         origin: { kind: "resource", label: first.title.slice(0, 200), resourceId: first.sourceId, by: "tutor" },
       });
       setAsked({ ...asked, kept: true });
+      onKept?.();
     } catch (err) {
       setError((err as Error).message);
     } finally {

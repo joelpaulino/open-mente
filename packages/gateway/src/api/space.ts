@@ -17,11 +17,13 @@ import { withUsage } from "../usage/scope.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError } from "./setup.ts";
 
+/** How well the learner wants to understand it (D66): chosen when the space is made, changed from its page. */
+const depth = z.enum(DEPTHS).optional();
 const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
-  z.strictObject({ url: z.string().trim().min(1).max(2000) }),
+  z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
-  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000) }),
+  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), depth }),
 ]);
 
 export interface SpaceApiDeps {
@@ -80,7 +82,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
           mode: "relaxed",
           language: profile?.language ?? "en",
         });
-        markSpace(store, goal.id);
+        const space = markSpace(store, goal.id);
+        if (body.depth) chooseDepth(store, space, body.depth);
         const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: (article.title.length >= 2 ? article.title : `Document: ${article.title}`).slice(0, 300), url: url ? new URL(url).toString() : null, concepts: [] }));
         saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images);
         return goal.slug;
@@ -126,10 +129,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         return true;
       }
       // POST /space/material — add another link, file or pasted text to the space. No model is called.
-      // Only before the path is built: the path is planned from the material that is there then.
       if (one[2] === "/material" && method === "POST") {
         const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
-        if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_path", "This space already has a path, planned from its material as it was. Start the roadmap over to plan it again with more.");
         if ("url" in body) await addFromLink(store, goal.id, body.url, deps.fetchPage);
         else {
           const title = body.title;

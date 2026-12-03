@@ -1007,9 +1007,8 @@ try {
   if (!box || !btn || btn.y < box.y + box.height) throw new Error("Build my roadmap isn't below the outline box");
   await shot(page, "11b-exam-build-panel");
 
-  // Research space (RS1): give it a link and get a space that guides you through that material.
-  // Nothing is sent to a model until the path is built; the path is planned from the material for
-  // the depth chosen, and each step's reading is the sections that teach it.
+  // Research space (D66): a space is the document itself, read with the tutor and the notebook beside
+  // it. Opening one calls no model; the contents are the copy's own sections.
   {
     const part = (topic: string) => [1, 2, 3].map((n) => `<p>${topic}, paragraph ${n}. This part of the paper explains ${topic} in ordinary words, at enough length to be a paragraph a reader would study and answer a question about afterwards.</p>`).join("");
     const paper = createServer((_req, res) => {
@@ -1019,187 +1018,85 @@ try {
       );
     });
     await new Promise<void>((r) => paper.listen(0, "127.0.0.1", r));
+    const room = page.locator(".space-room");
     try {
       await page.getByRole("button", { name: "+ New research space" }).click();
       await page.getByRole("heading", { level: 1, name: "New research space" }).waitFor({ timeout: 10_000 });
-      await shot(page, "15a-space-new");
+      // The level is picked here, with the material.
+      if ((await page.locator(".depth-card").count()) !== 4) throw new Error("a new space doesn't offer its four levels");
+      await page.locator(".depth-card", { hasText: "Working" }).click();
       await page.locator(".space-new input[type=url]").fill(`http://127.0.0.1:${(paper.address() as { port: number }).port}/sleep`);
-      await page.getByRole("button", { name: "Create the space" }).click();
-      await page.getByRole("heading", { name: "How deeply do you want to understand it?" }).waitFor({ timeout: 20_000 });
+      await shot(page, "15a-space-new");
+      await page.getByRole("button", { name: "Open the space" }).click();
+      await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 20_000 });
     } finally {
       paper.close();
     }
     // Research has its own place in the sidebar: the space is listed there (by its material's name), not among the goals.
-    const research = page.locator("nav .nav-label", { hasText: "Research" });
-    await research.waitFor({ timeout: 10_000 });
+    await page.locator("nav .nav-label", { hasText: "Research" }).waitFor({ timeout: 10_000 });
     if (!(await page.locator("nav .nav-section + ul.nav").getByRole("button", { name: "Sleep and Memory: A Short Review" }).count())) throw new Error("the space isn't listed under Research in the sidebar");
     if (await page.locator("nav .nav-label + ul.nav").first().getByRole("button", { name: /Sleep and Memory/ }).count()) throw new Error("the space is still listed among the goals");
-    // The map is the material's own sections.
-    if ((await page.locator(".section-map li").count()) !== 5) throw new Error("the space's map doesn't list the paper's five sections");
-    // More material (RS3a): a second document joins the space before its path is built, here as pasted
-    // text with headings of its own, one of them the same as the paper's. No model is called.
-    await page.getByRole("button", { name: "+ Add material" }).click();
-    const more = page.locator(".space-material .material-form");
+
+    // The space is the document: its text is there to read, its sections are the contents, and there is no roadmap to build.
+    await room.locator(".reader-body p", { hasText: "Abstract. We review" }).waitFor({ timeout: 15_000 });
+    await room.locator(".space-contents li").first().waitFor({ timeout: 10_000 });
+    if ((await room.locator(".space-contents li").count()) !== 5) throw new Error("the space's contents don't list the paper's five sections");
+    if (await page.getByRole("button", { name: /Build my/ }).count()) throw new Error("a space shouldn't offer to build a path");
+    if ((await room.locator(".space-level select").inputValue()) !== "working") throw new Error("the space doesn't show the level it was made with");
+    const spaceGoals = (await (await fetch(`${url}/api/goals`)).json()) as { goals?: { slug: string; statement: string }[] } | { slug: string; statement: string }[];
+    const spaceSlug = (Array.isArray(spaceGoals) ? spaceGoals : (spaceGoals.goals ?? [])).find((g) => g.statement.includes("Sleep and Memory"))!.slug;
+    const made = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string }; concepts: unknown[] };
+    if (made.goal.depth !== "working" || made.concepts.length) throw new Error(`a new space should be at its level with no path, got ${made.goal.depth} and ${made.concepts.length} concepts`);
+
+    // A section in the contents brings the document there.
+    await room.locator(".space-contents li button", { hasText: "3 What the experiments found" }).click();
+    await page.waitForFunction(() => {
+      const h = [...document.querySelectorAll(".space-doc .reader-body h2")].find((x) => x.textContent?.includes("3 What the experiments found"));
+      const r = h?.getBoundingClientRect();
+      return !!r && r.top > -2 && r.top < window.innerHeight / 2;
+    }, undefined, { timeout: 10_000 });
+
+    // A highlight lands in the notebook beside the document, in its tab.
+    await room.locator(".reader-body p", { hasText: "what nap and sleep-deprivation experiments found, paragraph 1" }).click({ clickCount: 3 });
+    await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+    await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+    await room.locator(".reader-body p mark").first().waitFor({ timeout: 10_000 });
+    await room.getByRole("tab", { name: "Notebook" }).click();
+    await room.locator(".space-notes").getByText(/what nap and sleep-deprivation experiments found, paragraph 1/).first().waitFor({ timeout: 10_000 });
+    await shot(page, "15b-space-notebook");
+
+    // The tutor tab: a question answered from the document alone; every sentence shows the words it
+    // rests on, and the answer can be kept in the notebook.
+    await room.getByRole("tab", { name: "Tutor" }).click();
+    const ask = room.locator(".space-ask");
+    await ask.locator("input").fill("What does sleep do for memory?");
+    await ask.getByRole("button", { name: "Ask" }).click();
+    await ask.locator(".ask-answer h3, .error-text").first().waitFor({ timeout: 120_000 });
+    if (await ask.locator(".error-text").count()) throw new Error(`asking the tutor failed: ${await ask.locator(".error-text").innerText()}`);
+    const sentences = await ask.locator(".ask-answer li").count();
+    if (!sentences) throw new Error(`the tutor gave no answer from the document: ${await ask.locator(".ask-answer").innerText()}`);
+    if ((await ask.locator(".ask-answer blockquote").count()) !== sentences) throw new Error("every sentence of an answer should show its quote");
+    await ask.getByRole("button", { name: "Keep in notebook" }).click();
+    await ask.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, "15-space-document");
+    // A quote opens the document at those words.
+    await ask.locator(".ask-answer blockquote .link").first().click();
+    await room.locator(".reader-body .reader-found").waitFor({ timeout: 10_000 });
+
+    // More to read joins the same space, here as pasted text; the contents then list both documents.
+    await room.getByRole("button", { name: "+ Add material" }).click();
+    const more = room.locator(".material-form");
     await more.getByRole("tab", { name: "Pasted text" }).click();
     const noteParts = (topic: string) => [1, 2].map((n) => `${topic}, note ${n}. These are my own notes on ${topic}, written out at enough length to be a paragraph that could be studied and asked about later on.`).join("\n\n");
     await more.locator("textarea").fill(`# 1 Why sleep matters for memory\n\n${noteParts("why I think sleep matters")}\n\n# Naps in my own week\n\n${noteParts("how naps went in my own week")}`);
     await more.getByPlaceholder("A short name for this material").fill("My sleep notes");
     await more.getByRole("button", { name: "Add to this space" }).click();
-    await page.locator(".space-material .material", { hasText: "My sleep notes" }).waitFor({ timeout: 15_000 });
-    if ((await page.locator(".space-material .material").count()) !== 2) throw new Error("the space should list its two materials");
-    await page.getByText("Your path is planned across all of it.").waitFor({ timeout: 5_000 });
-    await page.locator(".space-material").scrollIntoViewIfNeeded();
+    await room.locator(".contents-doc", { hasText: "My sleep notes" }).waitFor({ timeout: 15_000 });
+    await room.locator(".contents-doc button", { hasText: "My sleep notes" }).first().click();
+    await room.locator(".reader-body p", { hasText: "how naps went in my own week, note 1" }).waitFor({ timeout: 10_000 });
     await shot(page, "15c-space-materials");
-
-    // Each depth says what it costs before anything is built; the page says where the material goes.
-    const depths = page.locator(".depth-card");
-    if ((await depths.count()) !== 4) throw new Error("the space doesn't offer its four depths");
-    await depths.first().getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
-    await page.getByText(/the passages each step needs are sent to that provider|runs on this computer/).waitFor({ timeout: 5_000 });
-    await depths.filter({ hasText: "Gist" }).click();
-    await page.locator(".space-depth").scrollIntoViewIfNeeded();
-    await shot(page, "15-space-depth");
-    await page.getByRole("button", { name: "Build my gist path" }).click();
-    await page.getByText("Review your draft roadmap").waitFor({ timeout: 300_000 });
-    await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
-    const spaceGoal = (await (await fetch(`${url}/api/goals`)).json()) as { goals?: { slug: string; statement: string }[] } | { slug: string; statement: string }[];
-    const spaceSlug = (Array.isArray(spaceGoal) ? spaceGoal : (spaceGoal.goals ?? [])).find((g) => g.statement.includes("Sleep and Memory"))!.slug;
-    const path = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string; targetLevel: string }; concepts: { title: string }[] };
-    if (path.goal.depth !== "gist" || path.goal.targetLevel !== "familiar" || path.concepts.length !== 3) throw new Error(`a gist path should be 3 concepts at the familiar level, got ${path.concepts.length} at ${path.goal.targetLevel}`);
-    const lib = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { title: string; concepts: { conceptId: string; locator: string | null; assign: boolean }[] }[] };
-    const links = lib.sources.flatMap((x) => x.concepts.map((c) => ({ ...c, from: x.title })));
-    // One assigned reading for each concept (from whichever material teaches it); a concept may draw on the other too.
-    const readings = links.filter((r) => r.assign);
-    if (readings.length !== 3 || new Set(readings.map((r) => r.conceptId)).size !== 3) throw new Error("each concept of the path should have one reading from the material");
-    if (!links.every((r) => r.locator)) throw new Error("a concept's reading doesn't name the sections that teach it");
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await shot(page, "15b-space-path");
-    log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${links.map((r) => `${r.from} › ${r.locator}${r.assign ? "" : " (also)"}`).join(" / ")}`);
-
-    // What the material assumes (RS3): background the path names instead of teaching is offered as
-    // suggested goals. Starting one makes an ordinary goal (no model call); the space then offers to open it.
-    const assumes = page.locator(".space-assumes");
-    if (await assumes.count()) {
-      const topic = (await assumes.locator(".assumes-list li span").first().innerText()).trim();
-      await assumes.getByRole("button", { name: "Start a goal" }).first().click();
-      await page.getByRole("heading", { level: 1, name: `Learn ${topic}` }).waitFor({ timeout: 15_000 });
-      await page.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 15_000 });
-      await page.locator("nav").getByRole("button", { name: "Sleep and Memory: A Short Review" }).click();
-      await page.locator(".space-assumes").getByRole("button", { name: "Open its goal" }).waitFor({ timeout: 15_000 });
-      await page.locator(".space-assumes").scrollIntoViewIfNeeded();
-      await shot(page, "15d-space-assumes");
-      log(`space assumes: "${topic}" started as its own goal, and the space offers to open it`);
-      await page.evaluate(() => window.scrollTo(0, 0));
-    } else log("space assumes: this path named no assumed background, so nothing was suggested");
-
-    // Ask your material (RS4): a question answered from the saved copy alone; every sentence shown has
-    // words of the material behind it, and the answer can be kept in the notebook.
-    {
-      const ask = page.locator(".space-ask");
-      await ask.locator("input").fill("What does sleep do for memory?");
-      await ask.getByRole("button", { name: "Ask" }).click();
-      await ask.locator(".ask-answer h3, .error-text").first().waitFor({ timeout: 120_000 });
-      if (await ask.locator(".error-text").count()) throw new Error(`asking the material failed: ${await ask.locator(".error-text").innerText()}`);
-      const sentences = await ask.locator(".ask-answer li").count();
-      if (!sentences) throw new Error(`asking the material gave no answer: ${await ask.locator(".ask-answer").innerText()}`);
-      const quotes = await ask.locator(".ask-answer blockquote").count();
-      if (quotes !== sentences) throw new Error("every sentence of an answer from the material should show its quote");
-      await ask.getByRole("button", { name: "Keep in notebook" }).click();
-      await ask.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
-      await ask.scrollIntoViewIfNeeded();
-      await shot(page, "15e-space-ask");
-      log(`ask your material: ${sentences} sentence(s), each with a quote checked against the copy; kept in the notebook`);
-    }
-
-    // The notebook at the centre (RS2). Beside the reader: write a question you still have.
-    await page.locator(".library li", { hasText: "Sleep and Memory: A Short Review" }).getByRole("button", { name: "Read", exact: true }).click();
-    await page.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Notes", exact: true }).click();
-    const beside = page.locator("aside.notes-drawer");
-    await beside.getByRole("button", { name: "New question" }).click();
-    await beside.getByLabel("Your question").fill("Does a short nap count as sleep here?");
-    await beside.getByText("Open question", { exact: true }).waitFor({ timeout: 5_000 });
-    await beside.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
-    await shot(page, "16-notes-beside-reader");
-    await beside.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "← Back" }).click();
-
-    // In a session: a written answer is kept as your explanation, and a tutor reply can be kept.
-    await page.getByRole("button", { name: "Start session" }).click();
-    const ready = page.locator(".toast");
-    await Promise.race([
-      ready.getByText("Your session is ready").waitFor({ timeout: 300_000 }),
-      ready.getByText("Couldn't prepare your session").waitFor({ timeout: 300_000 }).then(async () => {
-        throw new Error(`space session failed: ${await ready.innerText()}`);
-      }),
-    ]);
-    await ready.getByRole("button", { name: "Start", exact: true }).click();
-    await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
-    if (await page.getByRole("button", { name: "Skip the rest" }).count()) await page.getByRole("button", { name: "Skip the rest" }).click();
-    await page.getByRole("button", { name: "Start", exact: true }).click();
-    await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 30_000 });
-    if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("a space's session doesn't assign the material's sections as its reading");
-    await page.getByRole("button", { name: "Ask the tutor" }).click();
-    const tutor = page.locator("aside.tutor:not(.notes-drawer)");
-    await tutor.locator("textarea").fill("In one sentence, why does sleep after learning help?");
-    await tutor.getByRole("button", { name: "Send" }).click();
-    await tutor.getByRole("button", { name: "Keep in notebook" }).waitFor({ timeout: 120_000 });
-    await tutor.getByRole("button", { name: "Keep in notebook" }).click();
-    await tutor.getByText("Kept in your notebook").waitFor({ timeout: 10_000 });
-    await tutor.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "I've got it, check me" }).click();
-    const written = page.getByPlaceholder("Explain in your own words…").first();
-    await written.waitFor({ timeout: 30_000 });
-    await written.fill("Sleep after learning lets the brain replay what it took in during the day, which moves it into longer-lasting memory, so you remember more than if you had stayed awake.");
-    await page.getByRole("button", { name: "Submit" }).first().click();
-    await page.locator(".fit").first().waitFor({ timeout: 180_000 });
-    const kept = (await (await fetch(`${url}/api/goals/${spaceSlug}/notebook`)).json()) as { notes: { kind: string; title: string; text: string; answered: boolean }[] };
-    const kinds = new Set(kept.notes.map((n) => n.kind));
-    if (!["note", "question"].every((k) => kinds.has(k))) throw new Error(`the space's notebook should hold the kept reply and your question, got: ${[...kinds].join(",")}`);
-    // An answer is kept as your explanation only when it was mostly right (0.6 or more): go by the grade it got.
-    const graded = (await (await fetch(`${url}/api/goals/${spaceSlug}/session`)).json()) as { session?: { progress?: { checks?: { score: number }[] } } };
-    const answered = graded.session?.progress?.checks?.[0];
-    if (!answered) throw new Error("the session doesn't report the check answer that was just graded");
-    const score = answered.score;
-    const explained = score >= 0.6;
-    if (kinds.has("explanation") !== explained) throw new Error(`an answer graded ${Math.round(score * 100)}% should ${explained ? "" : "not "}be kept as your explanation`);
-    if (explained && !kept.notes.find((n) => n.kind === "explanation")!.text.includes("replay what it took in")) throw new Error("the kept explanation isn't what was written");
-
-    // The page you leave with is built from that notebook.
-    await page.getByRole("button", { name: /^← / }).first().click();
-    const summaryPanel = page.locator(".space-summary");
-    await summaryPanel.getByText("Still open (1)").waitFor({ timeout: 15_000 });
-    await summaryPanel.getByText("Does a short nap count as sleep here?").waitFor({ timeout: 5_000 });
-    if (explained) {
-      await summaryPanel.getByText("In your words").waitFor({ timeout: 5_000 });
-      await summaryPanel.getByText(/replay what it took in/).waitFor({ timeout: 5_000 });
-    }
-    await summaryPanel.scrollIntoViewIfNeeded();
-    await shot(page, "16b-space-summary");
-    log(`space notebook: a question beside the reader, a kept tutor reply, a written answer graded ${Math.round(score * 100)}% (${explained ? "kept as your explanation" : "not kept"}), and the summary built from them`);
-
-    // Going deeper (RS3): raising the target on a space plans the additions from its material, and the
-    // new steps get the sections that teach them as their readings, like the first ones.
-    const pathBefore = ((await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { concepts: { id: string }[] }).concepts.map((c) => c.id);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    // From the space's own page; the choices are named as depths (here "Conversational", stored as the working target).
-    await page.getByRole("button", { name: "Go deeper" }).click();
-    await page.getByText("You're at Gist.").waitFor({ timeout: 10_000 });
-    await page.getByRole("radiogroup", { name: "Change the depth to" }).getByText("Conversational").click();
-    await page.locator(".raise-target").scrollIntoViewIfNeeded();
-    await shot(page, "17-space-go-deeper");
-    await page.getByRole("button", { name: "Propose additions" }).click();
-    await page.getByRole("button", { name: "Add them and raise the target" }).waitFor({ timeout: 240_000 });
-    await page.getByRole("button", { name: "Add them and raise the target" }).click();
-    await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
-    const deeper = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string; targetLevel: string }; concepts: { id: string; title: string }[] };
-    const addedIds = deeper.concepts.filter((c) => !pathBefore.includes(c.id)).map((c) => c.id);
-    if (deeper.goal.depth !== "conversational" || addedIds.length === 0) throw new Error(`going deeper should add steps at the conversational depth, got ${addedIds.length} at ${deeper.goal.depth}`);
-    const libAfter = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { title: string; concepts: { conceptId: string; locator: string | null; assign: boolean }[] }[] };
-    const newReadings = libAfter.sources.flatMap((x) => x.concepts.filter((c) => addedIds.includes(c.conceptId) && c.assign).map((c) => `${x.title} › ${c.locator}`));
-    if (newReadings.length !== addedIds.length || newReadings.some((r) => r.endsWith("null"))) throw new Error(`each added step should have its sections as its reading, got: ${newReadings.join(" / ")}`);
-    log(`space, deeper: ${addedIds.length} step(s) added from the material; readings: ${newReadings.join(" / ")}`);
+    log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a tutor answer of ${sentences} quoted sentence(s) kept, and a second document added`);
   }
 } catch (err) {
   failed = true;
