@@ -1107,25 +1107,28 @@ try {
     const tutor = room.locator(".space-tutor");
     const answered = async (n: number) => {
       // The nth reply is in, or the turn failed.
-      await page.waitForFunction((count) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .bubble.assistant").length === count && !document.querySelector(".space-tutor .bubble.assistant .thinking")), n, { timeout: 120_000 }).catch(() => {});
+      await page.waitForFunction((count) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .tutor-reply").length === count && !document.querySelector(".space-tutor .tutor-reading")), n, { timeout: 120_000 }).catch(() => {});
       if (await tutor.locator(".error-text").count()) throw new Error(`asking the tutor failed: ${await tutor.locator(".error-text").innerText()}`);
-      if ((await tutor.locator(".bubble.assistant").count()) !== n || (await tutor.locator(".bubble.assistant .thinking").count())) throw new Error(`the tutor should have ${n} repl${n === 1 ? "y" : "ies"} by now`);
+      if ((await tutor.locator(".tutor-reply").count()) !== n || (await tutor.locator(".tutor-reading").count())) throw new Error(`the tutor should have ${n} repl${n === 1 ? "y" : "ies"} by now`);
     };
+    // An empty conversation offers a few ways in, with what a question costs; one press asks.
     await tutor.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
-    await tutor.locator("input").fill("What does sleep do for memory?");
-    await tutor.getByRole("button", { name: "Ask" }).click();
+    await shot(page, "15g-tutor-welcome");
+    await tutor.getByRole("button", { name: "What is this about?" }).click();
+    await tutor.locator(".tutor-reading").waitFor({ timeout: 10_000 });
     // The reply arrives sentence by sentence: a checked sentence is on the page while the tutor is still writing.
     // Reported, not required: a short reply can be finished before the page is looked at.
     const early = await page
-      .waitForFunction(() => !!document.querySelector(".space-tutor .bubble.assistant:has(.thinking) .tutor-sentence") || document.querySelectorAll(".space-tutor .bubble.assistant:not(:has(.thinking))").length > 0 || !!document.querySelector(".space-tutor .error-text"), undefined, { timeout: 120_000, polling: 50 })
-      .then(() => tutor.locator(".bubble.assistant:has(.thinking) .tutor-sentence").count());
+      .waitForFunction(() => !!document.querySelector(".space-tutor .tutor-reply.live .tutor-s") || !document.querySelector(".space-tutor .tutor-reading") || !!document.querySelector(".space-tutor .error-text"), undefined, { timeout: 120_000, polling: 50 })
+      .then(() => tutor.locator(".tutor-reply.live .tutor-s").count());
     log(early ? `tutor: ${early} sentence(s) on the page while it was still writing` : "tutor: the reply was finished before a sentence was seen on its own");
     await answered(1);
-    const quoted = await tutor.locator(".bubble.assistant blockquote").count();
-    if (!quoted) throw new Error(`the tutor's answer about the document shows no quote: ${await tutor.locator(".bubble.assistant").innerText()}`);
+    // What comes from the document is numbered in the text, and listed under the reply by where it is from.
+    const quoted = await tutor.locator(".tutor-reply .tutor-prose .cite").count();
+    if (!quoted || !(await tutor.locator(".tutor-reply .tutor-sources li").count())) throw new Error(`the tutor's answer about the document shows no source: ${await tutor.locator(".tutor-reply").innerText()}`);
     await tutor.getByRole("button", { name: "Keep in notebook" }).click();
-    await tutor.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
-    await tutor.locator(".bubble.assistant blockquote .link").first().click();
+    await tutor.getByText("Kept in your notebook").waitFor({ timeout: 15_000 });
+    await tutor.locator(".tutor-reply .tutor-prose .cite").first().click();
     await room.locator(".reader-body .reader-found").waitFor({ timeout: 10_000 });
 
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
@@ -1148,7 +1151,7 @@ try {
     await tutor.getByRole("button", { name: "Ask" }).click();
     await answered(4);
     const offered = tutor.locator(".tutor-goals li:not(.hint)");
-    if (!(await offered.count())) throw new Error(`asked for learning goals, the tutor suggested none to start: ${await tutor.locator(".bubble.assistant").last().innerText()}`);
+    if (!(await offered.count())) throw new Error(`asked for learning goals, the tutor suggested none to start: ${await tutor.locator(".tutor-reply").last().innerText()}`);
     const goalName = await offered.first().locator("strong").innerText();
     await offered.first().getByRole("button", { name: "Start goal" }).click();
     await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
@@ -1177,17 +1180,17 @@ try {
     });
     await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
     await answered(5);
-    const card = tutor.locator(".bubble.assistant .term-card").last();
-    if ((await card.locator(".term-name").innerText()) !== "hippocampus") throw new Error(`a selected word should be explained as a definition: ${await tutor.locator(".bubble.assistant").last().innerText()}`);
-    if (/fragment|cut from a sentence/i.test((await card.locator(".tutor-sentence.own").allInnerTexts()).join(" "))) throw new Error(`the definition remarks on the selection: ${await card.innerText()}`);
+    const card = tutor.locator(".tutor-reply .term-card").last();
+    if ((await card.locator(".term-name").innerText()) !== "hippocampus") throw new Error(`a selected word should be explained as a definition: ${await tutor.locator(".tutor-reply").last().innerText()}`);
+    if (/fragment|cut from a sentence/i.test(await card.locator(".tutor-prose").first().innerText())) throw new Error(`the definition remarks on the selection: ${await card.innerText()}`);
     // "Ask about it" attaches the term, from the document it was selected in, to the next question.
     await tutor.getByRole("button", { name: "Ask about it" }).last().click();
     await tutor.locator(".tutor-about blockquote", { hasText: "hippocampus" }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-about").getByRole("button", { name: "Remove" }).click();
-    log(`term: "hippocampus" defined (${await card.locator(".tutor-sentence").count()} sentence(s), ${await tutor.locator(".bubble.assistant").last().locator(".tutor-goals li:not(.hint)").count()} goal to start)`);
+    log(`term: "hippocampus" defined (${await card.locator(".tutor-s").count()} sentence(s), ${await tutor.locator(".tutor-reply").last().locator(".tutor-goals li:not(.hint)").count()} goal to start)`);
     await card.scrollIntoViewIfNeeded();
     await shot(page, "15f-space-term");
-    const sentences = await tutor.locator(".bubble.assistant .tutor-sentence").count();
+    const sentences = await tutor.locator(".tutor-reply .tutor-s").count();
     await tutor.scrollIntoViewIfNeeded();
     await shot(page, "15-space-document");
 

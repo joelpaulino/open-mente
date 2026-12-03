@@ -805,6 +805,22 @@ build on these.
   session tutor's lines are read by their form, so a reply that writes them differently shows
   them as text.
 
+### As built (RN2g): how the conversation looks
+- A reply is one paragraph (`Prose`). A sentence with a quote ends in a numbered marker (quotes are
+  numbered in the order first used); the marker and the matching source chip under the reply open
+  the document at those words and show the quote on hover. A sentence with no marker is the
+  tutor's own; a reply with none says so in one line. This replaces RN2a's per-sentence quote
+  blocks and legends.
+- Sentences fade in as the stream delivers them; a finished reply's sources, goals and actions ease
+  in once. Motion, the panel's smooth following included, is off under "reduce motion". An empty
+  conversation shows three starter questions with the cost of one (hidden while a passage is
+  attached or a question is being typed). The line under the input always says what a question
+  costs and which model the passages go to, or that it runs on this computer.
+- Known limits: in a reply that mixes both kinds, an unnumbered sentence carries no mark of its
+  own (the rule is stated once, in the empty conversation); a quote is shown on hover only; a
+  sentence the model writes as a list or a block is flattened into the line.
+- The reader hides a selection's buttons only when the document scrolls, not when another panel does.
+
 ### As built (RN2a): the tutor beside the document
 - The conversation is one per space (`space_messages`, migration 31): a question with the passage
   it was about, a reply with its sentences. `GET/POST/DELETE /api/goals/:id/space/tutor`.
@@ -815,7 +831,7 @@ build on these.
 - A reply is sentences of two kinds. One that says what the document says carries a quote; code
   keeps it only if the quote has four words or more and is in a passage that was sent and in the
   saved copy, shows it as the copy words it, and links it to its place. One with no quote is the
-  tutor's own explanation, set apart and labelled. A sentence that names a passage but quotes
+  tutor's own explanation (how the two are told apart on the page: RN2g). A sentence that names a passage but quotes
   nothing, or whose quote fails, is left out and counted. Replies arrive whole (not streamed).
 - **Ask the tutor** on a selection attaches it to the next question; **Explain simply** asks at
   once and shows what a question costs on the button (while another turn is being answered, it

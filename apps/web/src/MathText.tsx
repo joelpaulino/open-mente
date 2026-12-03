@@ -141,6 +141,11 @@ function segments(lines: string[]): Segment[] {
   return out;
 }
 
+/** A run of text within a line: bold, code and formulas between $…$, with no paragraph of its own. */
+export function InlineText({ text }: { text: string }) {
+  return <>{inline(text, "i")}</>;
+}
+
 export function MathText({ text, className }: { text: string; className?: string }) {
   const blocks: ReactNode[] = [];
   // Split out fenced code and display math first; everything else is paragraphs.
