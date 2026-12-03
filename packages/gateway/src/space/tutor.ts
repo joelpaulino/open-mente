@@ -12,6 +12,8 @@ import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEPTH_INFO } from "./space.ts";
 
 /** How many passages one question is answered from (each up to about 1,200 characters), and how much of the conversation goes with it. */
+/** What the text before a document's first heading is called, as in a space's contents. */
+const OPENING = "Opening";
 const PASSAGES = 6;
 const HISTORY = 8;
 /** How much of an earlier turn, of the notebook, and of a selected passage goes along. */
@@ -160,7 +162,7 @@ export async function askTutor(
   syncPassages(store);
   const query = [input.question?.trim(), selection?.text.slice(0, 300)].filter(Boolean).join(" ");
   const found = (await search(store, embedder, query, { goalId: goal.id, limit: PASSAGES, perItem: PASSAGES, material: true })).hits;
-  for (const h of found) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where, passage: h.passage });
+  for (const h of found) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
 
   const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
   const flat = (t: string) => clean(t).replace(/\s+/g, " ");
