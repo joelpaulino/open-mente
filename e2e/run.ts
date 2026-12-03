@@ -472,7 +472,9 @@ try {
   await drawer.locator("textarea").fill("What should I learn after this? Suggest two learning goals I could start.");
   await drawer.getByRole("button", { name: "Send" }).click();
   const suggestedHere = drawer.locator(".tutor-goals li:not(.hint)");
-  await suggestedHere.first().waitFor({ timeout: 120_000 });
+  await suggestedHere.first().waitFor({ timeout: 120_000 }).catch(async () => {
+    throw new Error(`asked for learning goals, the session tutor offered none to start: ${await drawer.locator(".bubble.assistant").last().innerText()}`);
+  });
   const suggestedName = await suggestedHere.first().locator("strong").innerText();
   await suggestedHere.first().getByRole("button", { name: "Start goal" }).click();
   await suggestedHere.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });

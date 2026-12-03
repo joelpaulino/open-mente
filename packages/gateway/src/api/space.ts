@@ -114,7 +114,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         return true;
       }
       if (method === "POST") {
-        const suggestion = z.strictObject({ title: z.string().trim().min(6).max(120), why: z.string().trim().max(300).default("") }).parse(await readJsonBody(req));
+        const suggestion = z.strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default("") }).parse(await readJsonBody(req));
         const goal = startSuggestedGoal(store, from, suggestion);
         await writeGoalWorkspace(store, home, goal.id);
         sendJson(res, 201, { slug: goal.slug, started: startedFrom(store, from.id) });

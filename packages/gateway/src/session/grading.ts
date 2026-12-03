@@ -1,8 +1,8 @@
-import { SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { SUGGEST_GOALS_RULE } from "./suggested.ts";
 
 const OpenGradeSchema = z.object({
   score: z.coerce.number().min(0).max(1),

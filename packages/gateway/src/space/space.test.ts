@@ -472,6 +472,7 @@ describe("research spaces (RS1)", () => {
         { title: "learn how neural networks are trained", why: "A repeat." },
         { title: "Understand sequence models before attention", why: null },
         { title: "No", why: "Too short to be a goal." },
+        "not an entry at all",
       ],
     });
     const suggested = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What should I learn first to understand this?" })).json();
@@ -488,6 +489,11 @@ describe("research spaces (RS1)", () => {
     const space = store.getGoal(slug);
     expect(store.getGoal(startedSlug)).toMatchObject({ statement: "Learn how neural networks are trained", why: "Section 4 reports training results.", space: false, parentGoalId: null, targetLevel: space.targetLevel, weeklyHours: space.weeklyHours });
     expect(prompts).toHaveLength(before); // no model is called to start one
+    // The next turn is told what was suggested, by name.
+    replies.push({ sentences: [{ text: "Start with training.", passage: null, quote: null }], goals: "none" });
+    expect((await (await post(`/api/goals/${slug}/space/tutor`, { question: "Which one first?" })).json()).messages[1].goals).toEqual([]);
+    expect(prompts[prompts.length - 1]).toContain("(goals suggested: Learn how neural networks are trained; Understand sequence models before attention)");
+    store.db.run("DELETE FROM space_messages WHERE id IN (SELECT id FROM space_messages ORDER BY id DESC LIMIT 2)");
     // What was started is listed for where it was suggested; starting it again gives the same goal.
     expect(await (await fetch(`${base}/api/goals/${slug}/suggested-goals`)).json()).toEqual({ started: [{ title: "Learn how neural networks are trained", slug: startedSlug }] });
     expect((await (await post(`/api/goals/${slug}/suggested-goals`, { title: "learn how neural networks are trained" })).json()).slug).toBe(startedSlug);
