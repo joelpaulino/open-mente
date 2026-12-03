@@ -1,3 +1,4 @@
+import { HighlightNote } from "./HighlightNote.tsx";
 import { TeachBack } from "./TeachBack.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -501,29 +502,23 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     });
     setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
   }
-  async function addHighlight(text: string) {
-    if (!notebookId || !session) return;
-    const focus = session.blueprint.focus;
-    try {
-      const note = await api.addNote(notebookId, {
-        quote: text,
-        origin: { kind: "session", label: focus?.title ?? goalStatement, sessionId: session.id, ...(focus ? { conceptId: focus.conceptId } : {}) },
-      });
-      setAdded({ noteId: note.id });
-      // An open notes panel shows it at once.
-      setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
-    } catch (e) {
-      setAdded({ error: (e as Error).message });
-    }
+  /** A note on a highlighted passage was saved (NB5). */
+  function noted(note: { id: number }) {
+    setNoting(null);
+    setAdded({ noteId: note.id });
+    // An open notes panel shows it at once.
+    setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
   }
   // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
   // button by the selection; the passage then travels with the question.
   const [quote, setQuote] = useState<string | null>(null);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number } | null>(null);
+  /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
   useEffect(() => {
     const inside = (n: Node | null | undefined) => {
       const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
-      return !!el?.closest(".page.session") && !el.closest(".tutor, textarea, input, math-field, .ask-selection");
+      return !!el?.closest(".page.session") && !el.closest(".tutor, textarea, input, math-field, .ask-selection, .highlight-note");
     };
     const onSelect = () => {
       const sel = window.getSelection();
@@ -533,7 +528,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const text = selectionText(sel.getRangeAt(0));
       const r = sel.getRangeAt(0).getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 130), window.innerWidth - 290), y: Math.max(8, r.top - 40) });
+      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 130), window.innerWidth - 290), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
     const onScroll = () => setPick((p) => (p ? null : p));
@@ -1050,15 +1045,25 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               type="button"
               className="btn secondary small"
               onClick={() => {
-                void addHighlight(pick.text);
+                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom });
                 setPick(null);
-                window.getSelection()?.removeAllRanges();
               }}
             >
-              Add to notebook
+              Add note
             </button>
           )}
         </div>
+      )}
+      {noting && notebookId && session && (
+        <HighlightNote
+          key={noting.text}
+          quote={noting.text}
+          at={noting}
+          notebookId={notebookId}
+          origin={{ kind: "session", label: session.blueprint.focus?.title ?? goalStatement, sessionId: session.id, ...(session.blueprint.focus ? { conceptId: session.blueprint.focus.conceptId } : {}) }}
+          onSaved={noted}
+          onCancel={() => setNoting(null)}
+        />
       )}
       {added && (
         <div className="toast note-added" role="status">
