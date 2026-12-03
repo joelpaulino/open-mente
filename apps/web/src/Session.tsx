@@ -6,6 +6,7 @@ import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, 
 import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
+import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
@@ -205,6 +206,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
     <div className="panel">
       <MathText text={question} />
       <textarea rows={4} value={answer} maxLength={6000} placeholder="Explain in your own words…" onChange={(e) => setAnswer(e.target.value)} />
+      {!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} />}
       <div className="actions">
         <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
           {busy ? "Reading your answer…" : result ? "Submit again" : "Submit"}
@@ -798,6 +800,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   );
 
   return (
+    <PhoneAnswers sessionId={session && active && !summary ? session.id : null}>
+    {(phoneButton) => (
     <section className={`page session ${tutorOpen || notes.open ? "with-tutor" : ""}`}>
       <div className="page-head">
         <div className="head-row">
@@ -805,6 +809,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {active && !summary && (
             <span className="row-end">
               <button type="button" className="btn ghost small" onClick={() => setConfirmNew(true)}>New lesson…</button>
+              {phoneButton}
               {notebookId && (
                 <button
                   type="button"
@@ -1209,5 +1214,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
       {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
+    )}
+    </PhoneAnswers>
   );
 }

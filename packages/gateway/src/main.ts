@@ -1,4 +1,6 @@
 import { loadConfig, openmenteHome } from "./config.ts";
+import { lessonQuestions } from "./api/phone.ts";
+import { PhoneLinks } from "./phone/phone.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
 import { Store } from "./state/store.ts";
@@ -67,7 +69,10 @@ const fields = createFields(store, streamer, home);
 const embedder = new LocalEmbedder();
 const indexer = new Indexer(store, embedder);
 const exams = new StandingExams({ store, streamer, verifier, art });
-const server = createGateway({ streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, indexer, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+// Answering a lesson from a phone (PH1): nothing listens on the network until a link is opened.
+// OPENMENTE_PHONE_HOST replaces the local network's address (the e2e run uses this computer itself).
+const phone = new PhoneLinks({ webDir, questions: (id) => lessonQuestions(store, id), ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
+const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, indexer, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 
 scheduler.start();
@@ -81,6 +86,7 @@ console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web
 
 function shutdown(reason: string): void {
   console.error(`[gateway] shutting down (${reason})`);
+  phone.shutdown();
   server.close(() => {
     scheduler.stop();
     indexer.stop();

@@ -22,7 +22,8 @@
     "mathlive": "^0.111.4",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tweetnacl": "1.0.3"
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",

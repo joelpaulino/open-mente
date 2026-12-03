@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PhoneDraft } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { TeachAttempt, TeachState } from "./api.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -127,6 +128,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
             placeholder={`Explain it as you would to ${initial.audience.label}: no jargon they wouldn't know, and an example of your own`}
             onChange={(e) => setExplanation(e.target.value)}
           />
+          <PhoneDraft k="teach" current={explanation} onUse={setExplanation} />
           <div className="actions">
             <button
               type="button"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PhoneDraft } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
@@ -230,6 +231,8 @@ function progressText(p: PracticeProgress | null): string {
 }
 
 /** Answers a model grades (the rest are checked by code, at no cost). */
+/** Kinds of answer that are plain text: one typed on the phone can be put in the box (PH1). */
+const PHONE_TYPED = new Set(["numeric", "expression", "short", "essay", "analysis", "task", "revise"]);
 const MODEL_GRADED = new Set<PracticeItem["type"]>(["short", "essay", "revise", "analysis", "task"]);
 
 export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
@@ -385,6 +388,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
       )}
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
 
+      {!item.exam && !item.solution && PHONE_TYPED.has(item.type) && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />}
       <div className="actions">
         <button
           type="button"

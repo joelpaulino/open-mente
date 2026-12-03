@@ -107,6 +107,8 @@ function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
       ANTHROPIC_API_KEY: apiKey(),
       OPENMENTE_HOME: home,
       OPENMENTE_PORT: "0",
+      // Answering from a phone listens on the local network; for this run, on this computer itself.
+      OPENMENTE_PHONE_HOST: "127.0.0.1",
       OPENMENTE_WEB_DIR: join(root, "apps", "web", "dist"),
       OPENMENTE_PYODIDE_CACHE: pyCache,
       // The search model (118 MB) is downloaded once and kept between runs.
@@ -582,6 +584,46 @@ try {
 
   const answer = page.getByPlaceholder("Explain in your own words…").first();
   if (await answer.count()) {
+    // Answer on my phone (PH1): a link for this lesson's questions, shown as a QR code. A second browser plays the
+    // phone: it opens the link, sees the questions, and sends an answer, which arrives here as a draft to use.
+    const [made] = await Promise.all([
+      page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Answer on my phone" }).click(),
+    ]);
+    const phoneUrl = ((await made.json()) as { url: string }).url;
+    await page.locator(".phone-link .phone-qr").waitFor({ timeout: 10_000 });
+    await shot(page, "06a-phone-link");
+    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
+    const phonePage = await phoneCtx.newPage();
+    await phonePage.goto(phoneUrl);
+    const firstQuestion = phonePage.locator(".phone-question").first();
+    await firstQuestion.locator("textarea").waitFor({ timeout: 15_000 });
+    // The key came after the "#": it is taken out of the address once read.
+    if (phonePage.url().includes("#")) throw new Error("the phone page left the key in its address");
+    await firstQuestion.locator("textarea").fill("Typed on my phone: my answer to the first check question.");
+    await firstQuestion.getByRole("button", { name: "Send to my computer" }).click();
+    await firstQuestion.getByText("On your computer ✓").waitFor({ timeout: 10_000 });
+    await shot(phonePage, "06b-phone-page");
+    await page.getByRole("button", { name: "Phone connected" }).waitFor({ timeout: 10_000 });
+    await page.locator(".phone-link").getByRole("button", { name: "Hide" }).click();
+    const draft = page.locator(".phone-draft").first();
+    await draft.getByText("Typed on my phone: my answer to the first check question.").waitFor({ timeout: 10_000 });
+    await draft.scrollIntoViewIfNeeded();
+    await shot(page, "06c-phone-draft");
+    await draft.getByRole("button", { name: "Use it" }).click();
+    if ((await answer.inputValue()) !== "Typed on my phone: my answer to the first check question.") throw new Error("the phone's answer wasn't put in the answer box");
+    // Another phone with the same code is refused; stopping the link ends it for the first one too.
+    const second = await (await browser.newContext()).newPage();
+    await second.goto(phoneUrl);
+    await second.getByText("already in use on another phone").waitFor({ timeout: 10_000 });
+    await second.context().close();
+    await page.getByRole("button", { name: "Phone connected" }).click();
+    await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
+    await page.getByRole("button", { name: "Answer on my phone" }).waitFor({ timeout: 10_000 });
+    await phonePage.reload().catch(() => {});
+    if (await phonePage.locator(".phone-question").count()) throw new Error("the phone still shows the questions after the link was stopped");
+    await phoneCtx.close();
+    log("phone: a link opened as a QR code; a phone sent an answer, which arrived as a draft and was used; a second phone was refused; the link was stopped");
     await answer.fill(
       skill
         ? "Confident speakers state the point first, pause before key ideas, and invite one question so the room engages."

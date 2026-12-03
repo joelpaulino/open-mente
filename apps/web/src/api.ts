@@ -707,6 +707,22 @@ export interface LessonReport {
 }
 /** Report a problem in the lesson. The tutor judges it and corrects the lesson only if the report is right. */
 export const reportLessonProblem = (sessionId: string, quote: string, problem: string) => send<{ report: LessonReport; session: SessionView }>("POST", `/api/sessions/${sessionId}/report`, { quote, problem });
+/** An answer typed on the phone for one of a lesson's questions: a draft until it is submitted on the computer. */
+export interface PhoneDraft {
+  key: string;
+  text: string;
+  at: string;
+}
+/** A link for answering a lesson from a phone: its QR code as rows of dark and light squares. */
+export interface PhoneLink {
+  url: string;
+  qr: boolean[][];
+  expiresAt: string;
+}
+const phonePath = (sessionId: string) => `/api/sessions/${sessionId}/phone`;
+export const openPhoneLink = (sessionId: string) => send<PhoneLink>("POST", phonePath(sessionId), {});
+export const phoneStatus = (sessionId: string) => call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[] } | { open: false }>(phonePath(sessionId));
+export const closePhoneLink = (sessionId: string) => sendAs<{ open: false }>("DELETE", phonePath(sessionId), {});
 export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
 export const checkAnswer = (id: string, index: number, answer: string) =>

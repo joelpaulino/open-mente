@@ -869,3 +869,16 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .lesson-reports { margin-top: 16px; font-size: 14px; }
 .lesson-reports summary { cursor: pointer; color: var(--muted); }
 .lesson-report { display: grid; gap: 6px; margin-top: 10px; }
+
+/* The page a phone opens to answer a lesson's questions (PH1). */
+.phone { max-width: 640px; margin: 0 auto; padding: 16px 14px 48px; display: grid; gap: 14px; }
+.phone h1 { font-size: 20px; }
+.phone h2 { margin: 8px 0 6px; font-size: 14px; color: var(--muted); }
+.phone section { display: grid; gap: 10px; }
+.phone-question { display: grid; gap: 10px; padding: 14px; }
+.phone-question textarea { width: 100%; font-size: 16px; }
+.phone-send { display: flex; align-items: center; gap: 10px; }
+.phone-draft { display: grid; gap: 6px; justify-items: start; margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: 10px; }
+.phone-draft blockquote { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.phone-link { position: fixed; z-index: 44; right: 24px; top: 72px; width: min(340px, calc(100vw - 32px)); display: grid; gap: 10px; padding: 16px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.22); }
+.phone-qr { width: 100%; max-width: 260px; justify-self: center; border-radius: 8px; }

@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { handlePhone } from "./api/phone.ts";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { ZodError, z } from "zod";
@@ -27,6 +28,8 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   webDir?: string;
   /** Keeps the search index current (RD1b). Without one, search finds nothing. */
   indexer?: Indexer;
+  /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
+  phone?: import("./phone/phone.ts").PhoneLinks;
   /** How the reader downloads a page (RD1); tests replace it. */
   fetchPage?: import("./library/reader.ts").Fetch;
 }
@@ -117,6 +120,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;
+    if (await handlePhone(opts, req, res, url.pathname)) return;
     if (await handleSession(opts, req, res, url.pathname)) return;
     if (await handleUsage(opts, req, res, url)) return;
     if (await handleArt(opts, req, res, url.pathname)) return;
