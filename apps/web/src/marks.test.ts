@@ -12,6 +12,9 @@ describe("finding a saved passage again (NB6)", () => {
     expect(locate(page, "the product rule")).toBeNull();
     // Too short to mean anything.
     expect(locate(page, "a.")).toBeNull();
+    // A quote and the page are read the same way, character by character (capital sigma, dotted capital I).
+    expect(locate(index("Η ΟΔΟΣ είναι εδώ"), "ΟΔΟΣ")).toEqual([1, 5]);
+    expect(locate(index("In İstanbul today"), "İstanbul today")).toEqual([2, 14]);
   });
 
   it("picks the occurrence whose surroundings fit where it was highlighted", () => {

@@ -15,13 +15,25 @@ export interface Anchor {
 }
 
 const ALNUM = /[\p{L}\p{N}]/u;
-/** Letters and digits only, lower case. */
-export const bare = (text: string): string => Array.from(text.toLowerCase()).filter((c) => ALNUM.test(c)).join("");
+/** A character as it is compared: lower case, or nothing when it isn't a letter or digit (or changes length in lower case, like "İ"). */
+const plain = (c: string): string => {
+  if (!ALNUM.test(c)) return "";
+  const low = c.toLowerCase();
+  return low.length === c.length ? low : "";
+};
+/** Letters and digits only, lower case: character by character, the same way the page's text is read. */
+export const bare = (text: string): string => Array.from(text).map(plain).join("");
+/** A short fingerprint of a text: changes when the text does, whatever its length. */
+export function fingerprint(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return `${text.length}:${h}`;
+}
 
 interface Index {
   text: string;
   /** For each character of `text`: the node it is in and where (a formula's characters all point at the formula). */
-  at: { node: Node; offset: number; whole: boolean }[];
+  at: { node: Node; offset: number; len: number; whole: boolean }[];
 }
 
 /** The letters and digits of an element's text, each with where it is. Formulas count as their TeX. */
@@ -30,8 +42,7 @@ export function textIndex(root: Element): Index {
   const add = (chars: string, where: (i: number) => Index["at"][number]) => {
     Array.from(chars).forEach((c, i) => {
       // One entry per UTF-16 unit, so positions line up with the string.
-      const low = c.toLowerCase();
-      if (!ALNUM.test(c) || low.length !== c.length) return;
+      const low = plain(c);
       for (let k = 0; k < low.length; k++) {
         index.text += low[k];
         index.at.push(where(i));
@@ -46,11 +57,10 @@ export function textIndex(root: Element): Index {
       for (const c of Array.from(text)) {
         const from = unit;
         unit += c.length;
-        const low = c.toLowerCase();
-        if (!ALNUM.test(c) || low.length !== c.length) continue;
+        const low = plain(c);
         for (let k = 0; k < low.length; k++) {
           index.text += low[k];
-          index.at.push({ node, offset: from, whole: false });
+          index.at.push({ node, offset: from, len: c.length, whole: false });
         }
       }
       return;
@@ -59,7 +69,7 @@ export function textIndex(root: Element): Index {
     const el = node as Element;
     if (el.classList.contains("katex")) {
       const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? el.querySelector(".katex-html")?.textContent ?? "";
-      add(tex, () => ({ node: el, offset: 0, whole: true }));
+      add(tex, () => ({ node: el, offset: 0, len: 0, whole: true }));
       return;
     }
     // Not the learner's reading text: controls, and the marker this module draws.
@@ -101,7 +111,14 @@ export function locate(index: Index, quote: string, anchor?: Anchor | null): [nu
 
 const CONTEXT = 32;
 /** The anchor of a selection inside `root`: the letters and digits just before and after it. */
-export function anchorOf(root: Element, selected: Range): Anchor | null {
+export function anchorOf(root: Element, picked: Range): Anchor | null {
+  // As a selection is saved: one that starts or ends partway through a formula takes the whole formula.
+  const selected = picked.cloneRange();
+  const formula = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest(".katex") ?? null;
+  const first = formula(selected.startContainer);
+  if (first) selected.setStartBefore(first);
+  const last = formula(selected.endContainer);
+  if (last) selected.setEndAfter(last);
   const index = textIndex(root);
   const before = document.createRange();
   before.selectNodeContents(root);
@@ -135,7 +152,7 @@ function toRange(index: Index, [from, to]: [number, number]): Range {
   if (first.whole) range.setStartBefore(first.node);
   else range.setStart(first.node, first.offset);
   if (last.whole) range.setEndAfter(last.node);
-  else range.setEnd(last.node, last.offset + 1);
+  else range.setEnd(last.node, last.offset + last.len);
   return range;
 }
 
@@ -145,6 +162,8 @@ export interface MarkedNote {
   /** The learner's own words on the passage, if any. */
   text: string;
   anchor?: Anchor | null;
+  /** It was highlighted in this very text: if it isn't found, the text has changed. */
+  expected?: boolean;
 }
 
 type Highlights = Map<string, unknown> & { set(name: string, value: unknown): unknown; delete(name: string): boolean };
@@ -181,7 +200,7 @@ export function useNoteMarks(
   const me = useRef(Symbol("marks"));
   const onOpen = useRef(opts.onOpen);
   onOpen.current = opts.onOpen;
-  const key = notes.map((n) => `${n.id}:${n.text.length}:${n.quote?.length ?? 0}`).join(",");
+  const key = notes.map((n) => `${n.id}:${fingerprint(n.text)}:${n.quote?.length ?? 0}:${n.expected ? 1 : 0}`).join(",");
 
   useEffect(() => {
     const el = root.current;
@@ -191,10 +210,11 @@ export function useNoteMarks(
     const found: { note: MarkedNote; range: Range }[] = [];
     const missing: number[] = [];
     for (const note of notes) {
-      if (!note.quote) continue;
+      // Too little to look for (a lone symbol): not marked, and not called missing either.
+      if (!note.quote || bare(note.quote).length < 3) continue;
       const span = locate(index, note.quote, note.anchor);
       if (span) found.push({ note, range: toRange(index, span) });
-      else missing.push(note.id);
+      else if (note.expected) missing.push(note.id);
     }
     placed.current = found;
     drawn.set(id, { passage: opts.paint === false ? [] : found.map((f) => f.range), own: found.filter((f) => f.note.text.trim()).map((f) => f.range) });
@@ -227,12 +247,20 @@ export function useNoteMarks(
       el.style.cursor = "";
       setTip(null);
     };
+    let opening: ReturnType<typeof setTimeout> | null = null;
     const click = (e: MouseEvent) => {
-      // A click that ends a selection, or lands on something of the page's own, isn't for the note.
-      if (!onOpen.current || !window.getSelection()?.isCollapsed || (e.target as Element | null)?.closest?.("a, button, summary, input, textarea, select")) return;
+      // The first click of a double or triple click is the start of a selection, not a request to open the note.
+      if (opening) clearTimeout(opening);
+      opening = null;
+      // A click that ends a selection, or lands on something of the page's own, isn't for the note either.
+      if (e.detail > 1 || !onOpen.current || !window.getSelection()?.isCollapsed || (e.target as Element | null)?.closest?.("a, button, summary, input, textarea, select")) return;
       const hit = under(e);
       const first = hit.find((h) => h.note.text.trim()) ?? hit[0];
-      if (first) onOpen.current(first.note.id);
+      if (!first) return;
+      opening = setTimeout(() => {
+        opening = null;
+        if (window.getSelection()?.isCollapsed) onOpen.current?.(first.note.id);
+      }, 280);
     };
     el.addEventListener("mousemove", move);
     el.addEventListener("mouseleave", leave);
@@ -241,7 +269,9 @@ export function useNoteMarks(
       el.removeEventListener("mousemove", move);
       el.removeEventListener("mouseleave", leave);
       el.removeEventListener("click", click);
+      if (opening) clearTimeout(opening);
       el.style.cursor = "";
+      setTip(null);
     };
     // The text's element can come and go (a lesson's steps): listen on the one that is there now.
   }, [opts.version]);

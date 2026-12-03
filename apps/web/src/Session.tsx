@@ -6,7 +6,7 @@ import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, 
 import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
-import { anchorOf, useNoteMarks, type Anchor } from "./marks.ts";
+import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
@@ -508,6 +508,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /** The goal's notes: the ones made on this lesson's text are marked in it (NB6). */
   const [saved, setSaved] = useState<api.NoteSummary[]>([]);
   const lessonText = useRef<HTMLDivElement | null>(null);
+  /** Counts changes made in the notes beside the lesson, so its marks are read again. */
+  const [savedSeq, setSavedSeq] = useState(0);
   const [added, setAdded] = useState<{ noteId: number; here: boolean } | { error: string } | null>(null);
   useEffect(() => {
     let live = true;
@@ -523,7 +525,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       live = false;
     };
     // Read again when a note was added, and when the notes beside the lesson close (one may have been edited or deleted).
-  }, [slug, notes.refresh, notes.open]);
+  }, [slug, notes.refresh, notes.open, savedSeq]);
   useEffect(() => {
     if (!added) return;
     const t = setTimeout(() => setAdded(null), 6000);
@@ -553,7 +555,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
   // button by the selection; the passage then travels with the question.
   const [quote, setQuote] = useState<string | null>(null);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean; anchor: Anchor | null } | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean } | null>(null);
   /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
   const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
   /** A passage of the lesson being reported as wrong. */
@@ -575,7 +577,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // The buttons, centred on the selection and kept on the screen: three of them in the lesson's text.
       const wide = inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260;
-      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode), anchor: lessonText.current?.contains(sel.anchorNode) ? anchorOf(lessonText.current, sel.getRangeAt(0)) : null });
+      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
     const onScroll = () => setPick((p) => (p ? null : p));
@@ -789,8 +791,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!bp?.focus && n.origin.conceptId === bp.focus.conceptId)));
   const marks = useNoteMarks(
     lessonText,
-    here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null })),
-    { onOpen: (noteId) => setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh })), version: `${session?.id}:${step}:${JSON.stringify(session?.lesson ?? null).length}:${rereading}` },
+    // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
+    // question, or from an earlier lesson on the concept, was never in it.
+    here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
+    { onOpen: (noteId) => setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh })), version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
   );
 
   return (
@@ -1121,7 +1125,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               type="button"
               className="btn secondary small"
               onClick={() => {
-                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom, anchor: pick.anchor });
+                // Where in the explanation it is, worked out now (the selection is still there): its mark is found again by it.
+                const sel = window.getSelection();
+                const anchor = lessonText.current && sel && sel.rangeCount > 0 && lessonText.current.contains(sel.anchorNode) && lessonText.current.contains(sel.focusNode) ? anchorOf(lessonText.current, sel.getRangeAt(0)) : null;
+                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom, anchor });
                 setPick(null);
               }}
             >
@@ -1154,7 +1161,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onClose={() => setReporting(null)}
         />
       )}
-      {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.min(marks.tip.x + 12, window.innerWidth - 300), top: marks.tip.y + 18 }}>{marks.tip.text}</div>}
+      {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && session && (
         <HighlightNote
           key={noting.text}
@@ -1196,7 +1203,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact />
+            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact onChanged={() => setSavedSeq((n) => n + 1)} />
           </div>
         </aside>
       )}
