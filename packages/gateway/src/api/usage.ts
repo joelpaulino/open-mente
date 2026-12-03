@@ -1,3 +1,4 @@
+import { planningChars } from "../space/space.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { chainFor } from "../models/runtime.ts";
@@ -136,7 +137,8 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
       const roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null =
         left && sessions ? { ...(await estimateSession(ctx(config), sessions)), sessions, hours: left.hours, planStatus: left.planStatus } : null;
       sendJson(res, 200, {
-        plan: await estimatePlan(ctx(config)),
+        // Planning a research space (again, or deeper) reads its material: the estimate counts it.
+        plan: await estimatePlan(ctx(config), g.space ? planningChars(store, g) : 0),
         session: await estimateSession(ctx(config)),
         roadmap,
         spent: usageTotals(store.db, { goalId: g.id }),

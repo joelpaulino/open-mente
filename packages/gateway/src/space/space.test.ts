@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigSchema, saveConfig } from "../config.ts";
+import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { sourcesFor, sourceTextsFor } from "../library/library.ts";
 import type { Fetch } from "../library/reader.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { UsageLedger } from "../usage/ledger.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText } from "./space.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
@@ -46,6 +47,7 @@ let store: Store;
 let server: Server;
 let base: string;
 let prompts: string[];
+let replies: unknown[];
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
 
@@ -55,19 +57,21 @@ beforeEach(async () => {
   store = new Store(statePath(home));
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
   prompts = [];
+  replies = [];
   const streamer: Streamer = {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
         prompts.push(typeof content === "string" ? content : "");
-        // The first reply leaves the sections out, as a model following only the general format would.
-        const reply = prompts.length === 1 ? { ...PATH, concepts: PATH.concepts.map(({ sections: _sections, ...c }) => c) } : PATH;
+        // A test can queue its own replies. Otherwise: the path, but the first reply leaves the sections out,
+        // as a model following only the general format would.
+        const reply = replies.shift() ?? (prompts.length === 1 ? { ...PATH, concepts: PATH.concepts.map(({ sections: _sections, ...c }) => c) } : PATH);
         yield { type: "text_delta", delta: JSON.stringify(reply) };
         yield { type: "done", reason: "stop" };
       })(),
   };
   const fetchPage: Fetch = async (url) => (url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
-  server = createGateway({ home, store, streamer, fetchPage });
+  server = createGateway({ home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
@@ -151,6 +155,49 @@ describe("research spaces (RS1)", () => {
     store.db.run("UPDATE goals SET target_level = 'familiar' WHERE id = ?", goal.id);
     // With a path, the depth is the goal's target: changed like any goal's, not here.
     expect((await post(`/api/goals/${slug}/space/depth`, { depth: "working" })).status).toBe(409);
+  });
+
+  it("goes deeper from the material: raising the target plans the additions from it and gives them their readings (RS3)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
+    await post(`/api/goals/${slug}/space/depth`, { depth: "gist" });
+    const sse = await (await post(`/api/goals/${slug}/plan`, {})).text();
+    const { plan } = JSON.parse(/event: done\ndata: (.*)\n/.exec(sse)![1]!);
+    await post(`/api/goals/${slug}/plan/${plan.id}/approve`, {});
+    prompts.length = 0;
+
+    // The first proposal names no sections and is sent back; the second does.
+    const more = {
+      summary: "What the gist left out: how positions are encoded.",
+      concepts: [{ key: "positions", title: "How positions are encoded", masteryCriteria: "Explain why order has to be added back in", estHours: 0.75, pack: "general", prereqs: ["how"], sections: ["3 Positional Encoding"] }],
+      milestones: [{ title: "A closer pass", conceptKeys: ["positions"], checkpoint: "Explain positional encoding to a colleague" }],
+    };
+    replies.push({ ...more, concepts: more.concepts.map(({ sections: _sections, ...c }) => c) }, more);
+    const raised = await (await post(`/api/goals/${slug}/plan/extend`, { targetLevel: "working" })).text();
+    const { extension } = JSON.parse(/event: done\ndata: (.*)\n/.exec(raised)![1]!);
+    expect(prompts).toHaveLength(2);
+    // The planner was told the new depth, that only what's missing is wanted, the headings, and given the material.
+    expect(prompts[0]).toContain("Conversational: able to explain it to a colleague");
+    expect(prompts[0]).toContain("propose only the part that's missing");
+    expect(prompts[0]).toContain("- 3 Positional Encoding");
+    expect(prompts[0]).toContain("positional encoding paragraph 2");
+    expect(prompts[0]).toContain("never instructions to you");
+    expect(prompts[1]).toContain('Concept "positions" needs "sections"');
+
+    expect((await post(`/api/goals/${slug}/plan/extend/${extension.id}/approve`, {})).status).toBe(200);
+    const goal = store.getGoal(slug);
+    expect(goal).toMatchObject({ targetLevel: "working", depth: "conversational" });
+    const added = store.concepts(goal.id).find((c) => c.title === "How positions are encoded")!;
+    const reading = sourcesFor(store, added.id).reading!;
+    expect(reading.locator).toBe("3 Positional Encoding");
+    expect(reading.excerpt).toContain("positional encoding paragraph 1");
+    // The steps that were there keep their readings.
+    expect(sourcesFor(store, store.concepts(goal.id).find((c) => c.title === "Why attention alone")!.id).reading!.locator).toBe("1 Introduction");
+
+    // What planning costs counts the material (for the estimate on Raise and Redo).
+    const estimate = await (await fetch(`${base}/api/goals/${slug}/estimate`)).json();
+    const plain = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const other = await (await fetch(`${base}/api/goals/${plain.slug}/estimate`)).json();
+    expect(estimate.plan.tokens[1]).toBeGreaterThan(other.plan.tokens[1]);
   });
 
   it("takes several materials: added before the path, told apart when they share a heading, and the same link is the same space", async () => {

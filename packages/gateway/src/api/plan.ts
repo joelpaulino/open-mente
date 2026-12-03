@@ -295,6 +295,8 @@ export async function handlePlan(
         optional: store.optionalTitles(goal.id),
         feedback: body.feedback ?? null,
         previous: body.feedback ? (store.pendingExtension(goal.id)?.extension ?? null) : null,
+        // A research space goes deeper into its material: the additions name the sections that teach them (RS3).
+        ...(goal.space ? { material: { rules: planningRules(store, goal, body.targetLevel)!, sources: planningSources(store, goal) }, ...(checkPath(store, goal) ? { check: checkPath(store, goal)! } : {}) } : {}),
         signal: abort.signal,
         onProgress: (p: PlanProgress) => {
           if (p.stage === "writing") {
@@ -389,6 +391,8 @@ export async function handlePlan(
     try {
       if (m[5] === "approve" && method === "POST") {
         const extension = store.approveExtension(goal.id, id);
+        // In a research space the new concepts' readings are the sections that teach them, as for the first path.
+        linkPath(store, goal, extension.extension);
         await writeGoalWorkspace(store, home, goal.id);
         // Sort the new concepts into fields (K1), in the background.
         void deps.fields?.prepare();

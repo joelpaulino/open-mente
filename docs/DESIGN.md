@@ -779,13 +779,23 @@ your notebook at the centre.
   those sections (up to 9,000 characters, shared between them), not the start of the material:
   only what the step needs is sent. This narrowing applies in spaces only; elsewhere a locator is
   the learner's own words and their pasted passage is what's used.
-- Known limits, for RS3: going deeper after a path exists uses the ordinary raise-target planner,
-  which isn't given the material, so the added concepts have no readings; practice questions (as
-  opposed to a lesson's check questions) are written from the model's knowledge, not the sections;
+- Known limits, for RS3: practice questions (as opposed to a lesson's check questions) are written
+  from the model's knowledge, not the sections;
   a long reading is seen by the lesson only up to its 9,000 characters. (Several materials and one
   space per link: RS3a.)
 - Not yet: the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
+
+### As built (RS3b): going deeper from the material
+- Raising the target of a space that has a path (Edit goal, as for any goal: G2) now plans from the
+  material. The raise-target planner is given the rule for the new depth, told that only what the
+  path lacks is wanted, the sections to choose from, and the material itself (as for the first
+  path); a proposal whose concepts don't name real sections goes back for repair.
+- Approving the additions links each new step to its sections (`linkPath`), so its sessions are
+  reading passes like the first steps'. The steps that were there keep their readings.
+- The estimate for planning a space (Redo, Propose additions) counts its material.
+- Known limits: the entry is still Edit goal (the space's own page doesn't offer "go deeper");
+  lowering the depth is the ordinary lower-target (concepts become optional).
 
 ### As built (RS3a): several materials
 - **Adding and removing:** on a space that has no path yet, **+ Add material** takes a link, a file or

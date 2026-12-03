@@ -1143,6 +1143,24 @@ try {
     await summaryPanel.scrollIntoViewIfNeeded();
     await shot(page, "16b-space-summary");
     log(`space notebook: a question beside the reader, a kept tutor reply, a written answer graded ${Math.round(score * 100)}% (${explained ? "kept as your explanation" : "not kept"}), and the summary built from them`);
+
+    // Going deeper (RS3): raising the target on a space plans the additions from its material, and the
+    // new steps get the sections that teach them as their readings, like the first ones.
+    const pathBefore = ((await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { concepts: { id: string }[] }).concepts.map((c) => c.id);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByRole("button", { name: "Edit goal" }).click();
+    await page.getByRole("radiogroup", { name: "Change the target to" }).getByText("Working").click();
+    await page.getByRole("button", { name: "Propose additions" }).click();
+    await page.getByRole("button", { name: "Add them and raise the target" }).waitFor({ timeout: 240_000 });
+    await page.getByRole("button", { name: "Add them and raise the target" }).click();
+    await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+    const deeper = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string; targetLevel: string }; concepts: { id: string; title: string }[] };
+    const addedIds = deeper.concepts.filter((c) => !pathBefore.includes(c.id)).map((c) => c.id);
+    if (deeper.goal.depth !== "conversational" || addedIds.length === 0) throw new Error(`going deeper should add steps at the conversational depth, got ${addedIds.length} at ${deeper.goal.depth}`);
+    const libAfter = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { title: string; concepts: { conceptId: string; locator: string | null; assign: boolean }[] }[] };
+    const newReadings = libAfter.sources.flatMap((x) => x.concepts.filter((c) => addedIds.includes(c.conceptId) && c.assign).map((c) => `${x.title} › ${c.locator}`));
+    if (newReadings.length !== addedIds.length || newReadings.some((r) => r.endsWith("null"))) throw new Error(`each added step should have its sections as its reading, got: ${newReadings.join(" / ")}`);
+    log(`space, deeper: ${addedIds.length} step(s) added from the material; readings: ${newReadings.join(" / ")}`);
   }
 } catch (err) {
   failed = true;
