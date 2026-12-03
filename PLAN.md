@@ -105,6 +105,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 |---|---|---|
 | Design | Goal-agnostic design, decisions D1–D26, reference goals | `docs/DESIGN.md`, `docs/examples/` |
 | Desktop | Sidecar handshake (`OPENMENTE_READY`), exits with parent, tray, launch at login | `apps/desktop` |
+| Desktop | Confirmations are asked in the page, not with browser dialogs, which the app's web view never shows (Delete note, removing a document from a space, Start over, replacing pasted text) | `apps/web/src/Confirm.tsx` ([#112](https://github.com/joelpaulino/open-mente/pull/112)) |
 | Models | Provider catalog, live model listing, failover, setup API (SSE test), loopback-only guard | `packages/gateway/src/models`, `src/api` |
 | Brand | Amber brain + neural constellation logo | `apps/desktop/icon-source.svg` |
 | Testing | `pnpm e2e` (real Claude models, headless Chrome) + `pnpm pr:screenshots`; `.env.local` for keys | `e2e/` |
