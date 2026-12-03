@@ -51,7 +51,7 @@ export function CheckUnderstanding({
       {check && !again ? (
         <>
           <p>
-            <strong>{Math.round(check.score * 100)}%</strong> {check.noteId !== null && check.score >= 0.6 ? "· kept in your notebook as your explanation" : "· not kept: explain it again when you're ready"}
+            <strong>{Math.round(check.score * 100)}%</strong> {check.kept ? "· kept in your notebook as your explanation" : check.noteId !== null ? "· not kept: your earlier explanation is still in your notebook" : "· not kept: explain it again when you're ready"}
           </p>
           <blockquote>{check.explanation}</blockquote>
           <MathText text={check.feedback} />

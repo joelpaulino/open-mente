@@ -167,6 +167,7 @@ export function SpaceTutor({
   async function startOver() {
     try {
       setMessages(await api.clearSpaceTutor(slug));
+      setChecking(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -276,7 +277,7 @@ export function SpaceTutor({
                     estimate={view?.check?.estimate}
                     onChecked={(next) => {
                       setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
-                      if (next.check?.noteId != null) onKept();
+                      if (next.check?.kept) onKept();
                     }}
                     onClose={() => setChecking(null)}
                   />

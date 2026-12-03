@@ -1506,7 +1506,7 @@ export interface SpaceMessage {
   /** The document that term was selected in. */
   termSourceId: number | null;
   /** For a reply: you explained it back and had that checked. The latest try. */
-  check: { explanation: string; score: number; feedback: string; noteId: number | null; model: string | null } | null;
+  check: { explanation: string; score: number; feedback: string; /** This try is what the notebook now holds. */ kept: boolean; /** The note an explanation of this reply is kept as, from this try or an earlier one. */ noteId: number | null; model: string | null } | null;
   createdAt: string;
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.

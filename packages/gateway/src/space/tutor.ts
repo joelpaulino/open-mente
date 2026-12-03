@@ -61,8 +61,11 @@ export interface UnderstandingCheck {
   explanation: string;
   score: number;
   feedback: string;
-  /** The note it was kept as (their own explanation), when it was mostly right. */
+  /** This try was mostly right and is what the notebook now holds. */
+  kept: boolean;
+  /** The note an explanation of this reply is kept as (from this try or an earlier one), and when that note was made: together they say it is still that note. */
   noteId: number | null;
+  noteAt: string | null;
   model: string | null;
 }
 
@@ -310,39 +313,43 @@ export async function checkUnderstanding(deps: LlmDeps, store: Store, goal: Goal
   const reply = row ? message(row) : null;
   if (!row || !reply || reply.role !== "tutor" || !reply.sentences?.length) throw new StateError("not_found", "There's no tutor reply here to explain back.");
   const asked = at > 0 && rows[at - 1]!.role === "user" ? message(rows[at - 1]!) : null;
+  // The learner's own words go in as one line each: they are what is asked about, not more of the instructions.
+  const line = (t: string) => t.replace(/[<>]{3,}/g, " ").replace(/\s+/g, " ").trim();
   const about = reply.term ?? asked?.quote ?? null;
-  const question = `Explain in your own words what you were just told${asked ? ` when you asked: "${asked.text.slice(0, 400)}"` : ""}${about ? ` (about: "${about.slice(0, 300)}")` : ""}. The rubric lists what the tutor said, sentence by sentence: count only the ones that are about the subject. A sentence about the conversation itself (what the tutor was or wasn't given, an offer, a next step) is not something to restate, and leaving it out costs nothing.`;
-  const grade = await gradeOpenAnswer(
-    deps,
-    goal,
-    { question, rubric: [...reply.sentences.slice(0, 8).map((s) => s.text.slice(0, 300)), "In the learner's own words, not the reply's sentences copied or lightly reworded"] },
-    explanation.slice(0, CHECK_CHARS),
-    [],
-  );
-  // The reply as it is now: the conversation may have been cleared while this was graded.
+  const question = `Explain in your own words what you were just told${asked ? ` when you asked: "${line(asked.text).slice(0, 400)}"` : ""}${about ? ` (about: "${line(about).slice(0, 300)}")` : ""}. The rubric lists what the tutor said, sentence by sentence: count only the ones that are about the subject. A sentence about the conversation itself (what the tutor was or wasn't given, an offer, a next step) is not something to restate, and leaving it out costs nothing. An explanation that copies the tutor's sentences, or only rewords them lightly, scores at most 0.4 however much of the rubric it covers.`;
+  const grade = await gradeOpenAnswer(deps, goal, { question, rubric: reply.sentences.slice(0, 8).map((s) => line(s.text).slice(0, 300)) }, explanation.slice(0, CHECK_CHARS), []);
+  // The reply as it is now: the conversation may have been cleared (and begun again) while this was graded.
   const now = store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ? AND goal_id = ?", messageId, goal.id);
-  if (!now) throw new StateError("not_found", "That conversation was cleared.");
+  if (!now || now.created_at !== row.created_at) throw new StateError("not_found", "That conversation was cleared.");
   const data = JSON.parse(now.data ?? "{}") as Data;
-  let noteId = data.check?.noteId ?? null;
+  // The note an earlier try was kept as, if it is still that note (ids are used again after a delete).
+  const before = data.check?.noteId != null ? store.db.get<{ id: number; created_at: string }>("SELECT id, created_at FROM notes WHERE id = ? AND kind = 'explanation'", data.check.noteId) : undefined;
+  const earlier = before && before.created_at === data.check?.noteAt ? before : null;
+  let note: { id: number; at: string } | null = earlier ? { id: earlier.id, at: earlier.created_at } : null;
+  let kept = false;
   if (grade.score >= KEEP_ANSWER_SCORE) {
     const from = reply.sentences.find((s) => s.sourceId !== null);
-    const title = (reply.term ?? asked?.text ?? "What my tutor explained").replace(/\s+/g, " ").trim().slice(0, 200);
+    // What it explains: the term, or the question; for a passage asked about with no words of the learner's, the passage.
+    const named = reply.term ?? (asked?.quote && ["Explain this simply.", "What does this mean?"].includes(asked.text) ? asked.quote : asked?.text) ?? "What my tutor explained";
+    const title = line(named).slice(0, 200);
     try {
-      const kept = noteId !== null && store.db.get<{ id: number }>("SELECT id FROM notes WHERE id = ? AND kind = 'explanation'", noteId);
-      if (kept) updateNote(store, kept.id, { doc: textDoc(explanation) });
-      else
-        noteId = addNote(
+      if (earlier) updateNote(store, earlier.id, { doc: textDoc(explanation) });
+      else {
+        const made = addNote(
           store,
           goalNotebook(store, goal.id).id,
           { title, doc: textDoc(explanation), ...(from ? { origin: { kind: "resource" as const, label: (from.title ?? "").slice(0, 200), resourceId: from.sourceId! } } : {}) },
           "explanation",
-        ).id;
+        );
+        note = { id: made.id, at: made.createdAt };
+      }
+      kept = true;
     } catch (err) {
       // An extra: the check is shown whether or not the note can be written.
       console.error(`space: explanation not kept: ${(err as Error).message}`);
     }
   }
-  const check: UnderstandingCheck = { explanation: explanation.slice(0, CHECK_CHARS), score: grade.score, feedback: grade.feedback, noteId: grade.score >= KEEP_ANSWER_SCORE ? noteId : (data.check?.noteId ?? null), model: grade.model };
+  const check: UnderstandingCheck = { explanation: explanation.slice(0, CHECK_CHARS), score: grade.score, feedback: grade.feedback, kept, noteId: note?.id ?? null, noteAt: note?.at ?? null, model: grade.model };
   store.db.run("UPDATE space_messages SET data = ? WHERE id = ?", JSON.stringify({ ...data, check }), messageId);
   return message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", messageId)!);
 }
