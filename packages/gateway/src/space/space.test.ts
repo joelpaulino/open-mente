@@ -1,4 +1,4 @@
-import { askTutor, termOf } from "./tutor.ts";
+import { askTutor, spaceMessages, termOf } from "./tutor.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -501,6 +501,8 @@ describe("research spaces (RS1)", () => {
     // The learner sees what they selected; the reply is the tutor's own explanation of the concept.
     expect(turn.messages[0]).toMatchObject({ text: "Explain this simply.", quote: "positional encoding," });
     expect(turn.messages[1].sentences).toEqual([{ text: "Positional encoding is a way of telling a model where each word sits in a sentence.", quote: null, sourceId: null, title: null, where: null }]);
+    // The reply is saved as the definition of that term, which is how the page shows it.
+    expect(turn.messages[1]).toMatchObject({ term: "positional encoding", termSourceId: sourceId });
     const prompt = prompts.at(-1)!;
     expect(prompt).toContain('The learner selected the words "positional encoding" in the document and asks you to explain them simply. They name a concept');
     expect(prompt).toContain("Don't remark on the selection");
@@ -512,6 +514,8 @@ describe("research spaces (RS1)", () => {
     replies.push({ sentences: [{ text: "Because order matters to meaning.", passage: null, quote: null }] });
     await post(`/api/goals/${slug}/space/tutor`, { selection: { sourceId, text: "positional encoding," }, question: "Why is it needed?" });
     expect(prompts.at(-1)).toContain('Why is it needed?\n(It is about the words "positional encoding", which they selected in the document: take them as the concept they name.)');
+    // A question of their own is answered as an answer, not shown as a definition; neither is a passage explained.
+    expect(spaceMessages(store, store.getGoal(slug).id).at(-1)!.term).toBeNull();
   });
 
   it("the tutor beside the document: a running conversation whose claims about the document carry quotes that are really there (RN2)", async () => {

@@ -23,8 +23,7 @@ const citedIn = (sentences: TutorSentence[]) => sentences.filter((s) => s.quote 
  * open the document at those words. `live`: the reply is still being written, and each sentence
  * fades in as it arrives.
  */
-function Prose({ sentences, live = false, onRead }: { sentences: TutorSentence[]; live?: boolean; onRead: (sourceId: number, passage?: string) => void }) {
-  const cited = citedIn(sentences);
+function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: { sentences: TutorSentence[]; /** The reply's quotes, when these are only some of its sentences: the numbers count across the whole reply. */ cited?: TutorSentence[]; live?: boolean; onRead: (sourceId: number, passage?: string) => void }) {
   const numberOf = (quote: string) => cited.findIndex((c) => c.quote === quote) + 1;
   return (
     <p className={`tutor-prose ${live ? "live" : ""}`}>
@@ -207,7 +206,24 @@ export function SpaceTutor({
           const cited = citedIn(sentences);
           return (
             <div key={m.id} className={`tutor-reply ${m.id === arrived ? "arrived" : ""}`}>
-              {sentences.length > 0 ? (
+              {m.term && sentences.length > 0 ? (
+                // A few selected words, explained (RN2f): a definition, then where the document uses the term.
+                <div className="term-card">
+                  <h3 className="term-name">{m.term}</h3>
+                  {sentences.some((s) => !s.quote) && (
+                    <>
+                      <div className="term-label">What it is (the tutor's explanation)</div>
+                      <Prose sentences={sentences.filter((s) => !s.quote)} cited={cited} onRead={onRead} />
+                    </>
+                  )}
+                  {sentences.some((s) => s.quote) && (
+                    <>
+                      <div className="term-label">In this document</div>
+                      <Prose sentences={sentences.filter((s) => s.quote)} cited={cited} onRead={onRead} />
+                    </>
+                  )}
+                </div>
+              ) : sentences.length > 0 ? (
                 <Prose sentences={sentences} onRead={onRead} />
               ) : (
                 <p className="muted">The tutor's answer couldn't be backed by the document's own words, so it isn't shown. Try asking another way.</p>
@@ -238,9 +254,13 @@ export function SpaceTutor({
                 />
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
-                    {cited.length === 0 && <span>From the tutor, not the document.</span>}
+                    {cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
+                    {/* Ask more about a defined term: it is attached, from the document it was selected in, to the next question. */}
+                    {m.term && m.termSourceId !== null && messages[i - 1]?.quote && (
+                      <button type="button" className="link" onClick={() => { setAbout({ sourceId: m.termSourceId!, text: messages[i - 1]!.quote! }); input.current?.focus(); }}>Ask about it</button>
+                    )}
                   </div>
                 )}
               </div>
