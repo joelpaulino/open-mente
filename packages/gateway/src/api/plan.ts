@@ -4,7 +4,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "../planner/planner.ts";
 import { planBuildsFor, type BuildEvent } from "../planner/builds.ts";
-import { checkPath, linkPath, planningRules, planningSources } from "../space/space.ts";
+import { checkPath, linkPath, planningChars, planningRules, planningSources } from "../space/space.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -210,7 +210,7 @@ export async function handlePlan(
   // POST /plan/redo { confirm: true } — do it (destructive, any time; D58).
   if (m[2] === "plan/redo" && method === "GET") {
     const config = await loadConfig(home);
-    const estimate = config.models.primary ? await quickEstimate(() => estimatePlan({ db: store.db, config, openrouter: (deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices })) : null;
+    const estimate = config.models.primary ? await quickEstimate(() => estimatePlan({ db: store.db, config, openrouter: (deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices }, goal.space ? planningChars(store, goal) : 0)) : null;
     sendJson(res, 200, { impact: store.redoImpact(goal.id), estimate });
     return true;
   }
@@ -274,6 +274,11 @@ export async function handlePlan(
     // Checked before any model call: a full roadmap would fail every attempt and cost each one.
     if (!headroom(base.plan.draft)) {
       throw new HttpError(409, "plan_full", "This roadmap is at its size limit (60 concepts, 16 milestones), so it can't take more. Start a new goal for the next level.");
+    }
+    // A space goes deeper into its material: with none left there is nothing to plan from, and the
+    // additions would be taught from the model's own knowledge without saying so.
+    if (goal.space && planningChars(store, goal) === 0) {
+      throw new HttpError(409, "no_material", "This space has no material left to go deeper into. Save an article in Resources first.");
     }
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
@@ -390,9 +395,13 @@ export async function handlePlan(
     const id = Number(m[4]);
     try {
       if (m[5] === "approve" && method === "POST") {
-        const extension = store.approveExtension(goal.id, id);
-        // In a research space the new concepts' readings are the sections that teach them, as for the first path.
-        linkPath(store, goal, extension.extension);
+        // In a research space the new concepts' readings are the sections that teach them, as for the first
+        // path. Approved and linked together: steps are never added without their readings.
+        const extension = store.db.tx(() => {
+          const approved = store.approveExtension(goal.id, id);
+          linkPath(store, goal, approved.extension);
+          return approved;
+        });
         await writeGoalWorkspace(store, home, goal.id);
         // Sort the new concepts into fields (K1), in the background.
         void deps.fields?.prepare();

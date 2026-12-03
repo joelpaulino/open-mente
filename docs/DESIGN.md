@@ -793,9 +793,14 @@ your notebook at the centre.
   path); a proposal whose concepts don't name real sections goes back for repair.
 - Approving the additions links each new step to its sections (`linkPath`), so its sessions are
   reading passes like the first steps'. The steps that were there keep their readings.
-- The estimate for planning a space (Redo, Propose additions) counts its material.
-- Known limits: the entry is still Edit goal (the space's own page doesn't offer "go deeper");
-  lowering the depth is the ordinary lower-target (concepts become optional).
+- The planner is shown which sections each existing step reads, so it can tell what is left. A
+  space with no material left refuses to go deeper (before any model call) and says why.
+- The estimate for planning a space (Start over, Redo, Propose additions) counts its material.
+- Known limits: the entry is still Edit goal (the space's own page doesn't offer "go deeper"), and
+  its choices are named by target, so "Working" there is the Conversational depth; lowering the
+  depth is the ordinary lower-target (concepts become optional); once a learner's recent planning
+  calls were all for spaces, the usual-size part of the estimate already includes material, so the
+  estimate for a space runs high.
 
 ### As built (RS3a): several materials
 - **Adding and removing:** on a space that has no path yet, **+ Add material** takes a link, a file or

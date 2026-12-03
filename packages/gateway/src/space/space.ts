@@ -260,7 +260,7 @@ export function planningRules(store: Store, goal: Goal, deeper?: TargetLevel): s
   return [
     `This goal is a research space: the learner wants to understand the material below, to this depth — ${depth.label}: able to ${depth.can}.`,
     deeper
-      ? `The path so far was planned for a shallower depth. Add what the new depth needs from THIS material and no more: sections not yet covered, and a closer pass over the ones that were only touched. For the size of a concept at this depth: ${depth.rule} (That count is for a whole path: propose only the part that's missing.)`
+      ? `The path so far was planned for a shallower depth. Add what the new depth needs from THIS material and no more: sections not yet covered, and a closer pass over the ones that were only touched. For the size of a concept at this depth: ${depth.rule} (That count is for a whole path: propose only the part that's missing. These sizes, not the usual ones for a roadmap, are the ones to keep to; the roadmap above says which sections each step already reads.)`
       : `Plan a path through THIS material, not a course on its subject. ${depth.rule}`,
     'Each concept is one idea of the material, in the order the material presents it. Every concept object gets one more field than the format above shows, "sections": the headings of the material that teach it, copied exactly from the list below (one to four of them), for example "sections": ["' +
       (headings[1] ?? headings[0] ?? "Introduction") +

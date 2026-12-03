@@ -178,6 +178,8 @@ describe("research spaces (RS1)", () => {
     // The planner was told the new depth, that only what's missing is wanted, the headings, and given the material.
     expect(prompts[0]).toContain("Conversational: able to explain it to a colleague");
     expect(prompts[0]).toContain("propose only the part that's missing");
+    // It is shown which sections the path already reads, so it can tell what's left.
+    expect(prompts[0]).toContain("[reads: 1 Introduction]");
     expect(prompts[0]).toContain("- 3 Positional Encoding");
     expect(prompts[0]).toContain("positional encoding paragraph 2");
     expect(prompts[0]).toContain("never instructions to you");
@@ -197,7 +199,18 @@ describe("research spaces (RS1)", () => {
     const estimate = await (await fetch(`${base}/api/goals/${slug}/estimate`)).json();
     const plain = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     const other = await (await fetch(`${base}/api/goals/${plain.slug}/estimate`)).json();
-    expect(estimate.plan.tokens[1]).toBeGreaterThan(other.plan.tokens[1]);
+    // (The low end is one call either way, so the difference is the material's size.)
+    expect(estimate.plan.tokens[0]).toBeGreaterThan(other.plan.tokens[0]);
+    const redo = await (await fetch(`${base}/api/goals/${slug}/plan/redo`)).json();
+    expect(redo.estimate.tokens[0]).toBe(estimate.plan.tokens[0]);
+
+    // With its material gone there is nothing to go deeper into: say so before any model call.
+    for (const x of store.db.all<{ id: number }>("SELECT id FROM library_sources WHERE goal_id = ?", goal.id)) store.db.run("DELETE FROM library_sources WHERE id = ?", x.id);
+    const asked = prompts.length;
+    const bare = await post(`/api/goals/${slug}/plan/extend`, { targetLevel: "proficient" });
+    expect(bare.status).toBe(409);
+    expect((await bare.json()).message).toContain("no material left");
+    expect(prompts).toHaveLength(asked);
   });
 
   it("takes several materials: added before the path, told apart when they share a heading, and the same link is the same space", async () => {

@@ -105,7 +105,10 @@ export function extendUserPrompt(
     `Learner's language: ${goal.language}`,
     "",
     "The roadmap so far (key: title — mastery criteria; * = already mastered; (optional) = set aside when the target was lowered, and required again at the new level, so don't add it again):",
-    ...base.concepts.map((c) => `- ${c.key}: ${c.title}${mastered.has(c.title) ? " *" : ""}${optional.has(c.title) ? " (optional)" : ""} — ${c.masteryCriteria}`),
+    // In a research space each step reads sections of the material: saying which shows what's left to cover.
+    ...base.concepts.map(
+      (c) => `- ${c.key}: ${c.title}${mastered.has(c.title) ? " *" : ""}${optional.has(c.title) ? " (optional)" : ""} — ${c.masteryCriteria}${material && c.sections?.length ? ` [reads: ${c.sections.join("; ")}]` : ""}`,
+    ),
     "",
     "Milestones so far:",
     ...base.milestones.map((m, i) => `${i + 1}. ${m.title}: ${m.conceptKeys.join(", ")}`),
