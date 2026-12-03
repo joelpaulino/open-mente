@@ -55,19 +55,25 @@ export function HighlightNote({
   }
   const WIDTH = 400;
   const HEIGHT = 330;
+  // Below the selection; above it when there's no room below and there is above.
+  const top = at.bottom + 8 + HEIGHT <= window.innerHeight || at.top - HEIGHT - 8 < 8 ? Math.max(8, Math.min(at.bottom + 8, window.innerHeight - HEIGHT - 8)) : at.top - HEIGHT - 8;
   return (
     <div
       className="highlight-note panel"
       role="dialog"
       aria-label="Add a note on this passage"
-      style={{ left: Math.max(8, Math.min(at.x - WIDTH / 2, window.innerWidth - WIDTH - 8)), top: at.bottom + 8 + HEIGHT <= window.innerHeight || at.top - HEIGHT - 8 < 8 ? Math.max(8, Math.min(at.bottom + 8, window.innerHeight - HEIGHT - 8)) : at.top - HEIGHT - 8, width: Math.min(WIDTH, window.innerWidth - 16) }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onCancel();
-        else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      // It grows as you write: never past the bottom of the window, where Save would be out of reach.
+      style={{ left: Math.max(8, Math.min(at.x - WIDTH / 2, window.innerWidth - WIDTH - 8)), top, width: Math.min(WIDTH, window.innerWidth - 16), maxHeight: window.innerHeight - top - 8 }}
+      // ⌘↵ saves before the editor sees it (it would add a line break first).
+      onKeyDownCapture={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
+          e.stopPropagation();
           void save();
         }
       }}
+      // Esc cancels, unless something inside used it (leaving a formula, closing the @ menu).
+      onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && onCancel()}
     >
       <figure className="quote-card">
         <blockquote>{quote.length > 260 ? `${quote.slice(0, 260)}…` : quote}</blockquote>

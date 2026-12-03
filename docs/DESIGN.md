@@ -739,8 +739,7 @@ are no sessions, inside a space.
    left, the text in the middle, and a side panel on the right with three tabs. With several
    materials, the contents list each one.
 3. **Tutor tab**: a running conversation about this document. Selecting text offers **Ask the
-   tutor** and **Explain simply**, beside the reader's own note action (**Add to notebook** today,
-   **Add note** once NB5 lands). The tutor answers from the document: it is
+   tutor** and **Explain simply**, beside the reader's own **Add note** (NB5). The tutor answers from the document: it is
    given the selected passage and the passages local search finds for the question, and what it
    says about the document carries a quote that code checks against the copy (as in the first
    design's "Ask your material"). A reply can be kept in the notebook. **Check my understanding** on

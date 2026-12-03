@@ -503,7 +503,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // so a note being written stays open.
   const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
   const [notebookId, setNotebookId] = useState<number | null>(null);
-  const [added, setAdded] = useState<{ noteId: number } | { error: string } | null>(null);
+  const [added, setAdded] = useState<{ noteId: number; here: boolean } | { error: string } | null>(null);
   useEffect(() => {
     let live = true;
     api.getGoalNotebook(slug).then((r) => live && setNotebookId(r.notebook.id)).catch(() => {});
@@ -530,9 +530,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
   }
   /** A note on a highlighted passage was saved (NB5). */
-  function noted(note: { id: number }) {
+  function noted(note: { id: number; notebookId: number }) {
     setNoting(null);
-    setAdded({ noteId: note.id });
+    // Saved to another notebook than this goal's: it can't be opened in the notes beside the session.
+    setAdded({ noteId: note.id, here: note.notebookId === notebookId });
     // An open notes panel shows it at once.
     setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
   }
@@ -1067,7 +1068,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           >
             Ask the tutor
           </button>
-          {notebookId && (
+          {notebookId && !noting && (
             <button
               type="button"
               className="btn secondary small"
@@ -1101,6 +1102,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               <span className="toast-text"><strong>Added to your notebook</strong></span>
               <button
                 type="button"
+                hidden={!added.here}
                 className="btn ghost small"
                 onClick={() => {
                   setTutorOpen(false);

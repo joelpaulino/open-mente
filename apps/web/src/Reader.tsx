@@ -322,7 +322,8 @@ export function Reader({
           return <p key={i} className={at(i)}>{text}</p>;
         })}
       </div>
-      {pick && notebookId && (
+      {/* While a note is being written, a new selection doesn't offer to replace it. */}
+      {pick && notebookId && !noting && (
         <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
