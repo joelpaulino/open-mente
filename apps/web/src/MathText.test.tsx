@@ -16,8 +16,12 @@ describe("MathText", () => {
     // The full stop after a matrix read as a dot-product operator at the end.
     expect(displayTex("\\begin{bmatrix}17\\\\39\\end{bmatrix}.")).toBe("\\begin{bmatrix}17\\\\39\\end{bmatrix}");
     expect(displayTex("a_1b_1 + a_2b_2 + a_3b_3.")).toBe("a_1b_1 + a_2b_2 + a_3b_3");
-    expect(displayTex("x = 1.5 \\,,")).toBe("x = 1.5");
-    expect(displayTex("f(x) = x^2 \\quad .")).toBe("f(x) = x^2");
+    expect(displayTex("x = 1.5 \\,,")).toBe("x = 1.5 \\,");
+    expect(displayTex("\\end{cases} ,")).toBe("\\end{cases}");
+    // A spacing command at the end is not punctuation, a row break stays whole, and an ellipsis keeps its dots.
+    for (const tex of ["x = 1 \\,", "\\int f(x)\\,dx\\;", "\\left\\{ x \\right.\\,", "1, 2, 3, ...", "x \\Bigr.", "\\text{etc.}"]) expect(displayTex(tex)).toBe(tex);
+    expect(displayTex("a \\\\ .")).toBe("a \\\\");
+    expect(displayTex("x_1, x_2, ...,")).toBe("x_1, x_2, ...");
     // A dot that belongs to the formula stays.
     expect(displayTex("\\left\\{ x \\right.")).toBe("\\left\\{ x \\right.");
     expect(displayTex("a \\cdot b")).toBe("a \\cdot b");
