@@ -12,7 +12,16 @@ const LEVELS: { value: Level; label: string; hint: string }[] = [
   { value: "proficient", label: "Proficient", hint: "Apply it to situations you haven't seen" },
   { value: "expert", label: "Expert", hint: "Teach it and go beyond the standard material" },
 ];
-const labelOf = (l: Level) => LEVELS.find((x) => x.value === l)?.label ?? l;
+/** A research space names the same four levels by how deeply the material is understood (RS1). */
+const DEPTHS: typeof LEVELS = [
+  { value: "familiar", label: "Gist", hint: "Say what it is and why it matters" },
+  { value: "working", label: "Conversational", hint: "Explain it to a colleague and follow a discussion about it" },
+  { value: "proficient", label: "Working", hint: "Reproduce its argument and read its formulas and results" },
+  { value: "expert", label: "Expert", hint: "Critique it, build on it, and place it among related work" },
+];
+
+/** What a level is called for this goal: a research space names its levels as depths. */
+export const levelLabel = (goal: Pick<Goal, "space">, l: Level) => (goal.space ? DEPTHS : LEVELS).find((x) => x.value === l)?.label ?? l;
 
 /**
  * Change the target of a goal whose roadmap has started. Raising it (G2a, DESIGN D46): the planner
@@ -21,6 +30,9 @@ const labelOf = (l: Level) => LEVELS.find((x) => x.value === l)?.label ?? l;
  * confirms, and those concepts become optional. Either way, nothing done so far is lost.
  */
 export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Goal; pending: ExtensionView | null; onApproved: () => void; onChanged: () => void }) {
+  // In a space the choice is a depth, and it's called that.
+  const levels = goal.space ? DEPTHS : LEVELS;
+  const labelOf = (l: Level) => levelLabel(goal, l);
   const at = LEVELS.findIndex((l) => l.value === goal.targetLevel);
   const higher = LEVELS.slice(at + 1);
   const lowering = (l: Level | null) => !!l && LEVELS.findIndex((x) => x.value === l) < at;
@@ -138,7 +150,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
     return (
       <div className="panel raise-target">
         <h3>
-          Raise the target to {labelOf(proposal.targetLevel)}: {ext.concepts.length} new concept{ext.concepts.length === 1 ? "" : "s"}, about {proposal.addedHours} hours
+          {goal.space ? "Go deeper, to" : "Raise the target to"} {labelOf(proposal.targetLevel)}: {ext.concepts.length} new concept{ext.concepts.length === 1 ? "" : "s"}, about {proposal.addedHours} hours
         </h3>
         <p className="muted">{ext.summary}</p>
         {ext.milestones.map((m) => (
@@ -181,7 +193,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
   if (suggestion && level) {
     return (
       <div className="panel raise-target">
-        <h3>Lower the target to {labelOf(level)}</h3>
+        <h3>{goal.space ? "Go back to" : "Lower the target to"} {labelOf(level)}</h3>
         <p className="muted">{suggestion.summary}</p>
         {suggestion.beyond.length ? (
           <fieldset className="field">
@@ -219,14 +231,15 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
     );
   }
 
-  const others = LEVELS.filter((l) => l.value !== goal.targetLevel);
+  const others = levels.filter((l) => l.value !== goal.targetLevel);
   return (
     <div className="raise-target">
       <p className="hint">
-        Change the target: aim higher and your planner proposes what the new level adds; aim lower and it suggests what to set aside. You review it
-        before anything changes.
+        {goal.space
+          ? `You're at ${labelOf(goal.targetLevel)}. Go deeper and your planner proposes what the material still has to give at that depth; go shallower and it suggests what to set aside. You review it before anything changes.`
+          : "Change the target: aim higher and your planner proposes what the new level adds; aim lower and it suggests what to set aside. You review it before anything changes."}
       </p>
-      <div className="pills" role="radiogroup" aria-label="Change the target to">
+      <div className="pills" role="radiogroup" aria-label={goal.space ? "Change the depth to" : "Change the target to"}>
         {others.map((l) => (
           <label key={l.value} className={`pill ${level === l.value ? "selected" : ""}`} title={l.hint}>
             <input type="radio" name="retarget" checked={level === l.value} onChange={() => setLevel(l.value)} />

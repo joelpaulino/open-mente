@@ -816,8 +816,12 @@ your notebook at the centre.
 - The planner is shown which sections each existing step reads, so it can tell what is left. A
   space with no material left refuses to go deeper (before any model call) and says why.
 - The estimate for planning a space (Start over, Redo, Propose additions) counts its material.
-- Known limits: the entry is still Edit goal (the space's own page doesn't offer "go deeper"), and
-  its choices are named by target, so "Working" there is the Conversational depth; lowering the
+- **Go deeper (RS3d):** a space whose path has been started has a Go deeper button on its own page;
+  it opens the Edit goal page, whose chooser names the choices as depths for a space and says where
+  you are. The notice that additions are waiting names the depth too.
+- Known limits: Go deeper opens the page but doesn't jump to the chooser; before a space's path is
+  started, Edit goal is the ordinary form, which still names the level by target (changing it there
+  rebuilds the path, so the space's own depth cards are the place to choose); lowering the
   depth is the ordinary lower-target (concepts become optional); once a learner's recent planning
   calls were all for spaces, the usual-size part of the estimate already includes material, so the
   estimate for a space runs high.

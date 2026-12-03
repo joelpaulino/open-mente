@@ -1148,8 +1148,12 @@ try {
     // new steps get the sections that teach them as their readings, like the first ones.
     const pathBefore = ((await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { concepts: { id: string }[] }).concepts.map((c) => c.id);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Edit goal" }).click();
-    await page.getByRole("radiogroup", { name: "Change the target to" }).getByText("Working").click();
+    // From the space's own page; the choices are named as depths (here "Conversational", stored as the working target).
+    await page.getByRole("button", { name: "Go deeper" }).click();
+    await page.getByText("You're at Gist.").waitFor({ timeout: 10_000 });
+    await page.getByRole("radiogroup", { name: "Change the depth to" }).getByText("Conversational").click();
+    await page.locator(".raise-target").scrollIntoViewIfNeeded();
+    await shot(page, "17-space-go-deeper");
     await page.getByRole("button", { name: "Propose additions" }).click();
     await page.getByRole("button", { name: "Add them and raise the target" }).waitFor({ timeout: 240_000 });
     await page.getByRole("button", { name: "Add them and raise the target" }).click();
