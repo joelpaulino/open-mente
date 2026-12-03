@@ -687,6 +687,11 @@ something you haven't mastered, it becomes a concept to study now, then reviews 
   for your thoughts. You choose the notebook (the goal's or space's by default), then Save. With
   nothing typed, it's saved as the quote alone. Your text can be edited later, in the notebook or
   from the highlight.
+  *As built (NB5):* `HighlightNote` in the reader (also inside a research space) and in sessions.
+  The editor is the notebook's own; it opens below the selection, or above when there is no room.
+  The notebook picker lists every notebook and starts on the one for what is being read (the last
+  notebook used isn't remembered yet). A note saved to another notebook isn't marked in this text.
+  Editing the note from the highlight comes with NB6.
 - **Highlights stay visible (NB6, D65).** Every saved passage is marked where it was highlighted (the
   reader, a lesson, a saved copy). A passage with a note of your own shows a note marker; pointing at
   it shows the note's start, and clicking opens it beside the text. From the notebook, a quote card's
