@@ -206,7 +206,8 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(store.allCards(store.getGoal(goalSlug).id)).toHaveLength(2);
     expect(kicked).toEqual([store.getGoal(goalSlug).id]);
     const journal = await readFile(join(home, "workspace", "goals", goalSlug, "journal", "2026-12-01.md"), "utf8").catch(async () =>
-      readFile(join(home, "workspace", "goals", goalSlug, "journal", new Date().toISOString().slice(0, 10) + ".md"), "utf8"),
+      // The journal's files are named by the day in the learner's time zone (the profile above), not UTC's.
+      readFile(join(home, "workspace", "goals", goalSlug, "journal", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date()) + ".md"), "utf8"),
     );
     expect(journal).toMatch(/Session on The chain rule/);
   });
