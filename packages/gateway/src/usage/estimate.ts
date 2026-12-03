@@ -25,6 +25,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   standing: "planner",
   transcript: "grader",
   sources: "tutor",
+  goals: "tutor",
   test: null,
 };
 
@@ -47,6 +48,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   transcript: { input: 1500, output: 400, cacheRead: 0 },
   /** Suggesting well-known sources for a goal's concepts (N1). Estimated, not yet measured. */
   sources: { input: 1200, output: 900, cacheRead: 0 },
+  /** Recommending goals for a space's document (RN3b), without the document's map (added per call). Estimated, not yet measured. */
+  goals: { input: 600, output: 1200, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */

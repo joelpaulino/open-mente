@@ -6,18 +6,23 @@ import type { Goal, Store } from "../state/store.ts";
  * was suggested. Nothing is planned or spent for it until its roadmap is built on its own page.
  */
 
-/** The goals started from a goal's (or space's) tutor, oldest first. */
-export function startedFrom(store: Store, fromId: string): { title: string; slug: string }[] {
-  return store.db.all<{ title: string; slug: string }>("SELECT statement AS title, slug FROM goals WHERE suggested_from = ? ORDER BY created_at", fromId);
+/** The goals started from a goal's (or space's) tutor, oldest first, each with how far it has got: required concepts mastered, of those on its roadmap (none until it is built). */
+export function startedFrom(store: Store, fromId: string): { title: string; slug: string; mastered: number; total: number }[] {
+  return store.db.all<{ id: string; title: string; slug: string }>("SELECT id, statement AS title, slug FROM goals WHERE suggested_from = ? ORDER BY created_at", fromId).map(({ id, ...g }) => {
+    const required = store.concepts(id).filter((c) => !c.optional);
+    return { ...g, mastered: required.filter((c) => c.status === "mastered").length, total: required.length };
+  });
 }
 
 /** Start one. No model is called. Starting the same suggestion twice gives the goal that is already there. */
-export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title: string; why: string }): Goal {
+export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title: string; why: string }, document?: { title: string; text: string } | null): Goal {
   const already = startedFrom(store, from.id).find((g) => g.title.toLowerCase() === suggestion.title.toLowerCase());
   if (already) return store.getGoal(already.slug);
   return store.db.tx(() => {
     const goal = store.createGoal({ kind: "competence", statement: suggestion.title, why: suggestion.why || null, weeklyHours: from.weeklyHours, targetLevel: from.targetLevel, mode: from.mode, language: from.language });
     store.db.run("UPDATE goals SET suggested_from = ? WHERE id = ?", from.id, goal.id);
+    // Recommended from a document's sections (RN3b): they are the goal's own document, which its roadmap is planned from.
+    if (document) store.setSource(goal.id, "notes", document.title, document.text);
     return goal;
   });
 }

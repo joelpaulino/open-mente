@@ -6,6 +6,7 @@ import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
+import { MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
@@ -56,7 +57,7 @@ export interface SpaceApiDeps {
  * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/goals)?$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/check$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
   if (path !== "/api/spaces" && !one && !suggested && !check) return false;
@@ -117,8 +118,10 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         return true;
       }
       if (method === "POST") {
-        const suggestion = z.strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default("") }).parse(await readJsonBody(req));
-        const goal = startSuggestedGoal(store, from, suggestion);
+        const { sections, ...suggestion } = z
+          .strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default(""), /** From a space's recommended goals: the sections it names become the goal's document. */ sections: z.array(z.string().trim().max(300)).max(8).optional() })
+          .parse(await readJsonBody(req));
+        const goal = startSuggestedGoal(store, from, suggestion, from.space && sections?.length ? sectionsDocument(store, from.id, sections) : null);
         await writeGoalWorkspace(store, home, goal.id);
         sendJson(res, 201, { slug: goal.slug, started: startedFrom(store, from.id) });
         return true;
@@ -229,6 +232,35 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         }
         const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, turnInput));
         sendJson(res, 200, { messages: [turn.asked, turn.reply] });
+        return true;
+      }
+      // /space/goals — the Goals tab (RN3b): the goals last recommended for this document, what "Recommend goals"
+      // would cost, and the goals started from the space with their progress. POST asks for recommendations (one model call).
+      if (one[2] === "/goals" && (method === "GET" || method === "POST")) {
+        const config = await loadConfig(home);
+        const tutors = chainFor(config, "tutor");
+        if (method === "POST") {
+          await readJsonBody(req);
+          if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+          if (sectionPlaces(store, goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
+          await withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal));
+        }
+        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+        // The document's map goes with the request: its size is what the call mostly costs.
+        const mapChars = Math.min(MAP_CHARS, spaceMaterial(store, goal.id).reduce((n, m) => n + m.sections.length * 450, 0));
+        const estimate = tutors[0] ? await quickEstimate(() => estimateCalls(ctx, [{ purpose: "goals", calls: [1, 2], extraInput: Math.ceil(mapChars / 4) }])) : null;
+        // What the space's tutor suggested in conversation, newest first, without repeats.
+        const suggested: { title: string; why: string }[] = [];
+        for (const m of spaceMessages(store, goal.id).reverse()) for (const g of m.goals) if (!suggested.some((x) => x.title.toLowerCase() === g.title.toLowerCase())) suggested.push(g);
+        sendJson(res, method === "POST" ? 201 : 200, {
+          recommended: recommendation(store, goal.id),
+          suggested: suggested.slice(0, 12),
+          started: startedFrom(store, goal.id),
+          // Where each section is in the document, for a goal's sections to be shown.
+          sections: sectionPlaces(store, goal.id),
+          depth: goal.depth ?? null,
+          ask: tutors[0] ? { estimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
+        });
         return true;
       }
       if (one[2] === "/depth" && method === "POST") {
