@@ -1,7 +1,7 @@
 import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { SpaceMessage, SpaceView } from "./api.ts";
+import type { SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
@@ -13,6 +13,25 @@ export interface TutorRequest {
   explain: boolean;
   /** Changes with each request, so the same passage can be asked about twice. */
   seq: number;
+}
+
+/** A reply's sentences: each with the document's words it rests on (and a link to them), or marked as the tutor's own. */
+function Sentences({ sentences, onRead }: { sentences: TutorSentence[]; onRead: (sourceId: number, passage?: string) => void }) {
+  return (
+    <>
+      {sentences.map((s, j) => (
+        <div key={j} className={`tutor-sentence ${s.quote ? "" : "own"}`}>
+          <MathText text={s.text} />
+          {s.quote && s.sourceId !== null && (
+            <blockquote>
+              “{s.quote}”
+              <button type="button" className="link" onClick={() => onRead(s.sourceId!, s.quote!)}>{s.title}{s.where ? `, ${s.where}` : ""}</button>
+            </blockquote>
+          )}
+        </div>
+      ))}
+    </>
+  );
 }
 
 /**
@@ -48,6 +67,8 @@ export function SpaceTutor({
   const [about, setAbout] = useState<{ sourceId: number; text: string } | null>(null);
   /** The turn being answered, shown while the tutor reads. */
   const [waiting, setWaiting] = useState<{ text: string; quote: string | null } | null>(null);
+  /** The reply being written: its sentences so far, each already checked against the document. */
+  const [arriving, setArriving] = useState<TutorSentence[]>([]);
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
   const { started, setStarted } = useStartedGoals(slug);
   const [keeping, setKeeping] = useState(false);
@@ -68,7 +89,7 @@ export function SpaceTutor({
   useEffect(() => {
     if (shown.current) end.current?.scrollIntoView({ block: "nearest" });
     else shown.current = messages !== null;
-  }, [messages?.length, waiting]);
+  }, [messages?.length, waiting, arriving.length]);
 
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
     if (waiting) return;
@@ -81,7 +102,7 @@ export function SpaceTutor({
       setAbout(null);
     }
     try {
-      const added = await api.askSpaceTutor(slug, turn);
+      const added = await api.askSpaceTutor(slug, turn, (s) => setArriving((a) => [...a, s]));
       setMessages((m) => [...(m ?? []), ...added]);
     } catch (e) {
       setError((e as Error).message);
@@ -92,6 +113,7 @@ export function SpaceTutor({
       }
     } finally {
       setWaiting(null);
+      setArriving([]);
     }
   }
   // From the document: "Explain simply" is asked at once; "Ask the tutor" waits for the question.
@@ -155,17 +177,7 @@ export function SpaceTutor({
             </div>
           ) : (
             <div key={m.id} className="bubble assistant">
-              {(m.sentences ?? []).map((s, j) => (
-                <div key={j} className={`tutor-sentence ${s.quote ? "" : "own"}`}>
-                  <MathText text={s.text} />
-                  {s.quote && s.sourceId !== null && (
-                    <blockquote>
-                      “{s.quote}”
-                      <button type="button" className="link" onClick={() => onRead(s.sourceId!, s.quote!)}>{s.title}{s.where ? `, ${s.where}` : ""}</button>
-                    </blockquote>
-                  )}
-                </div>
-              ))}
+              <Sentences sentences={m.sentences ?? []} onRead={onRead} />
               <SuggestedGoals
                 fromSlug={slug}
                 goals={m.goals}
@@ -193,7 +205,11 @@ export function SpaceTutor({
               {waiting.quote && <blockquote>{waiting.quote.length > 280 ? `${waiting.quote.slice(0, 280)}…` : waiting.quote}</blockquote>}
               {waiting.text}
             </div>
-            <div className="bubble assistant"><span className="muted thinking">Reading…</span></div>
+            <div className="bubble assistant">
+              {/* Each sentence shows as soon as it is written and checked; more are on the way. */}
+              <Sentences sentences={arriving} onRead={onRead} />
+              <span className="muted thinking">{arriving.length ? "Writing…" : "Reading…"}</span>
+            </div>
           </>
         )}
         <div ref={end} />

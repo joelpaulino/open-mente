@@ -4,6 +4,10 @@ import { notesPrompt } from "../notes/notes.ts";
 import { search, syncPassages } from "../search/index.ts";
 import type { Embedder } from "../search/embedder.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
+import { chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
+import { withUsage } from "../usage/scope.ts";
+import { SentenceScanner } from "./scanner.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEPTH_INFO } from "./space.ts";
 
@@ -71,8 +75,10 @@ function add(store: Store, goalId: string, role: Row["role"], text: string, quot
   return message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", Number(lastInsertRowid))!);
 }
 
+const MAX_SENTENCES = 12;
+const SentenceSchema = z.object({ text: z.string().trim().min(1).max(700), passage: z.number().int().nullish(), quote: z.string().trim().max(600).nullish() });
 const ReplySchema = z.object({
-  sentences: z.array(z.object({ text: z.string().trim().min(1).max(700), passage: z.number().int().nullish(), quote: z.string().trim().max(600).nullish() })).min(1).max(12),
+  sentences: z.array(SentenceSchema).min(1).max(MAX_SENTENCES),
   // A goal that can't be named in a line isn't offered: one bad entry doesn't cost the whole reply.
   goals: z.array(z.unknown()).nullish().catch(null),
 });
@@ -117,7 +123,15 @@ export interface TutorInput {
  * code keeps such a sentence only if the quote really is in a passage it was given and in the saved
  * copy. Its own explanations are kept as that, marked as not from the document.
  */
-export async function askTutor(deps: LlmDeps, store: Store, embedder: Embedder | null, goal: Goal, input: TutorInput): Promise<{ asked: SpaceMessage; reply: SpaceMessage }> {
+export async function askTutor(
+  deps: LlmDeps,
+  store: Store,
+  embedder: Embedder | null,
+  goal: Goal,
+  input: TutorInput,
+  /** Called with each sentence as soon as the model has written it and its quote has been checked: the reply is shown as it arrives. */
+  onSentence: (s: TutorSentence) => void = () => {},
+): Promise<{ asked: SpaceMessage; reply: SpaceMessage }> {
   type Passage = { id: number; title: string; where: string | null; passage: string };
   const passages: Passage[] = [];
   const selection = input.selection ?? null;
@@ -161,16 +175,21 @@ export async function askTutor(deps: LlmDeps, store: Store, embedder: Embedder |
         ]
       : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : [])]),
   ].join("\n");
-  const { value } = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: 3500 });
-
   const sentences: TutorSentence[] = [];
   let dropped = 0;
-  for (const s of value.sentences) {
+  let taken = 0;
+  /** Check one sentence the model wrote; keep it (and show it) or leave it out. */
+  const take = (s: z.infer<typeof SentenceSchema>): void => {
+    taken++;
+    const keep = (kept: TutorSentence) => {
+      sentences.push(kept);
+      onSentence(kept);
+    };
     if (!s.quote) {
       // Naming a passage without quoting it is a claim about the document with nothing to check: left out.
       if (s.passage != null) dropped++;
-      else sentences.push({ text: s.text, quote: null, sourceId: null, title: null, where: null });
-      continue;
+      else keep({ text: s.text, quote: null, sourceId: null, title: null, where: null });
+      return;
     }
     // A quote of a word or two shows nothing. (Where words aren't spaced, a dozen characters stand for four words.)
     const words = s.quote.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -181,10 +200,51 @@ export async function askTutor(deps: LlmDeps, store: Store, embedder: Embedder |
     const snapshot = p ? getSnapshot(store, p.id) : null;
     if (!p || !snapshot || !quoteInSnapshot(snapshot, s.quote)) {
       dropped++;
-      continue;
+      return;
     }
     // Shown, and found again in the reader, as the copy words it: the model may have changed a dash or a capital.
-    sentences.push({ text: s.text, quote: quoteFrom(p.passage, s.quote) ?? s.quote, sourceId: p.id, title: p.title, where: p.where });
+    keep({ text: s.text, quote: quoteFrom(p.passage, s.quote) ?? s.quote, sourceId: p.id, title: p.title, where: p.where });
+  };
+
+  // The reply is read as it streams: each sentence is checked and shown when the model finishes
+  // writing it, so the learner reads the first one after a moment, not after the whole reply.
+  const scanner = new SentenceScanner();
+  const stream = await withUsage({ role: "tutor", purpose: "tutor" }, () =>
+    streamWithFallback(
+      deps.streamer,
+      chainFor(deps.config, "tutor"),
+      deps.config,
+      { systemPrompt: SYSTEM, messages: [{ role: "user", content: user, timestamp: Date.now() }] },
+      (delta) => {
+        for (const raw of scanner.feed(delta)) {
+          if (taken >= MAX_SENTENCES) return;
+          let parsed;
+          try {
+            parsed = SentenceSchema.safeParse(JSON.parse(escapeControlCharsInStrings(raw)));
+          } catch {
+            continue; // not a sentence the reply can use: skipped, like a malformed entry
+          }
+          if (parsed.success) take(parsed.data);
+        }
+      },
+      deps.resolve ?? resolveTarget,
+      { maxTokens: 3500, ...(deps.signal ? { signal: deps.signal } : {}) },
+    ),
+  );
+  let value: { goals?: unknown[] | null } = {};
+  if (taken === 0) {
+    // Nothing usable came through as it streamed (the reply wasn't in the asked-for shape): nothing
+    // has been shown, so it is asked for again whole, as before.
+    const whole = (await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: 3500 })).value;
+    for (const s of whole.sentences) take(s);
+    value = whole;
+  } else {
+    // The goals come after the sentences; if the reply's end can't be read, there are none.
+    try {
+      value = { goals: ReplySchema.shape.goals.parse((extractJson(stream.text) as { goals?: unknown }).goals) };
+    } catch {
+      value = {};
+    }
   }
   // Suggested goals: each a short name, no repeats.
   const goals: { title: string; why: string }[] = [];
