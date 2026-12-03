@@ -1,3 +1,4 @@
+import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
@@ -106,17 +107,9 @@ export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary
               {several ? (
                 <div className="contents-doc">
                   <button type="button" className={m.sourceId === sourceId ? "active" : ""} onClick={() => open(m.sourceId)}>{m.title}</button>
-                  <button
-                    type="button"
-                    className="link"
-                    aria-label={`Remove ${m.title}`}
-                    onClick={() => {
-                      if (!window.confirm(`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`)) return;
-                      void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message));
-                    }}
-                  >
+                  <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message))}>
                     Remove
-                  </button>
+                  </ConfirmButton>
                 </div>
               ) : (
                 <div className="nav-label">Contents</div>

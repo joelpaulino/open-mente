@@ -1,3 +1,4 @@
+import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { SpaceMessage, SpaceView } from "./api.ts";
@@ -123,7 +124,6 @@ export function SpaceTutor({
     }
   }
   async function startOver() {
-    if (!window.confirm("Clear this conversation? Replies you kept stay in your notebook.")) return;
     try {
       setMessages(await api.clearSpaceTutor(slug));
     } catch (e) {
@@ -201,7 +201,7 @@ export function SpaceTutor({
         </div>
         <div className="tutor-ask-row">
           {who?.estimate && <CostHint estimate={who.estimate} per="question" />}
-          {messages && messages.length > 0 && <button type="button" className="link" onClick={() => void startOver()}>Start over</button>}
+          {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
         </div>
       </form>
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}

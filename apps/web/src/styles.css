@@ -806,3 +806,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
   .space-cols { grid-template-columns: 1fr; }
   .space-side { position: static; max-height: none; }
 }
+
+/* A confirmation asked in the page: the desktop app's web view shows no browser dialogs */
+.confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13.5px; }

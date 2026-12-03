@@ -1,3 +1,4 @@
+import { ConfirmButton } from "./Confirm.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { Note, Notebook, NoteHit, NoteInput, NoteSummary } from "./api.ts";
@@ -177,7 +178,6 @@ export function NotebookPane({
     }
   }
   async function remove(n: Note) {
-    if (!window.confirm(`Delete "${nameOf(n)}"? This can't be undone.`)) return;
     pending.current.delete(n.id);
     try {
       await api.deleteNote(n.id);
@@ -264,7 +264,7 @@ export function NotebookPane({
                   {others.map((b) => <option key={b.id} value={b.id}>{b.kind === "general" ? "General notes" : b.title}</option>)}
                 </select>
               )}
-              <button type="button" className="btn danger secondary small" onClick={() => void remove(note)}>Delete note</button>
+              <ConfirmButton key={note.id} className="btn danger secondary small" ask="Delete this note? It can't be undone." yes="Delete it" onConfirm={() => void remove(note)}>Delete note</ConfirmButton>
             </span>
           </div>
         </div>
