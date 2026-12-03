@@ -779,12 +779,32 @@ your notebook at the centre.
   those sections (up to 9,000 characters, shared between them), not the start of the material:
   only what the step needs is sent. This narrowing applies in spaces only; elsewhere a locator is
   the learner's own words and their pasted passage is what's used.
-- Known limits, for RS3: practice questions (as opposed to a lesson's check questions) are written
-  from the model's knowledge, not the sections;
-  a long reading is seen by the lesson only up to its 9,000 characters. (Several materials and one
-  space per link: RS3a.)
+- Known limits, for RS3: a long reading is seen by the lesson only up to its 9,000 characters.
+  (Several materials and one space per link: RS3a. Going deeper: RS3b. Practice: RS3c.)
 - Not yet: the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
+
+### As built (RS3c): practice from the material
+- In a space, the writer of practice problems is given the passages the concept is studied from
+  (the sections its readings name, `sourceTextsFor`) and told to write every problem so it is
+  answered from them, with the passages counting as correct where they differ from common
+  knowledge, and for a learner who has read them but doesn't have them in front of them. It applies
+  wherever problems are written for a space's concept: sessions, the Practice page, starting-point
+  checks and standing exams. The passages are delimited material (up to 12,000 characters, shared
+  between the concept's sources and, within each, between its sections, so none is cut twice or
+  left out); they can't close their block and are never instructions.
+- The answer-key checks that answer the questions themselves (multiple choice, chronologies) read
+  the same passages in a space. Without that, a question only the material can answer would be
+  thrown out as unknowable.
+- Ordinary goals are unchanged: there the learner's passages are only what facts are checked
+  against (N1b), in the packs that do that.
+- Known limits: steps the planner files under the "general" pack have a lesson and check questions
+  but no practice, in spaces as elsewhere, and the planner files most subjects outside maths,
+  natural science, Python, history, writing and visual art there, so for many spaces this changes
+  little; nothing verifies afterwards that a problem really is answerable from the passages; packs
+  that gather their own material (visual art) keep it; problems whose answers are computed (maths,
+  programming) fit this rule awkwardly; the estimates for practice, checks and sessions don't count
+  the passages, so they run low for a space (as the lesson's already did).
 
 ### As built (RS3b): going deeper from the material
 - Raising the target of a space that has a path (Edit goal, as for any goal: G2) now plans from the

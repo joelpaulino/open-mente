@@ -1,3 +1,4 @@
+import { openBook } from "../material.ts";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { gradeOpenAnswer } from "../../session/grading.ts";
@@ -111,7 +112,7 @@ async function keyCheckChronologies(items: HistoryItem[], ctx: PackContext): Pro
   const chron = items.map((it, i) => ({ it, i })).filter((x): x is { it: Chronology; i: number } => x.it.type === "chronology");
   if (chron.length === 0) return reasons;
   const user = [
-    'For each set, list the events from earliest to latest. Reply ONLY with JSON in a ```json code block: { "orders": [[index, ...], ...] } using the 0-based indexes shown, one list per set, in order.',
+    openBook(ctx) + 'For each set, list the events from earliest to latest. Reply ONLY with JSON in a ```json code block: { "orders": [[index, ...], ...] } using the 0-based indexes shown, one list per set, in order.',
     // Shuffled as the learner sees them: models usually write events in order, and a checker
     // shown them that way would just repeat the list.
     ...chron.map(({ it }, n) => `${n + 1}.\n${shownOrder(it).map((orig, k) => `   ${k}) ${it.events[orig]!.text}`).join("\n")}`),
