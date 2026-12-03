@@ -8,6 +8,7 @@ import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
 import { SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
+import { levelLabel } from "./RaiseTarget.tsx";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
@@ -221,8 +222,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               </button>
             )}
             {/* A space's depth can be raised from here: the same review as raising any goal's target, planned from the material (RS3b). */}
-            {goal.space && concepts.length > 0 && goal.depth && goal.depth !== "expert" && (
-              <button type="button" className="btn secondary small" onClick={onEdit} title={`You're at the ${goal.depth} depth`}>Go deeper</button>
+            {/* Only once the path is started: before that, Edit goal changes the plan itself instead of adding to it. */}
+            {goal.space && concepts.length > 0 && !summary.canRebuild && goal.targetLevel !== "expert" && (
+              <button type="button" className="btn secondary small" onClick={onEdit} title={`You're at ${levelLabel(goal, goal.targetLevel)}`}>Go deeper</button>
             )}
             <button type="button" className="btn ghost small" onClick={onEdit}>Edit goal</button>
           </span>
@@ -243,9 +245,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {summary.extension && (
         <div className="panel next">
           <div>
-            <h2>Additions for a higher target are ready</h2>
+            <h2>{goal.space ? "Additions for going deeper are ready" : "Additions for a higher target are ready"}</h2>
             <p className="muted">
-              {summary.extension.extension.concepts.length} new concepts (about {summary.extension.addedHours} hours) to reach {summary.extension.targetLevel[0]!.toUpperCase() + summary.extension.targetLevel.slice(1)}. Nothing changes until you
+              {summary.extension.extension.concepts.length} new concepts (about {summary.extension.addedHours} hours) to reach {levelLabel(goal, summary.extension.targetLevel)}. Nothing changes until you
               approve them.
             </p>
           </div>

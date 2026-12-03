@@ -20,6 +20,9 @@ const DEPTHS: typeof LEVELS = [
   { value: "expert", label: "Expert", hint: "Critique it, build on it, and place it among related work" },
 ];
 
+/** What a level is called for this goal: a research space names its levels as depths. */
+export const levelLabel = (goal: Pick<Goal, "space">, l: Level) => (goal.space ? DEPTHS : LEVELS).find((x) => x.value === l)?.label ?? l;
+
 /**
  * Change the target of a goal whose roadmap has started. Raising it (G2a, DESIGN D46): the planner
  * proposes only what the higher level adds; the learner reviews it, and approving appends it.
@@ -29,7 +32,7 @@ const DEPTHS: typeof LEVELS = [
 export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Goal; pending: ExtensionView | null; onApproved: () => void; onChanged: () => void }) {
   // In a space the choice is a depth, and it's called that.
   const levels = goal.space ? DEPTHS : LEVELS;
-  const labelOf = (l: Level) => levels.find((x) => x.value === l)?.label ?? l;
+  const labelOf = (l: Level) => levelLabel(goal, l);
   const at = LEVELS.findIndex((l) => l.value === goal.targetLevel);
   const higher = LEVELS.slice(at + 1);
   const lowering = (l: Level | null) => !!l && LEVELS.findIndex((x) => x.value === l) < at;
