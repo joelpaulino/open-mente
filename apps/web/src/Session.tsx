@@ -377,7 +377,7 @@ function TutorDrawer({
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
       </div>
       <div className="tutor-log">
-        {messages.length === 0 && <p className="hint">Stuck on something in the explanation? Ask. For practice problems, the tutor gives hints, not answers.</p>}
+        {messages.length === 0 && <p className="hint">Stuck on something in the lesson? Ask. For practice problems, the tutor gives hints, not answers.</p>}
         {messages.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>
             {m.text ? (

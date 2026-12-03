@@ -45,7 +45,7 @@ describe("network diversity (N3)", () => {
     expect(diversity(store).size).toBe(0);
     session(t.goal.id, t.t1);
     session(t.goal.id, t.t2);
-    expect(diversity(store).get("topo")).toEqual({ kinds: [{ kind: "lesson", label: "tutor-written lessons", count: 2 }], single: true });
+    expect(diversity(store).get("topo")).toEqual({ kinds: [{ kind: "lesson", label: "tutor-written explanations", count: 2 }], single: true });
     expect(diversity(store).has("la")).toBe(false); // nothing studied there yet: nothing to flag
 
     session(t.goal.id, t.t1, { reading: "text" });
@@ -59,7 +59,7 @@ describe("network diversity (N3)", () => {
     const t = setup();
     const id = store.createSession(t.goal.id, "h", { focus: { conceptId: t.t1, title: "x" } });
     store.db.run("UPDATE sessions SET status = 'done', assets = ? WHERE id = ?", JSON.stringify({ lesson: { title: "L" }, itemIds: [] }), id); // no `reading` key
-    expect(diversity(store).get("topo")!.kinds).toEqual([{ kind: "lesson", label: "tutor-written lessons", count: 1 }]);
+    expect(diversity(store).get("topo")!.kinds).toEqual([{ kind: "lesson", label: "tutor-written explanations", count: 1 }]);
   });
 
   it("ignores sessions that aren't finished or taught nothing new", () => {

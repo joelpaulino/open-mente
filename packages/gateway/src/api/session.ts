@@ -515,7 +515,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       appeal: { reason: body.reason ?? null, originalScore: prior.score, originalFeedback: prior.feedback, model: grade.model },
     };
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
-    store.addJournal(goal.id, "session", `Second opinion on your answer to a check question: ${Math.round(prior.score * 100)}% → ${Math.round(grade.score * 100)}%.`);
+    store.addJournal(goal.id, "session", `Second opinion on a check answer: ${Math.round(prior.score * 100)}% → ${Math.round(grade.score * 100)}%.`);
     await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, { result, differentModel: !!prior.model && !!grade.model && grade.model !== prior.model });
     return true;
@@ -673,7 +673,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const taught = teachOf(s).find((a) => a.result?.counted);
     const parts = [
       summary.practice.answered ? `practice ${summary.practice.correct}/${summary.practice.answered} right first try` : null,
-      summary.check !== null ? `explanations ${summary.check}%` : null,
+      summary.check !== null ? `check answers ${summary.check}%` : null,
       taught?.result ? `teach-back ${Math.round(taught.result.score * 100)}%` : null,
       summary.reviews ? `${summary.reviews} reviews` : null,
       newMisconceptions.length ? `to work on: ${newMisconceptions.join("; ")}` : null,
