@@ -33,6 +33,8 @@ const TutorSchema = z
     question: z.string().trim().min(2).max(500).optional(),
     selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(SELECTION_CHARS) }).optional(),
     explain: z.boolean().optional(),
+    /** Send the reply sentence by sentence as it is written (server-sent events), not whole at the end. */
+    stream: z.boolean().optional(),
   })
   .refine((v) => !!v.question || !!v.selection, "Ask a question, or select a passage to ask about.")
   .refine((v) => !v.explain || (!!v.selection && !v.question), "To have a passage explained, select it and ask nothing else.");
@@ -186,7 +188,29 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         const input = TutorSchema.parse(await readJsonBody(req));
         const config = await loadConfig(home);
         if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-        const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false }));
+        const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false };
+        if (input.stream) {
+          // Each sentence goes out as soon as it is written and its quote has been checked. Leaving
+          // the page stops the model; nothing is saved unless the reply finishes.
+          res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+          const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          const abort = new AbortController();
+          res.on("close", () => abort.abort());
+          try {
+            const turn = await withUsage({ goalId: goal.id }, () =>
+              askTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, deps.indexer?.embedder ?? null, goal, turnInput, (sentence) => send("sentence", { sentence })),
+            );
+            send("done", { messages: [turn.asked, turn.reply] });
+          } catch (err) {
+            if (!abort.signal.aborted) {
+              const message = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message || "The tutor couldn't answer.";
+              send("error", { message });
+            }
+          }
+          res.end();
+          return true;
+        }
+        const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, turnInput));
         sendJson(res, 200, { messages: [turn.asked, turn.reply] });
         return true;
       }
