@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { range3, readGraph, sampleCurve, sampleGrid, type Parsed, type Range } from "./graph.ts";
+import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, type Parsed, type Range } from "./graph.ts";
 
 /** A few to start from. */
 const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
@@ -98,28 +98,12 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     } else if (g.kind === "surface") {
       const s = sampleGrid(g.f, r3, r3, 60);
       data = [{ type: "surface", x: s.a, y: s.b, z: s.z, colorscale: "Viridis", showscale: false }];
-      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z) } };
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z), aspectmode: "data" } };
     } else {
-      // Where F(x, y, z) = 0: F's values over a cube, and the surface where they cross zero.
-      const n = 32;
-      const xs: number[] = [];
-      const ys: number[] = [];
-      const zs: number[] = [];
-      const vs: number[] = [];
-      for (let i = 0; i <= n; i++)
-        for (let j = 0; j <= n; j++)
-          for (let k = 0; k <= n; k++) {
-            const x = r3.min + ((r3.max - r3.min) * i) / n;
-            const y = r3.min + ((r3.max - r3.min) * j) / n;
-            const z = r3.min + ((r3.max - r3.min) * k) / n;
-            xs.push(x);
-            ys.push(y);
-            zs.push(z);
-            const v = g.f(x, y, z);
-            vs.push(Number.isFinite(v) ? v : 1e6);
-          }
-      data = [{ type: "isosurface", x: xs, y: ys, z: zs, value: vs, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: [[0, line], [1, line]], showscale: false }];
-      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z) } };
+      // Where F(x, y, z) = 0: F's values over a box around where it crosses zero, and the surface there.
+      const s = sampleVolume(g.f, r3);
+      data = [{ type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: [[0, line], [1, line]], showscale: false }];
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z), aspectmode: "data" } };
     }
     await P.react(el, data, layout, { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] });
   }

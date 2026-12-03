@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromTex, range3, readGraph, sampleCurve, sampleGrid } from "./graph.ts";
+import { fromTex, range3, readGraph, sampleCurve, sampleGrid, sampleVolume } from "./graph.ts";
 
 describe("reading what is typed as a graph", () => {
   it("draws y = f(x), x = f(y), f(x) = … and a bare expression as curves", () => {
@@ -137,5 +137,18 @@ describe("sampling", () => {
     const g = sampleGrid((x, y) => Math.log(x + y), { min: -1, max: 1 }, { min: -1, max: 1 }, 2);
     expect(g.z[0]![0]).toBeNull();
     expect(g.z[2]![2]).toBeCloseTo(Math.log(2));
+  });
+
+  it("samples a surface in space over the box where it is, so a small one fills the view", () => {
+    const s = sampleVolume((x, y, z) => x * x + y * y + z * z - 4, { min: -6, max: 6 });
+    for (const r of s.box) {
+      expect(r.min).toBeLessThan(-2);
+      expect(r.min).toBeGreaterThan(-3.5);
+      expect(r.max).toBeGreaterThan(2);
+      expect(r.max).toBeLessThan(3.5);
+    }
+    expect(s.v.length).toBe(41 ** 3);
+    // Nowhere zero: the whole range, as sampled.
+    expect(sampleVolume(() => 1, { min: -6, max: 6 }).box[0]).toEqual({ min: -6, max: 6 });
   });
 });
