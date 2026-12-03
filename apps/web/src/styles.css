@@ -899,7 +899,5 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .phone-result { margin: 0; font-size: 14px; color: var(--muted); }
 .phone-result.wrong strong { color: var(--danger, #c0392b); }
 /* Nothing on the phone page may be wider than the phone: a long formula scrolls within its question. */
-.phone { overflow-x: hidden; }
-.phone-question { min-width: 0; }
-.phone-question .math-display, .phone-question .katex-display { overflow-x: auto; overflow-y: hidden; }
-.phone-question .katex { white-space: normal; }
+.phone, .phone section, .phone-question { min-width: 0; }
+.phone-question .math-display, .phone-question .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }

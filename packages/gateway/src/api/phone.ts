@@ -52,8 +52,9 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       const row = store.item(id);
       const item = publicItem(row) as unknown as { id: string; type: string; prompt: string; options?: string[]; events?: string[]; exam?: boolean };
       // While an exam is open its results stay hidden, here as on the computer.
-      const first = item.exam ? undefined : row.attempts.find((a) => a.kind === "answer");
-      const result = first ? { score: first.score, correct: first.correct } : null;
+      // The latest answer, as the computer shows it (after "Check again", or a second opinion).
+      const latest = item.exam ? undefined : [...row.attempts].reverse().find((a) => a.kind === "answer");
+      const result = latest ? { score: latest.score, correct: latest.correct } : null;
       const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result };
       if (item.type === "choice" && item.options?.length) questions.push({ ...base, typed: true, answer: "choice", options: item.options });
       else if (item.type === "chronology" && item.events?.length) questions.push({ ...base, typed: true, answer: "order", options: item.events });

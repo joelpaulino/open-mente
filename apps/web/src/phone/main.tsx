@@ -26,7 +26,8 @@ const startOrder = (q: Question) => (q.options ?? []).map((_, i) => i).join(",")
 
 /** How it went, once submitted on the computer. */
 function Result({ r }: { r: NonNullable<Question["result"]> }) {
-  const text = r.correct === true ? "✓ Right" : r.correct === false ? "✗ Not right" : `${Math.round(r.score * 100)}%`;
+  const pct = `${Math.round(r.score * 100)}%`;
+  const text = r.correct === true ? "✓ Right" : r.correct === false ? (r.score > 0 ? `✗ ${pct}` : "✗ Not right") : pct;
   return <p className={`phone-result ${r.correct === false ? "wrong" : ""}`} role="status">Graded on your computer: <strong>{text}</strong>. The feedback is there.</p>;
 }
 interface Draft {
@@ -143,17 +144,23 @@ function nextSeq(): number {
 
 class LinkError extends Error {}
 
+/** Requests on their way: the regular look for results waits while one is (an answer or a photo goes first, and its reply is the newer). */
+let inFlight = 0;
+
 async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promise<T> {
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
   const seq = nextSeq();
   // "c": from the phone. The computer's replies say "s" and which request they answer.
   const sealed = nacl.secretbox(utf8.encode(JSON.stringify({ ...request, dir: "c", device: deviceId(), seq })), nonce, key);
   let res: Response;
+  inFlight++;
   try {
     res = await fetch(`/p/${linkId}/x`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: b64(nonce), c: b64(sealed) }) });
   } catch {
+    inFlight--;
     throw new Error("Couldn't reach your computer. Check that this phone is on the same Wi-Fi and that OpenMente is open.");
   }
+  inFlight--;
   if (res.status === 410) throw new LinkError("This link has ended. Open a new one from the lesson on your computer.");
   if (res.status === 429) throw new Error("Too many requests at once. Wait a few seconds and try again.");
   if (!res.ok) throw new Error("Your computer didn't accept that. Scan the code again from the lesson.");
@@ -204,10 +211,13 @@ function Phone() {
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
       });
-    // Looked at again every little while, so a question graded on the computer shows how it went here.
-    const again = setInterval(() => {
-      if (document.visibilityState === "visible") read().catch((e) => e instanceof LinkError && fail(e));
-    }, 8000);
+    // Looked at again every little while (and when the page comes back into view), so a question graded on
+    // the computer shows how it went here. Not while something is being sent: that goes first.
+    const look = () => {
+      if (document.visibilityState === "visible" && inFlight === 0) read().catch((e) => e instanceof LinkError && fail(e));
+    };
+    const again = setInterval(look, 8000);
+    document.addEventListener("visibilitychange", look);
     send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[] }>(key.current, { op: "open" })
       .then((r) => {
         setLesson({ title: r.title, questions: r.questions });
@@ -217,7 +227,10 @@ function Phone() {
         setTexts((t) => ({ ...Object.fromEntries(r.drafts.map((d) => [d.key, d.text])), ...t }));
       })
       .catch(fail);
-    return () => clearInterval(again);
+    return () => {
+      clearInterval(again);
+      document.removeEventListener("visibilitychange", look);
+    };
   }, []);
 
   async function answer(q: Question, text = texts[q.key] ?? "") {
@@ -270,7 +283,9 @@ function Phone() {
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
                 {q.result && <Result r={q.result} />}
-                {q.typed && q.answer === "choice" ? (
+                {q.result && q.key.startsWith("item:") ? (
+                  <p className="hint">Answered on your computer. Try it again there if you like.</p>
+                ) : q.typed && q.answer === "choice" ? (
                   <>
                     <div className="options" role="radiogroup" aria-label="Choose one">
                       {(q.options ?? []).map((o, k) => (
