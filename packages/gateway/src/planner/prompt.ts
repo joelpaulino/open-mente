@@ -64,7 +64,7 @@ ${SCHEMA}
 
 Rules:
 - Break the subject into concepts of roughly 1–10 hours of study each (including practice). Typically 8–40 concepts.
-- Size honestly. When an item is a whole subject in itself (for example "Calculus" inside a goal about becoming a quant: it needs its own sequence of many concepts, far more than 10 hours), don't squeeze it into one concept and don't expand it here either: give it one item with "big": true and its honest estHours (up to 80). It gets its own roadmap when the learner reaches it. Use big only for such items; everything a few sessions can teach stays an ordinary concept.
+- Size honestly. When an item is a whole subject in itself (for example "Calculus" inside a goal about becoming a quant: it needs its own sequence of many concepts, far more than 10 hours), don't squeeze it into one concept and don't expand it here either: give it one item with "big": true and its honest estHours (up to 80). It gets its own roadmap when the learner reaches it. Use big only for such items; everything a few lessons can teach stays an ordinary concept.
 - prereqs lists only concepts that genuinely must be mastered first. No cycles.
 - Every concept belongs to exactly one milestone. Milestones are in learning order, so a concept's prerequisites are in the same or an earlier milestone.
 - masteryCriteria must be checkable: what the learner can do, not what they have read.
@@ -123,7 +123,7 @@ export function plannerUserPrompt(opts: {
     lines.push(
       "",
       `This goal is one topic of a larger goal: ${p.path.join(" › ")}. In that roadmap it is the item "${p.title}", mastered when: ${p.criteria}`,
-      "Plan this topic only, in the depth the larger goal needs: it was too big for a few sessions, so break it into concepts of session size. A concept that is itself a whole subject may stay large (up to 40 hours); it can get its own roadmap later.",
+      "Plan this topic only, in the depth the larger goal needs: it was too big for a few lessons, so break it into concepts of lesson size. A concept that is itself a whole subject may stay large (up to 40 hours); it can get its own roadmap later.",
       p.earlier.length ? `Items that come before it in that roadmap (assume the learner has them; don't re-teach them): ${p.earlier.join("; ")}` : "",
       p.later.length ? `Items that come after it there (they have their own place; don't cover them): ${p.later.join("; ")}` : "",
     );

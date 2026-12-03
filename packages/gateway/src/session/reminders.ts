@@ -68,7 +68,7 @@ export class Reminders {
         });
         out.push({
           key: `session:${slot.start}`,
-          title: `Study session at ${time}`,
+          title: `Lesson at ${time}`,
           body: next.length === 1 ? `Up next: ${next[0]}.` : next.length > 1 ? `${next.length} goals have something up next.` : "Time for reviews and practice.",
         });
       }

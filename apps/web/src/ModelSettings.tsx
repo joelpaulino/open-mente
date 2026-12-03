@@ -10,7 +10,7 @@ const ROLES: { role: Role; label: string; hint: string; advice: string }[] = [
     hint: "Builds and adjusts your roadmap.",
     advice: "Use your strongest model. Plans from small local models often miss important topics.",
   },
-  { role: "tutor", label: "Tutor", hint: "Teaches your study sessions.", advice: "A strong, fast model works best." },
+  { role: "tutor", label: "Tutor", hint: "Teaches your lessons.", advice: "A strong, fast model works best." },
   { role: "grader", label: "Grader", hint: "Grades essays and open answers against a rubric.", advice: "Use a strong model; grades should be consistent." },
   { role: "drill", label: "Drills", hint: "Makes flashcards and quick practice.", advice: "A cheap or local model is fine here." },
 ];
@@ -131,9 +131,9 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
         {preview && (
           <div className="estimate-preview" aria-live="polite">
             <div><span className="muted">Building a roadmap</span> <strong title={modelsText(preview.plan)}>{costText(preview.plan)}</strong></div>
-            <div><span className="muted">A study session</span> <strong title={modelsText(preview.session)}>{costText(preview.session)}</strong></div>
+            <div><span className="muted">A lesson</span> <strong title={modelsText(preview.session)}>{costText(preview.session)}</strong></div>
             <p className="hint">
-              With the models chosen above{preview.session.calibrated ? ", based on your own sessions" : "; a rough estimate until you've done a few sessions"}.
+              With the models chosen above{preview.session.calibrated ? ", based on your own lessons" : "; a rough estimate until you've done a few lessons"}.
             </p>
           </div>
         )}

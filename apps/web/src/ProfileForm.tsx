@@ -75,7 +75,7 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
     <form className="page" onSubmit={(e) => void submit(e)}>
       <div className="page-head">
         <h1>{initial ? "Study times & language" : "Tell us about you"}</h1>
-        <p className="lede">Your tutor plans sessions around the times you can actually study.</p>
+        <p className="lede">Your tutor plans lessons around the times you can actually study.</p>
       </div>
 
       <div className="section">

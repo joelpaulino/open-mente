@@ -14,7 +14,7 @@ import { LINK_PROVEN } from "./connections.ts";
 export type NodeKind = "lesson" | "text" | "paper" | "video" | "site" | "person" | "tool" | "link";
 
 export const NODE_LABEL: Record<NodeKind, string> = {
-  lesson: "tutor-written lessons",
+  lesson: "tutor-written explanations",
   text: "books and texts",
   paper: "papers",
   video: "videos and lectures",

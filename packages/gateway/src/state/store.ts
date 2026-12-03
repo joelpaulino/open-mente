@@ -478,7 +478,7 @@ export class Store {
       // Its progress would be replaced by an empty roadmap's, and what builds on it would lock again.
       if (concept.status === "mastered") throw new StateError("conflict", "You've mastered this concept: it doesn't need its own roadmap.");
       if (this.ancestors(parent.id).length + 1 > MAX_SUBGOAL_DEPTH) {
-        throw new StateError("conflict", `Roadmaps nest ${MAX_SUBGOAL_DEPTH} levels deep at most. Study this one in sessions.`);
+        throw new StateError("conflict", `Roadmaps nest ${MAX_SUBGOAL_DEPTH} levels deep at most. Study this one in lessons.`);
       }
       const goal = this.createGoal({
         kind: parent.kind === "maintenance" ? "maintenance" : parent.kind === "skill" ? "skill" : "competence",
@@ -717,7 +717,7 @@ export class Store {
           this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify(body), approved.id);
         }
       }
-      this.addJournal(goal.id, "plan", big ? `"${concept.title}" marked as a big topic: it gets its own roadmap.` : `"${concept.title}" is studied in sessions, as one concept.`);
+      this.addJournal(goal.id, "plan", big ? `"${concept.title}" marked as a big topic: it gets its own roadmap.` : `"${concept.title}" is studied in lessons, as one concept.`);
     });
   }
 
@@ -1421,7 +1421,7 @@ export class Store {
 
   session(id: string): SessionRow {
     const r = this.db.get<Record<string, string | null>>("SELECT * FROM sessions WHERE id = ?", id);
-    if (!r) throw new StateError("not_found", "Session not found.");
+    if (!r) throw new StateError("not_found", "Lesson not found.");
     const parse = (v: string | null) => (v ? JSON.parse(v) : null);
     return {
       id: r.id!,

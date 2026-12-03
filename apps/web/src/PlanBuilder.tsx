@@ -107,7 +107,7 @@ export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; appr
           (approved
             ? ` To finish on time you'd need about ${tf.requiredWeeklyHours} h/week. Your tutor will prioritize what's tested most.`
             : ` You'd need about ${tf.requiredWeeklyHours} h/week, or a narrower plan.`)}
-        {tf.fit === "tight" && " There's little room for missed sessions."}
+        {tf.fit === "tight" && " There's little room for missed lessons."}
         {tf.overcommitted && ` Your study times only add up to ${tf.profileWeeklyHours} h/week, less than this goal's ${tf.weeklyHours} h.`}
       </span>
       {buttons.length > 0 && (

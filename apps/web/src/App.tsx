@@ -450,7 +450,7 @@ export function App() {
       {budget && (budget.state === "warning" || budget.state === "reached") && view !== "usage" && (
         <p className={`alert ${budget.state === "reached" ? "error" : "muted-alert"} budget-alert`} role="status">
           {budget.state === "reached"
-            ? `Monthly budget reached (${api.formatUsd(budget.spentUsd)} of $${budget.budgetUsd}). Sessions are no longer prepared ahead of time; anything you start still works.`
+            ? `Monthly budget reached (${api.formatUsd(budget.spentUsd)} of $${budget.budgetUsd}). Lessons are no longer prepared ahead of time; anything you start still works.`
             : `You've used ${Math.round((budget.fraction ?? 0) * 100)}% of your $${budget.budgetUsd} monthly budget.`}{" "}
           <button type="button" className="link" onClick={() => setView("usage")}>See usage</button>
         </p>

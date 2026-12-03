@@ -15,11 +15,11 @@ import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
-const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Learn", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
+const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Explanation", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
 
 export function prepText(p: PrepareProgress | null): string {
   if (!p || p.stage === "planning") return "Choosing what to cover…";
-  if (p.stage === "lesson") return "Writing your lesson…";
+  if (p.stage === "lesson") return "Writing the explanation…";
   if (p.stage === "practice") return `Making practice problems${p.detail ? ` (${p.detail})` : ""}…`;
   return "Ready.";
 }
@@ -101,7 +101,7 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         <div className="panel reading">
           <h3>Read first</h3>
           <p><SourceLine s={reading} /></p>
-          <p className="muted">This lesson is a guide to that reading, from your resources. Read it, then come back for the questions.</p>
+          <p className="muted">This explanation is a guide to that reading, from your resources. Read it, then come back for the questions.</p>
         </div>
       )}
       {others.length > 0 && (
@@ -114,7 +114,7 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
       )}
       {lesson.tooBig && (
         <p className="alert muted-alert" role="note">
-          <strong>This concept is too big for one session.</strong> {lesson.tooBig} You can give it its own roadmap with <strong>Break down</strong> on
+          <strong>This concept is too big for one lesson.</strong> {lesson.tooBig} You can give it its own roadmap with <strong>Break down</strong> on
           the goal page.
         </p>
       )}
@@ -474,7 +474,7 @@ interface Props {
 function FocusBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <label className="field focus-box">
-      <span>What should this session focus on? <em>optional</em></span>
+      <span>What should this lesson focus on? <em>optional</em></span>
       <textarea rows={2} value={value} maxLength={1000} placeholder="e.g. constrained optimization; I know single-variable calculus; use NumPy" onChange={(e) => onChange(e.target.value)} />
     </label>
   );
@@ -781,7 +781,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
           {active && !summary && (
             <span className="row-end">
-              <button type="button" className="btn ghost small" onClick={() => setConfirmNew(true)}>New session…</button>
+              <button type="button" className="btn ghost small" onClick={() => setConfirmNew(true)}>New lesson…</button>
               {notebookId && (
                 <button
                   type="button"
@@ -807,7 +807,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             </span>
           )}
         </div>
-        <h1>{bp?.focus ? bp.focus.title : summary ? "Session complete" : "Study session"}</h1>
+        <h1>{bp?.focus ? bp.focus.title : summary ? "Lesson complete" : "Lesson"}</h1>
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
         {!summary && step && (
@@ -841,9 +841,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       </div>
 
       {switchFrom && (
-        <div className="panel confirm" role="alertdialog" aria-label="Switch sessions">
+        <div className="panel confirm" role="alertdialog" aria-label="Switch lessons">
           <p>
-            You're partway through a session on <strong>{switchFrom.blueprint.focus?.title ?? "another concept"}</strong>. What you've answered there is
+            You're partway through a lesson on <strong>{switchFrom.blueprint.focus?.title ?? "another concept"}</strong>. What you've answered there is
             already counted.
           </p>
           <div className="actions">
@@ -866,7 +866,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 setSwitchFrom(null);
               }}
             >
-              Continue that session
+              Continue that lesson
             </button>
           </div>
         </div>
@@ -876,19 +876,19 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {error && (usable(session) || preparing) && <p className="alert error" role="alert">{error}</p>}
       {focusNote && active && !summary && (
         <p className="alert muted-alert" role="status">
-          You're partway through this session, so your focus wasn't applied. Use "New session…" to start one with it.
+          You're partway through this lesson, so your focus wasn't applied. Use "New lesson…" to start one with it.
         </p>
       )}
 
       {confirmNew && active && !summary && (
-        <div className="panel confirm" role="alertdialog" aria-label="Start over with a new session">
+        <div className="panel confirm" role="alertdialog" aria-label="Start over with a new lesson">
           <p>
-            Start over with a new session? Answers you've already given still count toward mastery, but this session's lesson and remaining
+            Start over with a new lesson? Answers you've already given still count toward mastery, but this lesson's explanation and remaining
             questions are thrown away and a new one is prepared.
           </p>
           <FocusBox value={focusText} onChange={setFocusText} />
           <div className="actions">
-            <button type="button" className="btn" onClick={remake}>Make a new session</button>
+            <button type="button" className="btn" onClick={remake}>Make a new lesson</button>
             <ActionCost estimate={costs?.session} />
             <button type="button" className="btn ghost" onClick={() => setConfirmNew(false)}>Keep going</button>
           </div>
@@ -901,15 +901,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           <ul className="rubric">
             {summary.practice.answered > 0 && <li>Practice: {summary.practice.correct} of {summary.practice.answered} right on the first try</li>}
             {summary.review && summary.review.answered > 0 && <li>From earlier ({summary.review.concept}): {summary.review.correct} of {summary.review.answered} right</li>}
-            {summary.check !== null && <li>Explanations: {summary.check}%</li>}
+            {summary.check !== null && <li>Your answers to the check: {summary.check}%</li>}
             {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
             {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
             {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {m}</li>)}
           </ul>
-          <p className="muted">Your next session is being prepared around what happened today.</p>
+          <p className="muted">Your next lesson is being prepared around what happened today.</p>
           {usage && usage.calls > 0 && (
             <p className="hint">
-              Model use for this session: {api.formatTokens(usage.tokens)} tokens
+              Model use for this lesson: {api.formatTokens(usage.tokens)} tokens
               {usage.unpricedCalls < usage.calls && <> · {api.formatUsd(usage.costUsd)}</>}
             </p>
           )}
@@ -936,33 +936,33 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           )}
         </>
       ) : switchFrom ? null : !loaded ? (
-        <p className="muted thinking">Loading your session</p>
+        <p className="muted thinking">Loading your lesson</p>
       ) : !usable(session) ? (
         <div className="panel next working" aria-live="polite">
           {preparing ? (
             <>
               <div>
-                <h2>{cancelling ? "Cancelling…" : "Preparing your session"}</h2>
+                <h2>{cancelling ? "Cancelling…" : "Preparing your lesson"}</h2>
                 <p className="muted thinking">{cancelling ? "Stopping the model" : prepText(prep)}</p>
-                <p className="hint">Sessions are usually prepared ahead of your study times. This one is being made now.</p>
+                <p className="hint">Lessons are usually prepared ahead of your study times. This one is being made now.</p>
               </div>
               <button type="button" className="btn secondary" disabled={cancelling} onClick={() => void cancel()}>Cancel</button>
             </>
           ) : cancelled ? (
             <>
               <div>
-                <h2>Session preparation cancelled</h2>
-                <p className="muted">Nothing was saved. Generate a session whenever you're ready.</p>
+                <h2>Lesson preparation cancelled</h2>
+                <p className="muted">Nothing was saved. Generate a lesson whenever you're ready.</p>
               </div>
               <div className="cta">
-                <button type="button" className="btn" onClick={() => void prepare()}>Generate session</button>
+                <button type="button" className="btn" onClick={() => void prepare()}>Generate lesson</button>
                 <ActionCost estimate={costs?.session} />
               </div>
             </>
           ) : (
             <>
               <div>
-                <h2>Couldn't prepare a session</h2>
+                <h2>Couldn't prepare a lesson</h2>
                 <p className="muted">{error ?? session?.error ?? "Something went wrong."}</p>
               </div>
               <div className="cta">
@@ -975,15 +975,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : !active ? (
         <div className="panel next stacked">
           <div>
-            <h2>Today's session · about {bp!.minutes} minutes</h2>
+            <h2>Today's lesson · about {bp!.minutes} minutes</h2>
             <ul className="rubric">
               {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"}</li>}
-              {session!.lesson && <li>Learn: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
+              {session!.lesson && <li>Explanation: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
               {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"} in your own words</li> : null}
               {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
               {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
               {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
-              {!bp!.focus && <li>Everything on your roadmap is mastered. This session is reviews only.</li>}
+              {!bp!.focus && <li>Everything on your roadmap is mastered. This lesson is reviews only.</li>}
               {bp!.context && <li>Your focus: {bp!.context}</li>}
             </ul>
           </div>
@@ -992,7 +992,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               {busy ? "Starting…" : "Start"}
             </button>
             <button type="button" className="link push-end" disabled={busy} onClick={() => setDifferent(!different)}>
-              Make a different session…
+              Make a different lesson…
             </button>
           </div>
           {different && (
@@ -1012,7 +1012,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <details className="lesson-reports">
               <summary>
                 {session!.reports!.length === 1 ? "A problem you reported" : `${session!.reports!.length} problems you reported`}
-                {session!.reports!.some((r) => r.edits.length) ? ": this lesson was corrected" : ""}
+                {session!.reports!.some((r) => r.edits.length) ? ": this explanation was corrected" : ""}
               </summary>
               {session!.reports!.map((r) => (
                 <div key={r.ts} className="lesson-report">
@@ -1063,7 +1063,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <textarea rows={2} value={reflection} maxLength={2000} onChange={(e) => setReflection(e.target.value)} />
           </label>
           <div className="actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Wrapping up…" : "Finish session"}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Wrapping up…" : "Finish lesson"}</button>
             <ActionCost estimate={costs?.finish} />
           </div>
         </div>
@@ -1106,7 +1106,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button
               type="button"
               className="btn secondary small"
-              title="Something wrong here? Your tutor checks it and corrects the lesson if you're right."
+              title="Something wrong here? Your tutor checks it and corrects the explanation if you're right."
               onClick={() => {
                 setReporting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom });
                 setPick(null);

@@ -117,16 +117,16 @@ describe("reminders", () => {
     clock = new Date("2026-12-07T17:50:00Z");
     const r = reminders();
     await r.tick();
-    expect(sent.find((s) => s.title.startsWith("Study session at"))).toMatchObject({ body: "Up next: Limits (A competence goal)." });
+    expect(sent.find((s) => s.title.startsWith("Lesson at"))).toMatchObject({ body: "Up next: Limits (A competence goal)." });
     sent = [];
     await r.tick();
-    expect(sent.filter((s) => s.title.startsWith("Study session"))).toEqual([]);
+    expect(sent.filter((s) => s.title.startsWith("Lesson at"))).toEqual([]);
   });
 
   it("doesn't remind about a research space: it is read, not studied in sessions (D66)", async () => {
     markSpace(store, store.listGoals()[0]!.id);
     await reminders().tick();
-    expect(sent.filter((s) => s.title.startsWith("Study session"))).toEqual([]);
+    expect(sent.filter((s) => s.title.startsWith("Lesson at"))).toEqual([]);
   });
 
   it("sends one session reminder across ticks at different seconds", async () => {
@@ -135,14 +135,14 @@ describe("reminders", () => {
     await r.tick();
     clock = new Date("2026-12-07T17:47:00.045Z");
     await r.tick();
-    expect(sent.filter((s) => s.title.startsWith("Study session"))).toHaveLength(1);
+    expect(sent.filter((s) => s.title.startsWith("Lesson at"))).toHaveLength(1);
   });
 
   it("gives a second study time shortly after another its full warning", async () => {
     store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 20 }, { weekday: 1, start: "18:20", minutes: 30 }] });
     clock = new Date("2026-12-07T18:05:00Z"); // 18:00 began 5 min ago; 18:20 is 15 min away
     await reminders().tick();
-    expect(sent.filter((s) => s.title.startsWith("Study session"))).toHaveLength(1);
+    expect(sent.filter((s) => s.title.startsWith("Lesson at"))).toHaveLength(1);
   });
 
   it("reminds about due flashcards once a day in waking hours", async () => {

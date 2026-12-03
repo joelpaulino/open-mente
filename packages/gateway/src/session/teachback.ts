@@ -51,7 +51,7 @@ export const TEACH_RUBRIC = [
   "correct: nothing in the explanation or the answers is false",
   "covers the key ideas of the concept",
   "plain language: every term this listener wouldn't know is explained or avoided",
-  "has an example or analogy of the learner's own, not a copy of the lesson's",
+  "has an example or analogy of the learner's own, not one copied from the tutor's explanation",
   "answers the student's questions directly, without dodging",
 ] as const;
 

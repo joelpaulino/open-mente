@@ -230,7 +230,7 @@ export function NotebookPane({
             </div>
           )}
           {note.kind === "explanation" && (
-            <p className="hint note-kind">Your explanation{note.origin ? `, from your answer in a session on ${note.origin.label}` : ""}. You can improve it here; answering that question again replaces it. Grading doesn't read it back.</p>
+            <p className="hint note-kind">Your explanation{note.origin ? `, from your answer in a lesson on ${note.origin.label}` : ""}. You can improve it here; answering that question again replaces it. Grading doesn't read it back.</p>
           )}
           <input
             className="note-title"
@@ -243,13 +243,13 @@ export function NotebookPane({
           {note.quote && (
             <figure className="quote-card">
               <blockquote>{note.quote}</blockquote>
-              {note.origin && <figcaption className="muted">Highlighted in {note.origin.kind === "session" ? "a session on " : ""}{note.origin.label}</figcaption>}
+              {note.origin && <figcaption className="muted">Highlighted in {note.origin.kind === "session" ? "a lesson on " : ""}{note.origin.label}</figcaption>}
             </figure>
           )}
           <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
             <NoteEditor key={note.id} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
           </Suspense>
-          {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a session on ${note.origin.label}` : ""}.</p>}
+          {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
           <div className="note-foot">
             <Switch on={note.tutorReads} label="Your tutor reads this note" hint="Off: your tutor skips this note." onChange={(on) => edit(note.id, { tutorReads: on })} />
             <span className="row-end">
@@ -275,7 +275,7 @@ export function NotebookPane({
             <button type="button" className="btn secondary" onClick={() => void create("question")} title="Something you still want to understand: your tutor sees it first and comes back to it">New question</button>
           </div>
           {notes.length === 0 ? (
-            <p className="muted">No notes yet. Write one, or highlight something in a session and choose <strong>Add note</strong>.</p>
+            <p className="muted">No notes yet. Write one, or highlight something in a lesson and choose <strong>Add note</strong>.</p>
           ) : (
             <ul className="note-list">
               {notes.map((n) => (

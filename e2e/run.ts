@@ -251,12 +251,12 @@ try {
   ]);
   if (await page.locator(".toast").count()) throw new Error("the roadmap toast stayed after the draft appeared");
   log("draft roadmap ready");
-  await page.getByText(/Completing this plan: .* sessions/).waitFor({ timeout: 10_000 });
+  await page.getByText(/Completing this plan: .* lessons/).waitFor({ timeout: 10_000 });
   await shot(page, "02-roadmap-draft");
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-  await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   log("roadmap approved");
-  await page.getByText(/a session$/).first().waitFor({ timeout: 10_000 });
+  await page.getByText(/a lesson$/).first().waitFor({ timeout: 10_000 });
   // R1 labels: exactly one "Up next"; others Ready / Not yet (relaxed mode).
   if ((await page.locator(".concept-label", { hasText: /^Up next$/ }).count()) !== 1) throw new Error('expected exactly one "Up next" concept');
   await shot(page, "03-goal-home");
@@ -268,7 +268,7 @@ try {
   await page.getByText("Saving sends it back to a draft").scrollIntoViewIfNeeded();
   await shot(page, "03d-edit-unstarted");
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
 
   // R1: rebuild the roadmap before any study → back to the draft → approve again (no model calls).
   await page.getByRole("button", { name: "Rebuild roadmap…" }).click();
@@ -276,7 +276,7 @@ try {
   await page.getByText("Review your draft roadmap").waitFor({ timeout: 30_000 });
   log("roadmap reopened as a draft");
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-  await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   log("roadmap approved again");
 
   // Library (N1): add a source for the first concept and assign it as that concept's reading; then
@@ -374,7 +374,7 @@ try {
     await shot(page, "03e-reader");
     log("reader: article saved from its link, read, and a passage highlighted into the notebook");
     await page.getByRole("button", { name: "← Back" }).click();
-    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 15_000 });
   }
   await page.evaluate(() => window.scrollTo(0, 0));
 
@@ -397,7 +397,7 @@ try {
     log(`practice estimate: ${await note.innerText()}`);
     await shot(page, "03e-practice-estimate");
     await page.getByRole("button", { name: /^← / }).first().click();
-    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   }
 
   // M6: the starting-point check — exam rules (no grade shown), then results and placement.
@@ -423,25 +423,25 @@ try {
     log("starting-point check scored");
     await shot(page, "02c-check-results");
     await page.getByRole("button", { name: "Back to goal" }).click();
-    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   }
 
   // Study session: prepare → start → learn → check → practice → wrap-up
   // H1: say what the session should focus on, in your own words, before it's generated.
-  await page.getByRole("button", { name: "Add a focus for this session…" }).click();
+  await page.getByRole("button", { name: "Add a focus for this lesson…" }).click();
   await page.getByLabel(/What should it focus on/).fill("Keep it concrete: one worked example per idea");
-  await page.getByRole("button", { name: "Start session" }).click();
+  await page.getByRole("button", { name: "Start lesson" }).click();
   log("preparing session…");
   // The session is prepared in the background: a toast (with Cancel) follows you to other pages.
   const toast = page.locator(".toast");
-  await toast.getByText("Preparing your session").waitFor({ timeout: 15_000 });
+  await toast.getByText("Preparing your lesson").waitFor({ timeout: 15_000 });
   await toast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
   await page.getByRole("button", { name: "Standing", exact: true }).click();
-  await toast.getByText("Preparing your session").waitFor({ timeout: 15_000 });
+  await toast.getByText("Preparing your lesson").waitFor({ timeout: 15_000 });
   await shot(page, "04a-preparing-toast");
   await Promise.race([
-    toast.getByText("Your session is ready").waitFor({ timeout: 600_000 }),
-    toast.getByText("Couldn't prepare your session").waitFor({ timeout: 600_000 }).then(async () => {
+    toast.getByText("Your lesson is ready").waitFor({ timeout: 600_000 }),
+    toast.getByText("Couldn't prepare your lesson").waitFor({ timeout: 600_000 }).then(async () => {
       throw new Error(`session failed: ${await toast.innerText()}`);
     }),
   ]);
@@ -543,7 +543,7 @@ try {
   await reportBox.getByRole("button", { name: "Check it" }).click();
   await reportBox.locator(".report-outcome").waitFor({ timeout: 120_000 });
   const outcome = await reportBox.locator(".report-outcome").innerText();
-  if (!/The lesson stands as written/.test(outcome)) throw new Error(`a report that is plainly wrong should leave the lesson as written: ${outcome}`);
+  if (!/The explanation stands as written/.test(outcome)) throw new Error(`a report that is plainly wrong should leave the lesson as written: ${outcome}`);
   if ((await lede.innerText()) !== ledeBefore) throw new Error("the lesson changed after a report the tutor found wrong");
   await shot(page, "05g-report-outcome");
   await reportBox.getByRole("button", { name: "Done" }).click();
@@ -554,7 +554,7 @@ try {
 
   // The stepper goes back to a step already done, and forward again to the furthest one reached.
   const here = (await page.locator('.session-steps li[aria-current="step"]').innerText()).split("\n").pop()!.trim();
-  await page.locator(".session-steps").getByRole("button", { name: /Learn/ }).click();
+  await page.locator(".session-steps").getByRole("button", { name: /Explanation/ }).click();
   await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 10_000 });
   await shot(page, "05b-back-to-lesson");
   await page.locator(".session-steps").getByRole("button", { name: new RegExp(here) }).click();
@@ -590,7 +590,7 @@ try {
     if (!/tokens with /.test((await gradeCost.getAttribute("title")) ?? "")) throw new Error("the check's estimate has no tokens on hover");
     log(`check answer estimate: ${await gradeCost.innerText()}`);
     // Back to the lesson and forward again: the graded answer is still there (re-read from the gateway).
-    await page.locator(".session-steps").getByRole("button", { name: /Learn/ }).click();
+    await page.locator(".session-steps").getByRole("button", { name: /Explanation/ }).click();
     await page.locator(".session-steps").getByRole("button", { name: /Check/ }).click();
     await page.getByText("Loading your answers").waitFor({ state: "detached", timeout: 10_000 });
     await page.locator(".fit").first().waitFor({ timeout: 10_000 });
@@ -710,11 +710,11 @@ try {
     await page.getByRole("button", { name: "Close" }).click();
   }
 
-  await page.getByRole("button", { name: "Finish session" }).click();
+  await page.getByRole("button", { name: "Finish lesson" }).click();
   await page.getByText("Nice work.").waitFor({ timeout: 180_000 });
   log("session complete");
   await shot(page, "08-summary"); // viewport only: a full-page shot right before a click drops the click
-  if (!(await page.getByText(/Model use for this session: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
+  if (!(await page.getByText(/Model use for this lesson: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
 
   // Visual art (P2b): practice on a visual-art concept, with real museum images served by the gateway.
   if (artGoal) {
@@ -753,7 +753,7 @@ try {
   if (await notYet.count()) {
     const title = (await notYet.locator(".title").innerText()).trim();
     await notYet.getByRole("button", { name: "Study" }).click();
-    await page.locator(".toast").getByText("Your session is ready").waitFor({ timeout: 300_000 });
+    await page.locator(".toast").getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
     await page.locator(".toast").getByRole("button", { name: "Start", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
     // Ready to start, or due flashcards first (the warm-up).
@@ -785,7 +785,7 @@ try {
     await page.getByRole("button", { name: "Build my roadmap" }).click();
     await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
     await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-    await page.getByRole("button", { name: "Start session" }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
     await shot(page, "08a4-subgoal");
     await page.locator(".breadcrumb").getByRole("button", { name: GOAL.statement }).click();
     await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 30_000 });
@@ -998,7 +998,7 @@ try {
   await page.getByRole("heading", { level: 1, name: "Search" }).waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Usage & cost" }).click();
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
-  for (const job of ["Building roadmaps", "Writing lessons"]) {
+  for (const job of ["Building roadmaps", "Writing explanations"]) {
     if (!(await page.getByText(job).count())) throw new Error(`Usage page is missing "${job}"`);
   }
   // U2: the standing and connected-learning features are broken out by feature, with tokens and cost.
@@ -1014,7 +1014,7 @@ try {
   // Budget (C1b): a limit below what this run spent → reached → banner everywhere else.
   await page.getByLabel("Monthly budget in US dollars").fill("0.001");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByText(/budget reached: sessions are no longer prepared ahead/).waitFor({ timeout: 10_000 });
+  await page.getByText(/budget reached: lessons are no longer prepared ahead/).waitFor({ timeout: 10_000 });
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByText(/Monthly budget reached/).waitFor({ timeout: 30_000 });
   log("budget reached banner shown");

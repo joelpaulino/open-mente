@@ -51,7 +51,7 @@ const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
 const calls: string[] = [];
 function reply(ctx: Context): string {
   const sys = ctx.systemPrompt ?? "";
-  if (sys.includes("writing one lesson")) return "```json\n" + JSON.stringify(LESSON) + "\n```";
+  if (sys.includes("writing the explanation for one lesson")) return "```json\n" + JSON.stringify(LESSON) + "\n```";
   if (sys.includes("You write practice problems")) return "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```";
   if (sys.includes("grade a learner's short written answer")) {
     return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
@@ -209,7 +209,7 @@ describe("a study session", { timeout: 180_000 }, () => {
       // The journal's files are named by the day in the learner's time zone (the profile above), not UTC's.
       readFile(join(home, "workspace", "goals", goalSlug, "journal", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date()) + ".md"), "utf8"),
     );
-    expect(journal).toMatch(/Session on The chain rule/);
+    expect(journal).toMatch(/Lesson on The chain rule/);
   });
 
   it("bills every model call of the session to its goal and session", async () => {

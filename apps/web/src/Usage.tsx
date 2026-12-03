@@ -14,7 +14,7 @@ const RANGES: { range: UsageRange; label: string }[] = [
 const ROLE_LABEL: Record<string, string> = { planner: "Planner", tutor: "Tutor", grader: "Grader", drill: "Drills" };
 const PURPOSE_LABEL: Record<string, string> = {
   plan: "Building roadmaps",
-  lesson: "Writing lessons",
+  lesson: "Writing explanations",
   practice: "Making practice",
   grade: "Grading answers",
   diagnose: "Finding mistakes",
@@ -173,7 +173,7 @@ function BudgetPanel({ onChanged }: { onChanged?: (b: BudgetStatus) => void }) {
     <div className="panel budget">
       <h2>Monthly budget</h2>
       <p className="hint">
-        When this month's spending reaches the budget, OpenMente stops preparing sessions ahead of time. Anything you start yourself keeps working. You get a warning at 80%.
+        When this month's spending reaches the budget, OpenMente stops preparing lessons ahead of time. Anything you start yourself keeps working. You get a warning at 80%.
       </p>
       <div className="budget-row">
         <label className="price-input">
@@ -190,15 +190,15 @@ function BudgetPanel({ onChanged }: { onChanged?: (b: BudgetStatus) => void }) {
           <div className="bar" aria-hidden="true"><span style={{ width: `${Math.max(1, pct * 100)}%` }} /></div>
           <span className="hint">
             {formatUsd(status.spentUsd)} of ${status.budgetUsd} used this month
-            {status.state === "reached" ? " — budget reached: sessions are no longer prepared ahead." : status.state === "warning" ? " — getting close." : "."}
+            {status.state === "reached" ? " — budget reached: lessons are no longer prepared ahead." : status.state === "warning" ? " — getting close." : "."}
           </span>
         </div>
       )}
       <label className="check">
         <input type="checkbox" checked={status.prepareAhead} disabled={busy} onChange={(e) => void save({ prepareAhead: e.target.checked })} />
         <span>
-          Prepare sessions ahead of time
-          <span className="hint"> — within a day of a study time, so sessions start instantly. Off: sessions are made when you start them.</span>
+          Prepare lessons ahead of time
+          <span className="hint"> — within a day of a study time, so lessons start instantly. Off: lessons are made when you start them.</span>
         </span>
       </label>
       {error && <p className="error-text">{error}</p>}
@@ -267,7 +267,7 @@ export function Usage({ onDone, onBudgetChanged }: { onDone: () => void; onBudge
           <Breakdown title="By goal" groups={report.byGoal} label={(g) => g.label || (g.key ? "Deleted goal" : "Not tied to a goal")} />
           <Breakdown title="By job" groups={report.byPurpose} label={(g) => PURPOSE_LABEL[g.key] ?? (g.key || "Other")} />
           {report.byFeature.some((g) => g.key) && (
-            <Breakdown title="By feature" groups={report.byFeature} label={(g) => FEATURE_LABEL[g.key] ?? (g.key || "Core learning: roadmaps, sessions, practice")} />
+            <Breakdown title="By feature" groups={report.byFeature} label={(g) => FEATURE_LABEL[g.key] ?? (g.key || "Core learning: roadmaps, lessons, practice")} />
           )}
           <Breakdown title="By model" groups={report.byModel} label={(g) => g.key} />
           <Breakdown title="By role" groups={report.byRole} label={(g) => ROLE_LABEL[g.key] ?? (g.key || "Main model")} />

@@ -38,14 +38,14 @@ export function JobToast({ job, onOpen, onCancel, onRetry, onDismiss }: { job: J
   const title =
     job.state === "running"
       ? session
-        ? "Preparing your session"
+        ? "Preparing your lesson"
         : "Building your roadmap"
       : job.state === "ready"
         ? session
-          ? "Your session is ready"
+          ? "Your lesson is ready"
           : "Your roadmap draft is ready"
         : session
-          ? "Couldn't prepare your session"
+          ? "Couldn't prepare your lesson"
           : "Couldn't build your roadmap";
   return (
     <div className={`toast ${job.state}`} role="status">

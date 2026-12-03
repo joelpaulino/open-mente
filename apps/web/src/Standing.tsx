@@ -138,7 +138,7 @@ function StudiedFrom({ d }: { d: StandingDiversity | undefined }) {
           {d.kinds[0]!.kind === "lesson"
             ? "Add a book, paper or video to this goal's resources and assign it as a reading, or answer a connection question."
             : d.kinds[0]!.kind === "link"
-              ? "Study it directly too: a session on one of its concepts, or one of your resources."
+              ? "Study it directly too: a lesson on one of its concepts, or one of your resources."
               : "Try a different kind too: another of your resources, or a connection question."}
         </span>
       )}
@@ -183,7 +183,7 @@ function TranscriptPanel({ title, facts, onDelete }: { title: string; facts: Tra
               <span className="muted fact-source">
                 {" "}
                 {new Date(f.createdAt).toLocaleDateString()}
-                {f.goalStatement ? ` · from a session on “${f.goalStatement}”` : ""}
+                {f.goalStatement ? ` · from a lesson on “${f.goalStatement}”` : ""}
               </span>
             </span>
             <button type="button" className="btn ghost small" onClick={() => onDelete(f.id)} aria-label={`Delete note: ${f.text}`}>Delete</button>
@@ -305,7 +305,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
       <TranscriptPanel title="What every tutor knows about how you learn" facts={facts.filter((x) => x.field === null)} onDelete={removeFact} />
       {facts.length > 0 && (
         <p className="muted">
-          Your tutors use these notes, with your standing, to pitch lessons and answers. Grading never sees them. They're written after sessions from what you did and said; delete any you don't want
+          Your tutors use these notes, with your standing, to pitch lessons and answers. Grading never sees them. They're written after lessons from what you did and said; delete any you don't want
           used.
         </p>
       )}
