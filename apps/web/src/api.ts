@@ -1457,20 +1457,27 @@ export interface SpaceView {
   depths: SpaceDepth[];
   /** The model that plans and teaches, and whether it runs on this computer. */
   model: { ref: string; refs: string[]; local: boolean } | null;
-  /** Asking the material a question: the tutor model that answers, whether it runs on this computer, and what one question would cost. */
+  /** Asking the tutor about the document: the model that answers, whether it runs on this computer, and what one question would cost. */
   ask?: { estimate: Estimate | null; model: string; local: boolean } | null;
 }
-/** An answer from a space's material (RS4): each sentence with the words of the material that back it. */
-export interface SpaceAnswer {
-  covered: boolean;
-  sentences: { text: string; quote: string; sourceId: number; title: string; where: string | null }[];
-  /** Sentences left out because their quote wasn't in the material. */
+/** A turn of the conversation with the tutor beside a space's document (RN2). */
+export interface SpaceMessage {
+  id: number;
+  role: "user" | "tutor";
+  text: string;
+  /** For a question: the passage it was about. */
+  quote: string | null;
+  /** For a reply: its sentences. One with a quote is what the document says, checked against the copy; one without is the tutor's own explanation. */
+  sentences: { text: string; quote: string | null; sourceId: number | null; title: string | null; where: string | null }[] | null;
+  /** Sentences left out because their quote wasn't in the document. */
   dropped: number;
-  missing: string | null;
-  /** 0: nothing in the material was close to the question, and no model was called. */
-  passages: number;
+  createdAt: string;
 }
-export const askSpace = (slug: string, question: string) => send<{ answer: SpaceAnswer }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/ask`, { question }).then((r) => r.answer);
+const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
+export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
+/** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */
+export const askSpaceTutor = (slug: string, turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) => send<{ messages: SpaceMessage[] }>("POST", tutorPath(slug), turn).then((r) => r.messages);
+export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
 /** Start a space from a link, or from a document's text. No model is called. */
 export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */

@@ -114,6 +114,8 @@ export function Reader({
   embedded = false,
   marksVersion = 0,
   onNoted,
+  onAsk,
+  askCost = null,
   onOpenNote,
   onBack,
   onNotebooks,
@@ -129,6 +131,10 @@ export function Reader({
   marksVersion?: number;
   /** A highlight was added. */
   onNoted?: () => void;
+  /** In a space: take the selected passage to the tutor, to ask about it or to have it explained simply. */
+  onAsk?: (text: string, explain: boolean) => void;
+  /** What a question to the tutor costs, to show on "Explain simply", which asks at once. */
+  askCost?: string | null;
   /** Open a note where the page around the reader keeps the notebook. */
   onOpenNote?: (noteId: number) => void;
   onBack: () => void;
@@ -190,7 +196,8 @@ export function Reader({
       const text = squash(selectionText(range));
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      setPick({ text: text.slice(0, 4000), x: Math.min(Math.max(8, r.left + r.width / 2 - 70), window.innerWidth - 160), y: Math.max(8, r.top - 40) });
+      // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
+      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40) });
     };
     const hide = () => setPick(null);
     document.addEventListener("selectionchange", onSelect);
@@ -316,10 +323,26 @@ export function Reader({
         })}
       </div>
       {pick && notebookId && (
-        <div className="ask-selection" style={{ left: pick.x, top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+        <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+          {onAsk &&
+            ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
+              <button
+                key={label}
+                type="button"
+                className={`btn small ${explain ? "secondary" : ""}`}
+                onClick={() => {
+                  onAsk(pick.text, explain);
+                  setPick(null);
+                  window.getSelection()?.removeAllRanges();
+                }}
+              >
+                {label}
+                {explain && askCost && <span className="ask-cost">{askCost}</span>}
+              </button>
+            ))}
           <button
             type="button"
-            className="btn small"
+            className={`btn small ${onAsk ? "secondary" : ""}`}
             onClick={() => {
               void highlight(pick.text);
               setPick(null);

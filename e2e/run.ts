@@ -1065,24 +1065,45 @@ try {
     await room.locator(".space-notes").getByText(/what nap and sleep-deprivation experiments found, paragraph 1/).first().waitFor({ timeout: 10_000 });
     await shot(page, "15b-space-notebook");
 
-    // The tutor tab: a question answered from the document alone; every sentence shows the words it
-    // rests on, and the answer can be kept in the notebook.
+    // The tutor tab: a conversation about the document. What it says the document says shows the
+    // words it rests on; a reply can be kept in the notebook; a quote opens the document at its words.
     await room.getByRole("tab", { name: "Tutor" }).click();
-    const ask = room.locator(".space-ask");
-    await ask.locator("input").fill("What does sleep do for memory?");
-    await ask.getByRole("button", { name: "Ask" }).click();
-    await ask.locator(".ask-answer h3, .error-text").first().waitFor({ timeout: 120_000 });
-    if (await ask.locator(".error-text").count()) throw new Error(`asking the tutor failed: ${await ask.locator(".error-text").innerText()}`);
-    const sentences = await ask.locator(".ask-answer li").count();
-    if (!sentences) throw new Error(`the tutor gave no answer from the document: ${await ask.locator(".ask-answer").innerText()}`);
-    if ((await ask.locator(".ask-answer blockquote").count()) !== sentences) throw new Error("every sentence of an answer should show its quote");
-    await ask.getByRole("button", { name: "Keep in notebook" }).click();
-    await ask.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await shot(page, "15-space-document");
-    // A quote opens the document at those words.
-    await ask.locator(".ask-answer blockquote .link").first().click();
+    const tutor = room.locator(".space-tutor");
+    const answered = async (n: number) => {
+      // The nth reply is in, or the turn failed.
+      await page.waitForFunction((count) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .bubble.assistant").length === count && !document.querySelector(".space-tutor .bubble.assistant .thinking")), n, { timeout: 120_000 }).catch(() => {});
+      if (await tutor.locator(".error-text").count()) throw new Error(`asking the tutor failed: ${await tutor.locator(".error-text").innerText()}`);
+      if ((await tutor.locator(".bubble.assistant").count()) !== n || (await tutor.locator(".bubble.assistant .thinking").count())) throw new Error(`the tutor should have ${n} repl${n === 1 ? "y" : "ies"} by now`);
+    };
+    await tutor.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await tutor.locator("input").fill("What does sleep do for memory?");
+    await tutor.getByRole("button", { name: "Ask" }).click();
+    await answered(1);
+    const quoted = await tutor.locator(".bubble.assistant blockquote").count();
+    if (!quoted) throw new Error(`the tutor's answer about the document shows no quote: ${await tutor.locator(".bubble.assistant").innerText()}`);
+    await tutor.getByRole("button", { name: "Keep in notebook" }).click();
+    await tutor.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
+    await tutor.locator(".bubble.assistant blockquote .link").first().click();
     await room.locator(".reader-body .reader-found").waitFor({ timeout: 10_000 });
+
+    // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
+    await room.locator(".reader-body p", { hasText: "how the hippocampus replays the day during slow-wave sleep, paragraph 2" }).click({ clickCount: 3 });
+    // It asks at once, so it says what a question costs.
+    await page.locator(".ask-selection .ask-cost").waitFor({ timeout: 10_000 });
+    await shot(page, "15d-space-selection");
+    await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
+    await tutor.locator(".bubble.user blockquote", { hasText: "how the hippocampus replays" }).waitFor({ timeout: 10_000 });
+    await answered(2);
+    // "Ask the tutor" waits for your question about the passage.
+    await room.locator(".reader-body p", { hasText: "why sleep after learning matters, paragraph 1" }).click({ clickCount: 3 });
+    await page.locator(".ask-selection").getByRole("button", { name: "Ask the tutor" }).click();
+    await tutor.locator(".tutor-about blockquote", { hasText: "why sleep after learning matters" }).waitFor({ timeout: 10_000 });
+    await tutor.locator("input").fill("Is this the same point as the one you just explained?");
+    await tutor.getByRole("button", { name: "Ask" }).click();
+    await answered(3);
+    const sentences = await tutor.locator(".bubble.assistant .tutor-sentence").count();
+    await tutor.scrollIntoViewIfNeeded();
+    await shot(page, "15-space-document");
 
     // More to read joins the same space, here as pasted text; the contents then list both documents.
     await room.getByRole("button", { name: "+ Add material" }).click();
@@ -1096,7 +1117,7 @@ try {
     await room.locator(".contents-doc button", { hasText: "My sleep notes" }).first().click();
     await room.locator(".reader-body p", { hasText: "how naps went in my own week, note 1" }).waitFor({ timeout: 10_000 });
     await shot(page, "15c-space-materials");
-    log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a tutor answer of ${sentences} quoted sentence(s) kept, and a second document added`);
+    log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a three-turn conversation with the tutor (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
 } catch (err) {
   failed = true;

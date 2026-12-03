@@ -5,7 +5,7 @@ import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
-import { ASK_CHARS, askMaterial } from "../space/ask.ts";
+import { askTutor, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -26,6 +26,16 @@ const NewSpaceSchema = z.union([
   z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), depth }),
 ]);
 
+/** A turn with the tutor: a question, a selected passage to ask about, or a passage to have explained simply. */
+const TutorSchema = z
+  .strictObject({
+    question: z.string().trim().min(2).max(500).optional(),
+    selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(SELECTION_CHARS) }).optional(),
+    explain: z.boolean().optional(),
+  })
+  .refine((v) => !!v.question || !!v.selection, "Ask a question, or select a passage to ask about.")
+  .refine((v) => !v.explain || (!!v.selection && !v.question), "To have a passage explained, select it and ask nothing else.");
+
 export interface SpaceApiDeps {
   store?: Store;
   home?: string;
@@ -38,11 +48,11 @@ export interface SpaceApiDeps {
 /**
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
- * would do the work), `POST /api/goals/:id/space/depth`, and `POST /api/goals/:id/space/ask` (RS4:
- * a question answered from the saved copies alone, each sentence with a quote checked by code).
+ * would do the work), `POST /api/goals/:id/space/depth`, and `/api/goals/:id/space/tutor` (RN2: the
+ * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over).
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/ask)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor)?$/.exec(path);
   if (path !== "/api/spaces" && !one) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
@@ -102,14 +112,14 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         const model = models[0] ?? null;
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
         // What the path would cost at each depth: planning it once from this material, then a session a concept.
-        // Asking the material one question: the tutor reads the passages picked for it; a reply that can't be used is asked for once more.
+        // One question to the tutor: it reads the passages picked for it, the recent turns and the notebook's open questions; a reply that can't be used is asked for once more.
         const [estimates, askEstimate] = model
           ? await Promise.all([
               quickEstimate(async () => {
                 const plan = await estimatePlan(ctx, planningChars(store, goal));
                 return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
               }),
-              quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(ASK_CHARS / 4) }])),
+              quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(TUTOR_CHARS / 4) }])),
             ])
           : [null, null];
         const tutors = chainFor(config, "tutor");
@@ -142,13 +152,23 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
         return true;
       }
-      // POST /space/ask — the passages are found on this computer; the tutor model answers from them only.
-      if (one[2] === "/ask" && method === "POST") {
-        const { question } = z.strictObject({ question: z.string().trim().min(3, "Ask a question.").max(500) }).parse(await readJsonBody(req));
+      // /space/tutor — the conversation beside the document. A question's passages are found on this
+      // computer; the tutor model is the only thing called.
+      if (one[2] === "/tutor" && method === "GET") {
+        sendJson(res, 200, { messages: spaceMessages(store, goal.id) });
+        return true;
+      }
+      if (one[2] === "/tutor" && method === "DELETE") {
+        clearSpaceMessages(store, goal.id);
+        sendJson(res, 200, { messages: [] });
+        return true;
+      }
+      if (one[2] === "/tutor" && method === "POST") {
+        const input = TutorSchema.parse(await readJsonBody(req));
         const config = await loadConfig(home);
         if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-        const answer = await withUsage({ goalId: goal.id }, () => askMaterial({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, question));
-        sendJson(res, 200, { answer });
+        const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false }));
+        sendJson(res, 200, { messages: [turn.asked, turn.reply] });
         return true;
       }
       if (one[2] === "/depth" && method === "POST") {

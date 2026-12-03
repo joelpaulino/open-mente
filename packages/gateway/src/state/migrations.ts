@@ -609,4 +609,19 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note','question','explanation'));
   ALTER TABLE notes ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
   `,
+  // 31 — the tutor beside a space's document (RN2, DESIGN §13e, D66): one running conversation per
+  // space. `quote` is the passage a question was about; `data` holds a reply's sentences, each with
+  // the words of the document it rests on (or none: the tutor's own explanation).
+  `
+  CREATE TABLE space_messages (
+    id         INTEGER PRIMARY KEY,
+    goal_id    TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL CHECK (role IN ('user','tutor')),
+    text       TEXT NOT NULL,
+    quote      TEXT,
+    data       TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX space_messages_by_goal ON space_messages (goal_id, id);
+  `,
 ];
