@@ -34,6 +34,8 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   const [error, setError] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   const plot = useRef<HTMLDivElement | null>(null);
+  /** The kind last drawn: a different kind starts from a clean plot, not the last one's camera and axis ranges. */
+  const drawn = useRef<string | null>(null);
 
   // A formula chosen in the lesson replaces what is here.
   useEffect(() => {
@@ -98,13 +100,15 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     } else if (g.kind === "surface") {
       const s = sampleGrid(g.f, r3, r3, 60);
       data = [{ type: "surface", x: s.a, y: s.b, z: s.z, colorscale: "Viridis", showscale: false }];
-      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z), aspectmode: "data" } };
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z) } };
     } else {
       // Where F(x, y, z) = 0: F's values over a box around where it crosses zero, and the surface there.
       const s = sampleVolume(g.f, r3);
       data = [{ type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: [[0, line], [1, line]], showscale: false }];
-      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z), aspectmode: "data" } };
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x, [s.box[0].min, s.box[0].max]), yaxis: axis(g.y, [s.box[1].min, s.box[1].max]), zaxis: axis(g.z, [s.box[2].min, s.box[2].max]), aspectmode: "cube" } };
     }
+    if (drawn.current !== g.kind) P.purge(el);
+    drawn.current = g.kind;
     await P.react(el, data, layout, { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] });
   }
 
