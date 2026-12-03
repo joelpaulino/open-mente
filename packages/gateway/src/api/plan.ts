@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { linkSpaceSections } from "../space/recommend.ts";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
@@ -400,6 +401,7 @@ export async function handlePlan(
         const extension = store.db.tx(() => {
           const approved = store.approveExtension(goal.id, id);
           linkPath(store, goal, approved.extension);
+          linkSpaceSections(store, goal.id, approved.extension.concepts.map((c) => c.title));
           return approved;
         });
         await writeGoalWorkspace(store, home, goal.id);
@@ -426,6 +428,8 @@ export async function handlePlan(
       const plan = store.approvePlan(goal.id, Number(m[3]));
       // In a research space each concept's reading is the material's sections that teach it.
       linkPath(store, goal, plan.plan.draft);
+      // A goal started from a space: each concept cites the sections the goal is about (RN3c).
+      linkSpaceSections(store, goal.id);
       await writeGoalWorkspace(store, home, goal.id);
       // A sub-goal's roadmap changes what its parent's PLAN.md says about the topic.
       if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);
