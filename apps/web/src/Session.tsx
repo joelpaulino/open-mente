@@ -1,7 +1,7 @@
 import { HighlightNote } from "./HighlightNote.tsx";
-import { LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen, LuPlus } from "react-icons/lu";
+import { LuChartSpline, LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen, LuPlus } from "react-icons/lu";
 import { TeachBack } from "./TeachBack.tsx";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
 import { MathText } from "./MathText.tsx";
@@ -15,6 +15,11 @@ import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
 import { suggestedGoals } from "./suggested.ts";
+
+// Graphs (GR1) need a math parser and a plotting library: loaded when the panel is first opened.
+const GraphPanel = lazy(() => import("./Graph.tsx").then((m) => ({ default: m.GraphPanel })));
+/** A selection that is one formula, which can be graphed. */
+const oneFormula = (text: string) => /^\${1,2}[^$]+\${1,2}$/.test(text.trim()) && /[a-z]/i.test(text);
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
@@ -528,6 +533,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
   const [tutorOpen, setTutorOpen] = useState(false);
+  /** The graph drawer: open, and a formula chosen in the lesson to start from. */
+  const [graph, setGraph] = useState<{ open: boolean; start: string; seq: number }>({ open: false, start: "", seq: 0 });
   // The goal's notebook beside the session (NB1): write notes while studying; a highlight can be
   // added as a quote card. One side panel at a time: the notes or the tutor.
   // `openSeq` asks the panel to open `noteId`; `refresh` asks it to re-read its list. Neither remounts it,
@@ -605,7 +612,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const r = sel.getRangeAt(0).getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // The buttons, centred on the selection and kept on the screen: three of them in the lesson's text.
-      const wide = inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260;
+      const wide = (inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260) + (oneFormula(text) ? 90 : 0);
       setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
@@ -851,6 +858,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /** Open a note in the notes beside the lesson. */
   function openNote(noteId: number) {
     setTutorOpen(false);
+    setGraph((g) => ({ ...g, open: false }));
     setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh }));
   }
   // Passages saved from this lesson's text (here, or in an earlier lesson on the same concept) are marked in it.
@@ -903,7 +911,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       }}
     >
     {(phoneButton) => (
-    <section className={`page session ${tutorOpen || notes.open ? "with-tutor" : ""}`}>
+    <section className={`page session ${tutorOpen || notes.open || (graph.open && !summary) ? "with-tutor" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
@@ -917,6 +925,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               aria-pressed={tutorOpen}
               onClick={() => {
                 setNotes((n) => ({ ...n, open: false }));
+                setGraph((g) => ({ ...g, open: false }));
                 setTutorOpen(!tutorOpen);
               }}
             >
@@ -930,6 +939,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 aria-pressed={notes.open}
                 onClick={() => {
                   setTutorOpen(false);
+                  setGraph((g) => ({ ...g, open: false }));
                   setNotes((n) => ({ ...n, open: !n.open }));
                 }}
               >
@@ -937,6 +947,19 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 <span>Notes</span>
               </button>
             )}
+            <button
+              type="button"
+              className={graph.open ? "active" : ""}
+              aria-pressed={graph.open}
+              onClick={() => {
+                setTutorOpen(false);
+                setNotes((n) => ({ ...n, open: false }));
+                setGraph((g) => ({ ...g, open: !g.open }));
+              }}
+            >
+              <LuChartSpline aria-hidden="true" />
+              <span>Graph</span>
+            </button>
             <button type="button" onClick={() => setConfirmNew(true)}>
               <LuFilePlus2 aria-hidden="true" />
               <span>New lesson…</span>
@@ -1244,6 +1267,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               setQuote(pick.text);
               setPick(null);
               setNotes((n) => ({ ...n, open: false }));
+              setGraph((g) => ({ ...g, open: false }));
               setTutorOpen(true);
               window.getSelection()?.removeAllRanges();
             }}
@@ -1276,6 +1300,22 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               }}
             >
               Report a problem
+            </button>
+          )}
+          {oneFormula(pick.text) && (
+            <button
+              type="button"
+              className="btn secondary small"
+              title="Draw this formula, here on your computer"
+              onClick={() => {
+                setGraph((g) => ({ open: true, start: pick.text, seq: g.seq + 1 }));
+                setPick(null);
+                setTutorOpen(false);
+                setNotes((n) => ({ ...n, open: false }));
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              Graph it
             </button>
           )}
         </div>
@@ -1317,6 +1357,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 className="btn ghost small"
                 onClick={() => {
                   setTutorOpen(false);
+                  setGraph((g) => ({ ...g, open: false }));
                   setNotes((n) => ({ open: true, noteId: added.noteId, openSeq: n.openSeq + 1, refresh: n.refresh + 1 }));
                   setAdded(null);
                 }}
@@ -1358,6 +1399,17 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               }}
             />
           </div>
+        </aside>
+      )}
+      {session && active && !summary && graph.open && (
+        <aside className="tutor graph-drawer" aria-label="Graph">
+          <div className="head-row">
+            <strong>Graph</strong>
+            <button type="button" className="btn ghost small" onClick={() => setGraph((g) => ({ ...g, open: false }))}>Close</button>
+          </div>
+          <Suspense fallback={<p className="hint">Loading…</p>}>
+            <GraphPanel start={graph.start} startSeq={graph.seq} />
+          </Suspense>
         </aside>
       )}
       {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}

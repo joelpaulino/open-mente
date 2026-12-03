@@ -608,6 +608,33 @@ try {
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
+  // Graphs (GR1): from the side menu, drawn here from what is typed: a curve, then a surface. No model is called.
+  await page.locator(".lesson-rail").getByRole("button", { name: "Graph" }).click();
+  const graphBox = page.getByLabel("What to graph");
+  await graphBox.waitFor({ timeout: 10_000 });
+  await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
+  await shot(page, "05g-graph-curve");
+  await graphBox.fill("z = sin(x) * cos(y)");
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "A surface" }).waitFor({ timeout: 5_000 });
+  await page.locator(".graph-plot .gl-container canvas, .graph-plot canvas").first().waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(800);
+  await shot(page, "05h-graph-surface");
+  // Where an equation holds: a circle (a contour), then a sphere (an isosurface).
+  await graphBox.fill("x^2 + y^2 = 9");
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "The curve where" }).waitFor({ timeout: 5_000 });
+  await page.locator(".graph-plot .contour").first().waitFor({ timeout: 20_000 });
+  await graphBox.fill("x^2 + y^2 + z^2 = 4");
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "The surface where" }).waitFor({ timeout: 5_000 });
+  await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });
+  await page.waitForTimeout(800);
+  await shot(page, "05j-graph-sphere");
+  await graphBox.fill("y = x +");
+  await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
+  await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();
+  if (await page.locator(".graph-plot").isVisible()) throw new Error("an old graph is still shown beside the error");
+  log("graph: a curve, a surface, a circle and a sphere drawn from the side menu; a formula that can't be read says so");
+
   // A check question: in math and the sciences mostly a problem to work out (its box asks for the steps).
   const answer = page.locator(".check-question textarea").first();
   if (await answer.count()) {

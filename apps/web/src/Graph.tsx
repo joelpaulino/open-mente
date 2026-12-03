@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from "react";
+import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, type Parsed, type Range } from "./graph.ts";
+
+/** A few to start from. */
+const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
+
+type PlotlyLib = {
+  react: (el: HTMLElement, data: unknown[], layout: Record<string, unknown>, config: Record<string, unknown>) => Promise<unknown>;
+  purge: (el: HTMLElement) => void;
+};
+let plotly: Promise<PlotlyLib> | null = null;
+/** The plotting library is large: loaded the first time a graph is drawn. */
+const loadPlotly = () =>
+  (plotly ??= import("plotly.js-dist-min").then(
+    (m) => (m as unknown as { default: PlotlyLib }).default,
+    (err: unknown) => {
+      // Not kept when it fails to load: the next draw tries again.
+      plotly = null;
+      throw err;
+    },
+  ));
+
+const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+/**
+ * Graphs of equations of one to three variables (GR1, D86): a curve, a polar curve, the curve where an
+ * equation in x and y holds, a surface z = f(x, y), or the surface where an equation in x, y and z
+ * holds. Drawn on this computer from what is typed; no model is called and nothing is sent.
+ */
+export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to start from (one selected in the lesson). */ start?: string; /** Changes each time one is chosen, even the same one again. */ startSeq?: number }) {
+  const [text, setText] = useState(start || EXAMPLES[0]!);
+  const [range, setRange] = useState<Range>({ min: -10, max: 10 });
+  const [parsed, setParsed] = useState<Parsed | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const plot = useRef<HTMLDivElement | null>(null);
+  /** The kind last drawn: a different kind starts from a clean plot, not the last one's camera and axis ranges. */
+  const drawn = useRef<string | null>(null);
+
+  // A formula chosen in the lesson replaces what is here.
+  useEffect(() => {
+    if (start) setText(start);
+  }, [start, startSeq]);
+
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      try {
+        const p = readGraph(text);
+        setParsed(p);
+        setError(null);
+        void draw(p)
+          .catch((e: Error) => live && setError(e.message))
+          .finally(() => setDrawing(false));
+      } catch (e) {
+        setParsed(null);
+        setError((e as Error).message);
+      }
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [text, range.min, range.max]);
+
+  // The plot's WebGL context and listeners are let go when the panel closes (the element, read now: React clears the ref first).
+  useEffect(() => {
+    const el = plot.current;
+    return () => {
+      if (el && plotly) void plotly.then((P) => P.purge(el)).catch(() => {});
+    };
+  }, []);
+
+  async function draw(p: Parsed) {
+    const el = plot.current;
+    if (!el) return;
+    setDrawing(true);
+    const P = await loadPlotly();
+    const ink = css("--text", "#222");
+    const line = css("--accent", "#f5a524");
+    const grid = css("--line", "#ddd");
+    const axis = (title: string, r?: [number, number]) => ({ title: { text: title }, gridcolor: grid, zerolinecolor: ink, color: ink, ...(r ? { range: r } : {}) });
+    const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin: { l: 48, r: 16, t: 16, b: 44 }, showlegend: false };
+    const g = p.graph;
+    const r3 = range3(range);
+    let data: unknown[];
+    let layout: Record<string, unknown>;
+    if (g.kind === "curve") {
+      const s = sampleCurve(g.f, range);
+      data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
+      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? [s.low, s.high] : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
+    } else if (g.kind === "polar") {
+      const s = sampleCurve(g.f, { min: 0, max: 2 * Math.PI }, 720);
+      data = [{ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: line, width: 2.5 } }];
+      layout = { ...base, polar: { bgcolor: "rgba(0,0,0,0)", radialaxis: { color: ink, gridcolor: grid }, angularaxis: { color: ink, gridcolor: grid } } };
+    } else if (g.kind === "implicit2") {
+      const s = sampleGrid(g.f, range, range, 240);
+      data = [{ type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, line], [1, line]], showscale: false, hoverinfo: "skip" }];
+      layout = { ...base, xaxis: axis(g.x), yaxis: { ...axis(g.y), scaleanchor: "x" } };
+    } else if (g.kind === "surface") {
+      const s = sampleGrid(g.f, r3, r3, 60);
+      data = [{ type: "surface", x: s.a, y: s.b, z: s.z, colorscale: "Viridis", showscale: false }];
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z) } };
+    } else {
+      // Where F(x, y, z) = 0: F's values over a box around where it crosses zero, and the surface there.
+      const s = sampleVolume(g.f, r3);
+      data = [{ type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: [[0, line], [1, line]], showscale: false }];
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x, [s.box[0].min, s.box[0].max]), yaxis: axis(g.y, [s.box[1].min, s.box[1].max]), zaxis: axis(g.z, [s.box[2].min, s.box[2].max]), aspectmode: "cube" } };
+    }
+    if (drawn.current !== g.kind) P.purge(el);
+    drawn.current = g.kind;
+    await P.react(el, data, layout, { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] });
+  }
+
+  return (
+    <div className="graph-panel">
+      <label className="field">
+        <span>An equation or expression in up to three variables</span>
+        <textarea rows={3} value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} aria-label="What to graph" />
+      </label>
+      <div className="graph-examples">
+        {EXAMPLES.map((ex) => (
+          <button key={ex} type="button" className="link" onClick={() => setText(ex)}>{ex.replace("\n", "; ")}</button>
+        ))}
+      </div>
+      <div className="graph-range">
+        <span className="hint">From</span>
+        <input type="number" value={range.min} step={1} aria-label="From" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber < range.max && setRange((r) => ({ ...r, min: e.target.valueAsNumber }))} />
+        <span className="hint">to</span>
+        <input type="number" value={range.max} step={1} aria-label="To" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber > range.min && setRange((r) => ({ ...r, max: e.target.valueAsNumber }))} />
+      </div>
+      {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status">{parsed.says}{drawing ? " Drawing…" : ""}</p>}
+      {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
+      <div ref={plot} className="graph-plot" hidden={!!error} />
+      <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). Drag a 3D graph to turn it.</p>
+    </div>
+  );
+}
