@@ -34,8 +34,9 @@ export async function gradeOpenAnswer(
     q.kind === "problem"
       ? [
           "This is a problem the learner works out. Grade the working (the rubric's steps) and the final result.",
-          q.answer
-            ? `The correct final answer${q.verified ? " (computed independently and checked)" : ""}: ${q.answer}. A final result that isn't equivalent to it is wrong, however good the working; an equivalent form (another arrangement, an exact value or a sensible rounding) is right. Don't reveal it in the feedback if the learner didn't reach it: point at the step that went wrong.`
+          // Only an answer the math checker proved is held to: one the lesson writer merely stated could be wrong.
+          q.answer && q.verified
+            ? `The correct final answer (computed independently and checked): ${q.answer}. A final result that isn't equivalent to it is wrong, however good the working; an equivalent form (another arrangement, an exact value or a sensible rounding) is right. Don't reveal it in the feedback if the learner didn't reach it: point at the step that went wrong.`
             : null,
         ]
           .filter(Boolean)

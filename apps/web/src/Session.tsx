@@ -1067,7 +1067,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <ul className="rubric">
               {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"}</li>}
               {session!.lesson && <li>Explanation: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
-              {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"} in your own words</li> : null}
+              {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"}{session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
               {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
               {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
               {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
