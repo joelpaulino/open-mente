@@ -1,3 +1,4 @@
+import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import katex from "katex";
 import * as api from "./api.ts";
@@ -256,8 +257,6 @@ export function Reader({
   }
   async function refresh() {
     if (!data) return;
-    // Text the learner pasted (often because the page couldn't be downloaded) isn't replaced without asking.
-    if (data.snapshot.via === "paste" && !window.confirm("Replace the text you pasted with a copy downloaded from the link?")) return;
     setBusy(true);
     setError(null);
     try {
@@ -299,7 +298,8 @@ export function Reader({
         <p className="hint reader-copy">
           {snapshot.via === "link" ? "A copy saved" : "Text you pasted"} on {day(snapshot.retrievedAt)} · {snapshot.words.toLocaleString()} words. Highlights and quotes use this copy, even if the page changes.{" "}
           {source.url && (
-            <button type="button" className="link" disabled={busy} onClick={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</button>
+            // Text the learner pasted (often because the page couldn't be downloaded) isn't replaced without asking.
+            <ConfirmButton className="link" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</ConfirmButton>
           )}
         </p>
       </div>
