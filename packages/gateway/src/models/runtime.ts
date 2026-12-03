@@ -4,11 +4,12 @@ import type { Config } from "../config.ts";
 import { resolveApiKey } from "./credentials.ts";
 import { resolveProvider, type ProviderInfo } from "./providers.ts";
 import { parseModelRef } from "./refs.ts";
+import { heldBack, streamAnthropic } from "./live.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
 
 /** The minimal slice of the `@openclaw/ai` runtime we use; injectable for tests. */
 export interface Streamer {
-  streamSimple(model: Model, context: Context, options?: SimpleStreamOptions): AsyncIterable<StreamEvent>;
+  streamSimple(model: Model, context: Context, options?: SimpleStreamOptions & { live?: boolean }): AsyncIterable<StreamEvent>;
 }
 
 /** Token usage as `@openclaw/ai` reports it (hosted APIs and Ollama both report it). */
@@ -32,8 +33,11 @@ export function createStreamer(): Streamer {
   registerBuiltInApiProviders(registry);
   const runtime = createLlmRuntime(registry);
   return {
-    streamSimple: (model, context, options) =>
-      runtime.streamSimple(model, context, options) as unknown as AsyncIterable<StreamEvent>,
+    streamSimple: (model, context, { live, ...options } = {}) =>
+      // Text to be read as it is written: Claude's is held back by the library, so it is asked for directly.
+      live && heldBack(model)
+        ? streamAnthropic(model, context, options)
+        : (runtime.streamSimple(model, context, options) as unknown as AsyncIterable<StreamEvent>),
   };
 }
 
@@ -89,6 +93,8 @@ export interface StreamOptions {
   maxTokens?: number;
   signal?: AbortSignal;
   onThinking?: () => void;
+  /** The learner reads the text as it arrives: it must not be held until the reply is finished. */
+  live?: boolean;
   /** An earlier model in the chain failed (recorded in the usage ledger). */
   fallback?: boolean;
 }
@@ -119,6 +125,7 @@ export async function streamText(
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.live ? { live: true } : {}),
     })) {
       if (event.type.startsWith("thinking") && !thinkingSeen) {
         // Current Claude models always think before answering; let the UI say so.
