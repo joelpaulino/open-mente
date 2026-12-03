@@ -901,3 +901,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 /* Nothing on the phone page may be wider than the phone: a long formula scrolls within its question. */
 .phone, .phone section, .phone-question { min-width: 0; }
 .phone-question .math-display, .phone-question .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+::highlight(note-flash) { background-color: rgb(245 165 36 / 0.6); }
+.note-choices-backdrop { position: fixed; inset: 0; z-index: 46; }
+.note-choices { position: fixed; z-index: 47; width: 290px; display: grid; gap: 4px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.note-choices .link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.note-not-found { margin: 4px 0 0; }

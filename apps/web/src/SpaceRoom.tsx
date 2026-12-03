@@ -204,7 +204,12 @@ export function SpaceRoom({
             </div>
           )}
           <div hidden={tab !== "notebook"} className="space-notes">
-            {notebookId !== null && <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onChanged={() => setNotes((n) => ({ ...n, marks: n.marks + 1 }))} />}
+            {notebookId !== null && <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onShow={(note) => {
+              // A passage of one of this space's documents: that document, at the passage.
+              const id = note.origin?.kind === "resource" ? note.origin.resourceId : undefined;
+              if (id !== undefined && view?.material.some((m) => m.sourceId === id) && note.quote) return void open(id, { find: note.quote });
+              return "That passage isn't in this space's documents: open it from the Notebooks page.";
+            }} onChanged={() => setNotes((n) => ({ ...n, marks: n.marks + 1 }))} />}
             <button type="button" className="btn ghost small" onClick={onNotebooks}>Open the full notebook</button>
           </div>
         </aside>

@@ -8,6 +8,7 @@ import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
+import { NoteChoices } from "./NoteChoices.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
@@ -466,6 +467,8 @@ interface Props {
   conceptTitle?: string | null;
   /** What the learner asked this session to focus on, typed before starting (H1). */
   context?: string | null;
+  /** A note to show in this lesson's explanation, asked for from the notebooks (NB6b): `seq` changes with each ask. */
+  showNote?: { noteId: number; sessionId: string; seq: number } | null;
   onExit: () => void;
   /** A goal the tutor suggested was started: the list of goals has one more. */
   onGoalStarted: () => void;
@@ -483,7 +486,10 @@ function FocusBox({ value, onChange }: { value: string; onChange: (v: string) =>
   );
 }
 
-export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, onExit, onGoalStarted, onOpenGoal }: Props) {
+/** Asks from the Notebooks page to show a note that were already handled (by `seq`). */
+const handledShows = new Set<number>();
+
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
@@ -710,6 +716,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             }
           } else void prepare();
         } else if (current) adopt(current);
+        // Opened to show a note's passage (NB6b): the lesson it was in is gone, so nothing is prepared in its place.
+        else if (showNote) setShowGone(true);
         else void prepare();
         // While new material is prepared, the warm-up reviews keep the learner busy.
         if (st.dueCards.length && st.session?.status !== "active") setStepState("warmup");
@@ -789,6 +797,24 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   const bp = session?.blueprint;
   const active = session?.status === "active";
+  /** A note whose passage is to be shown once the explanation is on the page. */
+  const [pendingShow, setPendingShow] = useState<number | null>(null);
+  /** Opened to show a note whose lesson is no longer under way. */
+  const [showGone, setShowGone] = useState(false);
+  // Asked for from the Notebooks page: this lesson, if it is the one the note was made in. Each ask is
+  // handled once: coming back to the lesson later doesn't take the learner back to the passage.
+  useEffect(() => {
+    if (!showNote || !session || handledShows.has(showNote.seq)) return;
+    handledShows.add(showNote.seq);
+    if (showNote.sessionId !== session.id || session.status !== "active") return setShowGone(true);
+    setPendingShow(showNote.noteId);
+    if (step !== "learn") void go("learn");
+  }, [showNote?.seq, session?.id]);
+  /** Open a note in the notes beside the lesson. */
+  function openNote(noteId: number) {
+    setTutorOpen(false);
+    setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh }));
+  }
   // Passages saved from this lesson's text (here, or in an earlier lesson on the same concept) are marked in it.
   const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!bp?.focus && n.origin.conceptId === bp.focus.conceptId)));
   const marks = useNoteMarks(
@@ -796,8 +822,28 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
     // question, or from an earlier lesson on the concept, was never in it.
     here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
-    { onOpen: (noteId) => setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh })), version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
+    { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
   );
+
+  // Once the explanation's marks are placed, the passage asked for is brought into view and pointed out.
+  // The notes may arrive after the lesson: it is tried again as marks are placed, for a few seconds.
+  useEffect(() => {
+    if (pendingShow === null) return;
+    if (step !== "learn") return;
+    const t = setTimeout(() => {
+      if (marks.reveal(pendingShow)) setPendingShow(null);
+    }, 150);
+    const giveUp = setTimeout(() => {
+      setPendingShow(null);
+      setShowMissed(true);
+    }, 4000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(giveUp);
+    };
+  }, [pendingShow, step, marks.marked]);
+  /** A note's passage was asked for but isn't in this explanation. */
+  const [showMissed, setShowMissed] = useState(false);
 
   return (
     <PhoneAnswers sessionId={session && active && !summary ? session.id : null}>
@@ -902,6 +948,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
       {/* When no session could be prepared, the panel below says why: once is enough. */}
       {error && (usable(session) || preparing) && <p className="alert error" role="alert">{error}</p>}
+      {showGone && <p className="alert muted-alert" role="status">The lesson that note was made in is finished, so its passage can't be shown. The note is kept in your notebook.</p>}
+      {showMissed && <p className="alert muted-alert" role="status">That passage isn't in this explanation any more. The note is kept in your notebook.</p>}
       {focusNote && active && !summary && (
         <p className="alert muted-alert" role="status">
           You're partway through this lesson, so your focus wasn't applied. Use "New lesson…" to start one with it.
@@ -1166,6 +1214,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onClose={() => setReporting(null)}
         />
       )}
+      <NoteChoices at={marks.choices} onOpen={openNote} onClose={marks.closeChoices} />
       {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && session && (
         <HighlightNote
@@ -1208,7 +1257,29 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact onChanged={() => setSavedSeq((n) => n + 1)} />
+            <NotebookPane
+              notebookId={notebookId}
+              openNoteId={notes.noteId}
+              openSeq={notes.openSeq}
+              refresh={notes.refresh}
+              compact
+              onChanged={() => setSavedSeq((n) => n + 1)}
+              notFound={new Set(marks.missing)}
+              onShow={(note) => {
+                // A passage of this lesson: the explanation, at the passage.
+                if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
+                  // Highlighted in a question or a problem rather than the explanation: that has no place to show it in.
+                  if (!note.origin.anchor) return "This was highlighted in a question of this lesson, not in its explanation.";
+                  if (step === "learn" && marks.reveal(note.id)) return;
+                  setShowMissed(false);
+                  setPendingShow(note.id);
+                  if (step !== "learn") void go("learn");
+                  return;
+                }
+                if (note.origin?.kind === "session") return "That passage is from an earlier lesson, which is finished. It is kept in the note.";
+                return "That passage is in a document: open it from the Notebooks page or the goal's resources.";
+              }}
+            />
           </div>
         </aside>
       )}
