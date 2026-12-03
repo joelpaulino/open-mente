@@ -241,8 +241,10 @@ export function sourceTextsFor(store: Store, conceptId: string): { title: string
        WHERE sc.concept_id = ? AND s.status = 'active' AND s.excerpt IS NOT NULL AND length(s.excerpt) >= 40 ORDER BY sc.assign DESC, s.created_at, s.id`,
       conceptId,
     )
-    // Facts are checked against the sections the concept reads, when its locator names them.
-    .map((r) => ({ title: r.title, excerpt: sectionText(store, r.id, r.locator, 12_000) ?? r.excerpt }));
+    // In a space: the sections the concept reads, when its locator names them. The concept's sources
+    // share the room between them (and each source's sections share its part), so what reaches a
+    // prompt isn't cut again and no section is left out.
+    .map((r, _i, all) => ({ title: r.title, excerpt: sectionText(store, r.id, r.locator, Math.floor(12_000 / all.length)) ?? r.excerpt }));
 }
 
 const KIND_LABEL: Record<SourceKind, string> = { text: "book or text", paper: "paper", video: "video", site: "website", person: "person", tool: "tool or simulation" };

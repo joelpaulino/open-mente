@@ -275,6 +275,20 @@ describe("research spaces (RS1)", () => {
     const oneConcept = { ...PATH, concepts: [{ ...PATH.concepts[0]!, sections: ["Alpha › Second part"] }, { ...PATH.concepts[1]!, prereqs: [], sections: ["First part"] }, { ...PATH.concepts[2]!, prereqs: [], sections: ["First part"] }] };
     expect(checkPath(store, loneGoal)!(oneConcept as never)).toEqual([]);
 
+    // What practice is written from: both documents, and every section named in each, within the room they share.
+    store.db.run("UPDATE snapshots SET blocks = ? WHERE source_id = (SELECT id FROM library_sources WHERE title = 'Recurrence Revisited')", JSON.stringify([
+      { type: "heading", text: "1 Introduction" },
+      { type: "paragraph", text: `intro-start ${"a".repeat(9000)}` },
+      { type: "heading", text: "4 Results" },
+      { type: "paragraph", text: `results-start ${"b".repeat(9000)}` },
+    ]));
+    const texts = sourceTextsFor(store, store.concepts(goal.id).find((c) => c.title === "Why attention alone")!.id);
+    expect(texts.map((t) => t.title)).toEqual(["Recurrence Revisited", "Attention Is Enough"]);
+    expect(texts[0]!.excerpt).toContain("intro-start");
+    expect(texts[0]!.excerpt).toContain("results-start");
+    expect(texts[0]!.excerpt.length).toBeLessThanOrEqual(6100);
+    expect(texts.reduce((n, t) => n + t.excerpt.length, 0)).toBeLessThanOrEqual(12_100);
+
     // Once there is a path, material is added by planning again, not slipped in underneath it.
     const late = await post(`/api/goals/${slug}/space/material`, { title: "Late", text: "late ".repeat(120) });
     expect(late.status).toBe(409);

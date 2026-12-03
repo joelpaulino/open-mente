@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { jsonCall } from "../session/llm.ts";
+import { openBook } from "./material.ts";
 import type { GradeResult, PackContext } from "./types.ts";
 
 /** A multiple-choice item, shared by packs (science, history). `correct` is the 0-based key. */
@@ -40,7 +41,8 @@ export async function keyCheckChoices<I extends { type: string }>(items: I[], ct
   const reasons: (string | null)[] = items.map(() => null);
   if (choices.length === 0) return reasons;
   const user = [
-    'Answer each multiple-choice question. Reply ONLY with JSON in a ```json code block: { "answers": [index, ...] } using 0-based option indexes, in order.',
+    // In a research space the questions are about the learner's material: the check reads it too.
+    openBook(ctx) + 'Answer each multiple-choice question. Reply ONLY with JSON in a ```json code block: { "answers": [index, ...] } using 0-based option indexes, in order.',
     ...choices.map(({ it }, n) => `${n + 1}. ${it.prompt}\n${it.options.map((o, k) => `   ${k}) ${o}`).join("\n")}`),
   ].join("\n\n");
   const { value } = await jsonCall(ctx, "grader", "answer_check", "You are a careful subject expert taking a quiz. Choose the single best answer for each question.", user, KeyCheckSchema, {
