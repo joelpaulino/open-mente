@@ -360,12 +360,14 @@ try {
     }
     // A highlight with a formula in it is kept as TeX and still checks against the copy.
     await page.locator(".reader-body p", { hasText: "In symbols we write" }).click({ clickCount: 3 });
-    await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+    await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+    await page.locator(".highlight-note").getByRole("button", { name: "Save" }).click();
     await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
     await page.locator(".reader-body p mark .katex").waitFor({ timeout: 10_000 });
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator(".reader-body p").nth(1).click({ clickCount: 3 });
-    await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+    await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+    await page.locator(".highlight-note").getByRole("button", { name: "Save" }).click();
     await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
     await page.locator(".reader-body p", { hasText: "Paragraph 2." }).locator("mark").waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: /2 highlights in your notebook/ }).waitFor({ timeout: 5_000 });
@@ -487,11 +489,19 @@ try {
   // Notebooks (NB1): the highlight becomes a quote card in the goal's notebook; write under it in the
   // visual editor (bold from the toolbar, a formula, an @ link to a concept); it saves by itself.
   await page.locator(".lesson .lede").first().click({ clickCount: 3 });
-  await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+  // Add note (NB5): a small editor by the selection, the passage as a quote card and your own words below it.
+  await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+  const noteBox = page.locator(".highlight-note");
+  await noteBox.locator(".quote-card blockquote").waitFor({ timeout: 10_000 });
+  await noteBox.locator(".note-body").click();
+  await page.keyboard.type("My own words about this passage.");
+  await shot(page, "05f-note-on-highlight");
+  await page.keyboard.press("ControlOrMeta+Enter");
   await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
   await page.locator(".note-added").getByRole("button", { name: "Open" }).click();
   const notes = page.locator("aside.notes-drawer");
   await notes.locator(".quote-card blockquote").waitFor({ timeout: 10_000 });
+  await notes.locator(".note-body", { hasText: "My own words about this passage." }).waitFor({ timeout: 10_000 });
   await notes.getByLabel("Title").fill("First note");
   const body = notes.locator(".note-body");
   await body.click();
@@ -1072,7 +1082,8 @@ try {
 
     // A highlight lands in the notebook beside the document, in its tab.
     await room.locator(".reader-body p", { hasText: "what nap and sleep-deprivation experiments found, paragraph 1" }).click({ clickCount: 3 });
-    await page.locator(".ask-selection").getByRole("button", { name: "Add to notebook" }).click();
+    await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+    await page.locator(".highlight-note").getByRole("button", { name: "Save" }).click();
     await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
     await room.locator(".reader-body p mark").first().waitFor({ timeout: 10_000 });
     await room.getByRole("tab", { name: "Notebook" }).click();

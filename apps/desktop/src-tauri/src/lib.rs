@@ -12,7 +12,8 @@ use serde::Deserialize;
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, RunEvent, Url, WindowEvent,
+    webview::NewWindowResponse,
+    AppHandle, Manager, RunEvent, Url, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_notification::NotificationExt as _;
@@ -55,6 +56,32 @@ pub struct Notify {
 pub fn parse_notify_line(line: &str) -> Option<Notify> {
     let json = line.trim().strip_prefix(NOTIFY_PREFIX)?;
     serde_json::from_str::<Notify>(json).ok()
+}
+
+/// A link the app hands to the learner's browser: a web address that isn't the app's own page.
+/// (The app's page is served from this computer; anything else `http(s)` is somewhere else.)
+pub fn is_external(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https") && !matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]") | None)
+}
+
+/// The main window, made here (not from the config alone) so that a link meant for a new window
+/// ("Open the original", a resource's page, where to get an API key) opens in the learner's
+/// browser. The web view opens no windows of its own, so without this such a link does nothing.
+fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("the main window is configured");
+    let opener = app.clone();
+    WebviewWindowBuilder::from_config(app, config)?
+        .on_new_window(move |url, _features| {
+            if is_external(&url) {
+                #[allow(deprecated)] // the shell plugin's opener; it's the plugin this app already ships
+                if let Err(err) = opener.shell().open(url.as_str(), None) {
+                    eprintln!("[desktop] could not open {url} in the browser: {err}");
+                }
+            }
+            NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
 }
 
 fn show_main(app: &AppHandle) {
@@ -211,6 +238,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             init_autostart_once(&handle);
+            build_main_window(&handle)?;
             build_tray(&handle)?;
             spawn_gateway(&handle)?;
             if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
@@ -237,7 +265,21 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_notify_line, parse_ready_line, Notify};
+    use super::{is_external, parse_notify_line, parse_ready_line, Notify};
+    use tauri::Url;
+
+    #[test]
+    fn only_web_addresses_elsewhere_go_to_the_browser() {
+        let external = |s: &str| is_external(&Url::parse(s).unwrap());
+        assert!(external("https://arxiv.org/abs/1706.03762"));
+        assert!(external("http://example.com/page"));
+        // The app's own page, and anything that isn't a web address, stays put.
+        assert!(!external("http://127.0.0.1:51234/"));
+        assert!(!external("http://localhost:5173/x"));
+        assert!(!external("file:///etc/passwd"));
+        assert!(!external("javascript:alert(1)"));
+        assert!(!external("mailto:someone@example.com"));
+    }
 
     #[test]
     fn parses_notify_line() {
