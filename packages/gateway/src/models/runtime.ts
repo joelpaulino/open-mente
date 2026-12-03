@@ -51,7 +51,7 @@ export interface ModelTarget {
  * Build the `@openclaw/ai` Model descriptor. We don't keep a model catalog (token limits,
  * pricing, reasoning flags) yet, so these are conservative defaults.
  */
-export function buildModel(target: ModelTarget): Model {
+export function buildModel(target: ModelTarget, images = false): Model {
   return {
     id: target.modelId,
     name: target.modelId,
@@ -59,7 +59,8 @@ export function buildModel(target: ModelTarget): Model {
     provider: target.provider.id,
     baseUrl: target.provider.baseUrl,
     reasoning: false,
-    input: ["text"],
+    // Pictures are sent only where a call says it has one (a photo of handwritten work, PH2).
+    input: images ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     maxTokens: 8192,
   } as Model;
@@ -95,6 +96,8 @@ export interface StreamOptions {
   onThinking?: () => void;
   /** The learner reads the text as it arrives: it must not be held until the reply is finished. */
   live?: boolean;
+  /** The request holds a picture: the model is asked as one that reads images. */
+  images?: boolean;
   /** An earlier model in the chain failed (recorded in the usage ledger). */
   fallback?: boolean;
 }
@@ -121,7 +124,7 @@ export async function streamText(
   let status: "ok" | "error" | "cancelled" = "error";
   const started = performance.now();
   try {
-    for await (const event of streamer.streamSimple(buildModel(target), context, {
+    for await (const event of streamer.streamSimple(buildModel(target, options.images ?? false), context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
       ...(options.signal ? { signal: options.signal } : {}),

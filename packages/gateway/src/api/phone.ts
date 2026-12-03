@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { loadConfig, openmenteHome } from "../config.ts";
+import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { PhoneLinks, PhoneQuestion } from "../phone/phone.ts";
+import { readHandwriting } from "../phone/read.ts";
+import { withUsage } from "../usage/scope.ts";
+import { friendlyModelError } from "./setup.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -43,8 +48,9 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
  * address and QR code, GET says whether a phone has connected and what it has sent, DELETE ends it.
  * These are asked by the app on this computer; the phone never reaches them.
  */
-export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const route = /^\/api\/sessions\/([A-Za-z0-9-]+)\/phone$/.exec(path);
+export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
+  const route = /^\/api\/sessions\/([A-Za-z0-9-]+)\/phone(?:\/(photo|read)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!route) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
@@ -54,6 +60,46 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks }, r
   } catch (err) {
     if (err instanceof StateError) throw new HttpError(404, "not_found", "Lesson not found.");
     throw err;
+  }
+  if (route[2]) {
+    // The question's name as the page wrote it into the address ("check:0" arrives as "check%3A0").
+    let key: string;
+    try {
+      key = decodeURIComponent(route[3]!);
+    } catch {
+      throw new HttpError(404, "not_found", "There's no photo for that question.");
+    }
+    const photo = phone.photo(sessionId, key);
+    if (route[2] === "photo" && req.method === "DELETE") {
+      await readJsonBody(req);
+      phone.discardPhoto(sessionId, key);
+      sendJson(res, 200, phone.status(sessionId));
+      return true;
+    }
+    if (!photo) throw new HttpError(404, "not_found", "There's no photo for that question.");
+    if (route[2] === "photo" && req.method === "GET") {
+      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      res.end(photo);
+      return true;
+    }
+    // POST …/read/<question> — what is written in the photo, as text and formulas (one call to the tutor's model, which must read images).
+    if (route[2] === "read" && req.method === "POST") {
+      await readJsonBody(req);
+      if (!deps.streamer) throw new HttpError(503, "unavailable", "Reading a photo isn't available.");
+      const config = await loadConfig(deps.home ?? openmenteHome());
+      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      const question = lessonQuestions(store, sessionId)?.questions.find((q) => q.key === key);
+      const s = store.session(sessionId);
+      try {
+        const read = await withUsage({ goalId: s.goalId, sessionId }, () => readHandwriting({ streamer: deps.streamer!, config }, photo, question?.prompt ?? ""));
+        sendJson(res, 200, { text: read.text });
+      } catch (err) {
+        if (err instanceof ModelCallError) throw new HttpError(502, "model", `${friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model")} Reading a photo needs a model that can read images.`);
+        throw new HttpError(502, "model", (err as Error).message);
+      }
+      return true;
+    }
+    throw new HttpError(405, "method_not_allowed", "Method not allowed.");
   }
   if (req.method === "GET") {
     sendJson(res, 200, phone.status(sessionId));

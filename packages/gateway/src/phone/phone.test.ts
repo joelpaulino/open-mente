@@ -84,7 +84,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const c = client((await phone.open("s1")).url);
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
-    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions, drafts: [], dir: "s", re: 1 });
+    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions, drafts: [], photos: [], dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -188,6 +188,32 @@ describe("answering a lesson from a phone (PH1)", () => {
     await expect(wide.open("s1")).rejects.toThrow(/local network/);
     const out = new PhoneLinks({ webDir, questions: () => lesson, address: () => "8.8.8.8" });
     await expect(out.open("s1")).rejects.toThrow(/local network/);
+  });
+
+  it("takes a photo of handwritten work for a question, keeps it until it is read or taken back, and checks what it is (PH2)", async () => {
+    const c = client((await phone.open("s1")).url);
+    await c.call({ op: "open" });
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(5000)]);
+    const sent = await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+    expect(sent.photos).toMatchObject([{ key: "check:0", bytes: jpeg.length }]);
+    expect(phone.status("s1")).toMatchObject({ photos: [{ key: "check:0", bytes: jpeg.length }] });
+    expect(phone.photo("s1", "check:0")!.equals(jpeg)).toBe(true);
+    // Not a JPEG, too large, for a question that takes none, or not in the lesson: refused.
+    expect(await c.call({ op: "photo", key: "check:0", data: Buffer.from("<svg onload=alert(1)>".repeat(20)).toString("base64") })).toMatchObject({ error: "bad_photo" });
+    expect(await c.call({ op: "photo", key: "check:0", data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_600_000)]).toString("base64") })).toMatchObject({ error: "bad_photo" });
+    expect(await c.call({ op: "photo", key: "item:abc", data: jpeg.toString("base64") })).toMatchObject({ error: "unknown_question" });
+    expect(phone.photo("s1", "check:0")!.equals(jpeg)).toBe(true);
+    // A large request that isn't a photo is refused like any bad one.
+    expect((await c.raw({ op: "answer", key: "check:0", text: "x".repeat(200_000) })).status).toBe(400);
+    // Taken back from the phone, or forgotten by the computer once it was read and confirmed.
+    expect((await c.call({ op: "photo", key: "check:0", data: null })).photos).toEqual([]);
+    await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+    phone.discardPhoto("s1", "check:0");
+    expect(phone.photo("s1", "check:0")).toBeNull();
+    // A link that ends takes its photos with it.
+    await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+    phone.close("s1");
+    expect(phone.photo("s1", "check:0")).toBeNull();
   });
 
   it("says so when this computer isn't on a local network", async () => {

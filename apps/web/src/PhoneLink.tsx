@@ -1,16 +1,87 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
-import type { PhoneDraft as Draft, PhoneLink as Link } from "./api.ts";
+import type { PhoneDraft as Draft, PhoneLink as Link, PhonePhoto as Photo } from "./api.ts";
+import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 
-/** What the phone has sent for this lesson, by the answer box each draft belongs to. */
-const Drafts = createContext<ReadonlyMap<string, Draft>>(new Map());
+/** What the phone has sent for this lesson, by the answer box each belongs to: typed drafts, and photos of handwritten work. */
+const Drafts = createContext<{ sessionId: string | null; drafts: ReadonlyMap<string, Draft>; photos: ReadonlyMap<string, Photo>; refresh: () => void }>({ sessionId: null, drafts: new Map(), photos: new Map(), refresh: () => {} });
+
+/**
+ * A photo of handwritten work sent from the phone (PH2): shown beside what was read from it, for
+ * the learner to check and correct before it becomes their answer. Reading it is one model call
+ * (its cost is by the button). Once it is used, or not wanted, the photo is forgotten.
+ */
+function PhonePhoto({ sessionId, photo, onUse, refresh }: { sessionId: string; photo: Photo; onUse: (text: string) => void; refresh: () => void }) {
+  const costs = useActionEstimates();
+  const [read, setRead] = useState<string | null>(null);
+  const [large, setLarge] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A new photo for the question starts over.
+  useEffect(() => {
+    setRead(null);
+    setError(null);
+  }, [photo.at]);
+  async function reading() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setRead(await api.readPhonePhoto(sessionId, photo.key));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function done(text: string | null) {
+    if (text !== null) onUse(text);
+    await api.discardPhonePhoto(sessionId, photo.key).catch(() => {});
+    refresh();
+  }
+  return (
+    <div className="phone-draft phone-photo" role="status">
+      <span className="hint">A photo from your phone, {new Date(photo.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+      <button type="button" className={`phone-photo-view ${large ? "large" : ""}`} title={large ? "Show it smaller" : "Show it larger"} onClick={() => setLarge((l) => !l)}>
+        <img src={api.phonePhotoUrl(sessionId, photo.key, photo.at)} alt="Your handwritten work" />
+      </button>
+      {read === null ? (
+        <>
+          <span className="phone-photo-actions">
+            <button type="button" className="btn secondary small" disabled={busy} onClick={() => void reading()}>{busy ? "Reading…" : "Read my handwriting"}</button>
+            <ActionCost estimate={costs?.handwriting} />
+            <button type="button" className="link" disabled={busy} onClick={() => void done(null)}>Discard the photo</button>
+          </span>
+          <span className="hint">It is copied into text and formulas as written, mistakes included, for you to check. Nothing is graded yet.</span>
+        </>
+      ) : (
+        <>
+          <label className="field">
+            <span>What was read. Correct anything it got wrong:</span>
+            <textarea rows={6} value={read} maxLength={6000} onChange={(e) => setRead(e.target.value)} />
+          </label>
+          <span className="phone-photo-actions">
+            <button type="button" className="btn small" disabled={!read.trim()} onClick={() => void done(read)}>Use this as my answer</button>
+            <button type="button" className="link" disabled={busy} onClick={() => void reading()}>Read it again</button>
+            <button type="button" className="link" onClick={() => void done(null)}>Discard the photo</button>
+          </span>
+          <span className="hint">Using it puts it in the answer box and forgets the photo. You still submit the answer yourself.</span>
+        </>
+      )}
+      {error && <span className="error-text" role="alert">{error}</span>}
+    </div>
+  );
+}
 
 /**
  * Beside an answer box: the answer typed on the phone for that question (PH1), with a button to put
  * it in the box. It is a draft: nothing is graded until the learner submits it here.
  */
 export function PhoneDraft({ k, current, onUse }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void }) {
-  const draft = useContext(Drafts).get(k);
+  const all = useContext(Drafts);
+  const draft = all.drafts.get(k);
+  const photo = all.photos.get(k);
+  if (photo && all.sessionId) return <PhonePhoto sessionId={all.sessionId} photo={photo} onUse={onUse} refresh={all.refresh} />;
   if (!draft || draft.text === current) return null;
   return (
     <div className="phone-draft" role="status">
@@ -40,7 +111,7 @@ function Qr({ modules }: { modules: boolean[][] }) {
  */
 export function PhoneAnswers({ sessionId, children }: { /** The lesson under way, or null when there is none to answer. */ sessionId: string | null; children: (button: ReactNode) => ReactNode }) {
   const [link, setLink] = useState<Link | null>(null);
-  const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[] } | null>(null);
+  const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +124,7 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
     setShown(false);
     setError(null);
     if (!sessionId) return;
-    api.phoneStatus(sessionId).then((s) => live && s.open && setStatus({ connected: s.connected, drafts: s.drafts })).catch(() => {});
+    api.phoneStatus(sessionId).then((s) => live && s.open && setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] })).catch(() => {});
     return () => {
       live = false;
     };
@@ -68,7 +139,7 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
         .phoneStatus(sessionId)
         .then((s) => {
           if (!live) return;
-          if (s.open) setStatus({ connected: s.connected, drafts: s.drafts });
+          if (s.open) setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
           else {
             // It ended (it ran out, or the lesson did): the panel with its code goes too.
             setStatus(null);
@@ -90,7 +161,7 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
     setError(null);
     try {
       setLink(await api.openPhoneLink(sessionId));
-      setStatus({ connected: false, drafts: [] });
+      setStatus({ connected: false, drafts: [], photos: [] });
       setShown(true);
     } catch (e) {
       setError((e as Error).message);
@@ -107,13 +178,19 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
   }
 
   const drafts = new Map((status?.drafts ?? []).map((d) => [d.key, d]));
+  const photos = new Map((status?.photos ?? []).map((p) => [p.key, p]));
+  /** Read what the phone has sent again now (a photo was used or discarded). */
+  const refresh = () => {
+    if (!sessionId) return;
+    api.phoneStatus(sessionId).then((s) => s.open && setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] })).catch(() => {});
+  };
   const button = !sessionId ? null : (
     <button type="button" className="btn ghost small" disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
       {open ? (status!.connected ? "Phone connected" : "Waiting for your phone") : "Answer on my phone"}
     </button>
   );
   return (
-    <Drafts.Provider value={drafts}>
+    <Drafts.Provider value={{ sessionId, drafts, photos, refresh }}>
       {children(button)}
       {shown && (
         <div className="phone-link panel" role="dialog" aria-label="Answer on my phone">
