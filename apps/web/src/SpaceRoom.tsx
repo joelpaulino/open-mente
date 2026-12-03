@@ -15,7 +15,23 @@ const titleOf = (statement: string) => statement.replace(/^Understand "(.*)"$/, 
  * and the notebook beside it. Nothing here is generated: the contents are the copy's own sections,
  * and a model is called only when you ask the tutor something.
  */
-export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary: GoalSummary; /** The goal behind the space changed (its level). */ onChanged: () => void; onEdit: () => void; onNotebooks: () => void }) {
+export function SpaceRoom({
+  summary,
+  onChanged,
+  onEdit,
+  onNotebooks,
+  onGoalStarted,
+  onOpenGoal,
+}: {
+  summary: GoalSummary;
+  /** The goal behind the space changed (its level). */
+  onChanged: () => void;
+  onEdit: () => void;
+  onNotebooks: () => void;
+  /** A goal the tutor suggested was started. */
+  onGoalStarted: () => void;
+  onOpenGoal: (slug: string) => void;
+}) {
   const { goal } = summary;
   const [view, setView] = useState<SpaceView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -175,6 +191,8 @@ export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary
               current={current ? { sourceId: current.sourceId, title: current.title } : null}
               onRead={(id, passage) => open(id, passage ? { find: passage } : {})}
               onKept={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
+              onGoalStarted={onGoalStarted}
+              onOpenGoal={onOpenGoal}
             />
           </div>
           <div hidden={tab !== "notebook"} className="space-notes">

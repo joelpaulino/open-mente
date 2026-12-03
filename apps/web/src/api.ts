@@ -1471,8 +1471,14 @@ export interface SpaceMessage {
   sentences: { text: string; quote: string | null; sourceId: number | null; title: string | null; where: string | null }[] | null;
   /** Sentences left out because their quote wasn't in the document. */
   dropped: number;
+  /** For a reply: goals the tutor suggested, each of which can be started as a goal of its own. */
+  goals: { title: string; why: string }[];
   createdAt: string;
 }
+// Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.
+const suggestedPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/suggested-goals`;
+export const startedGoals = (slug: string) => call<{ started: { title: string; slug: string }[] }>(suggestedPath(slug)).then((r) => r.started);
+export const startSuggestedGoal = (slug: string, suggestion: { title: string; why: string }) => send<{ slug: string; started: { title: string; slug: string }[] }>("POST", suggestedPath(slug), suggestion);
 const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
 export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
 /** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */

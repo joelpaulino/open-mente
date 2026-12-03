@@ -468,6 +468,18 @@ try {
   await drawer.locator(".bubble.assistant .math-text").first().waitFor({ timeout: 120_000 });
   await shot(page, "05d-asked-about-highlight");
   log("asked the tutor about a highlighted passage");
+  // The tutor can suggest goals anywhere (D67): asked what to learn, its reply offers each as a goal to start (no model call to start one).
+  await drawer.locator("textarea").fill("What should I learn after this? Suggest two learning goals I could start.");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  const suggestedHere = drawer.locator(".tutor-goals li:not(.hint)");
+  await suggestedHere.first().waitFor({ timeout: 120_000 });
+  const suggestedName = await suggestedHere.first().locator("strong").innerText();
+  await suggestedHere.first().getByRole("button", { name: "Start goal" }).click();
+  await suggestedHere.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
+  await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+  if (await drawer.getByText(/GOAL:/).count()) throw new Error("the tutor's GOAL lines should be buttons, not text");
+  await shot(page, "05e-tutor-suggested-goals");
+  log(`session tutor: suggested goals, "${suggestedName}" started from the reply; the session goes on`);
   await drawer.getByRole("button", { name: "Close" }).click();
 
   // Notebooks (NB1): the highlight becomes a quote card in the goal's notebook; write under it in the
@@ -1101,6 +1113,20 @@ try {
     await tutor.locator("input").fill("Is this the same point as the one you just explained?");
     await tutor.getByRole("button", { name: "Ask" }).click();
     await answered(3);
+    // Asked what to learn, the tutor suggests goals, and each can be started as a goal of its own (no model call).
+    await tutor.locator("input").fill("What learning goals would you suggest so I can understand this paper?");
+    await tutor.getByRole("button", { name: "Ask" }).click();
+    await answered(4);
+    const offered = tutor.locator(".tutor-goals li:not(.hint)");
+    if (!(await offered.count())) throw new Error(`asked for learning goals, the tutor suggested none to start: ${await tutor.locator(".bubble.assistant").last().innerText()}`);
+    const goalName = await offered.first().locator("strong").innerText();
+    await offered.first().getByRole("button", { name: "Start goal" }).click();
+    await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
+    // It is listed with the goals, not under Research, and you're still in the space.
+    await page.locator("nav .nav-label + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
+    await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
+    await shot(page, "15e-space-goals");
     const sentences = await tutor.locator(".bubble.assistant .tutor-sentence").count();
     await tutor.scrollIntoViewIfNeeded();
     await shot(page, "15-space-document");
@@ -1117,7 +1143,7 @@ try {
     await room.locator(".contents-doc button", { hasText: "My sleep notes" }).first().click();
     await room.locator(".reader-body p", { hasText: "how naps went in my own week, note 1" }).waitFor({ timeout: 10_000 });
     await shot(page, "15c-space-materials");
-    log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a three-turn conversation with the tutor (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
+    log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a conversation with the tutor that ended with suggested goals, one started as "${goalName}" (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
 } catch (err) {
   failed = true;

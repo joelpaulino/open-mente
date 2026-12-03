@@ -547,6 +547,8 @@ export function App() {
             conceptTitle={studyConcept?.title ?? null}
             context={sessionContext}
             onExit={() => void load(goal.goal.slug)}
+            onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
+            onOpenGoal={(slug) => void load(slug)}
           />
         ) : null;
       case "practice":
@@ -611,6 +613,9 @@ export function App() {
               key={goal.goal.id}
               summary={goal}
               onChanged={() => void load(goal.goal.slug)}
+              // A goal started from the space joins the sidebar; you stay in the space.
+              onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
+              onOpenGoal={(slug) => void load(slug)}
               onEdit={() => setView("goal-edit")}
               onNotebooks={() => {
                 setNoteAt(null);

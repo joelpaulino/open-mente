@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { SpaceMessage, SpaceView } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
+import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 /** Something asked for from the document: a selected passage to ask about, or to have explained simply. */
 export interface TutorRequest {
@@ -25,6 +26,8 @@ export function SpaceTutor({
   current,
   onRead,
   onKept,
+  onGoalStarted,
+  onOpenGoal,
 }: {
   slug: string;
   request: TutorRequest | null;
@@ -33,6 +36,9 @@ export function SpaceTutor({
   onRead: (sourceId: number, passage?: string) => void;
   /** A reply was kept in the notebook. */
   onKept: () => void;
+  /** A suggested goal was started: the list of goals has one more. */
+  onGoalStarted: () => void;
+  onOpenGoal: (slug: string) => void;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
@@ -42,6 +48,7 @@ export function SpaceTutor({
   /** The turn being answered, shown while the tutor reads. */
   const [waiting, setWaiting] = useState<{ text: string; quote: string | null } | null>(null);
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
+  const { started, setStarted } = useStartedGoals(slug);
   const [keeping, setKeeping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
@@ -159,6 +166,16 @@ export function SpaceTutor({
                   )}
                 </div>
               ))}
+              <SuggestedGoals
+                fromSlug={slug}
+                goals={m.goals}
+                started={started}
+                onStarted={(now) => {
+                  setStarted(now);
+                  onGoalStarted();
+                }}
+                onOpenGoal={onOpenGoal}
+              />
               {(m.sentences ?? []).length === 0 && <p className="muted">The tutor's answer couldn't be backed by the document's own words, so it isn't shown. Try asking another way.</p>}
               {(m.sentences ?? []).some((s) => !s.quote) && <p className="hint">{(m.sentences ?? []).some((s) => s.quote) ? "Sentences without a quote are the tutor's own explanation, not the document's words." : "This is the tutor's own explanation, not the document's words."}</p>}
               {m.dropped > 0 && (m.sentences ?? []).length > 0 && <p className="hint">{m.dropped === 1 ? "One sentence was" : `${m.dropped} sentences were`} left out: the words given for {m.dropped === 1 ? "it" : "them"} aren't in the document.</p>}

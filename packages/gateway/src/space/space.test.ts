@@ -464,10 +464,48 @@ describe("research spaces (RS1)", () => {
     store.db.run("DELETE FROM space_messages WHERE id IN (SELECT id FROM space_messages ORDER BY id DESC LIMIT 2)");
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
 
+    // Asked what to learn, the tutor suggests goals; each can be started as an ordinary goal that remembers the space.
+    replies.push({
+      sentences: [{ text: "Two things would help; you can start either as a goal below.", passage: null, quote: null }],
+      goals: [
+        { title: "Learn how neural networks are trained.", why: "Section 4 reports training results." },
+        { title: "learn how neural networks are trained", why: "A repeat." },
+        { title: "Understand sequence models before attention", why: null },
+        { title: "No", why: "Too short to be a goal." },
+      ],
+    });
+    const suggested = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What should I learn first to understand this?" })).json();
+    expect(suggested.messages[1].goals).toEqual([
+      { title: "Learn how neural networks are trained", why: "Section 4 reports training results." },
+      { title: "Understand sequence models before attention", why: "" },
+    ]);
+    expect(suggested.messages[0].goals).toEqual([]);
+    const before = prompts.length;
+    expect(await (await fetch(`${base}/api/goals/${slug}/suggested-goals`)).json()).toEqual({ started: [] });
+    const started = await post(`/api/goals/${slug}/suggested-goals`, { title: "Learn how neural networks are trained", why: "Section 4 reports training results." });
+    expect(started.status).toBe(201);
+    const startedSlug = (await started.json()).slug;
+    const space = store.getGoal(slug);
+    expect(store.getGoal(startedSlug)).toMatchObject({ statement: "Learn how neural networks are trained", why: "Section 4 reports training results.", space: false, parentGoalId: null, targetLevel: space.targetLevel, weeklyHours: space.weeklyHours });
+    expect(prompts).toHaveLength(before); // no model is called to start one
+    // What was started is listed for where it was suggested; starting it again gives the same goal.
+    expect(await (await fetch(`${base}/api/goals/${slug}/suggested-goals`)).json()).toEqual({ started: [{ title: "Learn how neural networks are trained", slug: startedSlug }] });
+    expect((await (await post(`/api/goals/${slug}/suggested-goals`, { title: "learn how neural networks are trained" })).json()).slug).toBe(startedSlug);
+    expect((await post(`/api/goals/${slug}/suggested-goals`, { title: "No" })).status).toBe(400);
+    // Any goal's tutor can suggest one, not only a space's: the new goal takes after the goal it came from.
+    const greek = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en" });
+    const fromGreek = (await (await post(`/api/goals/${greek.slug}/suggested-goals`, { title: "Learn the Greek alphabet by sound", why: "Reading comes first." })).json()).slug;
+    expect(store.getGoal(fromGreek)).toMatchObject({ statement: "Learn the Greek alphabet by sound", weeklyHours: 5, targetLevel: "proficient", parentGoalId: null });
+    expect((await (await fetch(`${base}/api/goals/${greek.slug}/suggested-goals`)).json()).started).toHaveLength(1);
+    store.db.run("DELETE FROM space_messages WHERE id IN (SELECT id FROM space_messages ORDER BY id DESC LIMIT 2)");
+
     // Starting over clears it; an ordinary goal has no such conversation.
     expect(await (await fetch(`${base}/api/goals/${slug}/space/tutor`, { method: "DELETE", headers: json, body: "{}" })).json()).toEqual({ messages: [] });
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toEqual([]);
     const plain = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     expect((await post(`/api/goals/${plain.slug}/space/tutor`, { question: "What is this?" })).status).toBe(404);
+    // Deleting the space leaves the goal that was started from it.
+    store.deleteGoal(store.getGoal(slug).id);
+    expect(store.getGoal(startedSlug).statement).toBe("Learn how neural networks are trained");
   });
 });
