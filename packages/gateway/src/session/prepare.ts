@@ -1,4 +1,5 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
+import type { LessonReport } from "./correct.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import type { Config } from "../config.ts";
@@ -32,6 +33,8 @@ export interface SessionAssets {
   sources?: SessionSource[];
   /** The source this session assigned as its reading, in place of a model-written lesson (N1). */
   reading?: SessionSource | null;
+  /** Problems the learner reported in the lesson, with the tutor's verdict and what it changed (L2). */
+  reports?: LessonReport[];
 }
 
 /** A library source as a session shows it (the pasted text stays in the library). */

@@ -650,6 +650,8 @@ export interface SessionView {
   /** Your own sources for this concept, and the reading this session assigned (N1). */
   sources?: SessionSource[];
   reading?: SessionSource | null;
+  /** Problems you reported in the lesson, and what the tutor made of each (L2). */
+  reports?: LessonReport[];
   /** Teach-back: who to explain to, the rubric and your attempts. Null when the session has no lesson. */
   teach?: TeachState | null;
   /** `reached`: the furthest step so far; every step up to it can be revisited. */
@@ -691,6 +693,18 @@ export interface SessionState {
 export type PrepareProgress = { stage: "planning" } | { stage: "lesson" } | { stage: "practice"; detail?: string } | { stage: "ready" };
 
 export const getSession = (slug: string) => call<SessionState>(`/api/goals/${encodeURIComponent(slug)}/session`);
+/** A problem reported in a lesson: the tutor's verdict, its answer, and what it changed. */
+export interface LessonReport {
+  ts: string;
+  quote: string;
+  problem: string;
+  verdict: "right" | "wrong";
+  reason: string;
+  edits: { label: string; before: string; after: string }[];
+  model: string | null;
+}
+/** Report a problem in the lesson. The tutor judges it and corrects the lesson only if the report is right. */
+export const reportLessonProblem = (sessionId: string, quote: string, problem: string) => send<{ report: LessonReport; session: SessionView }>("POST", `/api/sessions/${sessionId}/report`, { quote, problem });
 export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
 export const checkAnswer = (id: string, index: number, answer: string) =>

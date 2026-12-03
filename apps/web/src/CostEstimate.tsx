@@ -73,7 +73,7 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
   );
 }
 
-export type ActionEstimates = Record<"tutor" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
+export type ActionEstimates = Record<"tutor" | "report" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
 
 let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;
 
