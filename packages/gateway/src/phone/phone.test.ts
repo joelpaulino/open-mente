@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PhoneLinks, qrModules, type PhoneQuestion } from "./phone.ts";
+import { PhoneLinks, qrModules, validAnswer, type PhoneQuestion } from "./phone.ts";
 
 let webDir: string;
 let phone: PhoneLinks;
@@ -214,6 +214,23 @@ describe("answering a lesson from a phone (PH1)", () => {
     await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
     phone.close("s1");
     expect(phone.photo("s1", "check:0")).toBeNull();
+  });
+
+  it("takes a choice as one option's number and an order as every event's number once (PH3)", async () => {
+    const choose: PhoneQuestion = { key: "item:c", group: "Practice", prompt: "Pick one.", typed: true, answer: "choice", options: ["A", "B", "C"] };
+    const order: PhoneQuestion = { key: "item:o", group: "Practice", prompt: "Order them.", typed: true, answer: "order", options: ["1789", "1815", "1848"] };
+    expect(["0", "2"].map((t) => validAnswer(choose, t))).toEqual([true, true]);
+    expect(["3", "-1", "1.5", "B", "0,1", ""].map((t) => validAnswer(choose, t))).toEqual([false, false, false, false, false, false]);
+    expect(["0,1,2", "2,0,1"].map((t) => validAnswer(order, t))).toEqual([true, true]);
+    expect(["0,1", "0,0,1", "0,1,3", "0,1,2,3", "a,b,c"].map((t) => validAnswer(order, t))).toEqual([false, false, false, false, false]);
+    lesson = { title: "History", questions: [choose, order] };
+    const c = client((await phone.open("s1")).url);
+    await c.call({ op: "open" });
+    expect((await c.call({ op: "answer", key: "item:c", text: "1" })).drafts).toMatchObject([{ key: "item:c", text: "1" }]);
+    expect(await c.call({ op: "answer", key: "item:c", text: "7" })).toMatchObject({ error: "bad_answer" });
+    expect((await c.call({ op: "answer", key: "item:o", text: "2,0,1" })).drafts).toHaveLength(2);
+    // A photo is of written work, not an answer to a choice.
+    expect(await c.call({ op: "photo", key: "item:c", data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), randomBytes(500)]).toString("base64") })).toMatchObject({ error: "unknown_question" });
   });
 
   it("says so when this computer isn't on a local network", async () => {

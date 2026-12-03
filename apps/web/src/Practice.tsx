@@ -386,7 +386,20 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
       )}
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
 
-      {!item.exam && !item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />}
+      {!item.exam && !item.solution && (
+        item.type === "chronology" ? (
+          <PhoneDraft
+            k={`item:${item.id}`}
+            current={order.join(",")}
+            onUse={(t) => setOrder(t.split(",").map(Number))}
+            describe={(t) => t.split(",").map((i, k) => `${k + 1}. ${item.events?.[Number(i)] ?? "?"}`).join("\n")}
+          />
+        ) : item.type === "choice" ? (
+          <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} describe={(t) => item.options?.[Number(t)] ?? t} />
+        ) : (
+          <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />
+        )
+      )}
       <div className="actions">
         <button
           type="button"

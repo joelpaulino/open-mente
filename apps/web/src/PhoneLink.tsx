@@ -84,7 +84,7 @@ function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; phot
  * Beside an answer box: the answer typed on the phone for that question (PH1), with a button to put
  * it in the box. It is a draft: nothing is graded until the learner submits it here.
  */
-export function PhoneDraft({ k, current, onUse }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void }) {
+export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void; /** How a choice or an order reads (the phone sends option numbers). */ describe?: (text: string) => string }) {
   const all = useContext(Drafts);
   const draft = all.drafts.get(k);
   const photo = all.photos.get(k);
@@ -92,7 +92,10 @@ export function PhoneDraft({ k, current, onUse }: { k: string; /** What the box 
   const typed = !draft || draft.text === current ? null : (
     <div className="phone-draft" role="status">
       <span className="hint">From your phone, {new Date(draft.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-      <blockquote>{draft.text.length > 400 ? `${draft.text.slice(0, 400)}…` : draft.text}</blockquote>
+      <blockquote>{(() => {
+        const shown = describe ? describe(draft.text) : draft.text;
+        return shown.length > 400 ? `${shown.slice(0, 400)}…` : shown;
+      })()}</blockquote>
       <button type="button" className="btn secondary small" onClick={() => onUse(draft.text)}>{current.trim() ? "Replace my answer with it" : "Use it"}</button>
     </div>
   );

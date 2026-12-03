@@ -27,8 +27,14 @@ export interface PhoneQuestion {
   group: string;
   /** Markdown with LaTeX, as the lesson shows it. */
   prompt: string;
-  /** Whether a typed answer can be used for it; otherwise it is answered on the computer. */
+  /** Whether it can be answered on the phone; otherwise it is answered on the computer. */
   typed: boolean;
+  /** How it is answered on the phone (PH3): written text, one of `options`, or `options` put in order. */
+  answer?: "text" | "choice" | "order";
+  /** The options to choose from, or the events to put in order. */
+  options?: string[];
+  /** How it went, once it was submitted and graded on the computer: shown on the phone (PH3). */
+  result?: { score: number; correct: boolean | null } | null;
 }
 
 export interface PhoneDraft {
@@ -111,6 +117,17 @@ export function qrModules(text: string): boolean[][] {
   qr.make();
   const n = qr.getModuleCount();
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => qr.isDark(r, c)));
+}
+
+/** Whether an answer from the phone is one the question takes: for a choice, an option's number; for an order, each event's number once. */
+export function validAnswer(q: PhoneQuestion, text: string): boolean {
+  const n = q.options?.length ?? 0;
+  if (q.answer === "choice") return /^\d+$/.test(text) && Number(text) < n;
+  if (q.answer === "order") {
+    const parts = text.split(",");
+    return parts.length === n && parts.every((p) => /^\d+$/.test(p)) && new Set(parts.map(Number)).size === n && parts.every((p) => Number(p) < n);
+  }
+  return true;
 }
 
 const photosOf = (link: Link): PhonePhoto[] => [...link.photos].map(([key, p]) => ({ key, at: p.at, bytes: p.data.length }));
@@ -369,7 +386,8 @@ export class PhoneLinks {
     }
     if (request.op === "photo") {
       const question = lesson.questions.find((q) => q.key === request.key);
-      if (!question || !question.typed) return seal({ error: "unknown_question" });
+      // A photo is of written work: not an answer to a choice or an ordering.
+      if (!question || !question.typed || (question.answer ?? "text") !== "text") return seal({ error: "unknown_question" });
       // No data: the photo is taken back.
       if (request.data === null || request.data === "") {
         link.photos.delete(question.key);
@@ -386,6 +404,8 @@ export class PhoneLinks {
       const question = lesson.questions.find((q) => q.key === request.key);
       if (!question || !question.typed || typeof request.text !== "string") return seal({ error: "unknown_question" });
       const text = request.text.slice(0, ANSWER_CHARS);
+      // A choice is one option's number; an order is every event's number, once each.
+      if (text.trim() && !validAnswer(question, text)) return seal({ error: "bad_answer" });
       if (text.trim()) link.drafts.set(question.key, { key: question.key, text, at: new Date().toISOString() });
       else link.drafts.delete(question.key);
       return seal({ ok: true, drafts: [...link.drafts.values()] });

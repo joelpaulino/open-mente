@@ -664,13 +664,6 @@ try {
     await second.goto(phoneUrl);
     await second.getByText("already in use on another phone").waitFor({ timeout: 10_000 });
     await second.context().close();
-    await page.getByRole("button", { name: "Phone connected" }).click();
-    await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
-    await page.getByRole("button", { name: "Answer on my phone" }).waitFor({ timeout: 10_000 });
-    await phonePage.reload().catch(() => {});
-    if (await phonePage.locator(".phone-question").count()) throw new Error("the phone still shows the questions after the link was stopped");
-    await phoneCtx.close();
-    log("phone: a link opened as a QR code; a phone sent an answer, which arrived as a draft and was used; a second phone was refused; the link was stopped");
     await answer.fill(
       skill
         ? "Confident speakers state the point first, pause before key ideas, and invite one question so the room engages."
@@ -689,6 +682,23 @@ try {
     await page.getByRole("button", { name: "Submit" }).first().click();
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
+    // How it went shows on the phone too (PH3), once graded here: a score, the feedback stays on the computer.
+    await phonePage.locator(".phone-question").first().locator(".phone-result").waitFor({ timeout: 20_000 });
+    const wide = await phonePage.evaluate(() => {
+      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display, .katex-mathml"));
+      // Anything reaching past the phone's right edge, other than inside a formula that scrolls on its own.
+      // (KaTeX's MathML copy for screen readers is clipped to nothing: not something seen.)
+      return over && !over.closest(".math-display, .katex-display, .katex-mathml") ? `${Math.round(over.getBoundingClientRect().right)}px (${over.tagName.toLowerCase()}.${(over as HTMLElement).className})` : null;
+    });
+    if (wide) throw new Error(`the phone page is wider than the phone: ${wide}`);
+    await shot(phonePage, "06e-phone-result");
+    await page.getByRole("button", { name: "Phone connected" }).click();
+    await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
+    await page.getByRole("button", { name: "Answer on my phone" }).waitFor({ timeout: 10_000 });
+    await phonePage.reload().catch(() => {});
+    if (await phonePage.locator(".phone-question").count()) throw new Error("the phone still shows the questions after the link was stopped");
+    await phoneCtx.close();
+    log("phone: a link opened as a QR code; a phone sent an answer, which arrived as a draft and was used; a second phone was refused; the grade showed on the phone; the link was stopped");
     await shot(page, "06-check");
     // Every button that calls a model shows what it costs (D56): grading an answer is one.
     const gradeCost = page.locator(".panel .actions .hint").filter({ hasText: /^≈ \$/ }).first();
