@@ -1078,6 +1078,17 @@ try {
     await room.getByRole("tab", { name: "Notebook" }).click();
     await room.locator(".space-notes").getByText(/what nap and sleep-deprivation experiments found, paragraph 1/).first().waitFor({ timeout: 10_000 });
     await shot(page, "15b-space-notebook");
+    // Deleting a note asks in the page itself (the desktop app shows no browser dialogs), then removes it and its mark.
+    const notesTab = room.locator(".space-notes");
+    await notesTab.locator(".note-list button").first().click();
+    await notesTab.getByRole("button", { name: "Delete note" }).click();
+    await notesTab.getByRole("button", { name: "Cancel" }).click();
+    await notesTab.getByRole("button", { name: "Delete note" }).click();
+    await shot(page, "15f-delete-note");
+    await notesTab.getByRole("button", { name: "Delete it" }).click();
+    await page.waitForFunction(() => !document.querySelector(".space-doc .reader-body mark"), undefined, { timeout: 10_000 });
+    if (await notesTab.getByText(/what nap and sleep-deprivation experiments found, paragraph 1/).count()) throw new Error("the deleted note is still in the notebook");
+    log("notebook: a note deleted after confirming in the page; its mark left the document");
 
     // The tutor tab: a conversation about the document. What it says the document says shows the
     // words it rests on; a reply can be kept in the notebook; a quote opens the document at its words.
