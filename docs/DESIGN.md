@@ -785,21 +785,23 @@ build on these.
 ### As built (RN2a): the tutor beside the document
 - The conversation is one per space (`space_messages`, migration 31): a question with the passage
   it was about, a reply with its sentences. `GET/POST/DELETE /api/goals/:id/space/tutor`.
-- A turn sends the tutor model: the level, the last eight turns, the notebook's prompt (open
+- A turn sends the tutor model: the level, the last eight turns (600 characters of each), the notebook's prompt (open
   questions first, while the notebook is readable by the tutor), the selected passage if any (it
   must be in the copy), and up to six passages in all picked by local search for the question and
   the selection. A reply that can't be parsed is asked for once more.
 - A reply is sentences of two kinds. One that says what the document says carries a quote; code
   keeps it only if the quote has four words or more and is in a passage that was sent and in the
   saved copy, shows it as the copy words it, and links it to its place. One with no quote is the
-  tutor's own explanation; a reply that mixes the two says which is which. Sentences whose quote
-  fails are left out and counted. Replies arrive whole (not streamed).
+  tutor's own explanation, set apart and labelled. A sentence that names a passage but quotes
+  nothing, or whose quote fails, is left out and counted. Replies arrive whole (not streamed).
 - **Ask the tutor** on a selection attaches it to the next question; **Explain simply** asks at
-  once. **Keep in notebook** saves a reply as a note marked as the tutor's words.
+  once and shows what a question costs on the button (while another turn is being answered, it
+  attaches the passage instead). **Keep in notebook** saves a reply as a note marked as the tutor's words.
 - The first design's one-question route (`/space/ask`) and panel are gone. Unlike it, a question
   with no close passage still calls the model, which is told so.
 - Known limits: which replies were kept is remembered only while the page is open; the estimate
-  assumes a full set of passages and turns, so short questions run under it; these calls are
+  assumes the most a turn can carry (a long selection, five more passages, eight turns, the
+  notebook), so most questions run under it; these calls are
   counted with the tutor's in Usage.
 
 ### As built (RN1): the space is the document

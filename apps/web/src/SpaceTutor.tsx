@@ -42,6 +42,7 @@ export function SpaceTutor({
   /** The turn being answered, shown while the tutor reads. */
   const [waiting, setWaiting] = useState<{ text: string; quote: string | null } | null>(null);
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
+  const [keeping, setKeeping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
   const end = useRef<HTMLDivElement | null>(null);
@@ -54,30 +55,43 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
+  // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
+  const shown = useRef(false);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+    if (shown.current) end.current?.scrollIntoView({ block: "nearest" });
+    else shown.current = messages !== null;
   }, [messages?.length, waiting]);
 
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
     if (waiting) return;
     setError(null);
     setWaiting({ text: turn.question ?? (turn.explain ? "Explain this simply." : "What does this mean?"), quote: turn.selection?.text ?? null });
+    // What was typed and attached goes with the turn now: anything written while it's answered is for the next one.
+    const typed = { question, about };
+    if (!turn.explain) {
+      setQuestion("");
+      setAbout(null);
+    }
     try {
       const added = await api.askSpaceTutor(slug, turn);
       setMessages((m) => [...(m ?? []), ...added]);
-      setQuestion("");
-      setAbout(null);
     } catch (e) {
       setError((e as Error).message);
+      // Not sent: put it back, unless something newer was written meanwhile.
+      if (!turn.explain) {
+        setQuestion((q) => q || typed.question);
+        setAbout((a) => a ?? typed.about);
+      }
     } finally {
       setWaiting(null);
     }
   }
   // From the document: "Explain simply" is asked at once; "Ask the tutor" waits for the question.
+  // While another turn is being answered (or with no model to ask), the passage is attached instead, so it isn't lost.
   useEffect(() => {
     if (!request) return;
     const selection = { sourceId: request.sourceId, text: request.text };
-    if (request.explain) void send({ selection, explain: true });
+    if (request.explain && !waiting && view?.ask) void send({ selection, explain: true });
     else {
       setAbout(selection);
       input.current?.focus();
@@ -86,6 +100,8 @@ export function SpaceTutor({
 
   /** A reply as a note: titled with the question it answered, each quoted sentence with its quote and where it is from. */
   async function keep(reply: SpaceMessage, asked: SpaceMessage | undefined) {
+    if (keeping) return;
+    setKeeping(true);
     setError(null);
     try {
       const { notebook } = await api.getGoalNotebook(slug);
@@ -102,6 +118,8 @@ export function SpaceTutor({
       onKept();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setKeeping(false);
     }
   }
   async function startOver() {
@@ -142,11 +160,11 @@ export function SpaceTutor({
                 </div>
               ))}
               {(m.sentences ?? []).length === 0 && <p className="muted">The tutor's answer couldn't be backed by the document's own words, so it isn't shown. Try asking another way.</p>}
-              {(m.sentences ?? []).some((s) => !s.quote) && (m.sentences ?? []).some((s) => s.quote) && <p className="hint">Sentences without a quote are the tutor's own explanation, not the document's words.</p>}
+              {(m.sentences ?? []).some((s) => !s.quote) && <p className="hint">{(m.sentences ?? []).some((s) => s.quote) ? "Sentences without a quote are the tutor's own explanation, not the document's words." : "This is the tutor's own explanation, not the document's words."}</p>}
               {m.dropped > 0 && (m.sentences ?? []).length > 0 && <p className="hint">{m.dropped === 1 ? "One sentence was" : `${m.dropped} sentences were`} left out: the words given for {m.dropped === 1 ? "it" : "them"} aren't in the document.</p>}
               {(m.sentences ?? []).length > 0 && (
                 <div>
-                  {kept.has(m.id) ? <span className="hint" role="status">Kept in this space's notebook.</span> : <button type="button" className="btn ghost small" onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
+                  {kept.has(m.id) ? <span className="hint" role="status">Kept in this space's notebook.</span> : <button type="button" className="btn ghost small" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
                 </div>
               )}
             </div>

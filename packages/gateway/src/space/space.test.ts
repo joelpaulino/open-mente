@@ -416,12 +416,14 @@ describe("research spaces (RS1)", () => {
         { text: "Encoding again.", passage: 1, quote: "— — — encoding" },
         // The tutor's own explanation: kept, and marked as not from the document.
         { text: "An encoding here is a way of writing position as numbers.", passage: null, quote: null },
+        // Naming a passage without quoting it: a claim about the document with nothing to check.
+        { text: "It says encodings are learned.", passage: 2, quote: "" },
       ],
     });
     const first = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What does it say about positional encoding and results?" })).json();
     expect(first.messages).toHaveLength(2);
     expect(first.messages[0]).toMatchObject({ role: "user", text: "What does it say about positional encoding and results?", quote: null, sentences: null });
-    expect(first.messages[1]).toMatchObject({ role: "tutor", dropped: 3 });
+    expect(first.messages[1]).toMatchObject({ role: "tutor", dropped: 4 });
     expect(first.messages[1].sentences).toEqual([
       { text: "It explains positional encoding at length.", quote: "this part of the paper explains positional encoding at some length", sourceId, title: "Attention Is Enough", where: "3 Positional Encoding" },
       // Shown as the copy words it, not as the model did.
@@ -455,6 +457,11 @@ describe("research spaces (RS1)", () => {
     expect((await post(`/api/goals/${slug}/space/tutor`, { selection: { sourceId, text: "words that are nowhere in this paper at all" } })).status).toBe(400);
     expect((await post(`/api/goals/${slug}/space/tutor`, {})).status).toBe(400);
     expect((await post(`/api/goals/${slug}/space/tutor`, { explain: true, question: "Explain" })).status).toBe(400);
+    expect((await post(`/api/goals/${slug}/space/tutor`, { explain: true, question: "Explain", selection: { sourceId, text: picked } })).status).toBe(400);
+    // A reply with nothing left to show doesn't leave an empty turn in the next prompt.
+    replies.push({ sentences: [{ text: "It beat every model.", passage: 1, quote: "our model beats every earlier model on all tasks" }] });
+    expect((await (await post(`/api/goals/${slug}/space/tutor`, { question: "Did it beat earlier results?" })).json()).messages[1]).toMatchObject({ sentences: [], dropped: 1, text: "(No answer could be shown.)" });
+    store.db.run("DELETE FROM space_messages WHERE id IN (SELECT id FROM space_messages ORDER BY id DESC LIMIT 2)");
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
 
     // Starting over clears it; an ordinary goal has no such conversation.

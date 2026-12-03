@@ -115,6 +115,7 @@ export function Reader({
   marksVersion = 0,
   onNoted,
   onAsk,
+  askCost = null,
   onOpenNote,
   onBack,
   onNotebooks,
@@ -132,6 +133,8 @@ export function Reader({
   onNoted?: () => void;
   /** In a space: take the selected passage to the tutor, to ask about it or to have it explained simply. */
   onAsk?: (text: string, explain: boolean) => void;
+  /** What a question to the tutor costs, to show on "Explain simply", which asks at once. */
+  askCost?: string | null;
   /** Open a note where the page around the reader keeps the notebook. */
   onOpenNote?: (noteId: number) => void;
   onBack: () => void;
@@ -320,7 +323,7 @@ export function Reader({
         })}
       </div>
       {pick && notebookId && (
-        <div className="ask-selection" style={{ left: Math.min(Math.max(8, pick.x - (onAsk ? 190 : 70)), window.innerWidth - (onAsk ? 400 : 160)), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+        <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
               <button
@@ -334,6 +337,7 @@ export function Reader({
                 }}
               >
                 {label}
+                {explain && askCost && <span className="ask-cost">{askCost}</span>}
               </button>
             ))}
           <button

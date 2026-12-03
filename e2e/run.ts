@@ -1070,8 +1070,8 @@ try {
     await room.getByRole("tab", { name: "Tutor" }).click();
     const tutor = room.locator(".space-tutor");
     const answered = async (n: number) => {
-      await tutor.locator(".bubble.assistant .tutor-sentence, .error-text").first().waitFor({ timeout: 120_000 });
-      await page.waitForFunction((count) => document.querySelectorAll(".space-tutor .bubble.assistant").length === count && !document.querySelector(".space-tutor .bubble.assistant .thinking"), n, { timeout: 120_000 }).catch(() => {});
+      // The nth reply is in, or the turn failed.
+      await page.waitForFunction((count) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .bubble.assistant").length === count && !document.querySelector(".space-tutor .bubble.assistant .thinking")), n, { timeout: 120_000 }).catch(() => {});
       if (await tutor.locator(".error-text").count()) throw new Error(`asking the tutor failed: ${await tutor.locator(".error-text").innerText()}`);
       if ((await tutor.locator(".bubble.assistant").count()) !== n || (await tutor.locator(".bubble.assistant .thinking").count())) throw new Error(`the tutor should have ${n} repl${n === 1 ? "y" : "ies"} by now`);
     };
@@ -1088,8 +1088,10 @@ try {
 
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
     await room.locator(".reader-body p", { hasText: "how the hippocampus replays the day during slow-wave sleep, paragraph 2" }).click({ clickCount: 3 });
+    // It asks at once, so it says what a question costs.
+    await page.locator(".ask-selection .ask-cost").waitFor({ timeout: 10_000 });
     await shot(page, "15d-space-selection");
-    await page.locator(".ask-selection").getByRole("button", { name: "Explain simply" }).click();
+    await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
     await tutor.locator(".bubble.user blockquote", { hasText: "how the hippocampus replays" }).waitFor({ timeout: 10_000 });
     await answered(2);
     // "Ask the tutor" waits for your question about the passage.

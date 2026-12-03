@@ -10,8 +10,12 @@ import { DEPTH_INFO } from "./space.ts";
 /** How many passages one question is answered from (each up to about 1,200 characters), and how much of the conversation goes with it. */
 const PASSAGES = 6;
 const HISTORY = 8;
-/** What one question adds to the prompt, at most: the passages, the recent turns, the notebook's open questions. */
-export const TUTOR_CHARS = PASSAGES * 1200 + 4000;
+/** How much of an earlier turn, of the notebook, and of a selected passage goes along. */
+const TURN_CHARS = 600;
+const NOTES_CHARS = 2500;
+export const SELECTION_CHARS = 4000;
+/** What one question adds to the prompt, at most: a selected passage and the other passages, the recent turns, the notebook's open questions. */
+export const TUTOR_CHARS = SELECTION_CHARS + (PASSAGES - 1) * 1200 + HISTORY * TURN_CHARS + NOTES_CHARS;
 
 export interface TutorSentence {
   text: string;
@@ -107,13 +111,15 @@ export async function askTutor(deps: LlmDeps, store: Store, embedder: Embedder |
   for (const h of found) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where, passage: h.passage });
 
   const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
+  const flat = (t: string) => clean(t).replace(/\s+/g, " ");
   const before = spaceMessages(store, goal.id).slice(-HISTORY);
   const level = DEPTH_INFO[goal.depth ?? "conversational"];
   const notes = notesPrompt(store, goal, null);
   const user = [
     `The document: ${clean(goal.statement)}. The learner wants to understand it at this level: ${level.label} (able to ${level.can}). Pitch the reply to that. Answer in this language: ${goal.language}.`,
-    ...(before.length ? ["", "The conversation so far:", ...before.map((m) => (m.role === "user" ? `Learner: ${m.text}${m.quote ? ` (about: "${clean(m.quote).slice(0, 200)}")` : ""}` : `Tutor: ${m.text}`))] : []),
-    ...(notes ? ["", clean(notes).slice(0, 2500)] : []),
+    // Each turn on one line, and cut: a long reply can't crowd the passages out or pass for another speaker.
+    ...(before.length ? ["", "The conversation so far:", ...before.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${flat(m.text).slice(0, TURN_CHARS)}${m.quote ? ` (about: "${flat(m.quote).slice(0, 200)}")` : ""}`)] : []),
+    ...(notes ? ["", clean(notes).slice(0, NOTES_CHARS)] : []),
     "",
     passages.length ? "The passages:" : "No passage of the document is close to this question.",
     ...passages.map((p, i) => `<<<passage ${i + 1}${i === 0 && selection ? " (the learner selected this one)" : ""} — ${clean(p.title).replace(/\s+/g, " ")}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`),
@@ -127,7 +133,9 @@ export async function askTutor(deps: LlmDeps, store: Store, embedder: Embedder |
   let dropped = 0;
   for (const s of value.sentences) {
     if (!s.quote) {
-      sentences.push({ text: s.text, quote: null, sourceId: null, title: null, where: null });
+      // Naming a passage without quoting it is a claim about the document with nothing to check: left out.
+      if (s.passage != null) dropped++;
+      else sentences.push({ text: s.text, quote: null, sourceId: null, title: null, where: null });
       continue;
     }
     // A quote of a word or two shows nothing. (Where words aren't spaced, a dozen characters stand for four words.)
@@ -147,6 +155,6 @@ export async function askTutor(deps: LlmDeps, store: Store, embedder: Embedder |
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" "), null, { sentences, dropped }),
+    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped }),
   }));
 }

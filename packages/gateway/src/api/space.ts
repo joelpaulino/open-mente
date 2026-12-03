@@ -5,7 +5,7 @@ import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
-import { askTutor, clearSpaceMessages, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
+import { askTutor, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -30,11 +30,11 @@ const NewSpaceSchema = z.union([
 const TutorSchema = z
   .strictObject({
     question: z.string().trim().min(2).max(500).optional(),
-    selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(4000) }).optional(),
+    selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(SELECTION_CHARS) }).optional(),
     explain: z.boolean().optional(),
   })
   .refine((v) => !!v.question || !!v.selection, "Ask a question, or select a passage to ask about.")
-  .refine((v) => !v.explain || !!v.selection, "Select the passage to explain.");
+  .refine((v) => !v.explain || (!!v.selection && !v.question), "To have a passage explained, select it and ask nothing else.");
 
 export interface SpaceApiDeps {
   store?: Store;
