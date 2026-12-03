@@ -6,6 +6,7 @@ import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, 
 import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
+import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
@@ -504,14 +505,27 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // so a note being written stays open.
   const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
   const [notebookId, setNotebookId] = useState<number | null>(null);
+  /** The goal's notes: the ones made on this lesson's text are marked in it (NB6). */
+  const [saved, setSaved] = useState<api.NoteSummary[]>([]);
+  const lessonText = useRef<HTMLDivElement | null>(null);
+  /** Counts changes made in the notes beside the lesson, so its marks are read again. */
+  const [savedSeq, setSavedSeq] = useState(0);
   const [added, setAdded] = useState<{ noteId: number; here: boolean } | { error: string } | null>(null);
   useEffect(() => {
     let live = true;
-    api.getGoalNotebook(slug).then((r) => live && setNotebookId(r.notebook.id)).catch(() => {});
+    api
+      .getGoalNotebook(slug)
+      .then((r) => {
+        if (!live) return;
+        setNotebookId(r.notebook.id);
+        setSaved(r.notes);
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
-  }, [slug]);
+    // Read again when a note was added, and when the notes beside the lesson close (one may have been edited or deleted).
+  }, [slug, notes.refresh, notes.open, savedSeq]);
   useEffect(() => {
     if (!added) return;
     const t = setTimeout(() => setAdded(null), 6000);
@@ -535,15 +549,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setNoting(null);
     // Saved to another notebook than this goal's: it can't be opened in the notes beside the session.
     setAdded({ noteId: note.id, here: note.notebookId === notebookId });
-    // An open notes panel shows it at once.
-    setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
+    // An open notes panel shows it at once, and the passage is marked.
+    setNotes((n) => ({ ...n, refresh: n.refresh + 1 }));
   }
   // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
   // button by the selection; the passage then travels with the question.
   const [quote, setQuote] = useState<string | null>(null);
   const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean } | null>(null);
   /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
   /** A passage of the lesson being reported as wrong. */
   const [reporting, setReporting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
   useEffect(() => {
@@ -773,6 +787,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   const bp = session?.blueprint;
   const active = session?.status === "active";
+  // Passages saved from this lesson's text (here, or in an earlier lesson on the same concept) are marked in it.
+  const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!bp?.focus && n.origin.conceptId === bp.focus.conceptId)));
+  const marks = useNoteMarks(
+    lessonText,
+    // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
+    // question, or from an earlier lesson on the concept, was never in it.
+    here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
+    { onOpen: (noteId) => setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh })), version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
+  );
 
   return (
     <section className={`page session ${tutorOpen || notes.open ? "with-tutor" : ""}`}>
@@ -1007,7 +1030,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         </div>
       ) : step === "learn" && session!.lesson ? (
         <>
-          <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
+          <div ref={lessonText}>
+            <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
+          </div>
+          {marks.missing.length > 0 && (
+            <p className="hint">
+              {marks.missing.length === 1 ? "One passage you highlighted isn't" : `${marks.missing.length} passages you highlighted aren't`} in this text any more (it was corrected or written again). {marks.missing.length === 1 ? "Its note is" : "Their notes are"} still in your notebook.
+            </p>
+          )}
           {(session!.reports ?? []).length > 0 && (
             <details className="lesson-reports">
               <summary>
@@ -1095,7 +1125,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               type="button"
               className="btn secondary small"
               onClick={() => {
-                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom });
+                // Where in the explanation it is, worked out now (the selection is still there): its mark is found again by it.
+                const sel = window.getSelection();
+                const anchor = lessonText.current && sel && sel.rangeCount > 0 && lessonText.current.contains(sel.anchorNode) && lessonText.current.contains(sel.focusNode) ? anchorOf(lessonText.current, sel.getRangeAt(0)) : null;
+                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom, anchor });
                 setPick(null);
               }}
             >
@@ -1128,13 +1161,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onClose={() => setReporting(null)}
         />
       )}
+      {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && session && (
         <HighlightNote
           key={noting.text}
           quote={noting.text}
           at={noting}
           notebookId={notebookId}
-          origin={{ kind: "session", label: session.blueprint.focus?.title ?? goalStatement, sessionId: session.id, ...(session.blueprint.focus ? { conceptId: session.blueprint.focus.conceptId } : {}) }}
+          origin={{ kind: "session", label: session.blueprint.focus?.title ?? goalStatement, sessionId: session.id, ...(session.blueprint.focus ? { conceptId: session.blueprint.focus.conceptId } : {}), ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
           onSaved={noted}
           onCancel={() => setNoting(null)}
         />
@@ -1169,7 +1203,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact />
+            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact onChanged={() => setSavedSeq((n) => n + 1)} />
           </div>
         </aside>
       )}

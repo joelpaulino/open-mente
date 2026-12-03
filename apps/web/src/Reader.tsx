@@ -1,10 +1,11 @@
 import { HighlightNote } from "./HighlightNote.tsx";
 import { ConfirmButton } from "./Confirm.tsx";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import katex from "katex";
 import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
+import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -148,7 +149,7 @@ export function Reader({
   const [highlights, setHighlights] = useState<NoteSummary[]>([]);
   const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number } | null>(null);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
@@ -251,6 +252,15 @@ export function Reader({
     return () => clearTimeout(t);
   }, [said]);
 
+  // A marked passage that has your own words on it shows a note marker; pointing at it shows the
+  // words, and clicking it opens the note (NB6). The passage's background is the reader's own mark.
+  const copyVersion = useMemo(() => (data ? `${data.source.id}:${fingerprint(data.snapshot.blocks.map((b) => b.text).join("\n"))}` : ""), [data]);
+  const noteMarks = useNoteMarks(
+    body,
+    highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null })),
+    { paint: false, onOpen: (noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 }))), version: copyVersion },
+  );
+
   /** A note on a passage was saved (NB5): it is marked in the text, and the notebook beside it shows it. */
   function noted({ doc: _doc, ...note }: Note) {
     setNoting(null);
@@ -351,7 +361,10 @@ export function Reader({
             type="button"
             className={`btn small ${onAsk ? "secondary" : ""}`}
             onClick={() => {
-              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom });
+              // Where in the copy it is, worked out now (the selection is still there).
+              const sel = window.getSelection();
+              const anchor = body.current && sel && sel.rangeCount > 0 && body.current.contains(sel.anchorNode) && body.current.contains(sel.focusNode) ? anchorOf(body.current, sel.getRangeAt(0)) : null;
+              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom, anchor });
               setPick(null);
             }}
           >
@@ -359,13 +372,14 @@ export function Reader({
           </button>
         </div>
       )}
+      {noteMarks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(noteMarks.tip.x + 12, window.innerWidth - 300)), top: Math.min(noteMarks.tip.y + 18, window.innerHeight - 110) }}>{noteMarks.tip.text}</div>}
       {noting && notebookId && data && (
         <HighlightNote
           key={noting.text}
           quote={noting.text}
           at={noting}
           notebookId={notebookId}
-          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id }}
+          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id, ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
           onSaved={noted}
           onCancel={() => setNoting(null)}
         />

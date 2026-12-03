@@ -56,6 +56,12 @@ export const OriginSchema = z.strictObject({
   by: z.enum(["tutor"]).optional(),
   /** For a kept written answer: which of the session's check questions it answers. */
   check: z.number().int().min(0).max(50).optional(),
+  /**
+   * Where the passage was highlighted (NB6): the letters and digits just before and after it, so the
+   * same passage is found again, and told from the same words elsewhere, when the text is shown.
+   * Written when the note is made; editing the note doesn't change it.
+   */
+  anchor: z.strictObject({ before: z.string().max(64), after: z.string().max(64) }).optional(),
 });
 export type NoteOrigin = z.infer<typeof OriginSchema>;
 
