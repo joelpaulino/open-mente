@@ -3,15 +3,19 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
-import { chainFor } from "../models/runtime.ts";
+import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
+import type { Indexer } from "../search/index.ts";
+import { ASK_CHARS, askMaterial } from "../space/ask.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { estimatePlan, estimateSession } from "../usage/estimate.ts";
+import { estimateCalls, estimatePlan, estimateSession } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
+import { withUsage } from "../usage/scope.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { friendlyModelError } from "./setup.ts";
 
 const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
@@ -23,6 +27,8 @@ const NewSpaceSchema = z.union([
 export interface SpaceApiDeps {
   store?: Store;
   home?: string;
+  streamer: Streamer;
+  indexer?: Indexer;
   fetchPage?: Fetch;
   openrouterPrices?: OpenRouterPrices;
 }
@@ -30,10 +36,11 @@ export interface SpaceApiDeps {
 /**
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
- * would do the work) and `POST /api/goals/:id/space/depth`.
+ * would do the work), `POST /api/goals/:id/space/depth`, and `POST /api/goals/:id/space/ask` (RS4:
+ * a question answered from the saved copies alone, each sentence with a quote checked by code).
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/ask)?$/.exec(path);
   if (path !== "/api/spaces" && !one) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
@@ -92,13 +99,20 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         const model = models[0] ?? null;
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
         // What the path would cost at each depth: planning it once from this material, then a session a concept.
-        const estimates = model
-          ? await quickEstimate(async () => {
-              const plan = await estimatePlan(ctx, planningChars(store, goal));
-              return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
-            })
-          : null;
+        // Asking the material one question: the tutor reads the passages picked for it; a reply that can't be used is asked for once more.
+        const [estimates, askEstimate] = model
+          ? await Promise.all([
+              quickEstimate(async () => {
+                const plan = await estimatePlan(ctx, planningChars(store, goal));
+                return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
+              }),
+              quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(ASK_CHARS / 4) }])),
+            ])
+          : [null, null];
+        const tutors = chainFor(config, "tutor");
         sendJson(res, 200, {
+          // The tutor answers questions about the material: it, not the planner, is who the passages go to.
+          ask: tutors[0] ? { estimate: askEstimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
           material: spaceMaterial(store, goal.id),
           depth: goal.depth ?? null,
           depths: DEPTHS.map((d) => {
@@ -127,6 +141,15 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
         return true;
       }
+      // POST /space/ask — the passages are found on this computer; the tutor model answers from them only.
+      if (one[2] === "/ask" && method === "POST") {
+        const { question } = z.strictObject({ question: z.string().trim().min(3, "Ask a question.").max(500) }).parse(await readJsonBody(req));
+        const config = await loadConfig(home);
+        if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+        const answer = await withUsage({ goalId: goal.id }, () => askMaterial({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, question));
+        sendJson(res, 200, { answer });
+        return true;
+      }
       if (one[2] === "/depth" && method === "POST") {
         const { depth } = z.strictObject({ depth: z.enum(DEPTHS) }).parse(await readJsonBody(req));
         const updated = chooseDepth(store, goal, depth);
@@ -139,6 +162,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   } catch (err) {
     if (err instanceof ReaderError) throw new HttpError(422, "unreadable", err.message);
     if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : err.code === "invalid" ? 400 : 409, err.code, err.message);
+    if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
+    if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", `${err.message} Try again.`);
     throw err;
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");

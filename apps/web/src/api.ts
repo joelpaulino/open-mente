@@ -1457,7 +1457,20 @@ export interface SpaceView {
   depths: SpaceDepth[];
   /** The model that plans and teaches, and whether it runs on this computer. */
   model: { ref: string; refs: string[]; local: boolean } | null;
+  /** Asking the material a question: the tutor model that answers, whether it runs on this computer, and what one question would cost. */
+  ask?: { estimate: Estimate | null; model: string; local: boolean } | null;
 }
+/** An answer from a space's material (RS4): each sentence with the words of the material that back it. */
+export interface SpaceAnswer {
+  covered: boolean;
+  sentences: { text: string; quote: string; sourceId: number; title: string; where: string | null }[];
+  /** Sentences left out because their quote wasn't in the material. */
+  dropped: number;
+  missing: string | null;
+  /** 0: nothing in the material was close to the question, and no model was called. */
+  passages: number;
+}
+export const askSpace = (slug: string, question: string) => send<{ answer: SpaceAnswer }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/ask`, { question }).then((r) => r.answer);
 /** Start a space from a link, or from a document's text. No model is called. */
 export const createSpace = (input: { url: string } | { title: string; text: string }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space, before its path is built. No model is called. */

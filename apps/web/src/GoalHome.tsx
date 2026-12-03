@@ -6,7 +6,7 @@ import { formatTokens, formatUsd } from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
-import { SpaceAssumes, SpaceStart } from "./Space.tsx";
+import { SpaceAsk, SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
 import { levelLabel } from "./RaiseTarget.tsx";
 import { EstimateNote } from "./FeatureUsage.tsx";
@@ -68,7 +68,7 @@ interface Props {
   onSession: (context?: string) => void;
   onAssessment: (start: AssessmentStart) => void;
   /** Open a resource's saved copy in the reader (RD1). */
-  onRead: (sourceId: number) => void;
+  onRead: (sourceId: number, passage?: string) => void;
   onNotebooks: () => void;
 }
 
@@ -558,6 +558,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       )}
 
       {plan?.status === "approved" && <Explanations slug={goal.slug} />}
+      {goal.space && plan?.status === "approved" && <SpaceAsk slug={goal.slug} onRead={onRead} />}
       {goal.space && plan?.status === "approved" && <SpaceAssumes summary={summary} onOpenGoal={onOpenGoal} />}
       {goal.space && plan?.status === "approved" && <SpaceSummary slug={goal.slug} version={summary.concepts.map((c) => c.status).join()} onNotebooks={onNotebooks} />}
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}

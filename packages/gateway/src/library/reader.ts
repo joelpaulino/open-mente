@@ -537,8 +537,33 @@ export function pasteSnapshot(store: Store, sourceId: number, text: string, now 
 /** Letters and digits only, lower-cased: quotes are compared this way, so spacing, hyphenation and quote marks don't matter. */
 const bare = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-/** Is this passage in the snapshot? Checked by code: a quote counts only if it's really there (§13d). */
-export function quoteInSnapshot(snapshot: Snapshot, quote: string): boolean {
+/** Is this quote in the text? Checked by code: a quote counts only if it's really there (§13d). */
+export function quoteInText(text: string, quote: string): boolean {
   const q = bare(quote);
-  return q.length >= 3 && bare(snapshotText(snapshot.blocks)).includes(q);
+  return q.length >= 3 && bare(text).includes(q);
 }
+
+/**
+ * The words of `text` that a quote matches, exactly as the text has them (a quote may differ from
+ * them in case, spacing and punctuation and still count), or null when they can't be located.
+ */
+export function quoteFrom(text: string, quote: string): string | null {
+  const q = bare(quote);
+  if (q.length < 3) return null;
+  // The text reduced as quotes are compared, remembering where each kept character came from.
+  let flat = "";
+  const from: number[] = [];
+  let i = 0;
+  for (const ch of text) {
+    for (const _ of bare(ch)) from.push(i);
+    flat += bare(ch);
+    i += ch.length;
+  }
+  const at = flat.indexOf(q);
+  if (at < 0) return null;
+  const last = from[at + q.length - 1]!;
+  return text.slice(from[at]!, last + String.fromCodePoint(text.codePointAt(last)!).length);
+}
+
+/** Is this passage in the snapshot? */
+export const quoteInSnapshot = (snapshot: Snapshot, quote: string): boolean => quoteInText(snapshotText(snapshot.blocks), quote);

@@ -157,6 +157,9 @@ const SIM_FLOOR = 0.8;
 /** Wide enough that the same thing in another language (about 0.1 below its same-language twin) still shows. */
 const SIM_SPREAD = 0.11;
 
+/** Words of a question that say nothing about its subject (English; elsewhere a common word may count as telling). */
+const COMMON = new Set("what which when where does this that these those with from about have were will would could should they them their there then than into your some more most much many very also been being mean means explain tell give says".split(" "));
+
 const fold = (t: string) => t.normalize("NFKC").toLocaleLowerCase();
 const wordsOf = (t: string) => fold(t).match(/[\p{L}\p{N}]{2,}/gu) ?? [];
 
@@ -165,12 +168,18 @@ type Row = { id: number; kind: "snapshot" | "note"; ref_id: number; heading: str
 /**
  * The passages closest to a question, best first, at most `perItem` from one resource or note.
  * Passages with a vector are ranked by meaning (with a small bonus for sharing the question's words);
- * the rest, or all of them when `embedder` is null or fails, by words alone.
+ * the rest, or all of them when `embedder` is null or fails, by words alone. `material` (with a
+ * goal): for picking what a model reads, not for a results list. Only that goal's saved copies are
+ * looked at, and a passage that isn't close in meaning still counts when it has one of the
+ * question's telling words (not all of them).
  */
-export async function search(store: Store, embedder: Embedder | null, query: string, opts: { goalId?: string | null; limit?: number; perItem?: number } = {}): Promise<{ hits: SearchHit[]; by: "meaning" | "words" }> {
+export async function search(store: Store, embedder: Embedder | null, query: string, opts: { goalId?: string | null; limit?: number; perItem?: number; material?: boolean } = {}): Promise<{ hits: SearchHit[]; by: "meaning" | "words" }> {
   const q = query.trim().slice(0, 500);
   if (q.length < 2) return { hits: [], by: "words" };
-  const rows = store.db.all<Row>("SELECT id, kind, ref_id, heading, text, vector, model FROM search_passages");
+  const material = !!opts.material && !!opts.goalId;
+  const rows = material
+    ? store.db.all<Row>("SELECT id, kind, ref_id, heading, text, vector, model FROM search_passages WHERE kind = 'snapshot' AND ref_id IN (SELECT id FROM library_sources WHERE goal_id = ? AND status = 'active')", opts.goalId!)
+    : store.db.all<Row>("SELECT id, kind, ref_id, heading, text, vector, model FROM search_passages");
   let qv: Float32Array | null = null;
   if (embedder && rows.some((r) => r.vector && r.model === embedder.model)) {
     try {
@@ -184,13 +193,15 @@ export async function search(store: Store, embedder: Embedder | null, query: str
     // A word counts when a word of the passage starts with it: "limit" finds "limits", "art" doesn't find "start".
     const words = [...new Set(wordsOf(`${r.heading ?? ""} ${r.text}`))];
     const shared = qWords.length ? qWords.filter((w) => words.some((x) => x.startsWith(w))).length / qWords.length : 0;
+    // A word that says what the question is about: "the", "of" and "what" are in every passage.
+    const telling = material && qWords.some((w) => w.length >= 4 && !COMMON.has(w) && words.some((x) => x.startsWith(w)));
     let dot: number | null = null;
     if (qv && r.vector && r.model === embedder!.model) {
       const v = fromBlob(r.vector);
       dot = 0;
       for (let i = 0; i < v.length; i++) dot += v[i]! * qv[i]!;
     }
-    return { r, shared, dot };
+    return { r, shared, dot, telling };
   });
   // This model's similarities are bunched: about 0.72–0.80 for unrelated text, 0.84 and up for the
   // same subject (measured on multilingual-e5-small). So a passage counts when it is clearly above
@@ -199,14 +210,14 @@ export async function search(store: Store, embedder: Embedder | null, query: str
   const best = Math.max(0, ...rated.map((x) => x.dot ?? 0));
   const floor = Math.max(SIM_FLOOR, best - SIM_SPREAD);
   const scored = rated
-    .map(({ r, shared, dot }) => {
+    .map(({ r, shared, dot, telling }) => {
       if (dot !== null) {
         const meaning = Math.min(1, Math.max(0, (dot - SIM_UNRELATED) / (SIM_SAME - SIM_UNRELATED)));
         // Kept for its words alone (too far in meaning): say so, as for a passage without a vector.
-        if (dot < floor) return { r, score: shared * 0.6, by: "words" as const, keep: shared === 1 };
+        if (dot < floor) return { r, score: shared * 0.6, by: "words" as const, keep: telling || shared === 1 };
         return { r, score: Math.min(1, meaning * 0.85 + shared * 0.15), by: "meaning" as const, keep: true };
       }
-      return { r, score: shared * 0.6, by: "words" as const, keep: shared === 1 };
+      return { r, score: shared * 0.6, by: "words" as const, keep: telling || shared === 1 };
     })
     .filter((x) => x.keep)
     .sort((a, b) => b.score - a.score);

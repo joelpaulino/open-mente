@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
+import type { Estimate, GoalSummary, SpaceAnswer, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { assumedBackground, backgroundGoal } from "./assumes.ts";
@@ -408,6 +408,121 @@ export function SpaceAssumes({ summary, onOpenGoal }: { summary: GoalSummary; on
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** The last answer in each space, kept while the app is open: following a quote into the reader and coming back doesn't lose it. */
+const lastAsked = new Map<string, { question: string; answer: SpaceAnswer; kept: boolean }>();
+
+/**
+ * Ask your material (RS4): a question answered only from the space's saved copies. The passages are
+ * picked on this computer; the tutor model answers from them, and every sentence shown carries
+ * words of the material that were checked to be there. An answer can be kept in the notebook.
+ */
+export function SpaceAsk({ slug, onRead }: { slug: string; onRead: (sourceId: number, passage?: string) => void }) {
+  const [view, setView] = useState<SpaceView | null>(null);
+  const [question, setQuestion] = useState("");
+  const [asked, setAskedState] = useState(lastAsked.get(slug) ?? null);
+  const setAsked = (a: NonNullable<typeof asked>) => {
+    lastAsked.set(slug, a);
+    setAskedState(a);
+  };
+  const [busy, setBusy] = useState<"ask" | "keep" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.getSpace(slug).then((v) => live && setView(v)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+
+  async function ask(e: React.FormEvent) {
+    e.preventDefault();
+    const q = question.trim();
+    if (q.length < 3 || busy) return;
+    setBusy("ask");
+    setError(null);
+    try {
+      setAsked({ question: q, answer: await api.askSpace(slug, q), kept: false });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+  /** The answer as a note: the tutor's sentences, each with its quote and where it is from. */
+  async function keep() {
+    if (!asked || asked.kept || busy) return;
+    setBusy("keep");
+    setError(null);
+    try {
+      const { notebook } = await api.getGoalNotebook(slug);
+      const first = asked.answer.sentences[0]!;
+      await api.addNote(notebook.id, {
+        title: asked.question.slice(0, 200),
+        doc: api.textToDoc(asked.answer.sentences.map((s) => `${s.text}\n\n“${s.quote}” (${s.title}${s.where ? `, ${s.where}` : ""})`).join("\n\n")),
+        origin: { kind: "resource", label: first.title.slice(0, 200), resourceId: first.sourceId, by: "tutor" },
+      });
+      setAsked({ ...asked, kept: true });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+  const answer = asked?.answer;
+  const who = view?.ask;
+  return (
+    <div className="panel space-ask">
+      <div>
+        <h2>Ask your material</h2>
+        <p className="muted">
+          Answered only from what you saved here, and each sentence shows the words it rests on. The passages are picked on this computer
+          {who ? (who.local ? `; ${who.model} answers from them here.` : `, and only those are sent to ${who.model}.`) : "."}
+        </p>
+      </div>
+      <form className="ask-form" onSubmit={(e) => void ask(e)}>
+        <input type="text" value={question} maxLength={500} placeholder="e.g. Why does it divide by the square root?" aria-label="Your question about this material" onChange={(e) => setQuestion(e.target.value)} />
+        <button type="submit" className="btn" disabled={busy !== null || question.trim().length < 3 || !who}>{busy === "ask" ? "Reading…" : "Ask"}</button>
+        {who?.estimate && <CostHint estimate={who.estimate} />}
+      </form>
+      {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="ask-answer" aria-live="polite">
+        {asked && answer && (
+          <>
+            <h3>{asked.question}</h3>
+            {answer.covered ? (
+              <>
+                <ol>
+                  {answer.sentences.map((s, i) => (
+                    <li key={i}>
+                      <p>{s.text}</p>
+                      <blockquote>
+                        “{s.quote}”
+                        <button type="button" className="link" onClick={() => onRead(s.sourceId, s.quote)}>{s.title}{s.where ? `, ${s.where}` : ""}</button>
+                      </blockquote>
+                    </li>
+                  ))}
+                </ol>
+                {answer.dropped > 0 && <p className="hint">{answer.dropped === 1 ? "One sentence was" : `${answer.dropped} sentences were`} left out: the words given for {answer.dropped === 1 ? "it" : "them"} aren't in your material.</p>}
+                <div>
+                  {asked.kept ? <span className="hint" role="status">Kept in this space's notebook.</span> : <button type="button" className="btn ghost small" disabled={busy !== null} onClick={() => void keep()}>Keep in notebook</button>}
+                </div>
+              </>
+            ) : answer.passages === 0 ? (
+              <p className="muted">Nothing in your material is close to that, so nothing was sent to a model. Try the words the material uses.</p>
+            ) : (
+              <p className="muted">
+                Your material doesn't answer that{answer.missing ? `: ${answer.missing}` : "."}
+                {answer.dropped > 0 ? " (An answer was written, but its quotes aren't in your material, so it isn't shown.)" : ""}
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

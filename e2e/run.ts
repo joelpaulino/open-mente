@@ -1093,6 +1093,25 @@ try {
       await page.evaluate(() => window.scrollTo(0, 0));
     } else log("space assumes: this path named no assumed background, so nothing was suggested");
 
+    // Ask your material (RS4): a question answered from the saved copy alone; every sentence shown has
+    // words of the material behind it, and the answer can be kept in the notebook.
+    {
+      const ask = page.locator(".space-ask");
+      await ask.locator("input").fill("What does sleep do for memory?");
+      await ask.getByRole("button", { name: "Ask" }).click();
+      await ask.locator(".ask-answer h3, .error-text").first().waitFor({ timeout: 120_000 });
+      if (await ask.locator(".error-text").count()) throw new Error(`asking the material failed: ${await ask.locator(".error-text").innerText()}`);
+      const sentences = await ask.locator(".ask-answer li").count();
+      if (!sentences) throw new Error(`asking the material gave no answer: ${await ask.locator(".ask-answer").innerText()}`);
+      const quotes = await ask.locator(".ask-answer blockquote").count();
+      if (quotes !== sentences) throw new Error("every sentence of an answer from the material should show its quote");
+      await ask.getByRole("button", { name: "Keep in notebook" }).click();
+      await ask.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
+      await ask.scrollIntoViewIfNeeded();
+      await shot(page, "15e-space-ask");
+      log(`ask your material: ${sentences} sentence(s), each with a quote checked against the copy; kept in the notebook`);
+    }
+
     // The notebook at the centre (RS2). Beside the reader: write a question you still have.
     await page.locator(".library li", { hasText: "Sleep and Memory: A Short Review" }).getByRole("button", { name: "Read", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 10_000 });
