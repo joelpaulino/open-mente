@@ -804,6 +804,17 @@ build on these.
   session tutor's lines are read by their form, so a reply that writes them differently shows
   them as text.
 
+### As built (RN2g): how the conversation looks
+- A reply is one paragraph (`Prose`). A sentence with a quote ends in a numbered marker (quotes are
+  numbered in the order first used); the marker and the matching source chip under the reply open
+  the document at those words and show the quote on hover. A sentence with no marker is the
+  tutor's own; a reply with none says so in one line. This replaces RN2a's per-sentence quote
+  blocks and legends.
+- Sentences fade in as the stream delivers them; a finished reply's sources, goals and actions ease
+  in once. Motion is off under "reduce motion". An empty conversation shows three starter
+  questions with the cost of one.
+- The reader hides a selection's buttons only when the document scrolls, not when another panel does.
+
 ### As built (RN2a): the tutor beside the document
 - The conversation is one per space (`space_messages`, migration 31): a question with the passage
   it was about, a reply with its sentences. `GET/POST/DELETE /api/goals/:id/space/tutor`.
