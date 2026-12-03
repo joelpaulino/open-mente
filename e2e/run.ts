@@ -1036,6 +1036,21 @@ try {
     if (await page.locator("nav .nav-label + ul.nav").first().getByRole("button", { name: /Sleep and Memory/ }).count()) throw new Error("the space is still listed among the goals");
     // The map is the material's own sections.
     if ((await page.locator(".section-map li").count()) !== 5) throw new Error("the space's map doesn't list the paper's five sections");
+    // More material (RS3a): a second document joins the space before its path is built, here as pasted
+    // text with headings of its own, one of them the same as the paper's. No model is called.
+    await page.getByRole("button", { name: "+ Add material" }).click();
+    const more = page.locator(".space-material .material-form");
+    await more.getByRole("tab", { name: "Pasted text" }).click();
+    const noteParts = (topic: string) => [1, 2].map((n) => `${topic}, note ${n}. These are my own notes on ${topic}, written out at enough length to be a paragraph that could be studied and asked about later on.`).join("\n\n");
+    await more.locator("textarea").fill(`# 1 Why sleep matters for memory\n\n${noteParts("why I think sleep matters")}\n\n# Naps in my own week\n\n${noteParts("how naps went in my own week")}`);
+    await more.getByPlaceholder("A short name for this material").fill("My sleep notes");
+    await more.getByRole("button", { name: "Add to this space" }).click();
+    await page.locator(".space-material .material", { hasText: "My sleep notes" }).waitFor({ timeout: 15_000 });
+    if ((await page.locator(".space-material .material").count()) !== 2) throw new Error("the space should list its two materials");
+    await page.getByText("Your path is planned across all of it.").waitFor({ timeout: 5_000 });
+    await page.locator(".space-material").scrollIntoViewIfNeeded();
+    await shot(page, "15c-space-materials");
+
     // Each depth says what it costs before anything is built; the page says where the material goes.
     const depths = page.locator(".depth-card");
     if ((await depths.count()) !== 4) throw new Error("the space doesn't offer its four depths");
@@ -1052,16 +1067,18 @@ try {
     const spaceSlug = (Array.isArray(spaceGoal) ? spaceGoal : (spaceGoal.goals ?? [])).find((g) => g.statement.includes("Sleep and Memory"))!.slug;
     const path = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string; targetLevel: string }; concepts: { title: string }[] };
     if (path.goal.depth !== "gist" || path.goal.targetLevel !== "familiar" || path.concepts.length !== 3) throw new Error(`a gist path should be 3 concepts at the familiar level, got ${path.concepts.length} at ${path.goal.targetLevel}`);
-    const lib = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { concepts: { locator: string | null; assign: boolean }[] }[] };
-    const readings = lib.sources.flatMap((x) => x.concepts);
-    if (readings.length !== 3 || !readings.every((r) => r.assign)) throw new Error("each concept of the path should have the material as its reading");
-    if (!readings.every((r) => r.locator)) throw new Error("a concept's reading doesn't name the sections that teach it");
+    const lib = (await (await fetch(`${url}/api/goals/${spaceSlug}/library`)).json()) as { sources: { title: string; concepts: { conceptId: string; locator: string | null; assign: boolean }[] }[] };
+    const links = lib.sources.flatMap((x) => x.concepts.map((c) => ({ ...c, from: x.title })));
+    // One assigned reading for each concept (from whichever material teaches it); a concept may draw on the other too.
+    const readings = links.filter((r) => r.assign);
+    if (readings.length !== 3 || new Set(readings.map((r) => r.conceptId)).size !== 3) throw new Error("each concept of the path should have one reading from the material");
+    if (!links.every((r) => r.locator)) throw new Error("a concept's reading doesn't name the sections that teach it");
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, "15b-space-path");
-    log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${readings.map((r) => r.locator ?? "the whole material").join(" / ")}`);
+    log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${links.map((r) => `${r.from} › ${r.locator}${r.assign ? "" : " (also)"}`).join(" / ")}`);
 
     // The notebook at the centre (RS2). Beside the reader: write a question you still have.
-    await page.locator(".library").getByRole("button", { name: "Read", exact: true }).click();
+    await page.locator(".library li", { hasText: "Sleep and Memory: A Short Review" }).getByRole("button", { name: "Read", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: "Notes", exact: true }).click();
     const beside = page.locator("aside.notes-drawer");
