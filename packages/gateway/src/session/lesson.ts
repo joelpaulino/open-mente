@@ -53,7 +53,12 @@ export type Lesson = z.infer<typeof LessonSchema>;
 export type WorkedExample = Lesson["workedExamples"][number] & { verified: boolean };
 /** A check question, its final answer marked as computed independently when it was (math). */
 /** (Lessons written before check problems have no `kind`: those are "explain".) */
-export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & { kind?: "problem" | "explain"; verified?: boolean };
+export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & {
+  kind?: "problem" | "explain";
+  verified?: boolean;
+  /** Asked for while checking (CK2): graded, but practice only: not mastery evidence, not in the lesson's check score. */
+  extra?: boolean;
+};
 export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[] };
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
@@ -235,5 +240,5 @@ export async function moreChecks(
     asked.add(key);
     return true;
   });
-  return { checks, model };
+  return { checks: checks.map((q) => ({ ...q, extra: true })), model };
 }

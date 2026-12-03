@@ -130,7 +130,7 @@ describe("more check questions while checking (CK2)", () => {
     expect(seen).toContain("Already asked:\n- Differentiate $x^3$.");
     expect(seen).toContain("write problems to solve by hand");
     // x^4 is new and proved; x^3 was asked already; x^5's stated answer is wrong, so it is left out.
-    expect(checks.map((q) => [q.question, q.verified])).toEqual([["Differentiate $x^4$.", true]]);
+    expect(checks.map((q) => [q.question, q.verified, q.extra])).toEqual([["Differentiate $x^4$.", true, true]]);
     reply = lesson;
   });
 });

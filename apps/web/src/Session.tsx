@@ -1162,6 +1162,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 {moreBusy ? "Writing more questions…" : session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? "More problems" : "More check questions"}
               </button>
               <ActionCost estimate={costs?.moreChecks} />
+              <span className="hint">Practice: these don't count toward mastery.</span>
               {moreError && <span className="error-text" role="alert">{moreError}</span>}
             </div>
           )}

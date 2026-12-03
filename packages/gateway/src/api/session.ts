@@ -308,10 +308,12 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       throw new HttpError(502, "grader", msg);
     }
     const first = !checksOf(s).some((c) => c.index === body.index);
-    if (first) {
+    // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
+    // (Joel's choice), so asking for many can't raise mastery. A misconception they show is still noted.
+    if (first && !q.extra) {
       store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
-      if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     }
+    if (first && grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
     if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
@@ -319,7 +321,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
-    sendJson(res, 200, { result, counted: first, rubric: q.rubric, answer: q.answer ?? null });
+    sendJson(res, 200, { result, counted: first && !q.extra, rubric: q.rubric, answer: q.answer ?? null });
     return true;
   }
 
@@ -662,7 +664,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         cardsAdded++;
       }
     }
-    const checks = checksOf(s);
+    // The lesson's check score: its own questions, not extra ones asked for while checking.
+    const checks = checksOf(s).filter((c) => !assets.lesson?.checkQuestions[c.index]?.extra);
     // Interleaved problems from an earlier concept: counted in the summary, and diagnosed against that concept.
     const reviewItems = (assets.reviewItemIds ?? []).flatMap((id) => {
       try {
