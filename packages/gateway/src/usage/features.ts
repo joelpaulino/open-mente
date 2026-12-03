@@ -88,6 +88,8 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     ["grade", [one("grade")]],
     // Reading a photo of handwritten work sent from the phone.
     ["handwriting", [one("handwriting")]],
+    // More check questions while checking: one call, once more if its reply can't be used.
+    ["moreChecks", [one("checks", [1, 2])]],
     // A problem reported in the lesson: the tutor reads the whole lesson and judges it; once more if its correction couldn't be placed.
     ["report", [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: 3000 }]],
 

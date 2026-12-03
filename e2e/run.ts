@@ -534,11 +534,16 @@ try {
   );
   const marked = page.locator(".page.lesson .lede").first();
   await marked.scrollIntoViewIfNeeded();
-  const markedBox = (await marked.boundingBox())!;
-  await page.mouse.move(markedBox.x + 60, markedBox.y + 12);
+  // Point at the marked passage itself: where it starts in the paragraph depends on what the lesson says.
+  const markedAt = await page.evaluate(() => {
+    const range = [...(CSS.highlights.get("note-passage") as unknown as Set<Range>)][0]!;
+    const r = [...range.getClientRects()].find((b) => b.width > 8)!;
+    return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(markedAt.x, markedAt.y);
   await page.locator(".note-mark-tip", { hasText: "My own words about this passage." }).waitFor({ timeout: 5_000 });
   await shot(page, "05h-highlight-marked");
-  await page.mouse.click(markedBox.x + 60, markedBox.y + 12);
+  await page.mouse.click(markedAt.x, markedAt.y);
   await notes.locator(".note-body", { hasText: "My own words about this passage." }).waitFor({ timeout: 10_000 });
   // Show in text (NB6b): from the note, the passage is brought into view and pointed out.
   await notes.locator(".quote-card").getByRole("button", { name: "Show in text" }).first().click();
@@ -613,6 +618,14 @@ try {
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
+    // More to practise on while checking (CK2): written now, its cost by the button, added below.
+    const more = page.locator(".more-checks");
+    await more.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await more.getByRole("button", { name: /More (problems|check questions)/ }).click();
+    await page.waitForFunction((n) => document.querySelectorAll(".check-question").length > n, checks, { timeout: 120_000 });
+    log(`check: ${(await page.locator(".check-question").count()) - checks} more question(s) written while checking`);
+    await page.locator(".check-question").last().scrollIntoViewIfNeeded();
+    await shot(page, "06-more-checks");
     // Answer on my phone (PH1, PH4): a link for this lesson's questions, shown as a QR code. A second browser plays the
     // phone: it opens the link, sees the questions, and submits an answer, which is graded at once: how it went
     // shows on the phone, with the feedback, and here.

@@ -1,4 +1,5 @@
 import { audienceFor, gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, SIMPLIFY_RUBRIC, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
+import { MAX_CHECKS, moreChecks } from "../session/lesson.ts";
 import { tutorBrief, type Transcript } from "../standing/transcript.ts";
 import { keepWrittenAnswer, notesPrompt } from "../notes/notes.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -39,8 +40,8 @@ const STEPS = ["warmup", "learn", "check", "practice", "wrapup"] as const;
 const StepSchema = z.strictObject({ step: z.enum(STEPS) });
 /** The later of two steps in session order (the furthest step reached, so the learner can go back and forth). */
 const laterStep = (a: unknown, b: (typeof STEPS)[number]) => (STEPS.indexOf(a as (typeof STEPS)[number]) > STEPS.indexOf(b) ? (a as (typeof STEPS)[number]) : b);
-const CheckAppealSchema = z.strictObject({ index: z.number().int().min(0).max(5), reason: z.string().trim().max(1000).optional().nullable() });
-const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(5), answer: z.string().trim().min(1).max(6000) });
+const CheckAppealSchema = z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), reason: z.string().trim().max(1000).optional().nullable() });
+const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), answer: z.string().trim().min(1).max(6000) });
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
   /** A passage the learner highlighted in the session and is asking about. */
@@ -175,7 +176,7 @@ function toHttp(err: unknown): never {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|more-checks|complete)$/.exec(path);
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
@@ -307,10 +308,12 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       throw new HttpError(502, "grader", msg);
     }
     const first = !checksOf(s).some((c) => c.index === body.index);
-    if (first) {
+    // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
+    // (Joel's choice), so asking for many can't raise mastery. A misconception they show is still noted.
+    if (first && !q.extra) {
       store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
-      if (grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     }
+    if (first && grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
     if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
@@ -318,7 +321,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
-    sendJson(res, 200, { result, counted: first, rubric: q.rubric, answer: q.answer ?? null });
+    sendJson(res, 200, { result, counted: first && !q.extra, rubric: q.rubric, answer: q.answer ?? null });
     return true;
   }
 
@@ -328,6 +331,32 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
     throw new HttpError(502, "grader", msg);
   };
+
+  // POST /more-checks — more check questions while checking (CK2): one call to the tutor's model, proved
+  // like the lesson's own, added after the ones there. A lesson holds at most MAX_CHECKS.
+  if (action === "more-checks") {
+    const { count } = z.strictObject({ count: z.number().int().min(1).max(3).default(2) }).parse(await readJsonBody(req));
+    const lesson = assets.lesson;
+    if (!lesson || !bp.focus) throw new HttpError(404, "not_found", "This lesson has no check questions to add to.");
+    const room = MAX_CHECKS - lesson.checkQuestions.length;
+    if (room <= 0) throw new HttpError(409, "conflict", "This lesson has as many check questions as it holds.");
+    const concept = store.conceptWithGoal(bp.focus.conceptId).concept;
+    const made = await withUsage({ goalId: goal.id, sessionId: s.id }, () => moreChecks({ ...llm, ...(deps.verifier ? { verifier: deps.verifier } : {}) }, goal, concept, lesson, Math.min(count, room))).catch(modelError);
+    if (made.checks.length === 0) throw new HttpError(502, "model", "No new check questions could be made just now. Try again.");
+    // The lesson as it is now: added after whatever it holds (another request may have added some),
+    // and only while it is still under way (it may have been finished or replaced meanwhile).
+    try {
+      s = store.session(s.id);
+    } catch (err) {
+      toHttp(err);
+    }
+    const now = assetsOf(s);
+    if (!now.lesson || s.status !== "active") throw new HttpError(409, "conflict", "This lesson changed.");
+    const checkQuestions = [...now.lesson.checkQuestions, ...made.checks].slice(0, MAX_CHECKS);
+    s = store.updateSession(s.id, { assets: { ...now, lesson: { ...now.lesson, checkQuestions } } });
+    sendJson(res, 200, { session: sessionView(store, s, true), added: Math.min(made.checks.length, checkQuestions.length - now.lesson.checkQuestions.length) });
+    return true;
+  }
 
   // POST /report — the learner selected part of the lesson and says something is wrong with it (L2).
   // The tutor judges the report; the lesson is changed only if it is right, by replacements code places.
@@ -344,8 +373,10 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       toHttp(err);
     }
     const now = assetsOf(s);
-    if (JSON.stringify(now.lesson) !== JSON.stringify(lesson)) throw new HttpError(409, "conflict", "The explanation changed while this was being checked. Report it again if it is still wrong.");
-    s = store.updateSession(s.id, { assets: { ...now, lesson: judged.lesson, reports: [...(now.reports ?? []), judged.report] } });
+    // Check questions added meanwhile (more-checks) don't change the explanation: they are kept.
+    const sansChecks = (l: typeof lesson | null | undefined) => JSON.stringify(l ? { ...l, checkQuestions: [] } : l);
+    if (!now.lesson || sansChecks(now.lesson) !== sansChecks(lesson)) throw new HttpError(409, "conflict", "The explanation changed while this was being checked. Report it again if it is still wrong.");
+    s = store.updateSession(s.id, { assets: { ...now, lesson: { ...judged.lesson, checkQuestions: now.lesson.checkQuestions }, reports: [...(now.reports ?? []), judged.report] } });
     store.addJournal(
       goal.id,
       "session",
@@ -633,7 +664,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         cardsAdded++;
       }
     }
-    const checks = checksOf(s);
+    // The lesson's check score: its own questions, not extra ones asked for while checking.
+    const checks = checksOf(s).filter((c) => !assets.lesson?.checkQuestions[c.index]?.extra);
     // Interleaved problems from an earlier concept: counted in the summary, and diagnosed against that concept.
     const reviewItems = (assets.reviewItemIds ?? []).flatMap((id) => {
       try {

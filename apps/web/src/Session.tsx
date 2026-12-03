@@ -1,4 +1,5 @@
 import { HighlightNote } from "./HighlightNote.tsx";
+import { LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen, LuPlus } from "react-icons/lu";
 import { TeachBack } from "./TeachBack.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -819,7 +820,23 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const active = session?.status === "active";
   /** A note whose passage is to be shown once the explanation is on the page. */
   const [pendingShow, setPendingShow] = useState<number | null>(null);
-
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  /** More check questions while checking (CK2). */
+  async function addChecks() {
+    if (!session || moreBusy) return;
+    setMoreBusy(true);
+    setMoreError(null);
+    try {
+      const r = await api.moreChecks(session.id, 2);
+      // Only the questions change: the answers being written to the others stay as they are.
+      setSession((now) => (now && now.id === r.session.id ? { ...now, lesson: r.session.lesson } : now));
+    } catch (e) {
+      setMoreError((e as Error).message);
+    } finally {
+      setMoreBusy(false);
+    }
+  }
   /** Opened to show a note whose lesson is no longer under way. */
   const [showGone, setShowGone] = useState(false);
   // Asked for from the Notebooks page: this lesson, if it is the one the note was made in. Each ask is
@@ -890,35 +907,42 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
-          {active && !summary && (
-            <span className="row-end">
-              <button type="button" className="btn ghost small" onClick={() => setConfirmNew(true)}>New lesson…</button>
-              {phoneButton}
-              {notebookId && (
-                <button
-                  type="button"
-                  className="btn ghost small"
-                  onClick={() => {
-                    setTutorOpen(false);
-                    setNotes((n) => ({ ...n, open: !n.open }));
-                  }}
-                >
-                  Notes
-                </button>
-              )}
+        </div>
+        {/* The lesson's tools, in a menu down the side: each with its icon and name. */}
+        {active && !summary && (
+          <nav className="lesson-rail" aria-label="Lesson tools">
+            <button
+              type="button"
+              className={tutorOpen ? "active" : ""}
+              aria-pressed={tutorOpen}
+              onClick={() => {
+                setNotes((n) => ({ ...n, open: false }));
+                setTutorOpen(!tutorOpen);
+              }}
+            >
+              <LuMessageCircleQuestion aria-hidden="true" />
+              <span>Ask the tutor</span>
+            </button>
+            {notebookId && (
               <button
                 type="button"
-                className="btn secondary small"
+                className={notes.open ? "active" : ""}
+                aria-pressed={notes.open}
                 onClick={() => {
-                  setNotes((n) => ({ ...n, open: false }));
-                  setTutorOpen(!tutorOpen);
+                  setTutorOpen(false);
+                  setNotes((n) => ({ ...n, open: !n.open }));
                 }}
               >
-                Ask the tutor
+                <LuNotebookPen aria-hidden="true" />
+                <span>Notes</span>
               </button>
-            </span>
-          )}
-        </div>
+            )}
+            <button type="button" onClick={() => setConfirmNew(true)}>
+              <LuFilePlus2 aria-hidden="true" />
+              <span>New lesson…</span>
+            </button>
+          </nav>
+        )}
         <h1>{bp?.focus ? bp.focus.title : summary ? "Lesson complete" : "Lesson"}</h1>
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
@@ -1150,14 +1174,29 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <p className="muted thinking">Loading your answers</p>
       ) : step === "check" && session!.lesson ? (
         <>
+          {/* Answering on the phone is about these questions: it sits with them. */}
+          <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
             <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} initial={session!.progress.checks.find((c) => c.index === i)} />
           ))}
+          {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
+          {session!.lesson.checkQuestions.length < 12 && (
+            <div className="actions more-checks">
+              <button type="button" className="btn secondary" disabled={moreBusy} onClick={() => void addChecks()}>
+                <LuPlus aria-hidden="true" />
+                {moreBusy ? "Writing more questions…" : session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? "More problems" : "More check questions"}
+              </button>
+              <ActionCost estimate={costs?.moreChecks} />
+              <span className="hint">Practice: these don't count toward mastery.</span>
+              {moreError && <span className="error-text" role="alert">{moreError}</span>}
+            </div>
+          )}
           {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>
         </>
       ) : step === "practice" ? (
         <>
+          <div className="step-tools">{phoneButton}</div>
           {items.map((item, i) => (
             <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} />
           ))}
