@@ -259,7 +259,8 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         </div>
       </div>
 
-      {started ? (
+      {/* A research space's level is chosen on its own page (D66), and it has no roadmap to plan for one. */}
+      {editing?.space ? null : started ? (
         <div className="section">
           {/* A space's level is its depth, and the chooser below says which one it's at. */}
           <h2>{editing!.space ? "Depth" : "Level"}</h2>

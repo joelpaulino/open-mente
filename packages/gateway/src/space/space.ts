@@ -63,6 +63,8 @@ export const DEPTH_INFO: Record<Depth, DepthInfo> = {
 };
 
 export interface SpaceSection {
+  /** The block of the saved copy it starts at: where its entry in the contents goes. */
+  block: number;
   heading: string;
   words: number;
 }
@@ -89,35 +91,40 @@ const PART_CHARS = 5500;
  * with no headings at all (most PDFs and pasted text) is split into parts, so each step still reads
  * its own stretch instead of the whole document.
  */
-export function sectionsOf(blocks: Block[]): { heading: string; text: string; words: number }[] {
-  const out: { heading: string; parts: string[] }[] = [];
-  for (const b of blocks) {
-    if (b.type === "heading") out.push({ heading: b.text.slice(0, 160), parts: [] });
+export function sectionsOf(blocks: Block[]): { heading: string; text: string; words: number; /** The block it starts at. */ block: number }[] {
+  const out: Group[] = [];
+  blocks.forEach((b, i) => {
+    if (b.type === "heading") out.push({ heading: b.text.slice(0, 160), parts: [], at: [], block: i });
     else if (b.text) {
-      if (!out.length) out.push({ heading: "Opening", parts: [] });
+      if (!out.length) out.push({ heading: "Opening", parts: [], at: [], block: i });
       out[out.length - 1]!.parts.push(b.text);
+      out[out.length - 1]!.at.push(i);
     }
-  }
+  });
   const withText = out.filter((s) => s.parts.length);
   const named = withText.length > 1 || (withText.length === 1 && withText[0]!.heading !== "Opening");
-  const groups = named ? withText : parts(withText[0]?.parts ?? []);
-  return groups.map((s) => ({ heading: s.heading, text: s.parts.join("\n"), words: wordsIn(s.parts.join(" ")) }));
+  const groups = named ? withText : parts(withText[0]?.parts ?? [], withText[0]?.at ?? []);
+  return groups.map((s) => ({ heading: s.heading, text: s.parts.join("\n"), words: wordsIn(s.parts.join(" ")), block: s.block }));
 }
 
-function parts(paragraphs: string[]): { heading: string; parts: string[] }[] {
+/** A section being gathered: its paragraphs, the block each came from, and the block the section starts at. */
+type Group = { heading: string; parts: string[]; at: number[]; block: number };
+
+function parts(paragraphs: string[], at: number[]): Group[] {
   const total = paragraphs.reduce((n, p) => n + p.length, 0);
-  if (total <= PART_CHARS * 1.5) return paragraphs.length ? [{ heading: "Opening", parts: paragraphs }] : [];
-  const out: { heading: string; parts: string[] }[] = [];
+  if (total <= PART_CHARS * 1.5) return paragraphs.length ? [{ heading: "Opening", parts: paragraphs, at, block: at[0]! }] : [];
+  const out: Group[] = [];
   let size = 0;
-  for (const p of paragraphs) {
+  paragraphs.forEach((p, i) => {
     if (!out.length || size + p.length > PART_CHARS) {
       // Named by how it starts, so the learner can find it: "Part 3: Sleep after learning lets the…"
-      out.push({ heading: `Part ${out.length + 1}: ${p.replace(/\s+/g, " ").slice(0, 48).trim()}…`, parts: [] });
+      out.push({ heading: `Part ${out.length + 1}: ${p.replace(/\s+/g, " ").slice(0, 48).trim()}…`, parts: [], at: [], block: at[i]! });
       size = 0;
     }
     out[out.length - 1]!.parts.push(p);
+    out[out.length - 1]!.at.push(at[i]!);
     size += p.length;
-  }
+  });
   return out;
 }
 
@@ -142,7 +149,7 @@ export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
     site: r.site,
     words: r.words,
     retrievedAt: r.retrieved_at,
-    sections: sectionsOf(r.parsed).map(({ heading, words }) => ({ heading, words })),
+    sections: sectionsOf(r.parsed).map(({ heading, words, block }) => ({ heading, words, block })),
   }));
 }
 

@@ -610,6 +610,7 @@ export function App() {
             <SpaceRoom
               key={goal.goal.id}
               summary={goal}
+              onChanged={() => void load(goal.goal.slug)}
               onEdit={() => setView("goal-edit")}
               onNotebooks={() => {
                 setNoteAt(null);

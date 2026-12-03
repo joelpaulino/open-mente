@@ -121,8 +121,8 @@ export function Reader({
   sourceId: number;
   /** A passage to scroll to and point out (a search result). */
   find?: string | null;
-  /** A section to bring to the top, by its name in the copy's contents (`seq` changes with each request). */
-  goto?: { heading: string; seq: number } | null;
+  /** Where to bring the text to (`seq` changes with each request): a block of the copy to put at the top, or `find` again. */
+  goto?: { block: number | null; seq: number } | null;
   /** Inside a research space: the page around it has the way back and the notebook, so the reader shows neither. */
   embedded?: boolean;
   /** Changes when the notebook changed outside the reader: the marks are read again. */
@@ -213,20 +213,18 @@ export function Reader({
     }
     return lines[0] ? data.snapshot.blocks.findIndex((b) => b.text.includes(lines[0]!)) : -1;
   })();
+  const loaded = !!data;
   useEffect(() => {
-    if (found < 0) return;
+    // Asked for a section instead: that wins over a passage found earlier.
+    if (found < 0 || (goto && goto.block !== null)) return;
     const el = body.current?.children[found];
     el?.scrollIntoView({ block: "center" });
-  }, [found]);
-  // A section picked in a space's contents. It is named by its heading, or, in a document with no
-  // headings, by how the part starts ("Part 3: Sleep after learning…"); "Opening" is the top.
+  }, [found, goto?.seq]);
+  // A section picked in a space's contents: the block it starts at goes to the top.
   useEffect(() => {
-    if (!goto || !data) return;
-    const blocks = data.snapshot.blocks;
-    const part = /^Part \d+: (.*)…$/.exec(goto.heading)?.[1];
-    const i = part ? blocks.findIndex((b) => b.text.replace(/\s+/g, " ").startsWith(part)) : blocks.findIndex((b) => b.type === "heading" && b.text.slice(0, 160) === goto.heading);
-    (i >= 0 ? body.current?.children[i] : body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [goto?.seq, data]);
+    if (!goto || goto.block === null || !loaded) return;
+    (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [goto?.seq, loaded]);
   useEffect(() => {
     if (marksVersion && data) void readHighlights(data.source.goalSlug);
   }, [marksVersion]);
@@ -276,7 +274,7 @@ export function Reader({
   const { source, snapshot } = data;
   const marks = placeMarks(snapshot.blocks, highlights.map((h) => squash(h.quote ?? "")));
   const when = published(snapshot.published);
-  const at = (i: number) => (i === found ? "reader-found" : undefined);
+  const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
   return (
     <section className={`page reader ${notes.open ? "with-notes" : ""}`}>
       <div className="page-head">

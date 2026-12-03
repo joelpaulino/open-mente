@@ -294,7 +294,7 @@ describe("research spaces (RS1)", () => {
     expect(late.status).toBe(201);
     expect((await late.json()).material.map((m: { title: string }) => m.title)).toContain("Late");
 
-    // Made with its level; and a space's leftover path isn't prepared for study sessions.
+    // Made with its level.
     const made = await (await post("/api/spaces", { title: "With a level", text: "level ".repeat(120), depth: "expert" })).json();
     expect(store.getGoal(made.slug)).toMatchObject({ space: true, depth: "expert", targetLevel: "expert" });
     expect((await post("/api/spaces", { title: "Bad level", text: "level ".repeat(120), depth: "deep" })).status).toBe(400);
@@ -379,6 +379,18 @@ describe("research spaces (RS1)", () => {
       { type: "paragraph" as const, text: "b".repeat(100) },
     ];
     expect(sectionsOf(blocks).map((s) => [s.heading, s.text.length])).toEqual([["A", 5000], ["B", 100]]);
+    // Each section says which block it starts at, so two with the same name are still two places.
+    const twice: Parameters<typeof sectionsOf>[0] = [
+      { type: "paragraph", text: "Before any heading." },
+      { type: "heading", text: "Example" },
+      { type: "paragraph", text: "The first example." },
+      { type: "heading", text: "Example" },
+      { type: "paragraph", text: "The second example." },
+    ];
+    expect(sectionsOf(twice).map((s) => [s.heading, s.block])).toEqual([["Opening", 0], ["Example", 1], ["Example", 3]]);
+    const paras = Array.from({ length: 6 }, (_, i) => ({ type: "paragraph" as const, text: `Paragraph ${i}. ${"x".repeat(3000)}` }));
+    expect(sectionsOf(paras).length).toBeGreaterThan(1);
+    expect(sectionsOf(paras).every((s, i) => paras[s.block]!.text.startsWith(s.heading.replace(/^Part \d+: /, "").replace(/…$/, "")) && (i === 0 ? s.block === 0 : s.block > 0))).toBe(true);
     const id = store.db.get<{ source_id: number }>("SELECT source_id FROM snapshots LIMIT 1")!.source_id;
     store.db.run("UPDATE snapshots SET blocks = ? WHERE source_id = ?", JSON.stringify(blocks), id);
     const both = sectionText(store, id, "a; B", 1000)!;

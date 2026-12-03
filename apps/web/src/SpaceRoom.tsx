@@ -13,14 +13,21 @@ const titleOf = (statement: string) => statement.replace(/^Understand "(.*)"$/, 
  * and the notebook beside it. Nothing here is generated: the contents are the copy's own sections,
  * and a model is called only when you ask the tutor something.
  */
-export function SpaceRoom({ summary, onEdit, onNotebooks }: { summary: GoalSummary; onEdit: () => void; onNotebooks: () => void }) {
+export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary: GoalSummary; /** The goal behind the space changed (its level). */ onChanged: () => void; onEdit: () => void; onNotebooks: () => void }) {
   const { goal } = summary;
   const [view, setView] = useState<SpaceView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sourceId, setSourceId] = useState<number | null>(null);
-  /** Where to bring the document to: a section picked in the contents, or the words a tutor answer rests on. */
-  const [goto, setGoto] = useState<{ heading: string; seq: number } | null>(null);
-  const [find, setFind] = useState<string | null>(null);
+  /**
+   * Where to bring the document to: a section picked in the contents (the block it starts at), or
+   * the words a tutor answer rests on. One at a time, and each request counts, so asking for the
+   * same place twice goes there twice.
+   */
+  const [place, setPlace] = useState<{ block: number | null; find: string | null; seq: number }>({ block: null, find: null, seq: 0 });
+  const open = (id: number, at: { block?: number; find?: string } = {}) => {
+    setSourceId(id);
+    setPlace((p) => ({ block: at.block ?? null, find: at.find ?? null, seq: p.seq + 1 }));
+  };
   const [tab, setTab] = useState<"tutor" | "notebook">("tutor");
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [notes, setNotes] = useState<{ refresh: number; noteId: number | null; openSeq: number; marks: number }>({ refresh: 0, noteId: null, openSeq: 0, marks: 0 });
@@ -44,6 +51,7 @@ export function SpaceRoom({ summary, onEdit, onNotebooks }: { summary: GoalSumma
     try {
       await api.chooseSpaceDepth(goal.slug, depth);
       await load();
+      onChanged();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -93,7 +101,7 @@ export function SpaceRoom({ summary, onEdit, onNotebooks }: { summary: GoalSumma
             <div key={m.sourceId}>
               {several ? (
                 <div className="contents-doc">
-                  <button type="button" className={m.sourceId === sourceId ? "active" : ""} onClick={() => setSourceId(m.sourceId)}>{m.title}</button>
+                  <button type="button" className={m.sourceId === sourceId ? "active" : ""} onClick={() => open(m.sourceId)}>{m.title}</button>
                   <button
                     type="button"
                     className="link"
@@ -113,7 +121,7 @@ export function SpaceRoom({ summary, onEdit, onNotebooks }: { summary: GoalSumma
                 <ul>
                   {m.sections.map((s, i) => (
                     <li key={i}>
-                      <button type="button" onClick={() => setGoto((g) => ({ heading: s.heading, seq: (g?.seq ?? 0) + 1 }))}>{s.heading}</button>
+                      <button type="button" onClick={() => open(m.sourceId, { block: s.block })}>{s.heading}</button>
                     </li>
                   ))}
                 </ul>
@@ -128,8 +136,8 @@ export function SpaceRoom({ summary, onEdit, onNotebooks }: { summary: GoalSumma
             <Reader
               key={sourceId}
               sourceId={sourceId}
-              find={find}
-              goto={goto}
+              find={place.find}
+              goto={place.seq ? { block: place.block, seq: place.seq } : null}
               marksVersion={notes.marks}
               embedded
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
@@ -154,10 +162,7 @@ export function SpaceRoom({ summary, onEdit, onNotebooks }: { summary: GoalSumma
           <div hidden={tab !== "tutor"}>
             <SpaceAsk
               slug={goal.slug}
-              onRead={(id, passage) => {
-                setSourceId(id);
-                setFind(passage ?? null);
-              }}
+              onRead={(id, passage) => open(id, passage ? { find: passage } : {})}
               onKept={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
             />
           </div>

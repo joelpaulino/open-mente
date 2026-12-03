@@ -120,7 +120,7 @@ export function MaterialForm({ submit, onSubmit, onCancel }: { /** What the butt
 /**
  * Start a research space (RS1) from whatever you want to understand. The material is saved and
  * mapped on this computer; no model is called until you ask the tutor something (D66). More
- * material can be added in the space before its path is built.
+ * material can be added in the space at any time.
  */
 export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
   // The link already has a space: say so and offer it, instead of landing there unexplained.

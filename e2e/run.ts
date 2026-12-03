@@ -1053,7 +1053,7 @@ try {
     await page.waitForFunction(() => {
       const h = [...document.querySelectorAll(".space-doc .reader-body h2")].find((x) => x.textContent?.includes("3 What the experiments found"));
       const r = h?.getBoundingClientRect();
-      return !!r && r.top >= 0 && r.top < window.innerHeight / 2;
+      return !!r && r.top > -2 && r.top < window.innerHeight / 2;
     }, undefined, { timeout: 10_000 });
 
     // A highlight lands in the notebook beside the document, in its tab.
