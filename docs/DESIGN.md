@@ -108,6 +108,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D63 | 2026-12-02 | Notebooks first (NB4) | Joel: "I should not need a goal or research space to create one. A notebook could be the genesis for goals and research spaces." **Kinds:** `notebooks.kind` (new migration; filled from today's columns) is `general`, `goal`, `standalone` or `kept`, because a standalone notebook and a deleted goal's kept one have the same columns today and kept ones with no notes are hidden. Standalone notebooks are listed even when empty. **Material:** `library_sources` is rebuilt (SQLite can't drop NOT NULL; `source_concepts`, `source_assessments`, `snapshots` and `snapshot_images` are carried over) with `goal_id` nullable, a new `notebook_id`, and a CHECK that exactly one of them is set, so links and PDFs saved into a standalone notebook can be read and searched without a goal. **Starting a goal or space** from a standalone notebook happens in one transaction: the goal is created, the notebook becomes its notebook (`kind = goal`, `goal_id` set; so the automatic one-per-goal notebook is never made), its material is moved to the goal (`goal_id` set, `notebook_id` cleared), and `goals.from_notebook` records where it started. From a notebook that already belongs to goal A, the new goal or space gets its own notebook, and the chosen material is copied (resource, copy and images), leaving A's untouched. **Deleting** a goal that adopted a notebook returns the notebook to `standalone` with its material (moved back before the goal's rows cascade); a goal's own notebook still becomes `kept`. **Research this** uses one link or saved copy that you pick until research spaces take several materials (RS3), then all of them. **Tutor:** this extends D55. A goal's lessons and replies read its own notebook, the general one, and, when `from_notebook` is another goal's notebook, that one too, each only while its `tutor_reads` is on. |
 | D64 | 2026-12-02 | A highlight carries your own note (NB5) | Joel: "When I highlight, add a note just saves the highlighted text and doesn't let me add my own content." *Add to notebook* becomes *Add note*: a small editor anchored to the selection, with the quote card above (read-only, as now) and the learner's own text below in the same visual editor, a notebook picker, Save and Cancel (Esc). The picker defaults to the notebook that owns what is being read: the session's goal or space, or the standalone notebook a resource belongs to (D63); a resource that belongs to neither defaults to the last notebook used. Stored as before (`quote` + `origin` for the passage, `doc`/`text` for the learner's words), so search and the tutor see both; graders never do (D55). With no text, it's saved as the quote alone; ⌘↵ saves. The same applies in sessions (beside *Ask the tutor*, D60) and in the reader. |
 | D65 | 2026-12-02 | Highlights stay visible (NB6) | Joel: "the highlighted text does not indicate at all that the text had a note added to it." (RD1a marks saved passages in the reader, but nothing shows a note, and lessons aren't marked.) A note's `origin` JSON gains an **anchor**, written when the note is made and never changed by editing (as D53 says of `origin`): where it was highlighted (a resource's copy, or a session's lesson section) and the passage as exact text with a few words before and after (as W3C text-quote selectors do), so it's found again after the page is redrawn, matched the way RD1a checks quotes (letters and digits only). Wherever that text is shown, the passage gets a highlight background, and one with the learner's own words also gets a note marker. Hover previews the note; click opens it in the side panel (when several notes overlap: a short list). The notebook's quote card gets *Show in text*, which opens the source, scrolls to the passage and flashes it. An anchor that no longer matches is shown on the note as "not found in the current text", and the note is kept. Older notes without an anchor are matched by their quote and origin. |
+| D66 | 2026-12-02 | A research space is the document, not a course (§13e, RN1–RN4) | Joel, after using RS1–RS4: "I do not like how the research space works. It basically feels like a course that was generated via a link. A research space should be a copy of the given document that allows me to read it while using the tutor and notebook tools available. In addition, it should have the ability to recommend goals for understanding that document to the level that I pick when I initially create the space." He approved a mock of it ("this is much better") and said the new design replaces the research-space plans. Decided with Joel: goals are recommended when he presses a button (opening a space stays free); the tutor beside the document is a running conversation; existing spaces are converted (material and notebooks kept, generated paths and their sessions dropped); a tutor reply offers an optional "Check my understanding". |
 
 ## 4. Architecture
 
@@ -708,42 +709,84 @@ something you haven't mastered, it becomes a concept to study now, then reviews 
 
 **Build order:** NB1 → RD1a → RD1b → **NB5 → NB6 → NB4** (Joel, 2026-12-02: fix how notes are taken and seen, and let notebooks stand alone; NB4's *Research this* needs RS1) → RD1c → NB2 → RD2 → NB3 → RQ1 → RQ2 → RQ3 (Joel, 2026-12-02: notebooks first, then the reader and search).
 
-## 13e. Research spaces (RS0–RS4; D62)
+## 13e. Research spaces (D66; replaces the first design, D62)
 
-**Request (2026-12-02):** give the app a link or a PDF and get a space that guides you through
-understanding it, as deeply as you choose, with the right tutor, at a cost you can see first, with
-your notebook at the centre.
+**Request (2026-12-02, D66):** a research space is a copy of the document, read with the tutor and
+the notebook beside it. It can recommend goals for understanding the document to the level chosen
+when the space is created. It is not a course generated from a link: there is no path, and there
+are no sessions, inside a space.
 
 ### What you do
-1. **Add material**: a link or a PDF (several, from RS3). The space saves a copy (RD1a) and shows its
-   **map**: the sections (free, from the material's own headings) and, on request, its key terms and
-   what it assumes you already know (the connected model, estimated first).
-2. **Choose a depth**, each with its estimate:
+1. **New research space**: add what you want to read (a link, a file or pasted text; several if you
+   like) and pick a level. Opening the space calls no model.
 
-   | Depth | You can… | Stored as target | Path |
-   |---|---|---|---|
-   | Gist | say what it is and why it matters | familiar | one sitting: a brief and a few checks |
-   | Conversational | explain it to a colleague and follow a discussion | working | a few short sessions; formulas in words |
-   | Working | reproduce the argument and read the equations | proficient | a roadmap with practice (RS3) |
-   | Expert | critique it, build on it, place it in its literature | expert | a full goal with sub-topics and related material (RS3) |
+   | Level | You can… |
+   |---|---|
+   | Gist | say what it is and why it matters |
+   | Conversational | explain it to a colleague and follow a discussion about it |
+   | Working | reproduce its argument and read its formulas and results |
+   | Expert | critique it, build on it, place it among related work |
 
-3. **Follow the path**: each step is a reading pass over the sections it covers (the session's
-   assigned reading, N1, narrowed to those sections), questions graded like session checks, and a
-   teach-back. Nothing is generated for steps you haven't reached.
-4. **Write as you go**: the space's notebook is open beside the reader and the sessions. Highlights
-   arrive as quote cards; a tutor reply can be kept; a written answer is kept as your explanation;
-   an open question is a note the tutor sees and comes back to.
-5. **Leave with a page** built from your notes: your explanation of each idea, the quotes behind it,
-   and what is still open.
+   The level sets how the tutor talks to you and which goals are recommended. It can be changed
+   from the space at any time.
+2. **Read**: the space opens on the document. Its contents (the copy's own sections) are on the
+   left, the text in the middle, and a side panel on the right with three tabs. With several
+   materials, the contents list each one.
+3. **Tutor tab**: a running conversation about this document. Selecting text offers **Ask the
+   tutor**, **Explain simply** and **Add to notebook**. The tutor answers from the document: it is
+   given the selected passage and the passages local search finds for the question, and what it
+   says about the document carries a quote that code checks against the copy (as in the first
+   design's "Ask your material"). A reply can be kept in the notebook. **Check my understanding** on
+   a reply is optional: you explain it back, it is graded, and a good explanation is kept as yours.
+   The tutor is the field tutor for the field the document is sorted into.
+4. **Notebook tab**: the space's notebook: highlights, open questions, kept replies and your
+   explanations, each linked back to its place in the text. The tutor reads it unless you turn
+   that off.
+5. **Goals tab**: **Recommend goals** (a button, with its cost) proposes goals for understanding
+   this document at your level, in two groups: background the document assumes, and ideas in it.
+   Each says which sections it comes from and roughly how long it is. **Start goal** makes an
+   ordinary goal that lives with your other goals and remembers the space it came from; nothing is
+   spent on it until its roadmap is built on its own page. A started goal shows its progress here.
+   Reading never requires a goal.
 
 ### How it is built
-- A space is a **goal that owns its material** (`goals.space`): its notebook, resources, sessions,
-  standing, Map entry and field tutor are the ordinary ones. Deeper understanding that goes beyond
-  the material is a suggested sub-goal (H2), which costs nothing until started.
-- The path is a roadmap **planned from the material**: its concepts are the material's ideas in
-  reading order, each tied to the sections that teach it; the number of concepts follows the depth.
-- The tutor is the field tutor (K4) for the field the material is sorted into.
-- **Cost:** see D62. Depth is the main lever; local search picks the passages each step sends.
+- A space is still stored as a **goal that owns its material** (`goals.space`), so its notebook,
+  resources and field are the ordinary ones. It has no roadmap. A goal started from the Goals tab
+  is an ordinary goal linked to the space (as a sub-goal is to its parent); when its roadmap is
+  planned, the planner is given the sections the recommendation named, and its sessions can assign
+  them as reading.
+- The tutor conversation is kept per space. Each question sends the selected passage (if any), up
+  to six passages picked by local search, the recent turns, and the notebook's open questions.
+- **Cost:** reading, the contents, highlights, notes and search are free. A tutor question, a
+  check of your explanation and a round of recommendations each call the connected model and show
+  an estimate first. The panel says which model the passages go to, or that it runs here.
+- **Existing spaces** are converted: material, saved copies and notebooks are kept; the generated
+  path, its sessions and its plan are removed (their answers kept as notes stay in the notebook).
+
+### What the first design leaves behind
+- **Kept:** the saved copy and reader (RS0), several materials in a space (RS3a), highlights, note
+  kinds, **Keep in notebook**, local search, the Research section of the sidebar, the quote check.
+- **Folded in:** "Ask your material" (RS4) becomes how the tutor answers; "What this material
+  assumes" (RS3e) becomes the first group of recommended goals.
+- **Removed from spaces:** the path planned from the material and its sessions (RS1), the summary
+  page built from written answers (RS2), going deeper as a re-plan (RS3b, RS3d), practice written
+  from the material (RS3c). The code for these goes in RN4.
+
+### Order
+RN1 the space is the document (creation with a level, the three-part page, the Notebook tab;
+existing spaces open this way) → RN2 the tutor beside the document (conversation, selection
+actions, checked quotes, keep, check my understanding) → RN3 recommended goals → RN4 convert
+existing spaces' data and remove the first design's code. The research-question rows (RQ1–RQ3)
+build on these.
+
+### Reading papers (RS0)
+Formulas are kept as TeX (`$…$`, `$$…$$`) from the page's MathML and typeset in the reader; figures
+are saved with the copy (a bounded number and size) and shown with their captions; a highlight that
+includes a formula is kept as its TeX, so it still checks against the copy.
+
+### The first design, as built (D62; superseded by D66)
+What follows records RS1–RS4 as they were built. It describes code that exists until RN4 removes
+it, and is not the plan.
 
 ### As built (RS1)
 - **Where they live:** research spaces have their own **Research** section in the sidebar, below the
@@ -912,18 +955,6 @@ your notebook at the centre.
   your explanations under the idea each is about, the passages you kept, and what is still open.
 - Not yet: the path steering itself by your open questions (the tutor sees them; the planner
   doesn't), promoting a note to a flashcard (NB3), exporting the page.
-
-### Reading papers (RS0)
-Formulas are kept as TeX (`$…$`, `$$…$$`) from the page's MathML and typeset in the reader; figures
-are saved with the copy (a bounded number and size) and shown with their captions; a highlight that
-includes a formula is kept as its TeX, so it still checks against the copy.
-
-### Order
-RS0 reader for papers → RS1 a space from one link or PDF: map, depth with estimate, guided path
-(gist, conversational) → RS2 the notebook at the centre (keep a reply, question notes, written
-answers kept, the summary page) → RS3 several materials, working and expert depths, suggested goals
-→ RS4 ask your material (answers from the copy only, every sentence with a verified quote). The
-research-question rows (RQ1–RQ3) build on these.
 
 ## 14. Open questions
 
