@@ -504,7 +504,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     try {
       const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
       const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null, [tutorBrief(store, goal, bp.focus?.conceptId ?? null), notesPrompt(store, goal, bp.focus?.conceptId ?? null)].filter(Boolean).join("\n\n") || null);
-      const ask = (extra: string | null, onDelta: (d: string) => void) =>
+      const ask = (extra: string | null, onDelta: (d: string) => void, live = false) =>
         withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () =>
           streamWithFallback(
             deps.streamer,
@@ -516,13 +516,14 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
             },
             onDelta,
             resolveTarget,
-            { maxTokens: 4000, signal: abort.signal },
+            { maxTokens: 4000, signal: abort.signal, live },
           ),
         );
 
       let reply: string;
       if (!graded) {
-        reply = (await ask(null, (d) => send("delta", { text: d }))).text.trim();
+        // Read as it is written; a reply about graded work (below) is checked whole first.
+        reply = (await ask(null, (d) => send("delta", { text: d }), true)).text.trim();
       } else if (goal.integrity === "no_outside_help") {
         // The course forbids help on graded work: no model call at all.
         reply = NO_OUTSIDE_HELP_REPLY;

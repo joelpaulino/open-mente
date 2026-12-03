@@ -1,7 +1,7 @@
 import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { SpaceMessage, SpaceView } from "./api.ts";
+import type { SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { InlineText } from "./MathText.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
@@ -13,6 +13,31 @@ export interface TutorRequest {
   explain: boolean;
   /** Changes with each request, so the same passage can be asked about twice. */
   seq: number;
+}
+
+/** The document's words behind a reply, each once, in the order they are first used: what the numbers in the text count. */
+const citedIn = (sentences: TutorSentence[]) => sentences.filter((s) => s.quote && s.sourceId !== null).filter((s, k, all) => all.findIndex((x) => x.quote === s.quote) === k);
+
+/**
+ * A reply as prose. A sentence that comes from the document ends with a small number: press it to
+ * open the document at those words. `live`: the reply is still being written, and each sentence
+ * fades in as it arrives.
+ */
+function Prose({ sentences, live = false, onRead }: { sentences: TutorSentence[]; live?: boolean; onRead: (sourceId: number, passage?: string) => void }) {
+  const cited = citedIn(sentences);
+  const numberOf = (quote: string) => cited.findIndex((c) => c.quote === quote) + 1;
+  return (
+    <p className={`tutor-prose ${live ? "live" : ""}`}>
+      {sentences.map((s, j) => (
+        <span key={j} className="tutor-s">
+          <InlineText text={s.text} />
+          {s.quote && s.sourceId !== null && (
+            <button type="button" className="cite" title={`“${s.quote}”`} aria-label={`Source ${numberOf(s.quote)}: open the document at these words`} onClick={() => onRead(s.sourceId!, s.quote!)}>{numberOf(s.quote)}</button>
+          )}{" "}
+        </span>
+      ))}
+    </p>
+  );
 }
 
 /**
@@ -48,10 +73,12 @@ export function SpaceTutor({
   const [about, setAbout] = useState<{ sourceId: number; text: string } | null>(null);
   /** The turn being answered, shown while the tutor reads. */
   const [waiting, setWaiting] = useState<{ text: string; quote: string | null } | null>(null);
+  /** The reply being written: its sentences so far, each already checked against the document. */
+  const [arriving, setArriving] = useState<TutorSentence[]>([]);
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
   const { started, setStarted } = useStartedGoals(slug);
   const [keeping, setKeeping] = useState(false);
-  /** The reply that just arrived: it is revealed a sentence at a time, once. Ones already there when the space opens just are. */
+  /** The reply that just finished: what follows its text (sources, goals, actions) eases in, once. */
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
@@ -70,7 +97,7 @@ export function SpaceTutor({
   useEffect(() => {
     if (shown.current) end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     else shown.current = messages !== null;
-  }, [messages?.length, waiting]);
+  }, [messages?.length, waiting, arriving.length]);
 
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
     if (waiting) return;
@@ -83,8 +110,9 @@ export function SpaceTutor({
       setAbout(null);
     }
     try {
-      const added = await api.askSpaceTutor(slug, turn);
+      const added = await api.askSpaceTutor(slug, turn, (s) => setArriving((a) => [...a, s]));
       setMessages((m) => [...(m ?? []), ...added]);
+      setArrived(added[added.length - 1]?.id ?? null);
       setArrived(added[added.length - 1]?.id ?? null);
     } catch (e) {
       setError((e as Error).message);
@@ -95,6 +123,7 @@ export function SpaceTutor({
       }
     } finally {
       setWaiting(null);
+      setArriving([]);
     }
   }
   // From the document: "Explain simply" is asked at once; "Ask the tutor" waits for the question.
@@ -170,26 +199,15 @@ export function SpaceTutor({
             );
           }
           const sentences = m.sentences ?? [];
-          // The document's words behind the reply, numbered in the order they are first used.
-          const cited = sentences.filter((s) => s.quote && s.sourceId !== null).filter((s, k, all) => all.findIndex((x) => x.quote === s.quote) === k);
-          const numberOf = (quote: string) => cited.findIndex((c) => c.quote === quote) + 1;
+          const cited = citedIn(sentences);
           return (
-            <div key={m.id} className={`tutor-reply ${m.id === arrived ? "arriving" : ""}`}>
+            <div key={m.id} className={`tutor-reply ${m.id === arrived ? "arrived" : ""}`}>
               {sentences.length > 0 ? (
-                <p className="tutor-prose">
-                  {sentences.map((s, j) => (
-                    <span key={j} className="tutor-s" style={{ animationDelay: `${j * 160}ms` }}>
-                      <InlineText text={s.text} />
-                      {s.quote && s.sourceId !== null && (
-                        <button type="button" className="cite" title={`“${s.quote}”`} aria-label={`Source ${numberOf(s.quote)}: open the document at these words`} onClick={() => onRead(s.sourceId!, s.quote!)}>{numberOf(s.quote)}</button>
-                      )}{" "}
-                    </span>
-                  ))}
-                </p>
+                <Prose sentences={sentences} onRead={onRead} />
               ) : (
                 <p className="muted">The tutor's answer couldn't be backed by the document's own words, so it isn't shown. Try asking another way.</p>
               )}
-              <div className="tutor-after" style={{ animationDelay: `${sentences.length * 160}ms` }}>
+              <div className="tutor-after">
                 {cited.length > 0 && (
                   <ol className="tutor-sources" aria-label="Where this comes from">
                     {cited.map((c, k) => (
@@ -229,9 +247,13 @@ export function SpaceTutor({
               {waiting.quote && <blockquote>{waiting.quote.length > 220 ? `${waiting.quote.slice(0, 220)}…` : waiting.quote}</blockquote>}
               {waiting.text}
             </div>
-            <div className="tutor-reading" role="status">
-              <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-              Reading the document
+            {/* Each sentence shows as soon as it is written and checked (RN2c); more are on the way. */}
+            <div className="tutor-reply live">
+              {arriving.length > 0 && <Prose sentences={arriving} live onRead={onRead} />}
+              <div className="tutor-reading" role="status">
+                <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+                {arriving.length ? "Writing" : "Reading the document"}
+              </div>
             </div>
           </>
         )}

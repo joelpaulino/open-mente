@@ -783,13 +783,13 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .dots i:nth-child(2) { animation-delay: 0.15s; }
 .dots i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes dot { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-/* A reply arrives a sentence at a time, then what follows it; a question slides up into place. */
+/* Each sentence fades in as it is written; then what follows the reply eases in; a question slides up into place. */
 @keyframes arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.tutor-reply.arriving .tutor-s { display: inline; animation: appear 0.4s both ease-out; }
+.tutor-prose.live .tutor-s { animation: appear 0.45s both ease-out; }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
-.tutor-reply.arriving .tutor-after, .bubble.user.arriving, .tutor-reading { animation: arrive 0.3s both ease-out; }
+.tutor-reply.arrived .tutor-after, .bubble.user.arriving, .tutor-reading { animation: arrive 0.3s both ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .tutor-reply.arriving .tutor-s, .tutor-reply.arriving .tutor-after, .bubble.user.arriving, .tutor-reading, .dots i { animation: none; }
+  .tutor-prose.live .tutor-s, .tutor-reply.arrived .tutor-after, .bubble.user.arriving, .tutor-reading, .dots i { animation: none; }
 }
 .tutor-goals { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .tutor-goals li:not(.hint) { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }

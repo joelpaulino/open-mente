@@ -1105,6 +1105,12 @@ try {
     await shot(page, "15g-tutor-welcome");
     await tutor.getByRole("button", { name: "What is this about?" }).click();
     await tutor.locator(".tutor-reading").waitFor({ timeout: 10_000 });
+    // The reply arrives sentence by sentence: a checked sentence is on the page while the tutor is still writing.
+    // Reported, not required: a short reply can be finished before the page is looked at.
+    const early = await page
+      .waitForFunction(() => !!document.querySelector(".space-tutor .tutor-reply.live .tutor-s") || !document.querySelector(".space-tutor .tutor-reading") || !!document.querySelector(".space-tutor .error-text"), undefined, { timeout: 120_000, polling: 50 })
+      .then(() => tutor.locator(".tutor-reply.live .tutor-s").count());
+    log(early ? `tutor: ${early} sentence(s) on the page while it was still writing` : "tutor: the reply was finished before a sentence was seen on its own");
     await answered(1);
     // What comes from the document is numbered in the text, and listed under the reply by where it is from.
     const quoted = await tutor.locator(".tutor-reply .tutor-prose .cite").count();
