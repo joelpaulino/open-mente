@@ -129,8 +129,8 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
   const [shown, setShown] = useState(false);
-  /** How many answers the phone had graded, as last seen. */
-  const gradedRef = useRef<number | null>(null);
+  /** How many answers the phone had graded, as last seen: a link starts from none, one picked up again from its own count. */
+  const gradedRef = useRef(0);
   const onGradedRef = useRef(onGraded);
   onGradedRef.current = onGraded;
   const [busy, setBusy] = useState(false);
@@ -144,7 +144,14 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
     setShown(false);
     setError(null);
     if (!sessionId) return;
-    api.phoneStatus(sessionId).then((s) => live && s.open && setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] })).catch(() => {});
+    api
+      .phoneStatus(sessionId)
+      .then((s) => {
+        if (!live || !s.open) return;
+        gradedRef.current = s.graded ?? 0;
+        setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -161,8 +168,8 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
           if (!live) return;
           // The phone had an answer graded since last time: the lesson shows it.
           if (s.open && (s.graded ?? 0) !== gradedRef.current) {
-            if (gradedRef.current !== null) onGradedRef.current?.();
             gradedRef.current = s.graded ?? 0;
+            onGradedRef.current?.();
           }
           if (s.open) setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
           else {
@@ -186,6 +193,7 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
     setError(null);
     try {
       setLink(await api.openPhoneLink(sessionId));
+      gradedRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [] });
       setShown(true);
     } catch (e) {
