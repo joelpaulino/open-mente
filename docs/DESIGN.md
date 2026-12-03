@@ -779,12 +779,23 @@ your notebook at the centre.
   those sections (up to 9,000 characters, shared between them), not the start of the material:
   only what the step needs is sent. This narrowing applies in spaces only; elsewhere a locator is
   the learner's own words and their pasted passage is what's used.
-- Known limits, for RS3: practice questions (as opposed to a lesson's check questions) are written
-  from the model's knowledge, not the sections;
-  a long reading is seen by the lesson only up to its 9,000 characters. (Several materials and one
-  space per link: RS3a.)
+- Known limits, for RS3: a long reading is seen by the lesson only up to its 9,000 characters.
+  (Several materials and one space per link: RS3a. Going deeper: RS3b. Practice: RS3c.)
 - Not yet: the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
+
+### As built (RS3c): practice from the material
+- In a space, the writer of practice problems is given the passages the concept is studied from
+  (the sections its readings name, `sourceTextsFor`) and told to write every problem so it is
+  answered from them, with the passages counting as correct where they differ from common
+  knowledge. It applies wherever problems are written for a space's concept: sessions, the
+  Practice page, starting-point checks and standing exams. The passages are delimited material
+  (up to 9,000 characters, shared equally between sources); they can't close their block and are
+  never instructions.
+- Ordinary goals are unchanged: there the learner's passages are only what facts are checked
+  against (N1b), in the packs that do that.
+- Known limits: nothing verifies afterwards that a problem really is answerable from the passage
+  (the answer-key check is the usual one); packs that gather their own material (visual art) keep it.
 
 ### As built (RS3b): going deeper from the material
 - Raising the target of a space that has a path (Edit goal, as for any goal: G2) now plans from the
