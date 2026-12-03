@@ -573,7 +573,17 @@ export function App() {
           />
         ) : null;
       case "notebooks":
-        return <Notebooks startSlug={goal?.goal.slug ?? null} startNote={noteAt} />;
+        return (
+          <Notebooks
+            startSlug={goal?.goal.slug ?? null}
+            startNote={noteAt}
+            onShow={(id, passage) => {
+              setReading(id);
+              setReadingAt({ passage, from: "notebooks" });
+              setView("reader");
+            }}
+          />
+        );
       case "search":
         return (
           <Search

@@ -1263,6 +1263,8 @@ export interface NoteOrigin {
   by?: "tutor";
   /** For a kept written answer: which of the session's check questions it answers. */
   check?: number;
+  /** Where the passage was highlighted: the letters and digits just before and after it. */
+  anchor?: { before: string; after: string };
 }
 export interface Note {
   id: number;

@@ -130,12 +130,15 @@ describe("notebooks over HTTP", () => {
   it("adds, edits, moves, finds and deletes a note; a quote card keeps its passage", async () => {
     const g = goal();
     const { notebook } = await (await fetch(`${base}/api/goals/${g.slug}/notebook`)).json();
-    const made = await fetch(`${base}/api/notebooks/${notebook.id}/notes`, { method: "POST", headers: json, body: JSON.stringify({ quote: "A passage.", origin: { kind: "session", label: "Span", sessionId: "s1" } }) });
+    const made = await fetch(`${base}/api/notebooks/${notebook.id}/notes`, { method: "POST", headers: json, body: JSON.stringify({ quote: "A passage.", origin: { kind: "session", label: "Span", sessionId: "s1", anchor: { before: "wordsbefore", after: "wordsafter" } } }) });
     expect(made.status).toBe(201);
     const { note } = await made.json();
+    // Where it was highlighted is kept with the note, and editing the note doesn't change it (NB6).
+    expect(note.origin.anchor).toEqual({ before: "wordsbefore", after: "wordsafter" });
     const general = (await (await fetch(`${base}/api/notebooks`)).json()).notebooks[0];
     const put = await (await fetch(`${base}/api/notes/${note.id}`, { method: "PUT", headers: json, body: JSON.stringify({ title: "T", doc: textDoc("my words"), notebookId: general.id, quote: "changed" }) })).json();
     expect(put.note).toMatchObject({ title: "T", text: "my words", notebookId: general.id, quote: "A passage." });
+    expect(put.note.origin.anchor).toEqual({ before: "wordsbefore", after: "wordsafter" });
     // A notebook's list leaves the documents out (they can hold images); a note's own read has it.
     const listed = (await (await fetch(`${base}/api/notebooks/${general.id}`)).json()).notes[0];
     expect(listed).toMatchObject({ id: note.id, text: "my words" });
