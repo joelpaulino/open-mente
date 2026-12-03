@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import nacl from "tweetnacl";
 import { MathText } from "../MathText.tsx";
+import { CostHint } from "../CostEstimate.tsx";
+import type { Estimate } from "../api.ts";
 import "../styles.css";
 
 /**
@@ -18,7 +20,11 @@ interface Question {
   typed: boolean;
   answer?: "text" | "choice" | "order";
   options?: string[];
-  result?: { score: number; correct: boolean | null } | null;
+  result?: { score: number; correct: boolean | null; feedback?: string | null } | null;
+  /** Submit here grades it at once (PH4); otherwise what is sent is a draft for the computer. */
+  gradable?: boolean;
+  /** Graded by a model: it costs a call (shown by Submit). */
+  byModel?: boolean;
 }
 
 /** An ordering as the computer takes it: each event's number, in the order chosen. */
@@ -28,7 +34,12 @@ const startOrder = (q: Question) => (q.options ?? []).map((_, i) => i).join(",")
 function Result({ r }: { r: NonNullable<Question["result"]> }) {
   const pct = `${Math.round(r.score * 100)}%`;
   const text = r.correct === true ? "✓ Right" : r.correct === false ? (r.score > 0 ? `✗ ${pct}` : "✗ Not right") : pct;
-  return <p className={`phone-result ${r.correct === false ? "wrong" : ""}`} role="status">Graded on your computer: <strong>{text}</strong>. The feedback is there.</p>;
+  return (
+    <div className={`phone-result ${r.correct === false || (r.correct === null && r.score < 0.6) ? "wrong" : ""}`} role="status">
+      <p><strong>{text}</strong></p>
+      {r.feedback && <MathText text={r.feedback} />}
+    </div>
+  );
 }
 interface Draft {
   key: string;
@@ -174,6 +185,8 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
   if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
   if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
   if (value.error === "bad_answer") throw new Error("That answer doesn't fit the question. Choose again.");
+  if (value.error === "busy") throw new Error("That one is being graded already.");
+  if (value.error === "grading") throw new Error((value as { message?: string }).message || "It couldn't be graded. Try again.");
   if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
   if (value.error === "too_many_photos") throw new Error("This lesson already has as many photos as it takes. Take one back first.");
   if (value.error) throw new Error("Your computer didn't accept that.");
@@ -183,6 +196,8 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
 function Phone() {
   const key = useRef(linkKey());
   const [lesson, setLesson] = useState<{ title: string; questions: Question[] } | null>(null);
+  /** What a model's grading of one answer costs (shown by Submit where a model grades). */
+  const [cost, setCost] = useState<Estimate | null>(null);
   const [sent, setSent] = useState<Map<string, Draft>>(new Map());
   const [texts, setTexts] = useState<Record<string, string>>({});
   /** Which questions have a photo on the computer. */
@@ -206,8 +221,9 @@ function Phone() {
   useEffect(() => {
     if (!key.current) return;
     const read = () =>
-      send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[] }>(key.current!, { op: "open" }).then((r) => {
+      send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[]; cost?: Estimate | null }>(key.current!, { op: "open" }).then((r) => {
         setLesson({ title: r.title, questions: r.questions });
+        setCost(r.cost ?? null);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
       });
@@ -218,9 +234,10 @@ function Phone() {
     };
     const again = setInterval(look, 8000);
     document.addEventListener("visibilitychange", look);
-    send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[] }>(key.current, { op: "open" })
+    send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[]; cost?: Estimate | null }>(key.current, { op: "open" })
       .then((r) => {
         setLesson({ title: r.title, questions: r.questions });
+        setCost(r.cost ?? null);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
         // What was sent before is shown again, to go on from.
@@ -238,7 +255,11 @@ function Phone() {
     setBusy(q.key);
     setError(null);
     try {
-      took((await send<{ drafts: Draft[] }>(key.current, { op: "answer", key: q.key, text })).drafts);
+      if (q.gradable) {
+        // Submit (PH4): graded now, as on the computer; how it went shows here and there.
+        const r = await send<{ result?: Question["result"]; error?: string; message?: string }>(key.current, { op: "submit", key: q.key, text });
+        setLesson((l) => (l ? { ...l, questions: l.questions.map((x) => (x.key === q.key ? { ...x, result: r.result ?? x.result } : x)) } : l));
+      } else took((await send<{ drafts: Draft[] }>(key.current, { op: "answer", key: q.key, text })).drafts);
     } catch (e) {
       fail(e);
     } finally {
@@ -270,7 +291,7 @@ function Phone() {
   return (
     <main className="phone">
       <h1>{lesson.title}</h1>
-      <p className="hint">What you send appears beside each question on your computer as a draft. Nothing is graded until you submit it there. A photo of handwritten work is read there into text for you to check first.</p>
+      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A teach-back, and a photo of handwritten work, go to your computer: the photo is read there into text for you to check first.</p>
       {error && <p className="alert error" role="alert">{error}</p>}
       {groups.map((g) => (
         <section key={g}>
@@ -283,7 +304,7 @@ function Phone() {
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
                 {q.result && <Result r={q.result} />}
-                {q.result && q.key.startsWith("item:") ? (
+                {q.result && q.key.startsWith("item:") && !q.gradable ? (
                   <p className="hint">Answered on your computer. Try it again there if you like.</p>
                 ) : q.typed && q.answer === "choice" ? (
                   <>
@@ -297,7 +318,8 @@ function Phone() {
                       ))}
                     </div>
                     <div className="phone-send">
-                      <button type="button" className="btn" disabled={busy !== null || same || !value} onClick={() => void answer(q)}>{busy === q.key ? "Sending…" : draft ? "Send again" : "Send to my computer"}</button>
+                      <button type="button" className="btn" disabled={busy !== null || (!q.gradable && same) || !value} onClick={() => void answer(q)}>{busy === q.key ? (q.gradable ? "Grading…" : "Sending…") : q.gradable ? (q.result ? "Submit again" : "Submit") : draft ? "Send again" : "Send to my computer"}</button>
+                      {q.gradable && q.byModel && cost && <CostHint estimate={cost} />}
                       {same && <span className="hint" role="status">On your computer ✓</span>}
                     </div>
                   </>
@@ -325,15 +347,16 @@ function Phone() {
                       <button
                         type="button"
                         className="btn"
-                        disabled={busy !== null || (!!draft && draft.text === (value || startOrder(q)))}
+                        disabled={busy !== null || (!q.gradable && !!draft && draft.text === (value || startOrder(q)))}
                         onClick={() => {
                           // The order as shown, even if nothing was moved.
                           if (!value) setTexts((t) => ({ ...t, [q.key]: startOrder(q) }));
                           void answer(q, value || startOrder(q));
                         }}
                       >
-                        {busy === q.key ? "Sending…" : draft ? "Send again" : "Send this order"}
+                        {busy === q.key ? (q.gradable ? "Grading…" : "Sending…") : q.gradable ? (q.result ? "Submit again" : "Submit") : draft ? "Send again" : "Send this order"}
                       </button>
+                      {q.gradable && q.byModel && cost && <CostHint estimate={cost} />}
                       {!!draft && draft.text === (value || startOrder(q)) && <span className="hint" role="status">On your computer ✓</span>}
                     </div>
                   </>
@@ -341,9 +364,10 @@ function Phone() {
                   <>
                     <textarea rows={4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
                     <div className="phone-send">
-                      <button type="button" className="btn" disabled={busy !== null || same || (!value.trim() && !draft)} onClick={() => void answer(q)}>
-                        {busy === q.key ? "Sending…" : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
+                      <button type="button" className="btn" disabled={busy !== null || (q.gradable ? !value.trim() : same || (!value.trim() && !draft))} onClick={() => void answer(q)}>
+                        {busy === q.key ? (q.gradable ? "Grading…" : "Sending…") : q.gradable ? (q.result ? "Submit again" : "Submit") : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
                       </button>
+                      {q.gradable && q.byModel && cost && <CostHint estimate={cost} />}
                       {same && <span className="hint" role="status">On your computer ✓</span>}
                     </div>
                     <div className="phone-send">

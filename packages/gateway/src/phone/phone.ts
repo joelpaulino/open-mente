@@ -33,9 +33,16 @@ export interface PhoneQuestion {
   answer?: "text" | "choice" | "order";
   /** The options to choose from, or the events to put in order. */
   options?: string[];
-  /** How it went, once it was submitted and graded on the computer: shown on the phone (PH3). */
-  result?: { score: number; correct: boolean | null } | null;
+  /** How it went, once it was graded (on the phone or the computer): shown on the phone (PH3, PH4). */
+  result?: { score: number; correct: boolean | null; feedback?: string | null } | null;
+  /** Submit on the phone grades it at once (PH4); otherwise what is sent is a draft for the computer. */
+  gradable?: boolean;
+  /** Graded by a model (it costs a call; the phone shows the estimate), or checked by code. */
+  byModel?: boolean;
 }
+
+/** Grading an answer sent from the phone, as Submit on the computer would (PH4). */
+export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: string) => Promise<{ score: number; correct: boolean | null; feedback: string | null }>;
 
 export interface PhoneDraft {
   key: string;
@@ -64,6 +71,10 @@ interface Link {
   recent: number[];
   drafts: Map<string, PhoneDraft>;
   photos: Map<string, { data: Buffer; at: string }>;
+  /** How many answers the phone has had graded: the computer reads the lesson again when it changes. */
+  graded: number;
+  /** Questions being graded now: one at a time each. */
+  grading: Set<string>;
   lastSeen: number | null;
 }
 
@@ -141,6 +152,10 @@ const HEADERS = {
 };
 
 export interface PhoneOptions {
+  /** Grade an answer submitted on the phone (PH4). Without one, every answer is a draft. */
+  submit?: PhoneSubmit;
+  /** What a model's grading of one answer costs, for the phone to show by Submit. */
+  gradeCost?: () => Promise<unknown>;
   /** The built web app: the phone page and its script files are served from it. */
   webDir?: string | undefined;
   /** The questions of a lesson, with its title; null when there is no such lesson to answer. */
@@ -171,7 +186,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), lastSeen: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), lastSeen: null };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
     if (earlier) this.links.delete(earlier.id);
@@ -180,10 +195,10 @@ export class PhoneLinks {
   }
 
   /** The link open for a lesson: whether a phone has connected, and the drafts it sent. */
-  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[] } | { open: false } {
+  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[]; graded: number } | { open: false } {
     const link = this.forSession(sessionId);
     if (!link) return { open: false };
-    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link) };
+    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded };
   }
 
   /** The photo sent for a question, for the computer to show and have read. Null when there is none. */
@@ -326,7 +341,7 @@ export class PhoneLinks {
         }
         chunks.push(chunk as Buffer);
       }
-      const reply = this.answer(link, Buffer.concat(chunks).toString("utf8"));
+      const reply = await this.answer(link, Buffer.concat(chunks).toString("utf8"));
       // Not made with this link's key, or sent before: refused, and nothing else follows from it.
       if (!reply) {
         const now = Date.now();
@@ -341,7 +356,7 @@ export class PhoneLinks {
   }
 
   /** Decrypt one request, act on it, and encrypt the reply (`over`: the link ends with it). Null when the request wasn't made with the link's key. */
-  private answer(link: Link, body: string): { body: string; over?: boolean } | null {
+  private async answer(link: Link, body: string): Promise<{ body: string; over?: boolean } | null> {
     let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown };
     try {
       const { n, c } = JSON.parse(body) as { n: string; c: string };
@@ -382,7 +397,28 @@ export class PhoneLinks {
     // The lesson is over: the phone is told, and the link ends with this reply.
     if (!lesson) return seal({ error: "ended" }, true);
     if (request.op === "open") {
-      return seal({ title: lesson.title, questions: lesson.questions, drafts: [...link.drafts.values()], photos: photosOf(link) });
+      const submit = !!this.opts.submit;
+      const cost = submit && lesson.questions.some((q) => q.gradable && q.byModel) ? await this.opts.gradeCost?.().catch(() => null) : null;
+      return seal({ title: lesson.title, questions: lesson.questions.map((q) => ({ ...q, gradable: submit && !!q.gradable })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null });
+    }
+    // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
+    if (request.op === "submit") {
+      const question = lesson.questions.find((q) => q.key === request.key);
+      if (!question || !question.typed || !question.gradable || !this.opts.submit || typeof request.text !== "string") return seal({ error: "unknown_question" });
+      const text = request.text.slice(0, ANSWER_CHARS);
+      if (!text.trim() || !validAnswer(question, text)) return seal({ error: "bad_answer" });
+      if (link.grading.has(question.key)) return seal({ error: "busy" });
+      link.grading.add(question.key);
+      try {
+        const result = await this.opts.submit(link.sessionId, question, text);
+        link.graded++;
+        link.drafts.delete(question.key);
+        return seal({ ok: true, result });
+      } catch (err) {
+        return seal({ error: "grading", message: ((err as Error).message || "It couldn't be graded.").slice(0, 300) });
+      } finally {
+        link.grading.delete(question.key);
+      }
     }
     if (request.op === "photo") {
       const question = lesson.questions.find((q) => q.key === request.key);

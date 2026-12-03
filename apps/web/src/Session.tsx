@@ -799,6 +799,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const active = session?.status === "active";
   /** A note whose passage is to be shown once the explanation is on the page. */
   const [pendingShow, setPendingShow] = useState<number | null>(null);
+  /** Counts answers graded from the phone: check questions are shown again from what was saved. */
+  const [phoneRev, setPhoneRev] = useState(0);
   /** Opened to show a note whose lesson is no longer under way. */
   const [showGone, setShowGone] = useState(false);
   // Asked for from the Notebooks page: this lesson, if it is the one the note was made in. Each ask is
@@ -846,7 +848,21 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [showMissed, setShowMissed] = useState(false);
 
   return (
-    <PhoneAnswers sessionId={session && active && !summary ? session.id : null}>
+    <PhoneAnswers
+      sessionId={session && active && !summary ? session.id : null}
+      onGraded={() => {
+        // An answer was graded from the phone: the lesson is read again, so its result shows here too.
+        void api
+          .getSession(slug)
+          .then((st) => {
+            if (st.session && st.session.id === session?.id) {
+              adopt(st.session);
+              setPhoneRev((n) => n + 1);
+            }
+          })
+          .catch(() => {});
+      }}
+    >
     {(phoneButton) => (
     <section className={`page session ${tutorOpen || notes.open ? "with-tutor" : ""}`}>
       <div className="page-head">
@@ -1113,7 +1129,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "check" && session!.lesson ? (
         <>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
+            <CheckQuestion key={`${i}-${phoneRev}`} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
           ))}
           {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>

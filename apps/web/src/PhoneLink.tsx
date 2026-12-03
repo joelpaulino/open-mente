@@ -125,10 +125,14 @@ function Qr({ modules }: { modules: boolean[][] }) {
  * questions and shows its QR code. While the link is open, what the phone sends is read every
  * couple of seconds and offered beside each answer box (through `PhoneDraft`).
  */
-export function PhoneAnswers({ sessionId, children }: { /** The lesson under way, or null when there is none to answer. */ sessionId: string | null; children: (button: ReactNode) => ReactNode }) {
+export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson under way, or null when there is none to answer. */ sessionId: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the lesson is read again (PH4). */ onGraded?: () => void }) {
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
   const [shown, setShown] = useState(false);
+  /** How many answers the phone had graded, as last seen. */
+  const gradedRef = useRef<number | null>(null);
+  const onGradedRef = useRef(onGraded);
+  onGradedRef.current = onGraded;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -155,6 +159,11 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
         .phoneStatus(sessionId)
         .then((s) => {
           if (!live) return;
+          // The phone had an answer graded since last time: the lesson shows it.
+          if (s.open && (s.graded ?? 0) !== gradedRef.current) {
+            if (gradedRef.current !== null) onGradedRef.current?.();
+            gradedRef.current = s.graded ?? 0;
+          }
           if (s.open) setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
           else {
             // It ended (it ran out, or the lesson did): the panel with its code goes too.
