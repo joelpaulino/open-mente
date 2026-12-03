@@ -8,7 +8,7 @@ export function NoteChoices({ at, onOpen, onClose }: { at: { x: number; y: numbe
         className="note-choices panel"
         role="menu"
         aria-label="Notes on this passage"
-        style={{ left: Math.max(8, Math.min(at.x, window.innerWidth - 300)), top: Math.min(at.y + 12, window.innerHeight - 40 - at.notes.length * 34) }}
+        style={{ left: Math.max(8, Math.min(at.x, window.innerWidth - 300)), top: Math.max(8, Math.min(at.y + 12, window.innerHeight - 60 - at.notes.length * 56)), maxHeight: "calc(100vh - 16px)", overflowY: "auto" }}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
         <span className="hint">{at.notes.length} notes on this passage</span>

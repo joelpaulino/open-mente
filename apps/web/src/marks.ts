@@ -208,6 +208,7 @@ export function useNoteMarks(
   const [choices, setChoices] = useState<{ x: number; y: number; notes: { id: number; label: string }[] } | null>(null);
   const placed = useRef<{ note: MarkedNote; range: Range }[]>([]);
   const me = useRef(Symbol("marks"));
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onOpen = useRef(opts.onOpen);
   onOpen.current = opts.onOpen;
   const key = notes.map((n) => `${n.id}:${fingerprint(n.text)}:${n.quote?.length ?? 0}:${n.expected ? 1 : 0}`).join(",");
@@ -270,8 +271,11 @@ export function useNoteMarks(
       opening = setTimeout(() => {
         opening = null;
         if (!window.getSelection()?.isCollapsed) return;
-        // Several notes on this passage: a short list to pick from.
-        if (hit.length > 1) {
+        // Several notes with the learner's words on this passage: a short list to pick from. (A tutor reply
+        // kept about it doesn't stand in the way of the learner's own note.)
+        const own = hit.filter((h) => h.note.text.trim());
+        if (own.length === 1) onOpen.current?.(own[0]!.note.id);
+        else if (hit.length > 1) {
           const label = (n: MarkedNote) => (n.text.trim() || `“${(n.quote ?? "").trim()}”`).replace(/\s+/g, " ").slice(0, 70);
           setChoices({ x, y, notes: hit.map((h) => ({ id: h.note.id, label: label(h.note) })) });
         } else onOpen.current?.(hit[0]!.note.id);
@@ -294,11 +298,14 @@ export function useNoteMarks(
   const reveal = (noteId: number): boolean => {
     const at = placed.current.find((p) => p.note.id === noteId);
     if (!at) return false;
-    (at.range.startContainer.nodeType === 1 ? (at.range.startContainer as Element) : at.range.startContainer.parentElement)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // The passage itself to the middle of the window (not the whole paragraph or formula it starts in).
+    const box = at.range.getBoundingClientRect();
+    window.scrollBy({ top: box.top + box.height / 2 - window.innerHeight / 2, behavior: "smooth" });
     const reg = registry();
     if (reg && Highlight) {
       reg.set("note-flash", new Highlight(at.range));
-      setTimeout(() => reg.delete("note-flash"), 2200);
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => reg.delete("note-flash"), 2200);
     }
     return true;
   };
