@@ -22,8 +22,56 @@ interface Draft {
   text: string;
   at: string;
 }
+interface Photo {
+  key: string;
+  at: string;
+  bytes: number;
+}
 
-const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** Base64 of bytes, a piece at a time: a photo is too long to hand over in one go. */
+function base64(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const b64 = (b: Uint8Array) => base64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** A photo can't be larger than this when it is sent; the longest side it is made smaller to; and how small it may get before it is refused. */
+const PHOTO_BYTES = 900_000;
+const PHOTO_SIDE = 1800;
+/**
+ * A photo as it is sent: drawn smaller on this phone and saved again as a JPEG, which makes it
+ * quick to send and leaves out everything the camera stored with it (where it was taken, the
+ * phone's model).
+ */
+async function shrink(file: File): Promise<Uint8Array> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((done, fail) => {
+      const el = new Image();
+      el.onload = () => done(el);
+      el.onerror = () => fail(new Error("That file isn't a picture this phone can open."));
+      el.src = url;
+    });
+    for (const [side, quality] of [[PHOTO_SIDE, 0.82], [PHOTO_SIDE, 0.6], [1280, 0.6], [1024, 0.5]] as const) {
+      const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("This phone's browser couldn't prepare the photo.");
+      // A white page behind it: a picture with see-through parts would turn black as a JPEG.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
+      if (blob && blob.size <= PHOTO_BYTES) return new Uint8Array(await blob.arrayBuffer());
+    }
+    throw new Error("That photo is too large to send. Take it closer to the page.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const utf8 = new TextEncoder();
 const text = new TextDecoder();
@@ -106,6 +154,8 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
   if (!value || value.dir !== "s" || value.re !== seq) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
   if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
   if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
+  if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
+  if (value.error === "too_many_photos") throw new Error("This lesson already has as many photos as it takes. Take one back first.");
   if (value.error) throw new Error("Your computer didn't accept that.");
   return value;
 }
@@ -115,6 +165,8 @@ function Phone() {
   const [lesson, setLesson] = useState<{ title: string; questions: Question[] } | null>(null);
   const [sent, setSent] = useState<Map<string, Draft>>(new Map());
   const [texts, setTexts] = useState<Record<string, string>>({});
+  /** Which questions have a photo on the computer. */
+  const [photos, setPhotos] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
@@ -133,10 +185,11 @@ function Phone() {
 
   useEffect(() => {
     if (!key.current) return;
-    send<{ title: string; questions: Question[]; drafts: Draft[] }>(key.current, { op: "open" })
+    send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[] }>(key.current, { op: "open" })
       .then((r) => {
         setLesson({ title: r.title, questions: r.questions });
         took(r.drafts);
+        setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
         // What was sent before is shown again, to go on from.
         setTexts((t) => ({ ...Object.fromEntries(r.drafts.map((d) => [d.key, d.text])), ...t }));
       })
@@ -156,6 +209,22 @@ function Phone() {
     }
   }
 
+  /** A photo of handwritten work for a question: made smaller here, then sent. With no file, the one sent is taken back. */
+  async function photo(q: Question, file: File | null) {
+    if (busy || !key.current) return;
+    setBusy(q.key);
+    setError(null);
+    try {
+      const data = file ? base64(await shrink(file)) : null;
+      const r = await send<{ photos?: Photo[]; error?: string }>(key.current, { op: "photo", key: q.key, data });
+      setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (!key.current) return <main className="phone"><h1>OpenMente</h1><p className="alert error">This link is incomplete. Scan the code shown in the lesson on your computer.</p></main>;
   if (ended) return <main className="phone"><h1>OpenMente</h1><p className="alert muted-alert">{ended}</p></main>;
   if (!lesson) return <main className="phone"><h1>OpenMente</h1>{error ? <p className="alert error" role="alert">{error}</p> : <p className="muted thinking">Connecting to your computer…</p>}</main>;
@@ -164,7 +233,7 @@ function Phone() {
   return (
     <main className="phone">
       <h1>{lesson.title}</h1>
-      <p className="hint">What you send appears beside each question on your computer as a draft. Nothing is graded until you submit it there.</p>
+      <p className="hint">What you send appears beside each question on your computer as a draft. Nothing is graded until you submit it there. A photo of handwritten work is read there into text for you to check first.</p>
       {error && <p className="alert error" role="alert">{error}</p>}
       {groups.map((g) => (
         <section key={g}>
@@ -184,6 +253,30 @@ function Phone() {
                         {busy === q.key ? "Sending…" : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
                       </button>
                       {same && <span className="hint" role="status">On your computer ✓</span>}
+                    </div>
+                    <div className="phone-send">
+                      {/* The phone's own camera, through the browser: nothing to install. */}
+                      <label className={`btn secondary ${busy !== null ? "disabled" : ""}`}>
+                        {photos.has(q.key) ? "Take the photo again" : "Take a photo of my work"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          hidden
+                          disabled={busy !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null;
+                            e.target.value = "";
+                            if (file) void photo(q, file);
+                          }}
+                        />
+                      </label>
+                      {photos.has(q.key) && (
+                        <>
+                          <span className="hint" role="status">Photo on your computer ✓</span>
+                          <button type="button" className="link" disabled={busy !== null} onClick={() => void photo(q, null)}>Take it back</button>
+                        </>
+                      )}
                     </div>
                   </>
                 ) : (

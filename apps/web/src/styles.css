@@ -885,3 +885,11 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .phone-draft blockquote { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .phone-link { position: fixed; z-index: 44; right: 24px; top: 72px; width: min(340px, calc(100vw - 32px)); display: grid; gap: 10px; padding: 16px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.22); }
 .phone-qr { width: 100%; max-width: 260px; justify-self: center; border-radius: 8px; }
+.phone-photo img { max-width: min(100%, 420px); max-height: 320px; border-radius: 8px; border: 1px solid var(--line-strong); display: block; }
+.phone-photo textarea { width: 100%; }
+.phone-photo .field { width: 100%; }
+.phone-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.phone .btn.disabled { opacity: 0.5; pointer-events: none; }
+.phone-photo-view { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.phone-photo-view.large { cursor: zoom-out; }
+.phone-photo-view.large img { max-width: 100%; max-height: none; }

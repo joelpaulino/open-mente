@@ -24,6 +24,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   transcript: "Tutor's transcript",
   sources: "Suggesting resources",
   goals: "Recommending goals",
+  handwriting: "Reading handwriting",
   tutor: "Tutor questions",
   test: "Model tests",
 };

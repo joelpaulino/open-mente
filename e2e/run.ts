@@ -612,6 +612,32 @@ try {
     await shot(page, "06c-phone-draft");
     await draft.getByRole("button", { name: "Use it" }).click();
     if ((await answer.inputValue()) !== "Typed on my phone: my answer to the first check question.") throw new Error("the phone's answer wasn't put in the answer box");
+    // A photo of handwritten work (PH2): taken on the phone (here: a picture of a written page), made smaller there and
+    // sent; the computer shows it, reads it into text and formulas when asked (the cost is by the button), and the
+    // learner uses what was read as their answer, which forgets the photo.
+    const paper = await browser.newPage({ viewport: { width: 900, height: 520 } });
+    await paper.setContent(
+      `<body style="margin:0;background:#fdfcf7;font:italic 44px 'Bradley Hand','Comic Sans MS',cursive;color:#1b2a6b;padding:40px;line-height:1.7">
+        <div>x&sup2; &minus; 4 = (x &minus; 2)(x + 2)</div><div>so the fraction is x + 2 near 2</div><div>limit = 4</div></body>`,
+    );
+    const photoFile = join(out, "handwritten.png");
+    await paper.screenshot({ path: photoFile });
+    await paper.close();
+    await firstQuestion.locator('input[type="file"]').setInputFiles(photoFile);
+    await firstQuestion.getByText("Photo on your computer ✓").waitFor({ timeout: 20_000 });
+    const photoBox = page.locator(".phone-photo").first();
+    await photoBox.locator("img").waitFor({ timeout: 10_000 });
+    await photoBox.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await photoBox.getByRole("button", { name: "Read my handwriting" }).click();
+    await photoBox.locator("textarea").waitFor({ timeout: 120_000 });
+    const readText = await photoBox.locator("textarea").inputValue();
+    if (!/x/.test(readText) || !/4/.test(readText)) throw new Error(`the handwriting wasn't read: ${readText}`);
+    await photoBox.scrollIntoViewIfNeeded();
+    await shot(page, "06d-phone-photo-read");
+    await photoBox.getByRole("button", { name: "Use this as my answer" }).click();
+    await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 10_000 });
+    if ((await answer.inputValue()) !== readText) throw new Error("what was read from the photo wasn't put in the answer box");
+    log(`phone photo: handwritten work read into text ("${readText.replace(/\s+/g, " ").slice(0, 80)}") and used as the answer; the photo was forgotten`);
     // Another phone with the same code is refused; stopping the link ends it for the first one too.
     const second = await (await browser.newContext()).newPage();
     await second.goto(phoneUrl);

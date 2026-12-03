@@ -86,6 +86,8 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     ["tutor", [one("tutor", [1, 2]), one("integrity", [0, 2])]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
     ["grade", [one("grade")]],
+    // Reading a photo of handwritten work sent from the phone.
+    ["handwriting", [one("handwriting")]],
     // A problem reported in the lesson: the tutor reads the whole lesson and judges it; once more if its correction couldn't be placed.
     ["report", [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: 3000 }]],
 

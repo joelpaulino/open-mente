@@ -37,6 +37,13 @@ export interface PhoneDraft {
   at: string;
 }
 
+/** A photo of handwritten work sent for a question (PH2). Kept in memory only, until it is read and confirmed, replaced, or the link ends. */
+export interface PhonePhoto {
+  key: string;
+  at: string;
+  bytes: number;
+}
+
 interface Link {
   id: string;
   key: Uint8Array;
@@ -50,6 +57,7 @@ interface Link {
   /** When its recent refused requests came, to slow a flood of them down. */
   recent: number[];
   drafts: Map<string, PhoneDraft>;
+  photos: Map<string, { data: Buffer; at: string }>;
   lastSeen: number | null;
 }
 
@@ -57,6 +65,10 @@ interface Link {
 const LINK_MS = 3 * 60 * 60 * 1000;
 export const ANSWER_CHARS = 6000;
 const REQUEST_BYTES = 64 * 1024;
+/** A photo as the phone sends it (made smaller there first), the request that carries one, and how many a link holds. */
+export const PHOTO_BYTES = 1_000_000;
+const PHOTO_REQUEST_BYTES = 1_900_000;
+const MAX_PHOTOS = 12;
 /**
  * A request that doesn't open with the key is simply refused: with a 256-bit key there is nothing to
  * guess, so a link is never ended for bad requests (anyone on the network could send those, and end
@@ -101,6 +113,8 @@ export function qrModules(text: string): boolean[][] {
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => qr.isDark(r, c)));
 }
 
+const photosOf = (link: Link): PhonePhoto[] => [...link.photos].map(([key, p]) => ({ key, at: p.at, bytes: p.data.length }));
+
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".png": "image/png" };
 const HEADERS = {
   "cache-control": "no-store",
@@ -140,7 +154,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), lastSeen: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), lastSeen: null };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
     if (earlier) this.links.delete(earlier.id);
@@ -149,10 +163,26 @@ export class PhoneLinks {
   }
 
   /** The link open for a lesson: whether a phone has connected, and the drafts it sent. */
-  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[] } | { open: false } {
+  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[] } | { open: false } {
     const link = this.forSession(sessionId);
     if (!link) return { open: false };
-    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()] };
+    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link) };
+  }
+
+  /** The photo sent for a question, for the computer to show and have read. Null when there is none. */
+  photo(sessionId: string, key: string): Buffer | null {
+    return this.forSession(sessionId)?.photos.get(key)?.data ?? null;
+  }
+
+  /** When a question's photo arrived: which photo it is, if one was taken again since. */
+  photoAt(sessionId: string, key: string): string | null {
+    return this.forSession(sessionId)?.photos.get(key)?.at ?? null;
+  }
+
+  /** Forget a question's photo: it was read and confirmed, or the learner doesn't want it. With `at`, only if it is still that photo (one taken again since is kept). */
+  discardPhoto(sessionId: string, key: string, at?: string | null): void {
+    const photos = this.forSession(sessionId)?.photos;
+    if (photos && (!at || photos.get(key)?.at === at)) photos.delete(key);
   }
 
   close(sessionId: string): void {
@@ -266,11 +296,14 @@ export class PhoneLinks {
     if (req.method === "POST" && box) {
       const link = this.links.get(box[1]!);
       if (!link || link.expiresAt <= Date.now()) return void res.writeHead(410, HEADERS).end("This link has ended.");
+      // Said to be too large: refused before any of it is read.
+      if (Number(req.headers["content-length"] ?? 0) > PHOTO_REQUEST_BYTES) return void res.writeHead(413, { ...HEADERS, connection: "close" }).end("Too large.");
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of req) {
         size += (chunk as Buffer).length;
-        if (size > REQUEST_BYTES) {
+        // Room for a photo; what a request may hold for anything else is checked once it is opened.
+        if (size > PHOTO_REQUEST_BYTES) {
           res.writeHead(413, { ...HEADERS, connection: "close" }).end("Too large.", () => req.destroy());
           return;
         }
@@ -292,7 +325,7 @@ export class PhoneLinks {
 
   /** Decrypt one request, act on it, and encrypt the reply (`over`: the link ends with it). Null when the request wasn't made with the link's key. */
   private answer(link: Link, body: string): { body: string; over?: boolean } | null {
-    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown };
+    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown };
     try {
       const { n, c } = JSON.parse(body) as { n: string; c: string };
       const nonce = unb64(n);
@@ -303,6 +336,8 @@ export class PhoneLinks {
       // A request says it is one ("c": from the phone): a reply of this server's, sent back to it, isn't.
       if (!parsed || typeof parsed !== "object" || (parsed as { dir?: unknown }).dir !== "c") return null;
       request = parsed;
+      // Only a photo may be large.
+      if (request.op !== "photo" && body.length > REQUEST_BYTES) return null;
     } catch {
       return null;
     }
@@ -330,7 +365,22 @@ export class PhoneLinks {
     // The lesson is over: the phone is told, and the link ends with this reply.
     if (!lesson) return seal({ error: "ended" }, true);
     if (request.op === "open") {
-      return seal({ title: lesson.title, questions: lesson.questions, drafts: [...link.drafts.values()] });
+      return seal({ title: lesson.title, questions: lesson.questions, drafts: [...link.drafts.values()], photos: photosOf(link) });
+    }
+    if (request.op === "photo") {
+      const question = lesson.questions.find((q) => q.key === request.key);
+      if (!question || !question.typed) return seal({ error: "unknown_question" });
+      // No data: the photo is taken back.
+      if (request.data === null || request.data === "") {
+        link.photos.delete(question.key);
+        return seal({ ok: true, photos: photosOf(link) });
+      }
+      const data = typeof request.data === "string" ? Buffer.from(request.data, "base64") : null;
+      // A JPEG, as the phone page makes it (which also leaves out where it was taken), and no larger than it makes them.
+      if (!data || data.length < 100 || data.length > PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
+      if (!link.photos.has(question.key) && link.photos.size >= MAX_PHOTOS) return seal({ error: "too_many_photos" });
+      link.photos.set(question.key, { data, at: new Date().toISOString() });
+      return seal({ ok: true, photos: photosOf(link) });
     }
     if (request.op === "answer") {
       const question = lesson.questions.find((q) => q.key === request.key);
