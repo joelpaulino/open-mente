@@ -18,8 +18,25 @@ export function unescapeTex(tex: string): string {
   return tex.replace(/(?<!\\)\\\\(?=[a-zA-Z])/g, "\\");
 }
 
+/**
+ * A formula set on its own line, without the sentence's punctuation (#123): "… = a_1b_1 + a_2b_2." or
+ * a matrix followed by "." shows a dot that reads as one more operator. A full stop, comma or
+ * semicolon at the very end is the sentence's, not the formula's, and is left out. A dot that is
+ * part of the formula stays: "\right.", an ellipsis typed as dots, the comma of "\,".
+ */
+export function displayTex(tex: string): string {
+  const end = /[.,;]\s*$/.exec(tex);
+  if (!end) return tex;
+  const head = tex.slice(0, end.index);
+  // "\," and "\;" are spacing commands, not punctuation (an odd number of backslashes before it).
+  if (/\\*$/.exec(head)![0].length % 2 === 1) return tex;
+  // A dot that is part of the formula: an ellipsis typed as dots, or the empty delimiter of "\right." and "\bigr.".
+  if (tex[end.index] === "." && /(\.|\\(right|[bB]igg?[lrm]?))\s*$/.test(head)) return tex;
+  return head.trimEnd();
+}
+
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
-  const html = katex.renderToString(unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
+  const html = katex.renderToString(display ? displayTex(unescapeTex(tex)) : unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
   return <span key={key} className={display ? "math-display" : "math-inline"} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
