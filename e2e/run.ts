@@ -1114,6 +1114,12 @@ try {
     await tutor.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
     await tutor.locator("input").fill("What does sleep do for memory?");
     await tutor.getByRole("button", { name: "Ask" }).click();
+    // The reply arrives sentence by sentence: a checked sentence is on the page while the tutor is still writing.
+    // Reported, not required: a short reply can be finished before the page is looked at.
+    const early = await page
+      .waitForFunction(() => !!document.querySelector(".space-tutor .bubble.assistant:has(.thinking) .tutor-sentence") || document.querySelectorAll(".space-tutor .bubble.assistant:not(:has(.thinking))").length > 0 || !!document.querySelector(".space-tutor .error-text"), undefined, { timeout: 120_000, polling: 50 })
+      .then(() => tutor.locator(".bubble.assistant:has(.thinking) .tutor-sentence").count());
+    log(early ? `tutor: ${early} sentence(s) on the page while it was still writing` : "tutor: the reply was finished before a sentence was seen on its own");
     await answered(1);
     const quoted = await tutor.locator(".bubble.assistant blockquote").count();
     if (!quoted) throw new Error(`the tutor's answer about the document shows no quote: ${await tutor.locator(".bubble.assistant").innerText()}`);
