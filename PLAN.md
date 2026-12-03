@@ -14,7 +14,6 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| [#134](https://github.com/joelpaulino/open-mente/pull/134) | `feat/space-goal-reading` | RN3c: a goal started from a space has the space's copy and cites its sections | 🔍 |
 | [#135](https://github.com/joelpaulino/open-mente/pull/135) | `feat/highlights-rest` | NB6b: Show in text for lesson notes, a choice when notes overlap, not found on the note | 🔍 |
 
 ## MVP roadmap
