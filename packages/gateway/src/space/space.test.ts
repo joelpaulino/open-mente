@@ -530,6 +530,8 @@ describe("research spaces (RS1)", () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "working" })).json();
     const before = await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json();
     expect(before).toMatchObject({ recommended: null, suggested: [], started: [], depth: "working" });
+    // Every section's place in the document goes with the tab, so a goal's sections can be shown.
+    expect(before.sections.find((x: { label: string }) => x.label === "3 Positional Encoding")).toMatchObject({ sourceId: store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id, block: expect.any(Number) });
     const sections = (await (await fetch(`${base}/api/goals/${slug}/space`)).json()).material[0].sections.map((x: { heading: string }) => x.heading);
     expect(sections).toContain("3 Positional Encoding");
 

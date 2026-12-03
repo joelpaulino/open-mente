@@ -163,6 +163,8 @@ export interface Offered {
   label: string;
   words: number;
   text: string;
+  /** The block of its material's copy it starts at. */
+  block: number;
 }
 
 /** Every section of a space's material, as it is named to a model and to the learner. */
@@ -192,6 +194,7 @@ function offered(store: Store, goalId: string): Offered[] {
       label: several ? `${name} › ${s.heading}` : s.heading,
       words: s.words,
       text: s.text,
+      block: s.block,
     }));
   });
 }

@@ -22,8 +22,8 @@ export function SpaceGoals({
   version: number;
   onGoalStarted: () => void;
   onOpenGoal: (slug: string) => void;
-  /** Show a section of the document, by the name the space gives it. */
-  onSection: (label: string) => void;
+  /** Show a place in one of the space's documents. */
+  onSection: (sourceId: number, block: number) => void;
 }) {
   const [view, setView] = useState<SpaceGoalsView | null>(null);
   const [asking, setAsking] = useState(false);
@@ -66,6 +66,8 @@ export function SpaceGoals({
 
   if (!view) return <p className="muted thinking">{error ?? "Loading…"}</p>;
   const rec = view.recommended;
+  // A section no longer in the space (its document was removed) is named, without a link.
+  const place = (label: string) => view.sections.find((x) => x.label === label);
   const has = (title: string) => view.started.find((s) => s.title.toLowerCase() === title.toLowerCase());
   const row = (g: { title: string; why: string; sections?: string[]; hours?: number | null }) => {
     const started = has(g.title);
@@ -79,7 +81,7 @@ export function SpaceGoals({
               {g.sections?.map((s, i) => (
                 <span key={s}>
                   {i > 0 ? ", " : "From "}
-                  <button type="button" className="link" onClick={() => onSection(s)}>{s}</button>
+                  {place(s) ? <button type="button" className="link" onClick={() => onSection(place(s)!.sourceId, place(s)!.block)}>{s}</button> : s}
                 </span>
               ))}
               {g.hours ? `${g.sections?.length ? " · " : ""}about ${g.hours} hour${g.hours === 1 ? "" : "s"}` : ""}

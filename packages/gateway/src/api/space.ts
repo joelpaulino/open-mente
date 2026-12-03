@@ -6,7 +6,7 @@ import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
-import { MAP_CHARS, recommendation, recommendGoals, sectionsDocument } from "../space/recommend.ts";
+import { MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
@@ -242,6 +242,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         if (method === "POST") {
           await readJsonBody(req);
           if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+          if (sectionPlaces(store, goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
           await withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal));
         }
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
@@ -255,6 +256,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
           recommended: recommendation(store, goal.id),
           suggested: suggested.slice(0, 12),
           started: startedFrom(store, goal.id),
+          // Where each section is in the document, for a goal's sections to be shown.
+          sections: sectionPlaces(store, goal.id),
           depth: goal.depth ?? null,
           ask: tutors[0] ? { estimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
         });

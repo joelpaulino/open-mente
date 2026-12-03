@@ -68,14 +68,9 @@ export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal): P
   const all = offeredSections(store, goal.id);
   if (all.length === 0) throw new Error("This space has no document to recommend goals from.");
   const depth = goal.depth ? DEPTH_INFO[goal.depth] : null;
-  let left = MAP_CHARS;
-  const map: string[] = [];
-  for (const s of all) {
-    const line = `<<<section ${flat(s.label)} (${s.words} words)\n${flat(s.text).slice(0, OPENING_CHARS)}\nsection>>>`;
-    if (line.length > left) break;
-    left -= line.length;
-    map.push(line);
-  }
+  // Every section is named, whatever the document's length: with many sections each shows fewer of its opening words.
+  const opening = Math.max(60, Math.min(OPENING_CHARS, Math.floor(MAP_CHARS / all.length) - 110));
+  const map = all.map((s) => `<<<section ${flat(s.label)} (${s.words} words)\n${flat(s.text).slice(0, opening)}\nsection>>>`);
   const user = [
     `Reply in: ${goal.language}`,
     `The level the learner chose: ${depth ? `${depth.label} (able to ${depth.can})` : "not chosen yet: assume a working understanding"}`,
@@ -90,7 +85,8 @@ export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal): P
     for (const e of entries) {
       const title = e.title.replace(/\s+/g, " ").replace(/[.\s]+$/, "").slice(0, 120);
       // Only sections the document has: a goal that names none of them isn't about this document.
-      const sections = resolveSections(all, e.sections ?? []).map((s) => s.label);
+      // (A name copied with its length, "3 Method (412 words)", is still that section.)
+      const sections = resolveSections(all, (e.sections ?? []).map((n) => n.replace(/\s*\(\d+ words?\)\s*$/, ""))).map((s) => s.label);
       if (title.length < 3 || sections.length === 0 || seen.has(title.toLowerCase())) continue;
       seen.add(title.toLowerCase());
       out.push({ title, why: (e.why ?? "").replace(/\s+/g, " ").trim().slice(0, 300), sections, hours: e.hours ? Math.max(1, Math.round(e.hours)) : null });
@@ -121,10 +117,16 @@ export function sectionsDocument(store: Store, spaceId: string, names: string[],
   let left = maxChars;
   const parts: string[] = [];
   for (const s of hits) {
-    const part = `## ${s.label}\n\n${s.text}`.slice(0, left);
+    // The text is the document's, not the learner's: nothing in it can end the block the planner reads it in.
+    const part = `## ${flat(s.label)}\n\n${s.text.replace(/^---/gm, "—")}`.slice(0, left);
     parts.push(part);
     left -= part.length;
     if (left <= 0) break;
   }
-  return { title: hits.length === 1 ? hits[0]!.label.slice(0, 200) : `${hits.length} sections`, text: parts.join("\n\n") };
+  return { title: hits.length === 1 ? flat(hits[0]!.label).replace(/-{3,}/g, "—").slice(0, 200) : `${hits.length} sections`, text: parts.join("\n\n") };
+}
+
+/** Where each section is, by the name the space gives it: so a goal's section can be shown in the document. */
+export function sectionPlaces(store: Store, spaceId: string): { label: string; sourceId: number; block: number }[] {
+  return offeredSections(store, spaceId).map((s) => ({ label: s.label, sourceId: s.sourceId, block: s.block }));
 }

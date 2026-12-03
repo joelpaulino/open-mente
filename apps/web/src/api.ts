@@ -1534,6 +1534,8 @@ export interface SpaceGoals {
   recommended: { background: RecommendedGoal[]; ideas: RecommendedGoal[]; depth: string | null; createdAt: string } | null;
   suggested: { title: string; why: string }[];
   started: StartedGoal[];
+  /** Where each of the document's sections is, by the name a goal gives it. */
+  sections: { label: string; sourceId: number; block: number }[];
   depth: string | null;
   ask: { estimate: Estimate | null; model: string; local: boolean } | null;
 }

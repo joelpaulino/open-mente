@@ -48,18 +48,11 @@ export function SpaceRoom({
     setSourceId(id);
     setPlace((p) => ({ block: at.block ?? null, find: at.find ?? null, seq: p.seq + 1 }));
   };
-  /** Show a section a recommended goal names: by its heading, or "document › heading" when the space has several documents. */
-  const showSection = (label: string) => {
-    const name = label.replace(/\s+/g, " ").trim().toLowerCase();
-    for (const m of view?.material ?? []) {
-      const hit = m.sections.find((sec) => sec.heading.toLowerCase() === name || name.endsWith(` › ${sec.heading.toLowerCase()}`));
-      // With several documents the name starts with the document's own.
-      if (hit && (!name.includes(" › ") || name.startsWith(m.title.replace(/\s+/g, " ").slice(0, 60).toLowerCase()))) return open(m.sourceId, { block: hit.block });
-    }
-  };
   const [tab, setTab] = useState<"tutor" | "notebook" | "goals">("tutor");
   /** Counts goals started on this page, so the Goals tab reads them again. */
   const [goalsVersion, setGoalsVersion] = useState(0);
+  /** The Goals tab has been opened: it is read then, not before. */
+  const [goalsSeen, setGoalsSeen] = useState(false);
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [notes, setNotes] = useState<{ refresh: number; noteId: number | null; openSeq: number; marks: number }>({ refresh: 0, noteId: null, openSeq: 0, marks: 0 });
   const [adding, setAdding] = useState(false);
@@ -187,9 +180,9 @@ export function SpaceRoom({
           <div className="segmented" role="tablist" aria-label="Beside the document">
             <button type="button" role="tab" aria-selected={tab === "tutor"} className={tab === "tutor" ? "active" : ""} onClick={() => setTab("tutor")}>Tutor</button>
             <button type="button" role="tab" aria-selected={tab === "notebook"} className={tab === "notebook" ? "active" : ""} onClick={() => setTab("notebook")}>Notebook</button>
-            <button type="button" role="tab" aria-selected={tab === "goals"} className={tab === "goals" ? "active" : ""} onClick={() => setTab("goals")}>Goals</button>
+            <button type="button" role="tab" aria-selected={tab === "goals"} className={tab === "goals" ? "active" : ""} onClick={() => { setGoalsSeen(true); setTab("goals"); }}>Goals</button>
           </div>
-          {/* Both stay mounted: a question half typed, or a note half written, survives a look at the other tab. */}
+          {/* These two stay mounted from the start: a question half typed, or a note half written, survives a look at the other tab. */}
           <div hidden={tab !== "tutor"}>
             <SpaceTutor
               slug={goal.slug}
@@ -204,8 +197,12 @@ export function SpaceRoom({
               onOpenGoal={onOpenGoal}
             />
           </div>
-          {/* Read when it is first looked at, and again when a goal was started in the conversation. */}
-          {tab === "goals" && <SpaceGoals slug={goal.slug} version={goalsVersion} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} onSection={showSection} />}
+          {/* Read when it is first looked at (and again when a goal was started in the conversation), then kept: a recommendation being made isn't lost by looking at another tab. */}
+          {goalsSeen && (
+            <div hidden={tab !== "goals"}>
+              <SpaceGoals slug={goal.slug} version={goalsVersion} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} onSection={(id, block) => open(id, { block })} />
+            </div>
+          )}
           <div hidden={tab !== "notebook"} className="space-notes">
             {notebookId !== null && <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onChanged={() => setNotes((n) => ({ ...n, marks: n.marks + 1 }))} />}
             <button type="button" className="btn ghost small" onClick={onNotebooks}>Open the full notebook</button>
