@@ -211,6 +211,8 @@ export function App() {
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
   const [sessionContext, setSessionContext] = useState<string | null>(null);
+  /** A note to show in the lesson it was made in, once that lesson is open (NB6b). */
+  const [showNote, setShowNote] = useState<{ noteId: number; sessionId: string; seq: number } | null>(null);
   // One background job at a time (D59): preparing a session or building a roadmap, shown in a toast that follows you.
   const [job, setJob] = useState<Job | null>(null);
   const jobRef = useRef<Job | null>(null);
@@ -546,6 +548,7 @@ export function App() {
             conceptId={studyConcept?.id ?? null}
             conceptTitle={studyConcept?.title ?? null}
             context={sessionContext}
+            showNote={showNote}
             onExit={() => void load(goal.goal.slug)}
             onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
             onOpenGoal={(slug) => void load(slug)}
@@ -577,10 +580,21 @@ export function App() {
           <Notebooks
             startSlug={goal?.goal.slug ?? null}
             startNote={noteAt}
-            onShow={(id, passage) => {
-              setReading(id);
-              setReadingAt({ passage, from: "notebooks" });
-              setView("reader");
+            onShow={async (note, goalSlug) => {
+              const o = note.origin;
+              if (o?.kind === "resource" && o.resourceId !== undefined) {
+                setReading(o.resourceId);
+                setReadingAt({ passage: note.quote, from: "notebooks" });
+                setView("reader");
+                return;
+              }
+              // A note made in a lesson: that lesson is opened at the passage, if it is the one under way.
+              // Opening it never prepares a lesson (that would spend model calls for a look at a note).
+              if (!goalSlug || !o?.sessionId) return "This note's lesson can't be opened from here.";
+              const now = await api.getSession(goalSlug).catch(() => null);
+              if (now?.session?.id !== o.sessionId || now.session.status !== "active") return "That lesson is finished, so it can't be opened again. The passage is kept in the note.";
+              setShowNote({ noteId: note.id, sessionId: o.sessionId, seq: Date.now() });
+              await openSession(goalSlug, null, null);
             }}
           />
         );

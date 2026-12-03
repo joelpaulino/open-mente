@@ -6,6 +6,7 @@ import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
+import { NoteChoices } from "./NoteChoices.tsx";
 import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -257,7 +258,8 @@ export function Reader({
   const copyVersion = useMemo(() => (data ? `${data.source.id}:${fingerprint(data.snapshot.blocks.map((b) => b.text).join("\n"))}` : ""), [data]);
   const noteMarks = useNoteMarks(
     body,
-    highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null })),
+    // A passage highlighted in this copy (it has its anchor) is reported when it can't be found any more.
+    highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor })),
     { paint: false, onOpen: (noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 }))), version: copyVersion },
   );
 
@@ -372,6 +374,7 @@ export function Reader({
           </button>
         </div>
       )}
+      <NoteChoices at={noteMarks.choices} onOpen={(noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 })))} onClose={noteMarks.closeChoices} />
       {noteMarks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(noteMarks.tip.x + 12, window.innerWidth - 300)), top: Math.min(noteMarks.tip.y + 18, window.innerHeight - 110) }}>{noteMarks.tip.text}</div>}
       {noting && notebookId && data && (
         <HighlightNote
@@ -399,7 +402,20 @@ export function Reader({
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onChanged={() => data && void readHighlights(data.source.goalSlug)} />
+            <NotebookPane
+              notebookId={notebookId}
+              refresh={notes.refresh}
+              openNoteId={notes.noteId}
+              openSeq={notes.openSeq}
+              compact
+              onChanged={() => data && void readHighlights(data.source.goalSlug)}
+              notFound={new Set(noteMarks.missing)}
+              onShow={(note) => {
+                // A passage of this copy: brought into view here.
+                if (note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id && noteMarks.reveal(note.id)) return;
+                return "That passage isn't in this document: open it from the Notebooks page.";
+              }}
+            />
           </div>
         </aside>
       )}

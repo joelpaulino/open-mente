@@ -57,6 +57,7 @@ export function NotebookPane({
   movable = [],
   onChanged,
   onShow,
+  notFound,
 }: {
   notebookId: number;
   openNoteId?: number | null;
@@ -65,10 +66,14 @@ export function NotebookPane({
   compact?: boolean;
   movable?: Notebook[];
   onChanged?: () => void;
-  /** Open a saved copy at a passage (NB6): where the notebook isn't already beside that text. */
-  onShow?: (resourceId: number, passage: string) => void;
+  /** Show the passage a note was highlighted on, in its document or its lesson (NB6). A message back says why it can't be. */
+  onShow?: (note: NoteSummary) => string | void | Promise<string | void>;
+  /** Notes whose passage isn't in the text shown beside the notebook any more (NB6b). */
+  notFound?: ReadonlySet<number>;
 }) {
   const [book, setBook] = useState<Notebook | null>(null);
+  /** Why a note's passage couldn't be shown. */
+  const [showSaid, setShowSaid] = useState<{ noteId: number; text: string } | null>(null);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   // The open note, with its document as the editor started from it (the editor holds what's typed since).
   const [note, setNote] = useState<Note | null>(null);
@@ -249,13 +254,26 @@ export function NotebookPane({
               {note.origin && (
                 <figcaption className="muted">
                   Highlighted in {note.origin.kind === "session" ? "a lesson on " : ""}{note.origin.label}
-                  {onShow && note.origin.kind === "resource" && note.origin.resourceId !== undefined && (
+                  {onShow && ((note.origin.kind === "resource" && note.origin.resourceId !== undefined) || (note.origin.kind === "session" && note.origin.sessionId)) && !notFound?.has(note.id) && (
                     <>
                       {" · "}
-                      <button type="button" className="link" onClick={() => onShow(note.origin!.resourceId!, note.quote!)}>Show in text</button>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => {
+                          setShowSaid(null);
+                          void Promise.resolve(onShow(note)).then((said) => said && setShowSaid({ noteId: note.id, text: said }));
+                        }}
+                      >
+                        Show in text
+                      </button>
                     </>
                   )}
                 </figcaption>
+              )}
+              {showSaid?.noteId === note.id && <p className="hint note-not-found" role="status">{showSaid.text}</p>}
+              {notFound?.has(note.id) && (
+                <p className="hint note-not-found">Not found in the current text: it was corrected or written again since. Your note is kept.</p>
               )}
             </figure>
           )}
@@ -312,7 +330,7 @@ export function NotebookPane({
 }
 
 /** The Notebooks page: every notebook, search across them, and the one that's open. */
-export function Notebooks({ startSlug = null, startNote = null, onShow }: { startSlug?: string | null; /** A note to open straight away (a search result). */ startNote?: { notebookId: number; noteId: number } | null; /** Open a saved copy at a passage. */ onShow?: (resourceId: number, passage: string) => void }) {
+export function Notebooks({ startSlug = null, startNote = null, onShow }: { startSlug?: string | null; /** A note to open straight away (a search result). */ startNote?: { notebookId: number; noteId: number } | null; /** Show the passage a note came from: its document, or its lesson in the goal it belongs to. */ onShow?: (note: NoteSummary, goalSlug: string | null) => string | void | Promise<string | void> }) {
   const [books, setBooks] = useState<Notebook[] | null>(null);
   const [openId, setOpenId] = useState<number | null>(startNote?.notebookId ?? null);
   const [noteId, setNoteId] = useState<number | null>(startNote?.noteId ?? null);
@@ -401,7 +419,7 @@ export function Notebooks({ startSlug = null, startNote = null, onShow }: { star
           )}
         </aside>
         <div className="panel notebooks-main">
-          {openId ? <NotebookPane notebookId={openId} openNoteId={noteId} openSeq={openSeq} movable={books ?? []} onChanged={() => void reload()} {...(onShow ? { onShow } : {})} /> : <p className="muted thinking">Opening your notebooks…</p>}
+          {openId ? <NotebookPane notebookId={openId} openNoteId={noteId} openSeq={openSeq} movable={books ?? []} onChanged={() => void reload()} {...(onShow ? { onShow: (note: NoteSummary) => onShow(note, books?.find((b) => b.id === openId)?.goalSlug ?? null) } : {})} /> : <p className="muted thinking">Opening your notebooks…</p>}
         </div>
       </div>
     </section>

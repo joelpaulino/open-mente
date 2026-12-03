@@ -540,8 +540,29 @@ try {
   await shot(page, "05h-highlight-marked");
   await page.mouse.click(markedBox.x + 60, markedBox.y + 12);
   await notes.locator(".note-body", { hasText: "My own words about this passage." }).waitFor({ timeout: 10_000 });
+  // Show in text (NB6b): from the note, the passage is brought into view and pointed out.
+  await notes.locator(".quote-card").getByRole("button", { name: "Show in text" }).first().click();
+  await page.waitForFunction(() => CSS.highlights.has("note-flash"), undefined, { timeout: 5_000 });
   await notes.getByRole("button", { name: "Close" }).click();
-  log("highlight: the passage is marked in the lesson; its note shows on hover and opens on click");
+  // A second note on the same passage: clicking it offers both to choose from.
+  await marked.click({ clickCount: 3 });
+  await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+  await page.locator(".highlight-note .note-body").click();
+  await page.keyboard.type("A second thought on the same passage.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+  await page.evaluate(() => getSelection()?.removeAllRanges());
+  await page.waitForFunction(() => Number(document.querySelector<HTMLElement>("[data-note-marks]")?.dataset.noteMarks ?? 0) >= 2, undefined, { timeout: 10_000 });
+  const markedAgain = (await marked.boundingBox())!;
+  await page.mouse.click(markedAgain.x + 60, markedAgain.y + 12);
+  const choices = page.locator(".note-choices");
+  await choices.waitFor({ timeout: 5_000 });
+  if ((await choices.getByRole("menuitem").count()) < 2) throw new Error("two notes on one passage should both be offered");
+  await shot(page, "05i-highlight-choices");
+  await choices.getByRole("menuitem", { name: /A second thought/ }).click();
+  await notes.locator(".note-body", { hasText: "A second thought on the same passage." }).waitFor({ timeout: 10_000 });
+  await notes.getByRole("button", { name: "Close" }).click();
+  log("highlight: the passage is marked in the lesson; its note shows on hover, opens on click, is shown from the note, and two notes on it are offered to choose from");
   // A problem reported in the lesson (L2): select part of it and say what is wrong. The tutor judges the
   // report; a wrong one leaves the lesson as written, with the reason.
   const lede = page.locator(".page.lesson .lede").first();

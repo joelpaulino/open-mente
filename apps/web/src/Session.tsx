@@ -8,6 +8,7 @@ import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
+import { NoteChoices } from "./NoteChoices.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
@@ -466,6 +467,8 @@ interface Props {
   conceptTitle?: string | null;
   /** What the learner asked this session to focus on, typed before starting (H1). */
   context?: string | null;
+  /** A note to show in this lesson's explanation, asked for from the notebooks (NB6b): `seq` changes with each ask. */
+  showNote?: { noteId: number; sessionId: string; seq: number } | null;
   onExit: () => void;
   /** A goal the tutor suggested was started: the list of goals has one more. */
   onGoalStarted: () => void;
@@ -483,7 +486,7 @@ function FocusBox({ value, onChange }: { value: string; onChange: (v: string) =>
   );
 }
 
-export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, onExit, onGoalStarted, onOpenGoal }: Props) {
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
@@ -789,6 +792,20 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   const bp = session?.blueprint;
   const active = session?.status === "active";
+  /** A note whose passage is to be shown once the explanation is on the page. */
+  const [pendingShow, setPendingShow] = useState<number | null>(null);
+  // Asked for from the Notebooks page: this lesson, if it is the one the note was made in.
+  useEffect(() => {
+    if (!showNote || !session) return;
+    if (showNote.sessionId !== session.id || session.status !== "active") return;
+    setPendingShow(showNote.noteId);
+    if (step !== "learn") void go("learn");
+  }, [showNote?.seq, session?.id]);
+  /** Open a note in the notes beside the lesson. */
+  function openNote(noteId: number) {
+    setTutorOpen(false);
+    setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh }));
+  }
   // Passages saved from this lesson's text (here, or in an earlier lesson on the same concept) are marked in it.
   const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!bp?.focus && n.origin.conceptId === bp.focus.conceptId)));
   const marks = useNoteMarks(
@@ -796,8 +813,18 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
     // question, or from an earlier lesson on the concept, was never in it.
     here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
-    { onOpen: (noteId) => setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh })), version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
+    { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
   );
+
+  // Once the explanation's marks are placed, the passage asked for is brought into view and pointed out.
+  useEffect(() => {
+    if (pendingShow === null || step !== "learn") return;
+    const t = setTimeout(() => {
+      marks.reveal(pendingShow);
+      setPendingShow(null);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [pendingShow, step, marks.marked]);
 
   return (
     <PhoneAnswers sessionId={session && active && !summary ? session.id : null}>
@@ -1166,6 +1193,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onClose={() => setReporting(null)}
         />
       )}
+      <NoteChoices at={marks.choices} onOpen={openNote} onClose={marks.closeChoices} />
       {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && session && (
         <HighlightNote
@@ -1208,7 +1236,25 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
           </div>
           <div className="notes-drawer-body">
-            <NotebookPane notebookId={notebookId} openNoteId={notes.noteId} openSeq={notes.openSeq} refresh={notes.refresh} compact onChanged={() => setSavedSeq((n) => n + 1)} />
+            <NotebookPane
+              notebookId={notebookId}
+              openNoteId={notes.noteId}
+              openSeq={notes.openSeq}
+              refresh={notes.refresh}
+              compact
+              onChanged={() => setSavedSeq((n) => n + 1)}
+              notFound={new Set(marks.missing)}
+              onShow={(note) => {
+                // A passage of this lesson: the explanation, at the passage.
+                if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
+                  setPendingShow(note.id);
+                  if (step !== "learn") void go("learn");
+                  return;
+                }
+                if (note.origin?.kind === "session") return "That passage is from an earlier lesson, which is finished. It is kept in the note.";
+                return "That passage is in a document: open it from the Notebooks page or the goal's resources.";
+              }}
+            />
           </div>
         </aside>
       )}

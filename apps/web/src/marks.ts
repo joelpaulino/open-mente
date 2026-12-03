@@ -193,9 +193,19 @@ export function useNoteMarks(
   root: RefObject<HTMLElement | null>,
   notes: readonly MarkedNote[],
   opts: { paint?: boolean; onOpen?: (noteId: number) => void; /** Changes when the text does. */ version?: unknown } = {},
-): { marked: number; missing: number[]; tip: { text: string; x: number; y: number } | null } {
+): {
+  marked: number;
+  missing: number[];
+  tip: { text: string; x: number; y: number } | null;
+  /** Several notes on the passage clicked: which to open. */
+  choices: { x: number; y: number; notes: { id: number; label: string }[] } | null;
+  closeChoices: () => void;
+  /** Bring a note's passage into view and point it out for a moment. False when it isn't in the text. */
+  reveal: (noteId: number) => boolean;
+} {
   const [state, setState] = useState<{ marked: number; missing: number[] }>({ marked: 0, missing: [] });
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [choices, setChoices] = useState<{ x: number; y: number; notes: { id: number; label: string }[] } | null>(null);
   const placed = useRef<{ note: MarkedNote; range: Range }[]>([]);
   const me = useRef(Symbol("marks"));
   const onOpen = useRef(opts.onOpen);
@@ -255,11 +265,16 @@ export function useNoteMarks(
       // A click that ends a selection, or lands on something of the page's own, isn't for the note either.
       if (e.detail > 1 || !onOpen.current || !window.getSelection()?.isCollapsed || (e.target as Element | null)?.closest?.("a, button, summary, input, textarea, select")) return;
       const hit = under(e);
-      const first = hit.find((h) => h.note.text.trim()) ?? hit[0];
-      if (!first) return;
+      if (hit.length === 0) return;
+      const { clientX: x, clientY: y } = e;
       opening = setTimeout(() => {
         opening = null;
-        if (window.getSelection()?.isCollapsed) onOpen.current?.(first.note.id);
+        if (!window.getSelection()?.isCollapsed) return;
+        // Several notes on this passage: a short list to pick from.
+        if (hit.length > 1) {
+          const label = (n: MarkedNote) => (n.text.trim() || `“${(n.quote ?? "").trim()}”`).replace(/\s+/g, " ").slice(0, 70);
+          setChoices({ x, y, notes: hit.map((h) => ({ id: h.note.id, label: label(h.note) })) });
+        } else onOpen.current?.(hit[0]!.note.id);
       }, 280);
     };
     el.addEventListener("mousemove", move);
@@ -276,5 +291,16 @@ export function useNoteMarks(
     // The text's element can come and go (a lesson's steps): listen on the one that is there now.
   }, [opts.version]);
 
-  return { ...state, tip };
+  const reveal = (noteId: number): boolean => {
+    const at = placed.current.find((p) => p.note.id === noteId);
+    if (!at) return false;
+    (at.range.startContainer.nodeType === 1 ? (at.range.startContainer as Element) : at.range.startContainer.parentElement)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const reg = registry();
+    if (reg && Highlight) {
+      reg.set("note-flash", new Highlight(at.range));
+      setTimeout(() => reg.delete("note-flash"), 2200);
+    }
+    return true;
+  };
+  return { ...state, tip, choices, closeChoices: () => setChoices(null), reveal };
 }
