@@ -8,6 +8,8 @@ import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
+import { suggestedGoals } from "./suggested.ts";
+import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
@@ -260,6 +262,9 @@ function quoted(text: string): { quote: string | null; rest: string } {
  */
 function TutorDrawer({
   session,
+  slug,
+  onGoalStarted,
+  onOpenGoal,
   open,
   onClose,
   quote,
@@ -268,6 +273,10 @@ function TutorDrawer({
   onKeep,
 }: {
   session: SessionView;
+  /** The goal being studied: goals the tutor suggests are started from it. */
+  slug: string;
+  onGoalStarted: () => void;
+  onOpenGoal: (slug: string) => void;
   open: boolean;
   onClose: () => void;
   /** Keep a reply in the notebook, under the question it answered. */
@@ -282,6 +291,7 @@ function TutorDrawer({
     if (quote && open) inputRef.current?.focus();
   }, [quote, open]);
   const costs = useActionEstimates();
+  const { started, setStarted } = useStartedGoals(slug);
   const [messages, setMessages] = useState(session.messages);
   const [question, setQuestion] = useState("");
   const [graded, setGraded] = useState(false);
@@ -297,7 +307,8 @@ function TutorDrawer({
     setKept((k) => new Set(k).add(i));
     try {
       const q = asked?.role === "user" ? quoted(asked.text) : { rest: "", quote: null };
-      await onKeep(q.rest, reply.text, q.quote);
+      // What was shown is what is kept: the goal lines became buttons, and aren't part of the note.
+      await onKeep(q.rest, suggestedGoals(reply.text).rest || reply.text, q.quote);
     } catch (e) {
       setKept((k) => {
         const next = new Set(k);
@@ -375,7 +386,20 @@ function TutorDrawer({
                 </>
               ) : (
                 <>
-                  <MathText text={m.text} />
+                  <MathText text={m.role === "assistant" ? suggestedGoals(m.text, busy && i === messages.length - 1).rest : m.text} />
+                  {/* Goals the tutor suggested, once the reply has finished: each can be started as a goal of its own (D67). */}
+                  {m.role === "assistant" && !(busy && i === messages.length - 1) && (
+                    <SuggestedGoals
+                      fromSlug={slug}
+                      goals={suggestedGoals(m.text).goals}
+                      started={started}
+                      onStarted={(now) => {
+                        setStarted(now);
+                        onGoalStarted();
+                      }}
+                      onOpenGoal={onOpenGoal}
+                    />
+                  )}
                   {/* Only a reply that has finished: one still being written would be kept as a fragment. */}
                   {m.role === "assistant" && onKeep && i > 0 && !(busy && i === messages.length - 1) && (
                     <button type="button" className="link keep-reply" disabled={kept.has(i)} onClick={() => void keep(i)}>
@@ -438,6 +462,9 @@ interface Props {
   /** What the learner asked this session to focus on, typed before starting (H1). */
   context?: string | null;
   onExit: () => void;
+  /** A goal the tutor suggested was started: the list of goals has one more. */
+  onGoalStarted: () => void;
+  onOpenGoal: (slug: string) => void;
 }
 
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
@@ -451,7 +478,7 @@ function FocusBox({ value, onChange }: { value: string; onChange: (v: string) =>
   );
 }
 
-export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, onExit }: Props) {
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, onExit, onGoalStarted, onOpenGoal }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
@@ -1093,7 +1120,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </div>
         </aside>
       )}
-      {session && active && <TutorDrawer session={session} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
+      {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
   );
 }
