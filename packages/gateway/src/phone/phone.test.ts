@@ -249,6 +249,7 @@ describe("answering a lesson from a phone (PH1)", () => {
         return { score: 0.8, correct: null, feedback: "Good: near, not at." };
       },
       gradeCost: async () => ({ low: 0.0002, high: 0.0007 }),
+      limits: { gapMs: 0, perQuestion: 2 },
     });
     try {
       const c = client((await grading.open("s1")).url);
@@ -263,8 +264,22 @@ describe("answering a lesson from a phone (PH1)", () => {
       expect(await c.call({ op: "submit", key: "check:0", text: "  " })).toMatchObject({ error: "bad_answer" });
       expect(await c.call({ op: "submit", key: "check:0", text: "fail" })).toMatchObject({ error: "grading", message: "The grader isn't reachable." });
       expect(grading.status("s1")).toMatchObject({ graded: 1 });
+      // Grading costs: a few tries a question at most (the "fail" above was the second).
+      expect(await c.call({ op: "submit", key: "check:0", text: "again" })).toMatchObject({ error: "limit" });
     } finally {
       grading.shutdown();
+    }
+  });
+
+  it("doesn't grade answers from the phone back to back", async () => {
+    const spaced = new PhoneLinks({ webDir, questions: () => ({ title: "L", questions: [{ key: "check:0", group: "Check", prompt: "Why?", typed: true, answer: "text", gradable: true }] }), address: () => "127.0.0.1", submit: async () => ({ score: 1, correct: null, feedback: "Yes." }) });
+    try {
+      const c = client((await spaced.open("s1")).url);
+      await c.call({ op: "open" });
+      expect(await c.call({ op: "submit", key: "check:0", text: "one" })).toMatchObject({ ok: true });
+      expect(await c.call({ op: "submit", key: "check:0", text: "two" })).toMatchObject({ error: "too_soon" });
+    } finally {
+      spaced.shutdown();
     }
   });
 

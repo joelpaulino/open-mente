@@ -186,6 +186,8 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
   if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
   if (value.error === "bad_answer") throw new Error("That answer doesn't fit the question. Choose again.");
   if (value.error === "busy") throw new Error("That one is being graded already.");
+  if (value.error === "limit") throw new Error("That's as many answers as this link grades. Submit the rest on your computer.");
+  if (value.error === "too_soon") throw new Error("One moment: wait a few seconds between answers.");
   if (value.error === "grading") throw new Error((value as { message?: string }).message || "It couldn't be graded. Try again.");
   if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
   if (value.error === "too_many_photos") throw new Error("This lesson already has as many photos as it takes. Take one back first.");
@@ -223,7 +225,7 @@ function Phone() {
     const read = () =>
       send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[]; cost?: Estimate | null }>(key.current!, { op: "open" }).then((r) => {
         setLesson({ title: r.title, questions: r.questions });
-        setCost(r.cost ?? null);
+        if (r.cost) setCost(r.cost);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
       });
@@ -237,7 +239,7 @@ function Phone() {
     send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[]; cost?: Estimate | null }>(key.current, { op: "open" })
       .then((r) => {
         setLesson({ title: r.title, questions: r.questions });
-        setCost(r.cost ?? null);
+        if (r.cost) setCost(r.cost);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
         // What was sent before is shown again, to go on from.
@@ -304,7 +306,8 @@ function Phone() {
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
                 {q.result && <Result r={q.result} />}
-                {q.result && q.key.startsWith("item:") && !q.gradable ? (
+                {q.result && q.gradable && !q.key.startsWith("item:") && <p className="hint">You can answer again; only your first answer counts toward mastery.</p>}
+                {q.result && q.key.startsWith("item:") ? (
                   <p className="hint">Answered on your computer. Try it again there if you like.</p>
                 ) : q.typed && q.answer === "choice" ? (
                   <>

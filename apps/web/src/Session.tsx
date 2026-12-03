@@ -799,8 +799,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const active = session?.status === "active";
   /** A note whose passage is to be shown once the explanation is on the page. */
   const [pendingShow, setPendingShow] = useState<number | null>(null);
-  /** Counts answers graded from the phone: check questions are shown again from what was saved. */
-  const [phoneRev, setPhoneRev] = useState(0);
+  /** For each check question graded from the phone: how many times, so that one (only) is shown again from what was saved. */
+  const [checkRevs, setCheckRevs] = useState<Record<number, number>>({});
   /** Opened to show a note whose lesson is no longer under way. */
   const [showGone, setShowGone] = useState(false);
   // Asked for from the Notebooks page: this lesson, if it is the one the note was made in. Each ask is
@@ -855,10 +855,16 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         void api
           .getSession(slug)
           .then((st) => {
-            if (st.session && st.session.id === session?.id) {
-              adopt(st.session);
-              setPhoneRev((n) => n + 1);
-            }
+            const fresh = st.session;
+            if (!fresh || fresh.id !== session?.id) return;
+            // Only what was graded changes: the check questions whose saved result is new are shown again from it,
+            // and the problems take their new attempts. Nothing being written here is touched, and the step stays.
+            const before = new Map((session.progress.checks ?? []).map((c) => [c.index, `${c.score}|${c.answer}`]));
+            const changed = (fresh.progress.checks ?? []).filter((c) => before.get(c.index) !== `${c.score}|${c.answer}`).map((c) => c.index);
+            setSession((now) => (now && now.id === fresh.id ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks } } : now));
+            setItems(fresh.items);
+            setReviewItems(fresh.reviewItems ?? []);
+            if (changed.length) setCheckRevs((r) => Object.fromEntries([...Object.entries(r), ...changed.map((i) => [String(i), (r[i] ?? 0) + 1])]));
           })
           .catch(() => {});
       }}
@@ -1129,7 +1135,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "check" && session!.lesson ? (
         <>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={`${i}-${phoneRev}`} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
+            <CheckQuestion key={`${i}-${checkRevs[i] ?? 0}`} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
           ))}
           {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>

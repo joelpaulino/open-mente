@@ -75,6 +75,9 @@ interface Link {
   graded: number;
   /** Questions being graded now: one at a time each. */
   grading: Set<string>;
+  /** Answers graded from the phone, by question, and when the last one was asked for: grading costs, so it is capped. */
+  submits: Map<string, number>;
+  lastSubmit: number;
   lastSeen: number | null;
 }
 
@@ -93,6 +96,8 @@ const MAX_PHOTOS = 12;
  * the phone's own requests, which do open, are never held back by someone else's flood.
  */
 const RATE = { refused: 40, ms: 10_000 };
+/** Answers a link may have graded: per question, in all, and the least time between two (PH4). */
+const SUBMITS = { perQuestion: 5, perLink: 40, gapMs: 3000 };
 /** How often links are checked for having run out, or their lesson having ended. */
 const SWEEP_MS = 10_000;
 
@@ -154,6 +159,8 @@ const HEADERS = {
 export interface PhoneOptions {
   /** Grade an answer submitted on the phone (PH4). Without one, every answer is a draft. */
   submit?: PhoneSubmit;
+  /** The limits on gradings from the phone (tests set them). */
+  limits?: Partial<typeof SUBMITS>;
   /** What a model's grading of one answer costs, for the phone to show by Submit. */
   gradeCost?: () => Promise<unknown>;
   /** The built web app: the phone page and its script files are served from it. */
@@ -186,7 +193,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), lastSeen: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, lastSeen: null };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
     if (earlier) this.links.delete(earlier.id);
@@ -282,7 +289,8 @@ export class PhoneLinks {
         res.end();
       });
     });
-    // A phone's requests are small and quick: nothing may hold a connection open for long, and not many at once.
+    // A phone's requests are small: nothing may take long to arrive, and not many at once. (A grading may then take
+    // a while to answer: these limits are on receiving a request, not on the reply.)
     server.headersTimeout = 10_000;
     server.requestTimeout = 15_000;
     server.keepAliveTimeout = 5_000;
@@ -408,6 +416,14 @@ export class PhoneLinks {
       const text = request.text.slice(0, ANSWER_CHARS);
       if (!text.trim() || !validAnswer(question, text)) return seal({ error: "bad_answer" });
       if (link.grading.has(question.key)) return seal({ error: "busy" });
+      // Each grading can cost a model call: a few tries a question, a bounded number a link, not back to back.
+      const tries = link.submits.get(question.key) ?? 0;
+      const total = [...link.submits.values()].reduce((n, x) => n + x, 0);
+      const limits = { ...SUBMITS, ...this.opts.limits };
+      if (tries >= limits.perQuestion || total >= limits.perLink) return seal({ error: "limit" });
+      if (Date.now() - link.lastSubmit < limits.gapMs) return seal({ error: "too_soon" });
+      link.submits.set(question.key, tries + 1);
+      link.lastSubmit = Date.now();
       link.grading.add(question.key);
       try {
         const result = await this.opts.submit(link.sessionId, question, text);

@@ -60,7 +60,8 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       const result = latest ? { score: latest.score, correct: latest.correct, feedback: latest.feedback } : null;
       const pack = practicePack(row.pack);
       // Graded by a model (it costs a call), or checked by code.
-      const byModel = !!pack?.appealable?.((pack.schema.parse(row.body) ?? row.body) as never);
+      const parsed = pack?.schema.safeParse(row.body);
+      const byModel = !!(parsed?.success && pack?.appealable?.(parsed.data as never));
       const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result, gradable: !item.exam, byModel };
       if (item.type === "choice" && item.options?.length) questions.push({ ...base, typed: true, answer: "choice", options: item.options });
       else if (item.type === "chronology" && item.events?.length) questions.push({ ...base, typed: true, answer: "order", options: item.events });
@@ -80,6 +81,7 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
  * rules. And what one model grading costs, for the phone to show by Submit.
  */
 export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown> } {
+  let cached: { at: number; value: unknown } | null = null;
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
     const res = await fetch(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as T & { message?: string };
@@ -98,7 +100,13 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
       }
       throw new Error("This one is answered on your computer.");
     },
-    gradeCost: () => local<{ actions: { grade?: unknown } | null }>("/api/usage/actions").then((r) => r.actions?.grade ?? null),
+    // Worked out at most once a minute: the phone asks every few seconds.
+    gradeCost: async () => {
+      if (cached && Date.now() - cached.at < 60_000) return cached.value;
+      const value = await local<{ actions: { grade?: unknown } | null }>("/api/usage/actions").then((r) => r.actions?.grade ?? null);
+      if (value) cached = { at: Date.now(), value };
+      return value ?? cached?.value ?? null;
+    },
   };
 }
 
