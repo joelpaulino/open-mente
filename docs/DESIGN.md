@@ -782,11 +782,34 @@ your notebook at the centre.
 - Known limits, for RS3: going deeper after a path exists uses the ordinary raise-target planner,
   which isn't given the material, so the added concepts have no readings; practice questions (as
   opposed to a lesson's check questions) are written from the model's knowledge, not the sections;
-  a long reading is seen by the lesson only up to its 9,000 characters; a second article added in
-  Resources joins planning, but two materials with the same heading are told apart only by order;
-  the same link twice makes two spaces.
-- Not yet: the notebook's place in the space (RS2), several materials, the deeper depths' extras
+  a long reading is seen by the lesson only up to its 9,000 characters. (Several materials and one
+  space per link: RS3a.)
+- Not yet: the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
+
+### As built (RS3a): several materials
+- **Adding and removing:** on a space that has no path yet, **+ Add material** takes a link, a file or
+  pasted text (`POST /space/material`; no model call) and each material has **Remove**. The same
+  link added again refreshes its copy. Once a path exists, adding is refused with the reason: the
+  path was planned from the material as it was, and planning again (Start the roadmap over) is how
+  more gets in. Going deeper from added material is RS3.
+- **Told apart:** with more than one material, every section is offered to the planner as
+  "document › section", so two "Introduction"s differ. The planner may name a bare heading only
+  when one document has it. The planner is told there are several documents and to say how they
+  relate.
+- **A step can draw on several:** the sections a concept names are grouped by document. The first
+  document named is the concept's assigned reading (one per concept, N1); the others are linked as
+  further sources, each with its own sections; the lesson is given the text of the first two.
+- **One space per link:** starting a space from a link that is already a space's material says so
+  and offers to open it.
+- **Fair shares:** the planner is offered at most 80 sections; each material gets an equal share of
+  them (what one doesn't need goes to the others), so a very long document can't crowd the rest out.
+  Two materials with the same name are numbered ("Notes", "Notes (2)").
+- **A draft made before material changed** still links: a section named "document › section" is
+  also looked for by its section alone.
+- Known limits: all materials share the planner's 48,000 characters; removing material is offered
+  only before the path is built; a lesson that draws on two documents is longer than the session
+  estimate assumes.
 
 ### As built (RS2): the notebook at the centre
 - A note has a kind (`notes.kind`, migration 30): a plain note, a **question** (open until you mark

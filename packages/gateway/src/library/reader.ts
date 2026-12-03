@@ -496,7 +496,7 @@ export async function addFromLink(store: Store, goalId: string, url: string, fet
 }
 
 /** A link as compared with another: the part after # and tracking parameters don't make it a different page, nor does a final slash. */
-function sameLink(url: string): string {
+export function sameLink(url: string): string {
   try {
     const u = new URL(url);
     u.hash = "";

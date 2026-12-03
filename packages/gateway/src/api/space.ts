@@ -4,8 +4,8 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { chainFor } from "../models/runtime.ts";
-import { extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, saveSnapshot, type Fetch } from "../library/reader.ts";
-import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial } from "../space/space.ts";
+import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
+import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimatePlan, estimateSession } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -33,7 +33,7 @@ export interface SpaceApiDeps {
  * would do the work) and `POST /api/goals/:id/space/depth`.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material)?$/.exec(path);
   if (path !== "/api/spaces" && !one) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
@@ -42,6 +42,12 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   try {
     if (path === "/api/spaces" && method === "POST") {
       const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
+      // The same link again is the space you already have, not a second one.
+      const already = "url" in body ? spaceWithLink(store, sameLink, body.url) : null;
+      if (already) {
+        sendJson(res, 200, { slug: already.slug, existing: true });
+        return true;
+      }
       const profile = store.getProfile();
       // The page is read before anything is created: a link that can't be read leaves nothing behind.
       let article: ReturnType<typeof extractArticle>;
@@ -105,7 +111,23 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         });
         return true;
       }
-      if (one[2] && method === "POST") {
+      // POST /space/material — add another link, file or pasted text to the space. No model is called.
+      // Only before the path is built: the path is planned from the material that is there then.
+      if (one[2] === "/material" && method === "POST") {
+        const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
+        if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_path", "This space already has a path, planned from its material as it was. Start the roadmap over to plan it again with more.");
+        if ("url" in body) await addFromLink(store, goal.id, body.url, deps.fetchPage);
+        else {
+          const title = body.title;
+          store.db.tx(() => {
+            const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
+            saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) }, "paste", null);
+          });
+        }
+        sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
+        return true;
+      }
+      if (one[2] === "/depth" && method === "POST") {
         const { depth } = z.strictObject({ depth: z.enum(DEPTHS) }).parse(await readJsonBody(req));
         const updated = chooseDepth(store, goal, depth);
         store.addJournal(goal.id, "goal", `Depth chosen: ${DEPTH_INFO[depth].label} (able to ${DEPTH_INFO[depth].can}).`);

@@ -11,7 +11,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { checkPath, planningChars, planningSources, sectionsOf, sectionText } from "./space.ts";
+import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText } from "./space.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
 const PAPER = `<!doctype html><html><head><title>Attention Is Enough</title></head><body><article><h1>Attention Is Enough</h1>
@@ -21,6 +21,12 @@ const PAPER = `<!doctype html><html><head><title>Attention Is Enough</title></he
 <h2>3 Positional Encoding</h2>${fill("positional encoding")}
 <h2>4 Results</h2>${fill("results")}
 <h2>References</h2><p>[1] Someone. Something. 2015.</p></article></body></html>`;
+
+/** A second paper with some of the same headings as the first. */
+const SECOND = `<!doctype html><html><head><title>Recurrence Revisited</title></head><body><article><h1>Recurrence Revisited</h1>
+<h2>1 Introduction</h2>${fill("the case for recurrence")}
+<h2>2 Gated Units</h2>${fill("gated units")}
+<h2>4 Results</h2>${fill("recurrent results")}</article></body></html>`;
 
 /** What the planner returns: three ideas, each naming the sections that teach it (one of them not a real heading). */
 const PATH = {
@@ -60,7 +66,7 @@ beforeEach(async () => {
         yield { type: "done", reason: "stop" };
       })(),
   };
-  const fetchPage: Fetch = async (url) => (url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
+  const fetchPage: Fetch = async (url) => (url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
   server = createGateway({ home, store, streamer, fetchPage });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
@@ -145,6 +151,105 @@ describe("research spaces (RS1)", () => {
     store.db.run("UPDATE goals SET target_level = 'familiar' WHERE id = ?", goal.id);
     // With a path, the depth is the goal's target: changed like any goal's, not here.
     expect((await post(`/api/goals/${slug}/space/depth`, { depth: "working" })).status).toBe(409);
+  });
+
+  it("takes several materials: added before the path, told apart when they share a heading, and the same link is the same space", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
+    // The same link again (however it's spelled) opens the space that's there.
+    const again = await post("/api/spaces", { url: "https://www.papers.test/html/1/?utm_source=x#top" });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ slug, existing: true });
+    expect(store.listGoals()).toHaveLength(1);
+
+    // A second paper and some pasted notes join the space; no model is called.
+    const added = await post(`/api/goals/${slug}/space/material`, { url: "https://papers.test/html/2" });
+    expect(added.status).toBe(201);
+    expect((await added.json()).material.map((m: { title: string }) => m.title)).toEqual(["Attention Is Enough", "Recurrence Revisited"]);
+    await post(`/api/goals/${slug}/space/material`, { title: "My notes", text: "note ".repeat(120) });
+    // Adding the same link again refreshes that material instead of adding it twice.
+    await post(`/api/goals/${slug}/space/material`, { url: "https://papers.test/html/2" });
+    const space = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
+    expect(space.material.map((m: { title: string }) => m.title)).toEqual(["Attention Is Enough", "Recurrence Revisited", "My notes"]);
+    expect(prompts).toEqual([]);
+
+    // The planner is offered each section under its document's name, so the two "1 Introduction"s differ.
+    const goal = store.getGoal(slug);
+    const rules = planningRules(store, goal)!;
+    expect(rules).toContain("- Attention Is Enough › 1 Introduction");
+    expect(rules).toContain("- Recurrence Revisited › 1 Introduction");
+    expect(rules).toContain("- My notes › Opening");
+    expect(rules).toContain('each heading is given as "document › section"');
+    expect(planningSources(store, goal).map((x) => x.title)).toEqual(["Attention Is Enough", "Recurrence Revisited", "My notes"]);
+    expect(planningSources(store, goal)[1]!.text).toContain("## Recurrence Revisited › 2 Gated Units");
+
+    // A bare heading that two documents share names neither; one that only one has, or the full label, does.
+    const check = checkPath(store, goal)!;
+    const concept = (sections: string[]) => ({ ...PATH.concepts[0]!, sections }) as never;
+    expect(check({ ...PATH, concepts: [concept(["1 Introduction"])] } as never)[0]).toContain('needs "sections"');
+    expect(check({ ...PATH, concepts: [concept(["2 Gated Units"])] } as never)).toEqual([]);
+    expect(check({ ...PATH, concepts: [concept(["recurrence revisited › 1 introduction"])] } as never)).toEqual([]);
+
+    // A concept that draws on both papers: the first named is its reading, the other a further source, each with its own sections.
+    const draft = {
+      ...PATH,
+      concepts: [
+        { ...PATH.concepts[0]!, sections: ["Recurrence Revisited › 1 Introduction", "Attention Is Enough › 1 Introduction", "Recurrence Revisited › 4 Results"] },
+        { ...PATH.concepts[1]!, sections: ["2 Self-Attention"] },
+        { ...PATH.concepts[2]!, sections: ["Attention Is Enough › 4 Results"] },
+      ],
+    };
+    const plan = store.saveDraftPlan(goal.id, { draft: draft as never, timeFit: {} as never, model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, plan.id);
+    linkPath(store, goal, draft as never);
+    const why = sourcesFor(store, store.concepts(goal.id).find((c) => c.title === "Why attention alone")!.id);
+    expect(why.reading).toMatchObject({ title: "Recurrence Revisited", locator: "1 Introduction; 4 Results" });
+    expect(why.reading!.excerpt).toContain("the case for recurrence paragraph 1");
+    expect(why.reading!.excerpt).not.toContain("introduction paragraph 1: this part of the paper explains introduction");
+    expect(why.sources.map((x) => [x.title, x.locator])).toEqual([["Recurrence Revisited", "1 Introduction; 4 Results"], ["Attention Is Enough", "1 Introduction"]]);
+    expect(why.sources[1]!.excerpt).toContain("introduction paragraph 1");
+
+    // A draft made while the space had two papers still links after one is removed (its sections were
+    // named "document › section"; now the space has one document and plain headings).
+    const lone = await (await post("/api/spaces", { title: "Alpha", text: `# First part\n\n${"alpha ".repeat(90)}\n\n# Second part\n\n${"beta ".repeat(90)}` })).json();
+    const loneGoal = store.getGoal(lone.slug);
+    const oneConcept = { ...PATH, concepts: [{ ...PATH.concepts[0]!, sections: ["Alpha › Second part"] }, { ...PATH.concepts[1]!, prereqs: [], sections: ["First part"] }, { ...PATH.concepts[2]!, prereqs: [], sections: ["First part"] }] };
+    expect(checkPath(store, loneGoal)!(oneConcept as never)).toEqual([]);
+
+    // Once there is a path, material is added by planning again, not slipped in underneath it.
+    const late = await post(`/api/goals/${slug}/space/material`, { title: "Late", text: "late ".repeat(120) });
+    expect(late.status).toBe(409);
+    expect((await late.json()).message).toContain("already has a path");
+  });
+
+  it("gives every material its share of the planner's sections, and tells apart two with the same name", async () => {
+    // A very long first document (more parts than a plan is offered) and two short ones called the same.
+    const long = Array.from({ length: 200 }, (_, i) => `Paragraph ${i + 1}. ${"It goes on at some length. ".repeat(110)}`).join("\n\n");
+    const { slug } = await (await post("/api/spaces", { title: "Long report", text: long })).json();
+    const notes = (word: string) => `# Only heading\n\n${`${word} `.repeat(120)}`;
+    await post(`/api/goals/${slug}/space/material`, { title: "Notes", text: notes("first") });
+    await post(`/api/goals/${slug}/space/material`, { title: "Notes", text: notes("second") });
+    const goal = store.getGoal(slug);
+    const rules = planningRules(store, goal)!;
+    // Both short documents are offered, each under its own name, and the planner is told there are several.
+    expect(rules).toContain("- Notes › Only heading");
+    expect(rules).toContain("- Notes (2) › Only heading");
+    expect(rules).toContain("There are several documents");
+    expect(rules.split("\n").filter((l) => l.startsWith("- ")).length).toBeLessThanOrEqual(80);
+    const sources = planningSources(store, goal);
+    expect(sources.map((x) => x.text.length > 0)).toEqual([true, true, true]);
+    // Each name finds its own document.
+    const check = checkPath(store, goal)!;
+    const concept = (sections: string[]) => ({ ...PATH.concepts[0]!, sections }) as never;
+    expect(check({ ...PATH, concepts: [concept(["Notes › Only heading"])] } as never)).toEqual([]);
+    expect(check({ ...PATH, concepts: [concept(["Notes (2) › Only heading"])] } as never)).toEqual([]);
+    expect(sources[2]!.text).toContain("## Notes (2) › Only heading");
+    expect(sources[2]!.text).toContain("second second");
+
+    // A link that is only listed in a space's resources (no saved copy) doesn't stand in for a space of its own.
+    store.db.run("INSERT INTO library_sources (goal_id, kind, title, url, status, created_at) VALUES (?, 'site', 'Listed', 'https://papers.test/html/1', 'active', ?)", goal.id, new Date().toISOString());
+    const fresh = await post("/api/spaces", { url: "https://papers.test/html/1" });
+    expect(fresh.status).toBe(201);
+    expect((await fresh.json()).existing).toBeUndefined();
   });
 
   it("makes a space from a document's text, and shares a long reading between its sections", async () => {

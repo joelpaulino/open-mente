@@ -8,15 +8,15 @@ import { useJobs } from "./jobs.tsx";
 const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 
+type MaterialInput = { url: string } | { title: string; text: string };
+
 /**
- * Start a research space (RS1) from whatever you want to understand: a link, a file, or text you
- * paste. The material is saved and mapped on this computer; no model is called until you choose a
- * depth and build the path.
+ * Something to study, three ways in: a link, a file, or pasted text. Used to start a space and to
+ * add more material to one. Each way keeps what was put there, so switching by mistake loses nothing.
  */
-export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
+function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says. */ submit: string; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
-  // Each way in keeps what was put there: switching by mistake loses nothing.
   const [file, setFile] = useState<{ title: string; text: string; truncated: number } | null>(null);
   const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
@@ -24,12 +24,11 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
 
   const doc = how === "file" ? file : how === "text" ? pasted : null;
   const setTitle = (title: string) => (how === "file" ? setFile((f) => (f ? { ...f, title } : f)) : setPasted((p) => ({ ...p, title })));
-  async function create() {
+  async function send() {
     setBusy(true);
     setError(null);
     try {
-      const { slug } = await api.createSpace(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
-      onCreated(slug);
+      await onSubmit(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
     } catch (e) {
       // Here a PDF link has a better answer than the reader's own.
       const message = (e as Error).message;
@@ -42,86 +41,117 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
   const ready = doc ? !tooShort && !unnamed : url.trim().length > 0;
 
   return (
+    <form
+      className="material-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready && !busy) void send();
+      }}
+    >
+      <div className="segmented" role="tablist" aria-label="How to add it">
+        {(
+          [
+            ["link", "A link"],
+            ["file", "A file"],
+            ["text", "Pasted text"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={how === id}
+            className={how === id ? "active" : ""}
+            onClick={() => {
+              setHow(id);
+              setError(null);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {how === "link" && (
+        <label className="field">
+          <span>Link <em>the page's text and figures are saved so you can read it here</em></span>
+          <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
+        </label>
+      )}
+      {how === "file" && (
+        <div className="field">
+          <span>File <em>a PDF or text file; it's read on this computer</em></span>
+          {!file ? (
+            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0 })} />
+          ) : (
+            <p className="hint" role="status">
+              Read {file.text.length.toLocaleString()} characters
+              {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
+              {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : "You can read and check it in the space."}{" "}
+              <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
+            </p>
+          )}
+        </div>
+      )}
+      {how === "text" && (
+        <label className="field">
+          <span>Text <em>notes, a chapter, a transcript, anything you can paste</em></span>
+          <textarea rows={8} value={pasted.text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setPasted((p) => ({ ...p, text: e.target.value }))} />
+          {tooShort && pasted.text.trim().length > 0 && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
+        </label>
+      )}
+      {doc && (
+        <label className="field">
+          <span>What to call it</span>
+          <input value={doc.title} maxLength={300} placeholder="A short name for this material" onChange={(e) => setTitle(e.target.value)} />
+          {unnamed && <span className="hint">Give it a name of at least two characters.</span>}
+        </label>
+      )}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <p className="hint">Saving and mapping it costs nothing: no model is called until you choose how deeply to study it.</p>
+      <div className="actions">
+        <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : submit}</button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Start a research space (RS1) from whatever you want to understand. The material is saved and
+ * mapped on this computer; no model is called until you choose a depth and build the path. More
+ * material can be added in the space before its path is built.
+ */
+export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
+  // The link already has a space: say so and offer it, instead of landing there unexplained.
+  const [existing, setExisting] = useState<string | null>(null);
+  return (
     <section className="page space-new">
       <div className="page-head">
         <h1>New research space</h1>
-        <p className="muted">Start with something you want to understand. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it.</p>
+        <p className="muted">Start with something you want to understand. You'll get a space that guides you through it, as deeply as you choose, with your notebook beside it. You can add more material once it's made.</p>
       </div>
-      <form
-        className="panel"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready && !busy) void create();
-        }}
-      >
+      <div className="panel">
         <div className="field">
           <span>What do you want to understand?</span>
-          <div className="segmented" role="tablist" aria-label="How to add it">
-            {(
-              [
-                ["link", "A link"],
-                ["file", "A file"],
-                ["text", "Pasted text"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={how === id}
-                className={how === id ? "active" : ""}
-                onClick={() => {
-                  setHow(id);
-                  setError(null);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
-        {how === "link" && (
-          <label className="field">
-            <span>Link <em>the page's text and figures are saved so you can read it here</em></span>
-            <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
-          </label>
-        )}
-        {how === "file" && (
-          <div className="field">
-            <span>File <em>a PDF or text file; it's read on this computer</em></span>
-            {!file ? (
-              <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0 })} />
-            ) : (
-              <p className="hint" role="status">
-                Read {file.text.length.toLocaleString()} characters
-                {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
-                {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : "You can read and check it in the space."}{" "}
-                <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
-              </p>
-            )}
+        {existing ? (
+          <div className="actions" role="status">
+            <span>You already have a research space for that link.</span>
+            <button type="button" className="btn" onClick={() => onCreated(existing)}>Open it</button>
+            <button type="button" className="btn ghost" onClick={() => setExisting(null)}>Use something else</button>
           </div>
+        ) : (
+          <MaterialForm
+            submit="Create the space"
+            onSubmit={async (input) => {
+              const made = await api.createSpace(input);
+              if (made.existing) setExisting(made.slug);
+              else onCreated(made.slug);
+            }}
+            onCancel={onCancel}
+          />
         )}
-        {how === "text" && (
-          <label className="field">
-            <span>Text <em>notes, a chapter, a transcript, anything you can paste</em></span>
-            <textarea rows={8} value={pasted.text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setPasted((p) => ({ ...p, text: e.target.value }))} />
-            {tooShort && pasted.text.trim().length > 0 && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
-          </label>
-        )}
-        {doc && (
-          <label className="field">
-            <span>What to call it</span>
-            <input value={doc.title} maxLength={300} placeholder="A short name for this material" onChange={(e) => setTitle(e.target.value)} />
-            {unnamed && <span className="hint">Give it a name of at least two characters.</span>}
-          </label>
-        )}
-        {error && <p className="error-text" role="alert">{error}</p>}
-        <p className="hint">Saving and mapping it costs nothing: no model is called until you choose how deeply to study it.</p>
-        <div className="actions">
-          <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : "Create the space"}</button>
-          <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
-        </div>
-      </form>
+      </div>
     </section>
   );
 }
@@ -174,8 +204,11 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
   const [depth, setDepth] = useState<SpaceDepth["id"]>(goal.depth ?? "conversational");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Adding another link, file or pasted text before the path is built.
+  const [adding, setAdding] = useState(false);
   const jobs = useJobs();
   const otherJob = jobs.job?.state === "running";
+  const reload = () => api.getSpace(goal.slug).then(setSpace);
 
   useEffect(() => {
     let live = true;
@@ -222,9 +255,27 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
                   {[m.site, `${m.words.toLocaleString()} words`, `saved ${savedDay(m.retrievedAt)}`].filter(Boolean).join(" · ")}
                 </p>
               </div>
-              <button type="button" className="btn secondary small" onClick={() => onRead(m.sourceId)}>Read</button>
+              <span className="row-end">
+                <button type="button" className="btn secondary small" onClick={() => onRead(m.sourceId)}>Read</button>
+                {space.material.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    aria-label={`Remove ${m.title}`}
+                    onClick={() => {
+                      if (!window.confirm(`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`)) return;
+                      void api
+                        .deleteSource(m.sourceId)
+                        .then(reload)
+                        .catch((e: Error) => setError(e.message));
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </span>
             </div>
-            <details open={m.sections.length <= 12}>
+            <details open={m.sections.length <= 12 && space.material.length === 1}>
               <summary>{m.sections.length === 1 ? "1 section" : `${m.sections.length} sections`}</summary>
               <ol className="section-map">
                 {m.sections.map((s, i) => (
@@ -237,6 +288,24 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
             </details>
           </div>
         ))}
+        {adding ? (
+          <MaterialForm
+            submit="Add to this space"
+            onCancel={() => setAdding(false)}
+            onSubmit={async (input) => {
+              const r = await api.addSpaceMaterial(goal.slug, input);
+              setSpace((sp) => (sp ? { ...sp, material: r.material } : sp));
+              setAdding(false);
+              // The estimates count the material: read them again.
+              void reload().catch(() => {});
+            }}
+          />
+        ) : (
+          <div className="actions">
+            <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>
+            {space.material.length > 1 && <span className="hint">Your path is planned across all of it.</span>}
+          </div>
+        )}
       </div>
 
       <div className="panel space-depth">

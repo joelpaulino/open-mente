@@ -745,3 +745,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 
 /* Research has its own place in the sidebar, under the goals */
 .nav-section { margin-top: 18px; }
+
+/* Several materials in a space (RS3a) */
+.space-material { display: grid; gap: 14px; }
+.space-material .material + .material { padding-top: 14px; border-top: 1px solid var(--line); }
+.material-form { display: grid; gap: 14px; }
+.space-material .material-form { padding-top: 14px; border-top: 1px solid var(--line); }
