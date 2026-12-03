@@ -1096,19 +1096,22 @@ try {
     const tutor = room.locator(".space-tutor");
     const answered = async (n: number) => {
       // The nth reply is in, or the turn failed.
-      await page.waitForFunction((count) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .bubble.assistant").length === count && !document.querySelector(".space-tutor .bubble.assistant .thinking")), n, { timeout: 120_000 }).catch(() => {});
+      await page.waitForFunction((count) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .tutor-reply").length === count && !document.querySelector(".space-tutor .tutor-reading")), n, { timeout: 120_000 }).catch(() => {});
       if (await tutor.locator(".error-text").count()) throw new Error(`asking the tutor failed: ${await tutor.locator(".error-text").innerText()}`);
-      if ((await tutor.locator(".bubble.assistant").count()) !== n || (await tutor.locator(".bubble.assistant .thinking").count())) throw new Error(`the tutor should have ${n} repl${n === 1 ? "y" : "ies"} by now`);
+      if ((await tutor.locator(".tutor-reply").count()) !== n || (await tutor.locator(".tutor-reading").count())) throw new Error(`the tutor should have ${n} repl${n === 1 ? "y" : "ies"} by now`);
     };
+    // An empty conversation offers a few ways in, with what a question costs; one press asks.
     await tutor.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
-    await tutor.locator("input").fill("What does sleep do for memory?");
-    await tutor.getByRole("button", { name: "Ask" }).click();
+    await shot(page, "15g-tutor-welcome");
+    await tutor.getByRole("button", { name: "What is this about?" }).click();
+    await tutor.locator(".tutor-reading").waitFor({ timeout: 10_000 });
     await answered(1);
-    const quoted = await tutor.locator(".bubble.assistant blockquote").count();
-    if (!quoted) throw new Error(`the tutor's answer about the document shows no quote: ${await tutor.locator(".bubble.assistant").innerText()}`);
+    // What comes from the document is numbered in the text, and listed under the reply by where it is from.
+    const quoted = await tutor.locator(".tutor-reply .tutor-prose .cite").count();
+    if (!quoted || !(await tutor.locator(".tutor-reply .tutor-sources li").count())) throw new Error(`the tutor's answer about the document shows no source: ${await tutor.locator(".tutor-reply").innerText()}`);
     await tutor.getByRole("button", { name: "Keep in notebook" }).click();
-    await tutor.getByText("Kept in this space's notebook.").waitFor({ timeout: 15_000 });
-    await tutor.locator(".bubble.assistant blockquote .link").first().click();
+    await tutor.getByText("Kept in your notebook").waitFor({ timeout: 15_000 });
+    await tutor.locator(".tutor-reply .tutor-prose .cite").first().click();
     await room.locator(".reader-body .reader-found").waitFor({ timeout: 10_000 });
 
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
@@ -1131,7 +1134,7 @@ try {
     await tutor.getByRole("button", { name: "Ask" }).click();
     await answered(4);
     const offered = tutor.locator(".tutor-goals li:not(.hint)");
-    if (!(await offered.count())) throw new Error(`asked for learning goals, the tutor suggested none to start: ${await tutor.locator(".bubble.assistant").last().innerText()}`);
+    if (!(await offered.count())) throw new Error(`asked for learning goals, the tutor suggested none to start: ${await tutor.locator(".tutor-reply").last().innerText()}`);
     const goalName = await offered.first().locator("strong").innerText();
     await offered.first().getByRole("button", { name: "Start goal" }).click();
     await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
@@ -1140,7 +1143,7 @@ try {
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
-    const sentences = await tutor.locator(".bubble.assistant .tutor-sentence").count();
+    const sentences = await tutor.locator(".tutor-reply .tutor-s").count();
     await tutor.scrollIntoViewIfNeeded();
     await shot(page, "15-space-document");
 
