@@ -61,10 +61,13 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
   const open = status !== null;
   useEffect(() => {
     if (!open || !sessionId) return;
+    // An answer still on its way when the lesson changes, or the link is stopped, isn't for what is shown now.
+    let live = true;
     const t = setInterval(() => {
       api
         .phoneStatus(sessionId)
         .then((s) => {
+          if (!live) return;
           if (s.open) setStatus({ connected: s.connected, drafts: s.drafts });
           else {
             // It ended (it ran out, or the lesson did): the panel with its code goes too.
@@ -75,7 +78,10 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
         })
         .catch(() => {});
     }, 2500);
-    return () => clearInterval(t);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, [open, sessionId]);
 
   async function start() {

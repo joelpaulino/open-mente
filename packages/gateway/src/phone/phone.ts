@@ -47,7 +47,7 @@ interface Link {
   device: string | null;
   /** The highest request number seen: an old request sent again is refused. */
   seq: number;
-  /** When its recent requests came, to slow a flood of them down. */
+  /** When its recent refused requests came, to slow a flood of them down. */
   recent: number[];
   drafts: Map<string, PhoneDraft>;
   lastSeen: number | null;
@@ -58,11 +58,12 @@ const LINK_MS = 3 * 60 * 60 * 1000;
 export const ANSWER_CHARS = 6000;
 const REQUEST_BYTES = 64 * 1024;
 /**
- * Requests a link takes in ten seconds; more are told to wait. A request that doesn't open with the
- * key is simply refused: with a 256-bit key there is nothing to guess, so a link is never ended for
- * bad requests (anyone on the network could send those, and end it for the learner).
+ * A request that doesn't open with the key is simply refused: with a 256-bit key there is nothing to
+ * guess, so a link is never ended for bad requests (anyone on the network could send those, and end
+ * it for the learner). Past this many refused in ten seconds, further bad ones are told to wait;
+ * the phone's own requests, which do open, are never held back by someone else's flood.
  */
-const RATE = { requests: 40, ms: 10_000 };
+const RATE = { refused: 40, ms: 10_000 };
 /** How often links are checked for having run out, or their lesson having ended. */
 const SWEEP_MS = 10_000;
 
@@ -123,6 +124,8 @@ export class PhoneLinks {
   private listening: { host: string; port: number } | null = null;
   /** A listener being started: two links opened at once share it. */
   private starting: Promise<{ host: string; port: number }> | null = null;
+  /** Counts the times listening was stopped: a listener that finishes starting after a stop is closed again. */
+  private stops = 0;
   private sweep: ReturnType<typeof setInterval> | null = null;
   private readonly opts: PhoneOptions;
   constructor(opts: PhoneOptions) {
@@ -134,8 +137,9 @@ export class PhoneLinks {
     const lesson = this.opts.questions(sessionId);
     if (!lesson) throw new Error("This lesson has no questions to answer from a phone.");
     if (!this.opts.webDir) throw new Error("The phone page isn't available in this build.");
-    const earlier = this.forSession(sessionId);
     const at = await this.listen();
+    // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
+    const earlier = this.forSession(sessionId);
     const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), lastSeen: null };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
@@ -190,6 +194,7 @@ export class PhoneLinks {
     this.server = null;
     this.listening = null;
     this.starting = null;
+    this.stops++;
   }
 
   private listen(): Promise<{ host: string; port: number }> {
@@ -207,7 +212,9 @@ export class PhoneLinks {
   private async start(host: string | null): Promise<{ host: string; port: number }> {
     if (!host) throw new Error("This computer isn't on a local network. Connect it to the same Wi-Fi as your phone.");
     if (!privateAddress(host)) throw new Error("The phone page is only served on a local network.");
-    const server = createServer((req, res) => {
+    const begun = this.stops;
+    // Idle and half-open connections are looked for every few seconds, so the timeouts below hold.
+    const server = createServer({ connectionsCheckingInterval: 5_000 }, (req, res) => {
       this.handle(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500, HEADERS);
         res.end();
@@ -224,7 +231,11 @@ export class PhoneLinks {
       server.listen(0, host, () => done());
     });
     const address = server.address();
-    if (!address || typeof address === "string") throw new Error("Couldn't start listening for your phone.");
+    // Stopped while it was starting (the app is closing): this listener isn't kept.
+    if (this.stops !== begun || !address || typeof address === "string") {
+      server.close();
+      throw new Error("Couldn't start listening for your phone.");
+    }
     this.server = server;
     this.listening = { host, port: address.port };
     this.sweep = setInterval(() => {
@@ -255,10 +266,6 @@ export class PhoneLinks {
     if (req.method === "POST" && box) {
       const link = this.links.get(box[1]!);
       if (!link || link.expiresAt <= Date.now()) return void res.writeHead(410, HEADERS).end("This link has ended.");
-      const now = Date.now();
-      link.recent = link.recent.filter((t) => now - t < RATE.ms);
-      if (link.recent.length >= RATE.requests) return void res.writeHead(429, { ...HEADERS, "retry-after": "10", connection: "close" }).end("Too many requests.");
-      link.recent.push(now);
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of req) {
@@ -271,7 +278,13 @@ export class PhoneLinks {
       }
       const reply = this.answer(link, Buffer.concat(chunks).toString("utf8"));
       // Not made with this link's key, or sent before: refused, and nothing else follows from it.
-      if (!reply) return void res.writeHead(400, HEADERS).end("Bad request.");
+      if (!reply) {
+        const now = Date.now();
+        link.recent = link.recent.filter((t) => now - t < RATE.ms);
+        if (link.recent.length >= RATE.refused) return void res.writeHead(429, { ...HEADERS, "retry-after": "10", connection: "close" }).end("Too many requests.");
+        link.recent.push(now);
+        return void res.writeHead(400, HEADERS).end("Bad request.");
+      }
       return void res.writeHead(200, { ...HEADERS, "content-type": "application/json" }).end(reply.body, () => reply.over && this.end(link));
     }
     res.writeHead(404, HEADERS).end("Not found");

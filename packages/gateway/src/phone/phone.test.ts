@@ -131,6 +131,8 @@ describe("answering a lesson from a phone (PH1)", () => {
     expect(statuses.at(-1)).toBe(429);
     // Still the learner's link.
     expect(phone.status("s1")).toMatchObject({ open: true, connected: true });
+    // And the learner's own phone isn't held back by someone else's flood.
+    expect((await c.call({ op: "answer", key: "check:0", text: "Still getting through." })).drafts).toMatchObject([{ text: "Still getting through." }]);
   });
 
   it("ends a link when it is replaced, closed, or its lesson is over (whether or not the phone asks again); then nothing listens", async () => {
@@ -156,6 +158,20 @@ describe("answering a lesson from a phone (PH1)", () => {
     const fourth = client((await phone.open("s1")).url);
     phone.close("s1");
     await expect(fetch(`${fourth.origin}${fourth.pathname}`)).rejects.toThrow();
+  });
+
+  it("two opens for one lesson at the same moment leave one link; a listener stopped while starting isn't kept", async () => {
+    const twice = new PhoneLinks({ webDir, questions: () => lesson, address: () => "127.0.0.1" });
+    const [a, b] = await Promise.all([twice.open("s1"), twice.open("s1")]);
+    twice.close("s1");
+    await expect(fetch(a.url)).rejects.toThrow();
+    await expect(fetch(b.url)).rejects.toThrow();
+    const starting = twice.open("s1");
+    twice.shutdown();
+    await expect(starting).rejects.toThrow();
+    const after = await twice.open("s2");
+    twice.shutdown();
+    await expect(fetch(after.url)).rejects.toThrow();
   });
 
   it("two links opened at the same moment share one listener, and shutting down closes it", async () => {
