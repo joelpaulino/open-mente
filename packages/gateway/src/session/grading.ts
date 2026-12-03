@@ -19,11 +19,28 @@ Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "
 
 // Grading never sees the tutor's brief (K4): a grade becomes evidence, mastery and standing, so it
 // must not depend on the learner's standing or on notes that came from the learner's own words.
-export async function gradeOpenAnswer(deps: LlmDeps, goal: Goal, q: { question: string; rubric: string[] }, answer: string, keyIdeas: string[]): Promise<OpenGrade & { model: string }> {
+export async function gradeOpenAnswer(
+  deps: LlmDeps,
+  goal: Goal,
+  q: { question: string; rubric: string[]; kind?: "problem" | "explain"; answer?: string | null; verified?: boolean },
+  answer: string,
+  keyIdeas: string[],
+): Promise<OpenGrade & { model: string }> {
   const user = [
     `Learner's language: ${goal.language}`,
     `Question: ${q.question}`,
     `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
+    // A problem to solve: graded on the working and on reaching the right result.
+    q.kind === "problem"
+      ? [
+          "This is a problem the learner works out. Grade the working (the rubric's steps) and the final result.",
+          q.answer
+            ? `The correct final answer${q.verified ? " (computed independently and checked)" : ""}: ${q.answer}. A final result that isn't equivalent to it is wrong, however good the working; an equivalent form (another arrangement, an exact value or a sensible rounding) is right. Don't reveal it in the feedback if the learner didn't reach it: point at the step that went wrong.`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : null,
     keyIdeas.length ? `Key ideas from the lesson:\n${keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
     `Learner's answer:\n"""\n${answer.slice(0, 6000)}\n"""`,
   ]

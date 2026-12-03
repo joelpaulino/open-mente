@@ -28,7 +28,20 @@ export const LessonSchema = z.object({
   keyIdeas: atMost(6, text(400, 3)).refine((a) => a.length >= 1, "at least one key idea"),
   commonMistakes: atMost(5, text(400, 3)).default([]),
   cards: atMost(8, z.object({ front: text(400, 3), back: text(800, 1) })).refine((a) => a.length >= 1, "at least one flashcard"),
-  checkQuestions: atMost(3, z.object({ question: text(800, 5), rubric: atMost(5, text(300, 3)).refine((a) => a.length >= 1, "a rubric") })).refine(
+  checkQuestions: atMost(
+    3,
+    z.object({
+      /** "problem": worked out by hand (math and the hard sciences); "explain": a question about the idea. */
+      kind: z.enum(["problem", "explain"]).catch("explain").default("explain"),
+      question: text(800, 5),
+      // A problem's rubric can name its result alone ("9").
+      rubric: atMost(5, text(300, 1)).refine((a) => a.length >= 1, "a rubric"),
+      /** A problem's final answer, and an independent SymPy computation of it (as for worked examples). */
+      answer: z.coerce.string().trim().max(500).nullish(),
+      check: z.string().trim().max(2000).nullish(),
+      variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).nullish(),
+    }),
+  ).refine(
     (a) => a.length >= 1,
     "at least one check question",
   ),
@@ -37,7 +50,10 @@ export const LessonSchema = z.object({
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 export type WorkedExample = Lesson["workedExamples"][number] & { verified: boolean };
-export type VerifiedLesson = Omit<Lesson, "workedExamples"> & { workedExamples: WorkedExample[] };
+/** A check question, its final answer marked as computed independently when it was (math). */
+/** (Lessons written before check problems have no `kind`: those are "explain".) */
+export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & { kind?: "problem" | "explain"; verified?: boolean };
+export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[] };
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
 
@@ -50,7 +66,10 @@ Return ONLY a JSON object in a \`\`\`json code block:
   "keyIdeas": ["the 3–5 things to remember"],
   "commonMistakes": ["mistakes learners make here, and how to avoid them"],
   "cards": [ { "front": "a recall question", "back": "the answer" } ],
-  "checkQuestions": [ { "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"] } ],
+  "checkQuestions": [
+    { "kind": "problem", "question": "a problem to work out by hand", "rubric": ["the key steps", "the correct final answer"], "answer": "plain math like 3/4", "check": "SymPy expression that computes it", "variables": [] },
+    { "kind": "explain", "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"], "answer": null, "check": null, "variables": [] }
+  ],
   "tooBig": null
 }
 
@@ -60,7 +79,9 @@ Rules:
 - For programming (Python), every worked example also has "code": the complete example program (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.
 - For other concepts, set "answer", "check", "code" and "tests" to null.
 - If misconceptions are listed, address each one directly in the explanation and in commonMistakes.
-- 3–6 flashcards; 1–2 check questions with a short rubric each.
+- 3–6 flashcards; 1–3 check questions with a short rubric each.
+- Check questions in math and the hard sciences (physics, chemistry, engineering, statistics, …) are mainly problems to solve: at least two of kind "problem", each something the learner works out by hand (a computation, a derivation, a short proof step), at the level of the worked examples but not a copy of one. Its "rubric" names the key steps and the correct final answer; for math give "answer" and a "check" that computes it independently with SymPy, as for worked examples (for a quantity with units, the number in the stated units). At most one question of kind "explain" there, about the idea itself.
+- Elsewhere, check questions are of kind "explain", with "answer" and "check" null.
 - A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
 - A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).
 - Write everything in the learner's language. Keep the whole explanation readable in about the time given.`;
@@ -84,6 +105,9 @@ export async function generateLesson(
       : null,
     opts.refresh
       ? "This is a REFRESHER: the learner has learned this before. Keep the explanation short (a compact recap of the key ideas and the common traps), and spend the effort on worked examples and questions that make them retrieve it."
+      : null,
+    concept.pack === "math" || concept.pack === "science"
+      ? "This is a math or science concept: its check questions are mainly problems to solve by hand (see the rules)."
       : null,
     `Time for the lesson: about ${opts.minutes} minutes of reading and thinking.`,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
@@ -127,5 +151,21 @@ export async function generateLesson(
       workedExamples.push({ ...ex, verified: false });
     }
   }
-  return { lesson: { ...value, workedExamples }, model };
+  // Prove check problems' answers the same way: one whose computation disagrees with its stated answer is
+  // dropped (its answer would grade the learner wrongly), unless that would leave no check question.
+  const checks: CheckQuestion[] = [];
+  for (const q of value.checkQuestions) {
+    if (q.kind !== "problem" || !q.answer || !q.check || !deps.verifier || (concept.pack !== "math" && concept.pack !== "science")) {
+      checks.push({ ...q, verified: false });
+      continue;
+    }
+    try {
+      const r = await deps.verifier.call<{ ok: boolean }>("om_check", ["expression", q.check, q.answer, q.variables ?? [], 1e-9, 1e-9]);
+      if (r.ok) checks.push({ ...q, verified: true });
+    } catch {
+      checks.push({ ...q, verified: false });
+    }
+  }
+  const checkQuestions = checks.length ? checks : value.checkQuestions.map((q) => ({ ...q, answer: null, check: null, verified: false }));
+  return { lesson: { ...value, workedExamples, checkQuestions }, model };
 }

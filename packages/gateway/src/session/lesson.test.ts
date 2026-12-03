@@ -29,8 +29,9 @@ const lesson = {
 
 let reply: unknown = lesson;
 const streamer: Streamer = {
-  streamSimple: () =>
+  streamSimple: (_m, c) =>
     (async function* (): AsyncGenerator<StreamEvent> {
+      seen = `${c.systemPrompt ?? ""}\n${String(c.messages[0]!.content)}`;
       yield { type: "text_delta", delta: "```json\n" + JSON.stringify(reply) + "\n```" };
       yield { type: "done", reason: "stop" };
     })(),
@@ -58,11 +59,39 @@ describe("programming lessons (S2)", () => {
   });
 });
 
-function make() {
+let seen = "";
+function make(pack = "programming") {
   return generateLesson(
       { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
       { statement: "Learn Python", targetLevel: "working", targetNote: null, language: "en" } as Goal,
-      { title: "Functions", pack: "programming", masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
+      { title: "Functions", pack, masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
       { minutes: 20, remediation: [], prereqTitles: [] },
     );
 }
+
+describe("check questions in math and the sciences are mostly problems to solve", () => {
+  it("asks for problems, proves their answers, and drops one whose answer is wrong", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      checkQuestions: [
+        { kind: "problem", question: "Differentiate $x^3$.", rubric: ["power rule", "3x^2"], answer: "3*x**2", check: "diff(x**3, x)", variables: ["x"] },
+        { kind: "problem", question: "Integrate $2x$ from 0 to 3.", rubric: ["antiderivative", "9"], answer: "10", check: "integrate(2*x, (x, 0, 3))", variables: ["x"] },
+        { kind: "explain", question: "Why does the power rule work?", rubric: ["limit of the difference quotient"] },
+      ],
+    };
+    const { lesson: out } = await make("math");
+    expect(seen).toContain('at least two of kind "problem"');
+    expect(seen).toContain("This is a math or science concept");
+    // The integral's stated answer (10) isn't what it computes to (9): that problem is left out.
+    expect(out.checkQuestions.map((q) => [q.kind, q.question, q.verified])).toEqual([
+      ["problem", "Differentiate $x^3$.", true],
+      ["explain", "Why does the power rule work?", false],
+    ]);
+    // Elsewhere nothing is asked of the kind: a question without one is an "explain" question.
+    reply = lesson;
+    const { lesson: other } = await make("programming");
+    expect(seen).not.toContain("This is a math or science concept");
+    expect(other.checkQuestions).toMatchObject([{ kind: "explain", question: "Why use functions?" }]);
+  });
+});
