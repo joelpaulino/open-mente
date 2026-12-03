@@ -613,8 +613,9 @@ try {
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
-    // Answer on my phone (PH1): a link for this lesson's questions, shown as a QR code. A second browser plays the
-    // phone: it opens the link, sees the questions, and sends an answer, which arrives here as a draft to use.
+    // Answer on my phone (PH1, PH4): a link for this lesson's questions, shown as a QR code. A second browser plays the
+    // phone: it opens the link, sees the questions, and submits an answer, which is graded at once: how it went
+    // shows on the phone, with the feedback, and here.
     const [made] = await Promise.all([
       page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST"),
       page.getByRole("button", { name: "Answer on my phone" }).click(),
@@ -629,18 +630,23 @@ try {
     await firstQuestion.locator("textarea").waitFor({ timeout: 15_000 });
     // The key came after the "#": it is taken out of the address once read.
     if (phonePage.url().includes("#")) throw new Error("the phone page left the key in its address");
-    await firstQuestion.locator("textarea").fill("Typed on my phone: my answer to the first check question.");
-    await firstQuestion.getByRole("button", { name: "Send to my computer" }).click();
-    await firstQuestion.getByText("On your computer ✓").waitFor({ timeout: 10_000 });
-    await shot(phonePage, "06b-phone-page");
+    // Submit shows what grading costs, and grades at once.
+    await firstQuestion.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await firstQuestion.locator("textarea").fill("The limit describes the values f(x) gets close to as x gets close to the point, not the value at the point itself, so a hole there doesn't matter.");
+    await firstQuestion.getByRole("button", { name: "Submit" }).click();
+    const phoneResult = firstQuestion.locator(".phone-result");
+    await phoneResult.waitFor({ timeout: 120_000 });
+    if ((await phoneResult.innerText()).trim().split("\n").length < 2) throw new Error(`the phone shows no feedback with the grade: ${await phoneResult.innerText()}`);
+    await shot(phonePage, "06b-phone-graded");
+    // …and the computer shows it too, without anything done here.
     await page.getByRole("button", { name: "Phone connected" }).waitFor({ timeout: 10_000 });
     await page.locator(".phone-link").getByRole("button", { name: "Hide" }).click();
-    const draft = page.locator(".phone-draft").first();
-    await draft.getByText("Typed on my phone: my answer to the first check question.").waitFor({ timeout: 10_000 });
-    await draft.scrollIntoViewIfNeeded();
-    await shot(page, "06c-phone-draft");
-    await draft.getByRole("button", { name: "Use it" }).click();
-    if ((await answer.inputValue()) !== "Typed on my phone: my answer to the first check question.") throw new Error("the phone's answer wasn't put in the answer box");
+    await page.locator(".check-question").first().locator(".fit").waitFor({ timeout: 15_000 });
+    await shot(page, "06c-phone-graded-here");
+    log(`phone: an answer submitted on the phone was graded there ("${(await phoneResult.innerText()).replace(/\s+/g, " ").slice(0, 80)}") and shows on the computer`);
+    // A photo goes with the second question (the first is graded).
+    const photoQuestion = phonePage.locator(".phone-question").nth(1);
+    const photoAnswer = page.locator(".check-question").nth(1).locator("textarea");
     // A photo of handwritten work (PH2): taken on the phone (here: a picture of a written page), made smaller there and
     // sent; the computer shows it, reads it into text and formulas when asked (the cost is by the button), and the
     // learner uses what was read as their answer, which forgets the photo.
@@ -652,8 +658,8 @@ try {
     const photoFile = join(out, "handwritten.png");
     await paper.screenshot({ path: photoFile });
     await paper.close();
-    await firstQuestion.locator('input[type="file"]').setInputFiles(photoFile);
-    await firstQuestion.getByText("Photo on your computer ✓").waitFor({ timeout: 20_000 });
+    await photoQuestion.locator('input[type="file"]').setInputFiles(photoFile);
+    await photoQuestion.getByText("Photo on your computer ✓").waitFor({ timeout: 20_000 });
     const photoBox = page.locator(".phone-photo").first();
     await photoBox.locator("img").waitFor({ timeout: 10_000 });
     await photoBox.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
@@ -665,7 +671,7 @@ try {
     await shot(page, "06d-phone-photo-read");
     await photoBox.getByRole("button", { name: "Use this as my answer" }).click();
     await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 10_000 });
-    if ((await answer.inputValue()) !== readText) throw new Error("what was read from the photo wasn't put in the answer box");
+    if ((await photoAnswer.inputValue()) !== readText) throw new Error("what was read from the photo wasn't put in the answer box");
     log(`phone photo: handwritten work read into text ("${readText.replace(/\s+/g, " ").slice(0, 80)}") and used as the answer; the photo was forgotten`);
     // Another phone with the same code is refused; stopping the link ends it for the first one too.
     const second = await (await browser.newContext()).newPage();
@@ -690,12 +696,11 @@ try {
     await page.getByRole("button", { name: "Submit" }).first().click();
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
-    // How it went shows on the phone too (PH3), once graded here: a score, the feedback stays on the computer.
-    await phonePage.locator(".phone-question").first().locator(".phone-result").waitFor({ timeout: 20_000 });
     const wide = await phonePage.evaluate(() => {
-      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display, .katex-mathml"));
+      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display, .katex-mathml, .katex .hide-tail"));
       // Anything reaching past the phone's right edge, other than inside a formula that scrolls on its own.
       // (KaTeX's MathML copy for screen readers is clipped to nothing: not something seen.)
+      // (Nor is the long SVG KaTeX draws a root sign with: its .hide-tail box clips it to the formula.)
       return over && !over.closest(".math-display, .katex-display, .katex-mathml") ? `${Math.round(over.getBoundingClientRect().right)}px (${over.tagName.toLowerCase()}.${(over as HTMLElement).className})` : null;
     });
     if (wide) throw new Error(`the phone page is wider than the phone: ${wide}`);
@@ -706,7 +711,7 @@ try {
     await phonePage.reload().catch(() => {});
     if (await phonePage.locator(".phone-question").count()) throw new Error("the phone still shows the questions after the link was stopped");
     await phoneCtx.close();
-    log("phone: a link opened as a QR code; a phone sent an answer, which arrived as a draft and was used; a second phone was refused; the grade showed on the phone; the link was stopped");
+    log("phone: a link opened as a QR code; a second phone was refused; the link was stopped");
     await shot(page, "06-check");
     // Every button that calls a model shows what it costs (D56): grading an answer is one.
     const gradeCost = page.locator(".panel .actions .hint").filter({ hasText: /^≈ \$/ }).first();

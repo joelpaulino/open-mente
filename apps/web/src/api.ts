@@ -728,7 +728,7 @@ export interface PhonePhoto {
   at: string;
   bytes: number;
 }
-export const phoneStatus = (sessionId: string) => call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[] } | { open: false }>(phonePath(sessionId));
+export const phoneStatus = (sessionId: string) => call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number } | { open: false }>(phonePath(sessionId));
 /** Where the computer shows a question's photo from (this computer only). */
 export const phonePhotoUrl = (sessionId: string, key: string, at: string) => `${phonePath(sessionId)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`;
 /** Have the photo read: what is written in it, as text and formulas, copied and not corrected. One model call. */
