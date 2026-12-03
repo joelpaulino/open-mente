@@ -11,9 +11,9 @@ import { SentenceScanner } from "./scanner.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEPTH_INFO } from "./space.ts";
 
-/** How many passages one question is answered from (each up to about 1,200 characters), and how much of the conversation goes with it. */
 /** What the text before a document's first heading is called, as in a space's contents. */
 const OPENING = "Opening";
+/** How many passages one question is answered from (each up to about 1,200 characters), and how much of the conversation goes with it. */
 const PASSAGES = 6;
 const HISTORY = 8;
 /** How much of an earlier turn, of the notebook, and of a selected passage goes along. */

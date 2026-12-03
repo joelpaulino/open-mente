@@ -766,7 +766,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tutor-welcome { display: grid; gap: 10px; padding: 4px 0 2px; }
 .tutor-welcome h3 { font-size: 16px; }
 .tutor-starters { display: flex; flex-wrap: wrap; gap: 6px; }
-.tutor-reply { display: grid; gap: 10px; }
+.tutor-reply { display: grid; gap: 10px; min-width: 0; }
+.tutor-after { min-width: 0; }
 .tutor-prose { font-size: 15px; line-height: 1.6; }
 .cite { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 3px; padding: 0 4px; border: 0; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1; vertical-align: 2px; cursor: pointer; }
 button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent); color: var(--accent-fg); }
@@ -774,8 +775,11 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .tutor-sources button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tutor-sources button:hover { border-color: var(--line-strong); color: var(--fg); }
-.tutor-sources .cite { margin: 0; vertical-align: 0; }
-.tutor-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--faint); }
+.tutor-sources li { min-width: 0; max-width: 100%; }
+.tutor-sources button > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tutor-sources .cite { margin: 0; vertical-align: 0; flex: none; }
+.ask-selection .ask-cost { margin-left: 6px; font-weight: 400; color: var(--muted); }
+.tutor-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }
 .tutor-meta .link { font-size: 12.5px; color: var(--muted); }
 .tutor-reading { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
 .dots { display: inline-flex; gap: 4px; }

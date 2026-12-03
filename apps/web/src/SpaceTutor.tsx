@@ -30,7 +30,8 @@ function Prose({ sentences, live = false, onRead }: { sentences: TutorSentence[]
     <p className={`tutor-prose ${live ? "live" : ""}`}>
       {sentences.map((s, j) => (
         <span key={j} className="tutor-s">
-          <InlineText text={s.text} />
+          {/* A sentence is one run of text: display math is shown in line, and a stray line break is a space. */}
+          <InlineText text={s.text.replace(/\$\$/g, "$").replace(/\s*\n+\s*/g, " ")} />
           {s.quote && s.sourceId !== null && (
             <button type="button" className="cite" title={`“${s.quote}”`} aria-label={`Source ${numberOf(s.quote)}: open the document at these words`} onClick={() => onRead(s.sourceId!, s.quote!)}>{numberOf(s.quote)}</button>
           )}{" "}
@@ -42,7 +43,7 @@ function Prose({ sentences, live = false, onRead }: { sentences: TutorSentence[]
 
 /**
  * The tutor beside a space's document (D66, RN2): one running conversation. What it says the
- * document says shows the words it rests on, checked against the saved copy, with a link to them;
+ * document says carries a small number that opens the document at the words it rests on (checked against the saved copy);
  * a sentence without a quote is the tutor's own explanation. Passages are picked on this computer,
  * and only they, the recent turns and your open questions go to the model.
  */
@@ -95,7 +96,7 @@ export function SpaceTutor({
   // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
   const shown = useRef(false);
   useEffect(() => {
-    if (shown.current) end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (shown.current) end.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     else shown.current = messages !== null;
   }, [messages?.length, waiting, arriving.length]);
 
@@ -112,7 +113,6 @@ export function SpaceTutor({
     try {
       const added = await api.askSpaceTutor(slug, turn, (s) => setArriving((a) => [...a, s]));
       setMessages((m) => [...(m ?? []), ...added]);
-      setArrived(added[added.length - 1]?.id ?? null);
       setArrived(added[added.length - 1]?.id ?? null);
     } catch (e) {
       setError((e as Error).message);
@@ -180,12 +180,17 @@ export function SpaceTutor({
         <div className="tutor-welcome">
           <h3>Ask about what you're reading</h3>
           <p className="muted">Select any passage to ask about it, or start here. A numbered sentence comes from the document: press the number to see where. The rest is the tutor's own explanation.</p>
-          <div className="tutor-starters">
-            {STARTERS.map((q) => (
-              <button key={q} type="button" className="btn secondary small" disabled={!who} onClick={() => void send({ question: q })}>{q}</button>
-            ))}
-          </div>
-          {who?.estimate && <CostHint estimate={who.estimate} per="question" />}
+          {/* Not while a passage is attached or a question is half typed: a starter would replace them. */}
+          {!about && !question.trim() && (
+            <>
+              <div className="tutor-starters">
+                {STARTERS.map((q) => (
+                  <button key={q} type="button" className="btn secondary small" disabled={!who} onClick={() => void send({ question: q })}>{q}</button>
+                ))}
+              </div>
+              {who?.estimate && <span className="hint">Each of these asks at once: <CostHint estimate={who.estimate} per="question" /></span>}
+            </>
+          )}
         </div>
       )}
       <div className="tutor-log" aria-live="polite" aria-relevant="additions">
@@ -214,7 +219,8 @@ export function SpaceTutor({
                       <li key={k}>
                         <button type="button" title={`“${c.quote}”`} onClick={() => onRead(c.sourceId!, c.quote!)}>
                           <span className="cite" aria-hidden="true">{k + 1}</span>
-                          {c.where ?? c.title}
+                          {/* With quotes from several documents, a section's name alone doesn't say which. */}
+                          <span>{c.where && new Set(cited.map((x) => x.sourceId)).size > 1 ? `${c.title}, ${c.where}` : (c.where ?? c.title)}</span>
                         </button>
                       </li>
                     ))}
@@ -233,7 +239,7 @@ export function SpaceTutor({
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
                     {cited.length === 0 && <span>From the tutor, not the document.</span>}
-                    {m.dropped > 0 && <span title="The words given for it aren't in the document.">{m.dropped === 1 ? "1 unsupported sentence left out." : `${m.dropped} unsupported sentences left out.`}</span>}
+                    {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
                   </div>
                 )}
@@ -275,12 +281,15 @@ export function SpaceTutor({
         )}
         <div className="tutor-ask-row">
           <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} />
-          <button type="submit" className="btn" disabled={!ready || !!waiting || !who} title={sent}>Ask</button>
+          <button type="submit" className="btn" disabled={!ready || !!waiting || !who}>Ask</button>
         </div>
         {!empty && (
           <div className="tutor-ask-row tutor-foot">
-            {/* What a question costs, and (on hover, and for screen readers) what is sent where. */}
-            <span title={sent}>{who?.estimate && <CostHint estimate={who.estimate} per="question" />}<span className="visually-hidden"> {sent}</span></span>
+            {/* What a question costs and where the passages go, always in sight. */}
+            <span className="hint">
+              {who?.estimate && <CostHint estimate={who.estimate} per="question" />}
+              {who && (who.local ? ` · answered on this computer by ${who.model}` : ` · passages sent to ${who.model}`)}
+            </span>
             {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
           </div>
         )}

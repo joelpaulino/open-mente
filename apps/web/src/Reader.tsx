@@ -207,7 +207,8 @@ export function Reader({
     // scrolling (the tutor's panel following a reply) leaves them where they are.
     const hide = (e: Event) => {
       const moved = e.target;
-      if (moved === document || (moved instanceof Node && !!body.current && moved.contains(body.current))) setPick(null);
+      // The page or a container of the article scrolled, or something inside the article did (a wide formula or code block).
+      if (moved === document || (moved instanceof Node && !!body.current && (moved.contains(body.current) || body.current.contains(moved)))) setPick(null);
     };
     document.addEventListener("selectionchange", onSelect);
     window.addEventListener("scroll", hide, true);
