@@ -906,3 +906,4 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .note-choices { position: fixed; z-index: 47; width: 290px; display: grid; gap: 4px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
 .note-choices .link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .note-not-found { margin: 4px 0 0; }
+.check-question > .badge { justify-self: start; width: fit-content; }

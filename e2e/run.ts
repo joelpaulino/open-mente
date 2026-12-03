@@ -603,8 +603,16 @@ try {
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
-  const answer = page.getByPlaceholder("Explain in your own words…").first();
+  // A check question: in math and the sciences mostly a problem to work out (its box asks for the steps).
+  const answer = page.locator(".check-question textarea").first();
   if (await answer.count()) {
+    // Math and the sciences check mostly by problems to solve; other subjects by explaining.
+    const problems = await page.locator(".check-question.problem").count();
+    const checks = await page.locator(".check-question").count();
+    if (!science && !history && !writing && !programming && !artGoal && !skill && problems < Math.min(2, checks)) throw new Error(`a math lesson's checks should be mostly problems to solve: ${problems} of ${checks}`);
+    log(`check: ${problems} of ${checks} question(s) are problems to work out`);
+    await page.locator(".check-question").first().scrollIntoViewIfNeeded();
+    await shot(page, "06-check-problems");
     // Answer on my phone (PH1): a link for this lesson's questions, shown as a QR code. A second browser plays the
     // phone: it opens the link, sees the questions, and sends an answer, which arrives here as a draft to use.
     const [made] = await Promise.all([

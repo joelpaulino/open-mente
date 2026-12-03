@@ -601,7 +601,8 @@ export interface Lesson {
   tooBig?: string | null;
   commonMistakes: string[];
   cards: { front: string; back: string }[];
-  checkQuestions: { question: string; rubric?: string[] }[];
+  /** A check question; "problem": worked out by hand (math and the sciences). Its rubric and answer come once it is answered. */
+  checkQuestions: { question: string; kind?: "problem" | "explain"; rubric?: string[]; answer?: string | null }[];
 }
 
 export interface CheckResult {
@@ -739,7 +740,7 @@ export const closePhoneLink = (sessionId: string) => sendAs<{ open: false }>("DE
 export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
 export const checkAnswer = (id: string, index: number, answer: string) =>
-  send<{ result: CheckResult; counted: boolean; rubric: string[] }>("POST", `/api/sessions/${id}/check`, { index, answer });
+  send<{ result: CheckResult; counted: boolean; rubric: string[]; /** A problem's final answer, once answered. */ answer?: string | null }>("POST", `/api/sessions/${id}/check`, { index, answer });
 export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary; usage: UsageTotals }>("POST", `/api/sessions/${id}/complete`, { reflection });
 export const reviewCard = (slug: string, cardId: string, rating: 1 | 2 | 3 | 4) =>
   send<{ due: string; dueCards: DueCard[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/reviews`, { cardId, rating });
