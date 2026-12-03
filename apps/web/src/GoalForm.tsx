@@ -261,11 +261,14 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
 
       {started ? (
         <div className="section">
-          <h2>Level</h2>
-          <p className="hint">
-            Target: <strong>{TARGETS.find((t) => t.value === editing!.targetLevel)?.label}</strong>
-            {editing!.targetNote ? ` (${editing!.targetNote})` : ""}. Your roadmap was planned for this level.
-          </p>
+          {/* A space's level is its depth, and the chooser below says which one it's at. */}
+          <h2>{editing!.space ? "Depth" : "Level"}</h2>
+          {!editing!.space && (
+            <p className="hint">
+              Target: <strong>{TARGETS.find((t) => t.value === editing!.targetLevel)?.label}</strong>
+              {editing!.targetNote ? ` (${editing!.targetNote})` : ""}. Your roadmap was planned for this level.
+            </p>
+          )}
           <RaiseTarget goal={editing!} pending={extension} onApproved={() => onRaised?.()} onChanged={() => onProposalChanged?.()} />
           <p className="hint">Where you started no longer applies: your roadmap now goes by what you've shown in practice and checks.</p>
         </div>

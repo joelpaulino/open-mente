@@ -220,6 +220,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 </svg>
               </button>
             )}
+            {/* A space's depth can be raised from here: the same review as raising any goal's target, planned from the material (RS3b). */}
+            {goal.space && concepts.length > 0 && goal.depth && goal.depth !== "expert" && (
+              <button type="button" className="btn secondary small" onClick={onEdit} title={`You're at the ${goal.depth} depth`}>Go deeper</button>
+            )}
             <button type="button" className="btn ghost small" onClick={onEdit}>Edit goal</button>
           </span>
         </div>
