@@ -603,6 +603,23 @@ try {
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
+  // Graphs (GR1): from the side menu, drawn here from what is typed: a curve, then a surface. No model is called.
+  await page.locator(".lesson-rail").getByRole("button", { name: "Graph" }).click();
+  const graphBox = page.getByLabel("What to graph");
+  await graphBox.waitFor({ timeout: 10_000 });
+  await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
+  await shot(page, "05g-graph-curve");
+  await graphBox.fill("z = sin(x) * cos(y)");
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "A surface" }).waitFor({ timeout: 5_000 });
+  await page.locator(".graph-plot .gl-container canvas, .graph-plot canvas").first().waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(800);
+  await shot(page, "05h-graph-surface");
+  await graphBox.fill("y = x +");
+  await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
+  await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();
+  log("graph: a curve and a surface drawn from the side menu; a formula that can't be read says so");
+
   // A check question: in math and the sciences mostly a problem to work out (its box asks for the steps).
   const answer = page.locator(".check-question textarea").first();
   if (await answer.count()) {
