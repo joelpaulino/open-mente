@@ -85,7 +85,9 @@ class LinkError extends Error {}
 
 async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promise<T> {
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
-  const sealed = nacl.secretbox(utf8.encode(JSON.stringify({ ...request, device: deviceId(), seq: nextSeq() })), nonce, key);
+  const seq = nextSeq();
+  // "c": from the phone. The computer's replies say "s" and which request they answer.
+  const sealed = nacl.secretbox(utf8.encode(JSON.stringify({ ...request, dir: "c", device: deviceId(), seq })), nonce, key);
   let res: Response;
   try {
     res = await fetch(`/p/${linkId}/x`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: b64(nonce), c: b64(sealed) }) });
@@ -93,13 +95,16 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
     throw new Error("Couldn't reach your computer. Check that this phone is on the same Wi-Fi and that OpenMente is open.");
   }
   if (res.status === 410) throw new LinkError("This link has ended. Open a new one from the lesson on your computer.");
+  if (res.status === 429) throw new Error("Too many requests at once. Wait a few seconds and try again.");
   if (!res.ok) throw new Error("Your computer didn't accept that. Scan the code again from the lesson.");
   const { n, c } = (await res.json()) as { n: string; c: string };
   const plain = nacl.secretbox.open(unb64(c), unb64(n), key);
   // Only the computer has the key: a reply that doesn't open with it didn't come from the computer.
   if (!plain) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
-  const value = JSON.parse(text.decode(plain)) as T & { error?: string };
-  if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. Open a new one from the lesson on your computer.");
+  const value = JSON.parse(text.decode(plain)) as T & { error?: string; dir?: string; re?: number };
+  // It must be the computer's reply to this very request: not an earlier reply, and not a request sent back.
+  if (!value || value.dir !== "s" || value.re !== seq) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
+  if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
   if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
   if (value.error) throw new Error("Your computer didn't accept that.");
   return value;
@@ -114,7 +119,16 @@ function Phone() {
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
 
-  const fail = (e: unknown) => (e instanceof LinkError ? setEnded(e.message) : setError((e as Error).message));
+  const fail = (e: unknown) => {
+    if (!(e instanceof LinkError)) return setError((e as Error).message);
+    // The link is over: its key is of no more use, and isn't kept on this phone.
+    try {
+      localStorage.removeItem(`om-phone-key:${linkId}`);
+    } catch {
+      // Nothing was kept.
+    }
+    setEnded(e.message);
+  };
   const took = (drafts: Draft[]) => setSent(new Map(drafts.map((d) => [d.key, d])));
 
   useEffect(() => {
@@ -164,7 +178,7 @@ function Phone() {
                 <MathText text={q.prompt} />
                 {q.typed ? (
                   <>
-                    <textarea rows={4} value={value} maxLength={8000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
+                    <textarea rows={4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
                     <div className="phone-send">
                       <button type="button" className="btn" disabled={busy !== null || same || (!value.trim() && !draft)} onClick={() => void answer(q)}>
                         {busy === q.key ? "Sending…" : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}

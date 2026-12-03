@@ -47,30 +47,48 @@ interface Link {
   device: string | null;
   /** The highest request number seen: an old request sent again is refused. */
   seq: number;
-  failures: number;
+  /** When its recent requests came, to slow a flood of them down. */
+  recent: number[];
   drafts: Map<string, PhoneDraft>;
   lastSeen: number | null;
 }
 
-/** How long a link lives, how much one answer and one request may hold, and how many bad requests end a link. */
+/** How long a link lives, and how much one answer (what a written answer may hold on the computer) and one request may hold. */
 const LINK_MS = 3 * 60 * 60 * 1000;
-export const ANSWER_CHARS = 8000;
+export const ANSWER_CHARS = 6000;
 const REQUEST_BYTES = 64 * 1024;
-const MAX_FAILURES = 12;
+/**
+ * Requests a link takes in ten seconds; more are told to wait. A request that doesn't open with the
+ * key is simply refused: with a 256-bit key there is nothing to guess, so a link is never ended for
+ * bad requests (anyone on the network could send those, and end it for the learner).
+ */
+const RATE = { requests: 40, ms: 10_000 };
+/** How often links are checked for having run out, or their lesson having ended. */
+const SWEEP_MS = 10_000;
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
 const unb64 = (s: string) => new Uint8Array(Buffer.from(s, "base64url"));
 
 /** This computer's address on the local network: a private IPv4 address of an interface that is up. Null when there is none. */
 export function lanAddress(): string | null {
-  const found: string[] = [];
-  for (const list of Object.values(networkInterfaces())) {
+  const found: { name: string; address: string }[] = [];
+  for (const [name, list] of Object.entries(networkInterfaces())) {
     for (const a of list ?? []) {
-      if (a.family !== "IPv4" || a.internal) continue;
-      if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) found.push(a.address);
+      if (a.family !== "IPv4" || a.internal || !privateAddress(a.address)) continue;
+      // Not the networks of virtual machines, containers or a VPN: the phone isn't on those.
+      if (/^(utun|tun|tap|bridge|vmnet|vboxnet|docker|veth|br-|llw|awdl|anpi)/i.test(name)) continue;
+      found.push({ name, address: a.address });
     }
   }
-  return found[0] ?? null;
+  // Wi-Fi and Ethernet first (en0, en1, … on a Mac; eth, wlan elsewhere).
+  const rank = (n: string) => (/^(en|eth|wlan|wl)\d*/i.test(n) ? 0 : 1);
+  found.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+  return found[0]?.address ?? null;
+}
+
+/** A private IPv4 address, or this computer itself: the only kinds of address the phone server listens on. */
+export function privateAddress(address: string): boolean {
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}(\.\d{1,3}){0,2}$/.test(address);
 }
 
 /** A QR code as rows of dark and light squares, for the page to draw. */
@@ -103,6 +121,8 @@ export class PhoneLinks {
   private links = new Map<string, Link>();
   private server: Server | null = null;
   private listening: { host: string; port: number } | null = null;
+  /** A listener being started: two links opened at once share it. */
+  private starting: Promise<{ host: string; port: number }> | null = null;
   private sweep: ReturnType<typeof setInterval> | null = null;
   private readonly opts: PhoneOptions;
   constructor(opts: PhoneOptions) {
@@ -116,7 +136,7 @@ export class PhoneLinks {
     if (!this.opts.webDir) throw new Error("The phone page isn't available in this build.");
     const earlier = this.forSession(sessionId);
     const at = await this.listen();
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, failures: 0, drafts: new Map(), lastSeen: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), lastSeen: null };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
     if (earlier) this.links.delete(earlier.id);
@@ -143,8 +163,17 @@ export class PhoneLinks {
   }
 
   private forSession(sessionId: string): Link | null {
-    for (const l of this.links.values()) if (l.sessionId === sessionId && l.expiresAt > Date.now()) return l;
+    for (const l of [...this.links.values()]) {
+      if (l.sessionId !== sessionId) continue;
+      if (this.over(l)) this.end(l);
+      else return l;
+    }
     return null;
+  }
+
+  /** A link that has run out, or whose lesson has ended: it stops working, whether or not the phone asks again. */
+  private over(link: Link): boolean {
+    return link.expiresAt <= Date.now() || this.opts.questions(link.sessionId) === null;
   }
 
   private end(link: Link): void {
@@ -160,18 +189,35 @@ export class PhoneLinks {
     this.server?.closeAllConnections?.();
     this.server = null;
     this.listening = null;
+    this.starting = null;
   }
 
-  private async listen(): Promise<{ host: string; port: number }> {
-    if (this.listening) return this.listening;
+  private listen(): Promise<{ host: string; port: number }> {
     const host = (this.opts.address ?? lanAddress)();
+    if (this.listening && this.listening.host === host) return Promise.resolve(this.listening);
+    if (this.listening) {
+      // The computer moved to another network: the old address is gone, and the links made for it with it.
+      this.links.clear();
+      this.stop();
+    }
+    this.starting ??= this.start(host).finally(() => (this.starting = null));
+    return this.starting;
+  }
+
+  private async start(host: string | null): Promise<{ host: string; port: number }> {
     if (!host) throw new Error("This computer isn't on a local network. Connect it to the same Wi-Fi as your phone.");
+    if (!privateAddress(host)) throw new Error("The phone page is only served on a local network.");
     const server = createServer((req, res) => {
       this.handle(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500, HEADERS);
         res.end();
       });
     });
+    // A phone's requests are small and quick: nothing may hold a connection open for long, and not many at once.
+    server.headersTimeout = 10_000;
+    server.requestTimeout = 15_000;
+    server.keepAliveTimeout = 5_000;
+    server.maxConnections = 32;
     await new Promise<void>((done, fail) => {
       server.once("error", fail);
       // Only on the local network's own address, and a port the system picks.
@@ -182,8 +228,8 @@ export class PhoneLinks {
     this.server = server;
     this.listening = { host, port: address.port };
     this.sweep = setInterval(() => {
-      for (const l of [...this.links.values()]) if (l.expiresAt <= Date.now()) this.end(l);
-    }, 60_000);
+      for (const l of [...this.links.values()]) if (this.over(l)) this.end(l);
+    }, SWEEP_MS);
     this.sweep.unref();
     return this.listening;
   }
@@ -200,7 +246,8 @@ export class PhoneLinks {
       return void res.writeHead(200, { ...HEADERS, "content-type": MIME[".html"]! }).end(html);
     }
     if (req.method === "GET" && path.startsWith("/assets/")) {
-      const file = resolveStaticPath(webDir, path);
+      // Only what is inside the build's assets folder, however the path is written.
+      const file = resolveStaticPath(join(resolve(webDir), "assets"), path.slice("/assets".length));
       const body = file ? await readFile(file).catch(() => null) : null;
       if (!body) return void res.writeHead(404, HEADERS).end("Not found");
       return void res.writeHead(200, { ...HEADERS, "cache-control": "public, max-age=3600", "content-type": MIME[extname(path)] ?? "application/octet-stream" }).end(body);
@@ -208,19 +255,23 @@ export class PhoneLinks {
     if (req.method === "POST" && box) {
       const link = this.links.get(box[1]!);
       if (!link || link.expiresAt <= Date.now()) return void res.writeHead(410, HEADERS).end("This link has ended.");
+      const now = Date.now();
+      link.recent = link.recent.filter((t) => now - t < RATE.ms);
+      if (link.recent.length >= RATE.requests) return void res.writeHead(429, { ...HEADERS, "retry-after": "10", connection: "close" }).end("Too many requests.");
+      link.recent.push(now);
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of req) {
         size += (chunk as Buffer).length;
-        if (size > REQUEST_BYTES) return void res.writeHead(413, HEADERS).end("Too large.");
+        if (size > REQUEST_BYTES) {
+          res.writeHead(413, { ...HEADERS, connection: "close" }).end("Too large.", () => req.destroy());
+          return;
+        }
         chunks.push(chunk as Buffer);
       }
       const reply = this.answer(link, Buffer.concat(chunks).toString("utf8"));
-      if (!reply) {
-        // Not made with this link's key (or sent before): after a few of these the link ends, once this reply has gone out.
-        const last = ++link.failures >= MAX_FAILURES;
-        return void res.writeHead(400, HEADERS).end("Bad request.", () => last && this.end(link));
-      }
+      // Not made with this link's key, or sent before: refused, and nothing else follows from it.
+      if (!reply) return void res.writeHead(400, HEADERS).end("Bad request.");
       return void res.writeHead(200, { ...HEADERS, "content-type": "application/json" }).end(reply.body, () => reply.over && this.end(link));
     }
     res.writeHead(404, HEADERS).end("Not found");
@@ -228,23 +279,28 @@ export class PhoneLinks {
 
   /** Decrypt one request, act on it, and encrypt the reply (`over`: the link ends with it). Null when the request wasn't made with the link's key. */
   private answer(link: Link, body: string): { body: string; over?: boolean } | null {
-    let request: { device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown };
+    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown };
     try {
       const { n, c } = JSON.parse(body) as { n: string; c: string };
       const nonce = unb64(n);
       if (nonce.length !== nacl.secretbox.nonceLength) return null;
       const plain = nacl.secretbox.open(unb64(c), nonce, link.key);
       if (!plain) return null;
-      request = JSON.parse(Buffer.from(plain).toString("utf8"));
+      const parsed: unknown = JSON.parse(Buffer.from(plain).toString("utf8"));
+      // A request says it is one ("c": from the phone): a reply of this server's, sent back to it, isn't.
+      if (!parsed || typeof parsed !== "object" || (parsed as { dir?: unknown }).dir !== "c") return null;
+      request = parsed;
     } catch {
       return null;
     }
-    const seal = (value: unknown, over = false) => {
+    const asked = typeof request.seq === "number" && Number.isSafeInteger(request.seq) ? request.seq : -1;
+    // A reply says it is one ("s"), and which request it answers: the phone takes no other.
+    const seal = (value: Record<string, unknown>, over = false) => {
       const nonce = new Uint8Array(randomBytes(nacl.secretbox.nonceLength));
-      return { body: JSON.stringify({ n: b64(nonce), c: b64(nacl.secretbox(new Uint8Array(Buffer.from(JSON.stringify(value), "utf8")), nonce, link.key)) }), over };
+      return { body: JSON.stringify({ n: b64(nonce), c: b64(nacl.secretbox(new Uint8Array(Buffer.from(JSON.stringify({ ...value, dir: "s", re: asked }), "utf8")), nonce, link.key)) }), over };
     };
     const device = typeof request.device === "string" && request.device.length >= 16 && request.device.length <= 64 ? request.device : null;
-    const seq = typeof request.seq === "number" && Number.isSafeInteger(request.seq) ? request.seq : -1;
+    const seq = asked;
     if (!device) return null;
     if (link.device !== null) {
       const a = Buffer.from(link.device);

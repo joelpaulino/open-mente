@@ -51,6 +51,7 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
     setLink(null);
     setStatus(null);
     setShown(false);
+    setError(null);
     if (!sessionId) return;
     api.phoneStatus(sessionId).then((s) => live && s.open && setStatus({ connected: s.connected, drafts: s.drafts })).catch(() => {});
     return () => {
@@ -66,8 +67,10 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
         .then((s) => {
           if (s.open) setStatus({ connected: s.connected, drafts: s.drafts });
           else {
+            // It ended (it ran out, or the lesson did): the panel with its code goes too.
             setStatus(null);
             setLink(null);
+            setShown(false);
           }
         })
         .catch(() => {});
