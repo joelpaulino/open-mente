@@ -4,7 +4,7 @@ import type { Config } from "../config.ts";
 import { resolveApiKey } from "./credentials.ts";
 import { resolveProvider, type ProviderInfo } from "./providers.ts";
 import { parseModelRef } from "./refs.ts";
-import { streamAnthropic } from "./live.ts";
+import { heldBack, streamAnthropic } from "./live.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
 
 /** The minimal slice of the `@openclaw/ai` runtime we use; injectable for tests. */
@@ -35,7 +35,7 @@ export function createStreamer(): Streamer {
   return {
     streamSimple: (model, context, { live, ...options } = {}) =>
       // Text to be read as it is written: Claude's is held back by the library, so it is asked for directly.
-      live && model.provider === "anthropic"
+      live && heldBack(model)
         ? streamAnthropic(model, context, options)
         : (runtime.streamSimple(model, context, options) as unknown as AsyncIterable<StreamEvent>),
   };
