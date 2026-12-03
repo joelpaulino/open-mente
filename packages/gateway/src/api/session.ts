@@ -111,10 +111,13 @@ function audienceSafe(store: Store, conceptId: string): Audience {
 function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   const assets = assetsOf(s);
   const checks = checksOf(s);
-  const lesson: (Omit<VerifiedLesson, "checkQuestions"> & { checkQuestions: { question: string; rubric?: string[] }[] }) | null = assets.lesson
+  const lesson: (Omit<VerifiedLesson, "checkQuestions"> & { checkQuestions: { question: string; kind?: "problem" | "explain"; rubric?: string[]; answer?: string | null }[] }) | null = assets.lesson
     ? {
         ...assets.lesson,
-        checkQuestions: assets.lesson.checkQuestions.map((q, i) => (checks.some((c) => c.index === i) ? q : { question: q.question })),
+        // Before it is answered: the question and its kind only (not the rubric, nor a problem's answer). After: those too.
+        checkQuestions: assets.lesson.checkQuestions.map((q, i) =>
+          checks.some((c) => c.index === i) ? { question: q.question, kind: q.kind ?? "explain", rubric: q.rubric, answer: q.answer ?? null } : { question: q.question, kind: q.kind ?? "explain" },
+        ),
       }
     : null;
   return {
@@ -315,7 +318,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
-    sendJson(res, 200, { result, counted: first, rubric: q.rubric });
+    sendJson(res, 200, { result, counted: first, rubric: q.rubric, answer: q.answer ?? null });
     return true;
   }
 

@@ -165,11 +165,13 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
 
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, initial }: { sessionId: string; index: number; question: string; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, initial }: { sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
   const [rubric, setRubric] = useState<string[] | null>(null);
+  /** A problem's final answer, shown once it is graded. */
+  const [solution, setSolution] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [appealing, setAppealing] = useState(false);
@@ -204,6 +206,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
       const r = await api.checkAnswer(sessionId, index, answer);
       setResult(r.result);
       setRubric(r.rubric);
+      setSolution(r.answer ?? null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -212,15 +215,23 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
   }
 
   return (
-    <div className="panel">
+    <div className={`panel check-question ${problem ? "problem" : ""}`}>
+      {problem && <span className="badge soft">Problem</span>}
       <MathText text={question} />
-      <textarea rows={4} value={answer} maxLength={6000} placeholder="Explain in your own words…" onChange={(e) => setAnswer(e.target.value)} />
+      <textarea
+        rows={problem ? 7 : 4}
+        value={answer}
+        maxLength={6000}
+        placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
+        aria-label={problem ? "Your working and answer" : "Your answer"}
+        onChange={(e) => setAnswer(e.target.value)}
+      />
       {!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} />}
       <div className="actions">
         <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
           {busy ? "Reading your answer…" : result ? "Submit again" : "Submit"}
         </button>
-        <span className="hint">Graded by your grader model against a rubric.</span>
+        <span className="hint">{problem ? "Graded on your steps and on reaching the right answer." : "Graded by your grader model against a rubric."}</span>
         <ActionCost estimate={costs?.grade} />
       </div>
       {result && (
@@ -228,6 +239,7 @@ function CheckQuestion({ sessionId, index, question, initial }: { sessionId: str
           <strong>{result.appeal ? "Second opinion: " : ""}{Math.round(result.score * 100)}%</strong>
           <MathText text={result.feedback} />
           {result.appeal && <span className="hint">First grade was {Math.round(result.appeal.originalScore * 100)}%; this replaces it.</span>}
+          {solution && <span>The answer: <code>{solution}</code></span>}
           {rubric && (
             <details>
               <summary>What a full answer covers</summary>
@@ -1081,7 +1093,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <ul className="rubric">
               {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"}</li>}
               {session!.lesson && <li>Explanation: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
-              {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"} in your own words</li> : null}
+              {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"}{session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
               {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
               {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
               {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
@@ -1139,7 +1151,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "check" && session!.lesson ? (
         <>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} initial={session!.progress.checks.find((c) => c.index === i)} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} initial={session!.progress.checks.find((c) => c.index === i)} />
           ))}
           {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>

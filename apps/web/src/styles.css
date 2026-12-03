@@ -908,3 +908,4 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .note-not-found { margin: 4px 0 0; }
 .phone-result { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
 .phone-result p { margin: 0; }
+.check-question > .badge { justify-self: start; width: fit-content; }

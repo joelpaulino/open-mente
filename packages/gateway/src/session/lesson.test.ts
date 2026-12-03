@@ -29,8 +29,9 @@ const lesson = {
 
 let reply: unknown = lesson;
 const streamer: Streamer = {
-  streamSimple: () =>
+  streamSimple: (_m, c) =>
     (async function* (): AsyncGenerator<StreamEvent> {
+      seen = `${c.systemPrompt ?? ""}\n${String(c.messages[0]!.content)}`;
       yield { type: "text_delta", delta: "```json\n" + JSON.stringify(reply) + "\n```" };
       yield { type: "done", reason: "stop" };
     })(),
@@ -58,11 +59,53 @@ describe("programming lessons (S2)", () => {
   });
 });
 
-function make() {
+let seen = "";
+function make(pack = "programming") {
   return generateLesson(
       { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
       { statement: "Learn Python", targetLevel: "working", targetNote: null, language: "en" } as Goal,
-      { title: "Functions", pack: "programming", masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
+      { title: "Functions", pack, masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
       { minutes: 20, remediation: [], prereqTitles: [] },
     );
 }
+
+describe("check questions in math and the sciences are mostly problems to solve", () => {
+  it("asks for problems, proves their answers, and drops one whose answer is wrong", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      checkQuestions: [
+        { kind: "problem", question: "Differentiate $x^3$.", rubric: ["power rule", "3x^2"], answer: "3*x**2", check: "diff(x**3, x)", variables: ["x"] },
+        { kind: "problem", question: "Integrate $2x$ from 0 to 3.", rubric: ["antiderivative", "9"], answer: "10", check: "integrate(2*x, (x, 0, 3))", variables: ["x"] },
+        // An answer the checker can't read: asked, but with no answer to hold the learner to. Its malformed
+        // "variables" (not a list) doesn't fail the lesson.
+        { kind: "problem", question: "Solve $x^2 = 4$.", rubric: ["x = ±2"], answer: "x = ±2", check: "solve(x**2 - 4, x)", variables: "x" },
+      ],
+    };
+    const { lesson: out } = await make("math");
+    expect(seen).toContain('at least two of kind "problem"');
+    expect(seen).toContain("This is a math concept");
+    // The integral's stated answer (10) isn't what it computes to (9): that problem is left out.
+    expect(out.checkQuestions.map((q) => [q.kind, q.question, q.answer, q.verified])).toEqual([
+      ["problem", "Differentiate $x^3$.", "3*x**2", true],
+      ["problem", "Solve $x^2 = 4$.", null, false],
+    ]);
+    // Science: checked as a quantity with its unit, within 1%.
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      checkQuestions: [
+        { kind: "problem", question: "How long does a stone take to fall 20 m?", rubric: ["t = sqrt(2h/g)", "2.02 s"], answer: "2.02 s", check: "sqrt(2*20*meter/(9.8*meter/second**2))" },
+        { kind: "problem", question: "How fast is it going then?", rubric: ["v = g t", "19.8 m/s"], answer: "25 m/s", check: "9.8*meter/second**2 * sqrt(2*20*meter/(9.8*meter/second**2))" },
+      ],
+    };
+    const { lesson: sci } = await make("science");
+    expect(seen).toContain("If this concept is worked with numbers");
+    expect(sci.checkQuestions.map((q) => [q.question, q.verified])).toEqual([["How long does a stone take to fall 20 m?", true]]);
+    // Elsewhere nothing is asked of the kind: a question without one is an "explain" question.
+    reply = lesson;
+    const { lesson: other } = await make("programming");
+    expect(seen).not.toContain("This is a math concept");
+    expect(other.checkQuestions).toMatchObject([{ kind: "explain", question: "Why use functions?" }]);
+  });
+});

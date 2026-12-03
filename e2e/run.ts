@@ -603,8 +603,16 @@ try {
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
-  const answer = page.getByPlaceholder("Explain in your own words…").first();
+  // A check question: in math and the sciences mostly a problem to work out (its box asks for the steps).
+  const answer = page.locator(".check-question textarea").first();
   if (await answer.count()) {
+    // Math and the sciences check mostly by problems to solve; other subjects by explaining.
+    const problems = await page.locator(".check-question.problem").count();
+    const checks = await page.locator(".check-question").count();
+    if (!science && !history && !writing && !programming && !artGoal && !skill && problems < Math.min(2, checks)) throw new Error(`a math lesson's checks should be mostly problems to solve: ${problems} of ${checks}`);
+    log(`check: ${problems} of ${checks} question(s) are problems to work out`);
+    await page.locator(".check-question").first().scrollIntoViewIfNeeded();
+    await shot(page, "06-check-problems");
     // Answer on my phone (PH1, PH4): a link for this lesson's questions, shown as a QR code. A second browser plays the
     // phone: it opens the link, sees the questions, and submits an answer, which is graded at once: how it went
     // shows on the phone, with the feedback, and here.
@@ -633,12 +641,12 @@ try {
     // …and the computer shows it too, without anything done here.
     await page.getByRole("button", { name: "Phone connected" }).waitFor({ timeout: 10_000 });
     await page.locator(".phone-link").getByRole("button", { name: "Hide" }).click();
-    await page.locator(".panel").filter({ has: page.getByPlaceholder("Explain in your own words…") }).first().locator(".fit").waitFor({ timeout: 15_000 });
+    await page.locator(".check-question").first().locator(".fit").waitFor({ timeout: 15_000 });
     await shot(page, "06c-phone-graded-here");
     log(`phone: an answer submitted on the phone was graded there ("${(await phoneResult.innerText()).replace(/\s+/g, " ").slice(0, 80)}") and shows on the computer`);
     // A photo goes with the second question (the first is graded).
     const photoQuestion = phonePage.locator(".phone-question").nth(1);
-    const photoAnswer = page.getByPlaceholder("Explain in your own words…").nth(1);
+    const photoAnswer = page.locator(".check-question").nth(1).locator("textarea");
     // A photo of handwritten work (PH2): taken on the phone (here: a picture of a written page), made smaller there and
     // sent; the computer shows it, reads it into text and formulas when asked (the cost is by the button), and the
     // learner uses what was read as their answer, which forgets the photo.
@@ -689,9 +697,10 @@ try {
     await page.locator(".fit").first().waitFor({ timeout: 180_000 });
     log("check answer graded");
     const wide = await phonePage.evaluate(() => {
-      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display, .katex-mathml"));
+      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display, .katex-mathml, .katex .hide-tail"));
       // Anything reaching past the phone's right edge, other than inside a formula that scrolls on its own.
       // (KaTeX's MathML copy for screen readers is clipped to nothing: not something seen.)
+      // (Nor is the long SVG KaTeX draws a root sign with: its .hide-tail box clips it to the formula.)
       return over && !over.closest(".math-display, .katex-display, .katex-mathml") ? `${Math.round(over.getBoundingClientRect().right)}px (${over.tagName.toLowerCase()}.${(over as HTMLElement).className})` : null;
     });
     if (wide) throw new Error(`the phone page is wider than the phone: ${wide}`);
