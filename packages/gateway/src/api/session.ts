@@ -330,8 +330,6 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     throw new HttpError(502, "grader", msg);
   };
 
-  // POST /report — the learner selected part of the lesson and says something is wrong with it (L2).
-  // The tutor judges the report; the lesson is changed only if it is right, by replacements code places.
   // POST /more-checks — more check questions while checking (CK2): one call to the tutor's model, proved
   // like the lesson's own, added after the ones there. A lesson holds at most MAX_CHECKS.
   if (action === "more-checks") {
@@ -343,16 +341,23 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const concept = store.conceptWithGoal(bp.focus.conceptId).concept;
     const made = await withUsage({ goalId: goal.id, sessionId: s.id }, () => moreChecks({ ...llm, ...(deps.verifier ? { verifier: deps.verifier } : {}) }, goal, concept, lesson, Math.min(count, room))).catch(modelError);
     if (made.checks.length === 0) throw new HttpError(502, "model", "No new check questions could be made just now. Try again.");
-    // The lesson as it is now: added after whatever it holds (another request may have added some).
-    s = store.session(s.id);
+    // The lesson as it is now: added after whatever it holds (another request may have added some),
+    // and only while it is still under way (it may have been finished or replaced meanwhile).
+    try {
+      s = store.session(s.id);
+    } catch (err) {
+      toHttp(err);
+    }
     const now = assetsOf(s);
-    if (!now.lesson) throw new HttpError(409, "conflict", "This lesson changed.");
+    if (!now.lesson || s.status !== "active") throw new HttpError(409, "conflict", "This lesson changed.");
     const checkQuestions = [...now.lesson.checkQuestions, ...made.checks].slice(0, MAX_CHECKS);
     s = store.updateSession(s.id, { assets: { ...now, lesson: { ...now.lesson, checkQuestions } } });
     sendJson(res, 200, { session: sessionView(store, s, true), added: Math.min(made.checks.length, checkQuestions.length - now.lesson.checkQuestions.length) });
     return true;
   }
 
+  // POST /report — the learner selected part of the lesson and says something is wrong with it (L2).
+  // The tutor judges the report; the lesson is changed only if it is right, by replacements code places.
   if (action === "report") {
     const body = ReportSchema.parse(await readJsonBody(req));
     const lesson = assets.lesson;
@@ -366,8 +371,10 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       toHttp(err);
     }
     const now = assetsOf(s);
-    if (JSON.stringify(now.lesson) !== JSON.stringify(lesson)) throw new HttpError(409, "conflict", "The explanation changed while this was being checked. Report it again if it is still wrong.");
-    s = store.updateSession(s.id, { assets: { ...now, lesson: judged.lesson, reports: [...(now.reports ?? []), judged.report] } });
+    // Check questions added meanwhile (more-checks) don't change the explanation: they are kept.
+    const sansChecks = (l: typeof lesson | null | undefined) => JSON.stringify(l ? { ...l, checkQuestions: [] } : l);
+    if (!now.lesson || sansChecks(now.lesson) !== sansChecks(lesson)) throw new HttpError(409, "conflict", "The explanation changed while this was being checked. Report it again if it is still wrong.");
+    s = store.updateSession(s.id, { assets: { ...now, lesson: { ...judged.lesson, checkQuestions: now.lesson.checkQuestions }, reports: [...(now.reports ?? []), judged.report] } });
     store.addJournal(
       goal.id,
       "session",
