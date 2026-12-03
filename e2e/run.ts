@@ -664,9 +664,10 @@ try {
     // How it went shows on the phone too (PH3), once graded here: a score, the feedback stays on the computer.
     await phonePage.locator(".phone-question").first().locator(".phone-result").waitFor({ timeout: 20_000 });
     const wide = await phonePage.evaluate(() => {
-      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display"));
+      const over = [...document.querySelectorAll("body *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".math-display, .katex-display, .katex-mathml"));
       // Anything reaching past the phone's right edge, other than inside a formula that scrolls on its own.
-      return over && !over.closest(".math-display, .katex-display") ? `${Math.round(over.getBoundingClientRect().right)}px (${over.tagName.toLowerCase()}.${(over as HTMLElement).className})` : null;
+      // (KaTeX's MathML copy for screen readers is clipped to nothing: not something seen.)
+      return over && !over.closest(".math-display, .katex-display, .katex-mathml") ? `${Math.round(over.getBoundingClientRect().right)}px (${over.tagName.toLowerCase()}.${(over as HTMLElement).className})` : null;
     });
     if (wide) throw new Error(`the phone page is wider than the phone: ${wide}`);
     await shot(phonePage, "06e-phone-result");
