@@ -176,6 +176,14 @@ function CheckQuestion({ sessionId, index, question, problem = false, initial }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [appealing, setAppealing] = useState(false);
+  // A result saved elsewhere (graded from the phone) is shown here too, unless something else is being written in this box.
+  const savedSig = initial ? `${initial.score}|${initial.answer}` : "";
+  useEffect(() => {
+    if (!initial || (result && `${result.score}|${result.answer}` === savedSig)) return;
+    if (answer.trim() && answer !== initial.answer && answer !== (result?.answer ?? "")) return;
+    setResult(initial);
+    setAnswer(initial.answer);
+  }, [savedSig]);
   const [reason, setReason] = useState("");
 
   async function appeal() {
@@ -876,7 +884,24 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [showMissed, setShowMissed] = useState(false);
 
   return (
-    <PhoneAnswers sessionId={session && active && !summary ? session.id : null}>
+    <PhoneAnswers
+      sessionId={session && active && !summary ? session.id : null}
+      onGraded={() => {
+        // An answer was graded from the phone: the lesson is read again, so its result shows here too.
+        void api
+          .getSession(slug)
+          .then((st) => {
+            const fresh = st.session;
+            if (!fresh) return;
+            // Only the saved results change: each check question takes its own new one (see CheckQuestion), and the
+            // problems their new attempts. Nothing being written here is touched, and the step stays.
+            setSession((now) => (now && now.id === fresh.id ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks } } : now));
+            setItems((now) => (now.length && fresh.items.length && now[0]!.id === fresh.items[0]!.id ? fresh.items : now));
+            setReviewItems((now) => (fresh.reviewItems && now.length && fresh.reviewItems.length && now[0]!.id === fresh.reviewItems[0]!.id ? fresh.reviewItems : now));
+          })
+          .catch(() => {});
+      }}
+    >
     {(phoneButton) => (
     <section className={`page session ${tutorOpen || notes.open ? "with-tutor" : ""}`}>
       <div className="page-head">

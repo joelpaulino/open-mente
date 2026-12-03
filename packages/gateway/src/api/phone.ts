@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
-import type { PhoneLinks, PhoneQuestion } from "../phone/phone.ts";
+import type { PhoneLinks, PhoneQuestion, PhoneSubmit } from "../phone/phone.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -9,6 +9,7 @@ import type { SessionAssets } from "../session/prepare.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { publicItem } from "./practice.ts";
+import { practicePack } from "../packs/registry.ts";
 
 /** Kinds of practice answer that are plain text, so a typed answer from the phone can be used for them. */
 const TYPED = new Set(["numeric", "expression", "short", "essay", "analysis", "task", "revise"]);
@@ -30,11 +31,11 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   const questions: PhoneQuestion[] = [];
   // How each went once graded on the computer: a score (and, for a checked problem, right or not). No feedback,
   // rubric or solution goes to the phone: those are read on the computer.
-  const checks = (s.progress.checks as { index: number; score: number }[] | undefined) ?? [];
+  const checks = (s.progress.checks as { index: number; score: number; feedback?: string }[] | undefined) ?? [];
   const teach = ((s.progress.teach as { result?: { score: number; counted?: boolean } }[] | undefined) ?? []).filter((t) => t.result);
   assets.lesson?.checkQuestions.forEach((q, i) => {
     const done = checks.find((c) => c.index === i);
-    questions.push({ key: `check:${i}`, group: "Check", prompt: q.question, typed: true, answer: "text", result: done ? { score: done.score, correct: null } : null });
+    questions.push({ key: `check:${i}`, group: "Check", prompt: q.question, typed: true, answer: "text", gradable: true, byModel: true, result: done ? { score: done.score, correct: null, feedback: done.feedback ?? null } : null });
   });
   if (assets.lesson) {
     const graded = teach.find((t) => t.result!.counted) ?? teach[0];
@@ -44,6 +45,8 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       prompt: `Explain **${assets.lesson.title}** in your own words, as you would to someone who hasn't studied it.`,
       typed: true,
       answer: "text",
+      // A teach-back goes on on the computer: the student there asks about what was explained.
+      gradable: false,
       result: graded ? { score: graded.result!.score, correct: null } : null,
     });
   }
@@ -54,8 +57,12 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       // While an exam is open its results stay hidden, here as on the computer.
       // The latest answer, as the computer shows it (after "Check again", or a second opinion).
       const latest = item.exam ? undefined : [...row.attempts].reverse().find((a) => a.kind === "answer");
-      const result = latest ? { score: latest.score, correct: latest.correct } : null;
-      const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result };
+      const result = latest ? { score: latest.score, correct: latest.correct, feedback: latest.feedback } : null;
+      const pack = practicePack(row.pack);
+      // Graded by a model (it costs a call), or checked by code.
+      const parsed = pack?.schema.safeParse(row.body);
+      const byModel = !!(parsed?.success && pack?.appealable?.(parsed.data as never));
+      const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result, gradable: !item.exam, byModel };
       if (item.type === "choice" && item.options?.length) questions.push({ ...base, typed: true, answer: "choice", options: item.options });
       else if (item.type === "chronology" && item.events?.length) questions.push({ ...base, typed: true, answer: "order", options: item.events });
       else questions.push({ ...base, typed: TYPED.has(item.type), answer: "text" });
@@ -66,6 +73,41 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   if (questions.length === 0) return null;
   const focus = (s.blueprint as { focus?: { title?: string } | null }).focus?.title;
   return { title: focus ?? assets.lesson?.title ?? "Your lesson", questions };
+}
+
+/**
+ * Grading an answer submitted on the phone (PH4), through this gateway's own routes at `base()`,
+ * exactly as Submit on the computer does: the same graders, evidence, usage records and integrity
+ * rules. And what one model grading costs, for the phone to show by Submit.
+ */
+export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown> } {
+  let cached: { at: number; value: unknown } | null = null;
+  const local = async <T>(path: string, body?: unknown): Promise<T> => {
+    const res = await fetch(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => ({}))) as T & { message?: string };
+    if (!res.ok) throw new Error(data.message ?? `It couldn't be graded (${res.status}).`);
+    return data;
+  };
+  return {
+    submit: async (sessionId, question, text) => {
+      if (question.key.startsWith("check:")) {
+        const r = await local<{ result: { score: number; feedback: string } }>(`/api/sessions/${sessionId}/check`, { index: Number(question.key.slice(6)), answer: text });
+        return { score: r.result.score, correct: null, feedback: r.result.feedback };
+      }
+      if (question.key.startsWith("item:")) {
+        const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: text });
+        return { score: r.score, correct: r.correct, feedback: r.feedback ?? null };
+      }
+      throw new Error("This one is answered on your computer.");
+    },
+    // Worked out at most once a minute: the phone asks every few seconds.
+    gradeCost: async () => {
+      if (cached && Date.now() - cached.at < 60_000) return cached.value;
+      const value = await local<{ actions: { grade?: unknown } | null }>("/api/usage/actions").then((r) => r.actions?.grade ?? null);
+      if (value) cached = { at: Date.now(), value };
+      return value ?? cached?.value ?? null;
+    },
+  };
 }
 
 /**
