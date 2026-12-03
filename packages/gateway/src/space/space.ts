@@ -146,6 +146,8 @@ export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
   }));
 }
 
+const fold = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 /** A section as the planner is offered it: which material it is in, and a name that is unique in the space. */
 interface Offered {
   sourceId: number;
@@ -157,22 +159,30 @@ interface Offered {
 }
 
 function offered(store: Store, goalId: string): Offered[] {
-  const all = snapshots(store, goalId);
+  const all = snapshots(store, goalId).map((r) => ({ r, sections: sectionsOf(r.parsed) }));
   const several = all.length > 1;
-  return all
-    .flatMap((r) =>
-      sectionsOf(r.parsed).map((s) => ({
-        sourceId: r.source_id,
-        heading: s.heading,
-        label: several ? `${r.s_title.replace(/\s+/g, " ").slice(0, 60)} › ${s.heading}` : s.heading,
-        words: s.words,
-        text: s.text,
-      })),
-    )
-    .slice(0, MAX_HEADINGS);
+  // Every material gets a fair share of the sections a plan can be offered, so a very long first
+  // document can't leave the others out; what one doesn't need goes to those that do.
+  const fair = Math.max(1, Math.floor(MAX_HEADINGS / Math.max(1, all.length)));
+  let spare = MAX_HEADINGS - all.reduce((n, m) => n + Math.min(m.sections.length, fair), 0);
+  // Two materials with the same name (or the same first 60 characters) are numbered, so their sections differ.
+  const seen = new Map<string, number>();
+  return all.flatMap(({ r, sections }) => {
+    const extra = Math.max(0, Math.min(spare, sections.length - fair));
+    spare -= extra;
+    const base = r.s_title.replace(/\s+/g, " ").slice(0, 60);
+    const nth = (seen.get(fold(base)) ?? 0) + 1;
+    seen.set(fold(base), nth);
+    const name = nth > 1 ? `${base} (${nth})` : base;
+    return sections.slice(0, fair + extra).map((s) => ({
+      sourceId: r.source_id,
+      heading: s.heading,
+      label: several ? `${name} › ${s.heading}` : s.heading,
+      words: s.words,
+      text: s.text,
+    }));
+  });
 }
-
-const fold = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** Find the sections a planner named: by their label, or by a bare heading when only one material has it. */
 function resolve(all: Offered[], names: string[]): Offered[] {
@@ -180,8 +190,11 @@ function resolve(all: Offered[], names: string[]): Offered[] {
   const byHeading = new Map<string, Offered[]>();
   for (const o of all) byHeading.set(fold(o.heading), [...(byHeading.get(fold(o.heading)) ?? []), o]);
   const out: Offered[] = [];
+  const only = (heading: string) => (byHeading.get(fold(heading))?.length === 1 ? byHeading.get(fold(heading))![0] : undefined);
   for (const name of names) {
-    const hit = byLabel.get(fold(name)) ?? (byHeading.get(fold(name))?.length === 1 ? byHeading.get(fold(name))![0] : undefined);
+    // By its label; or by a bare heading only one document has; or, for a draft made when the space had
+    // other material (labels were "document › section" then), by the part after the "›".
+    const hit = byLabel.get(fold(name)) ?? only(name) ?? (name.includes(" › ") ? only(name.slice(name.lastIndexOf(" › ") + 3)) : undefined);
     if (hit && !out.includes(hit)) out.push(hit);
   }
   return out;
@@ -239,8 +252,9 @@ export function planningChars(store: Store, goal: Goal): number {
 export function planningRules(store: Store, goal: Goal): string | null {
   if (!goal.space) return null;
   const depth = DEPTH_INFO[goal.depth ?? "conversational"];
-  const headings = offered(store, goal.id).map((o) => o.label);
-  const several = new Set(offered(store, goal.id).map((o) => o.sourceId)).size > 1;
+  const all = offered(store, goal.id);
+  const headings = all.map((o) => o.label);
+  const several = new Set(all.map((o) => o.sourceId)).size > 1;
   return [
     `This goal is a research space: the learner wants to understand the material below, to this depth — ${depth.label}: able to ${depth.can}.`,
     `Plan a path through THIS material, not a course on its subject. ${depth.rule}`,
@@ -344,11 +358,17 @@ export function sectionText(store: Store, sourceId: number, locator: string | nu
   return found.map((s) => `${s.heading}\n${s.text.length > share ? `${s.text.slice(0, share)}…` : s.text}`).join("\n\n");
 }
 
-/** The space that already holds this link as its material, if there is one (so the same link isn't made into a second space). */
+/**
+ * The space that already holds this link as material (a saved copy of it), if there is one, so the
+ * same link isn't made into a second space. A link that is only listed among a space's resources
+ * doesn't count.
+ */
 export function spaceWithLink(store: Store, same: (url: string) => string, url: string): Goal | null {
   const want = same(url);
   const row = store.db
-    .all<{ goal_id: string; url: string }>("SELECT s.goal_id, s.url FROM library_sources s JOIN goals g ON g.id = s.goal_id WHERE g.space = 1 AND s.url IS NOT NULL ORDER BY g.created_at")
+    .all<{ goal_id: string; url: string }>(
+      "SELECT s.goal_id, s.url FROM library_sources s JOIN goals g ON g.id = s.goal_id JOIN snapshots sn ON sn.source_id = s.id WHERE g.space = 1 AND s.status = 'active' AND s.url IS NOT NULL ORDER BY g.created_at",
+    )
     .find((r) => same(r.url) === want);
   return row ? store.getGoal(row.goal_id) : null;
 }

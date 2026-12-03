@@ -122,6 +122,8 @@ function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says
  * material can be added in the space before its path is built.
  */
 export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) => void; onCancel: () => void }) {
+  // The link already has a space: say so and offer it, instead of landing there unexplained.
+  const [existing, setExisting] = useState<string | null>(null);
   return (
     <section className="page space-new">
       <div className="page-head">
@@ -132,8 +134,23 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
         <div className="field">
           <span>What do you want to understand?</span>
         </div>
-        {/* The same link again opens the space you already have for it. */}
-        <MaterialForm submit="Create the space" onSubmit={async (input) => onCreated((await api.createSpace(input)).slug)} onCancel={onCancel} />
+        {existing ? (
+          <div className="actions" role="status">
+            <span>You already have a research space for that link.</span>
+            <button type="button" className="btn" onClick={() => onCreated(existing)}>Open it</button>
+            <button type="button" className="btn ghost" onClick={() => setExisting(null)}>Use something else</button>
+          </div>
+        ) : (
+          <MaterialForm
+            submit="Create the space"
+            onSubmit={async (input) => {
+              const made = await api.createSpace(input);
+              if (made.existing) setExisting(made.slug);
+              else onCreated(made.slug);
+            }}
+            onCancel={onCancel}
+          />
+        )}
       </div>
     </section>
   );

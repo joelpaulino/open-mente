@@ -784,7 +784,7 @@ your notebook at the centre.
   opposed to a lesson's check questions) are written from the model's knowledge, not the sections;
   a long reading is seen by the lesson only up to its 9,000 characters. (Several materials and one
   space per link: RS3a.)
-- Not yet: the notebook's place in the space (RS2), several materials, the deeper depths' extras
+- Not yet: the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
 
 ### As built (RS3a): several materials
@@ -799,10 +799,17 @@ your notebook at the centre.
   relate.
 - **A step can draw on several:** the sections a concept names are grouped by document. The first
   document named is the concept's assigned reading (one per concept, N1); the others are linked as
-  further sources, each with its own sections, so the lesson is given each one's text.
-- **One space per link:** starting a space from a link that already has one opens that space.
-- Known limits: all materials share the planner's 48,000 characters and its 80 sections; removing
-  material is offered only before the path is built.
+  further sources, each with its own sections; the lesson is given the text of the first two.
+- **One space per link:** starting a space from a link that is already a space's material says so
+  and offers to open it.
+- **Fair shares:** the planner is offered at most 80 sections; each material gets an equal share of
+  them (what one doesn't need goes to the others), so a very long document can't crowd the rest out.
+  Two materials with the same name are numbered ("Notes", "Notes (2)").
+- **A draft made before material changed** still links: a section named "document › section" is
+  also looked for by its section alone.
+- Known limits: all materials share the planner's 48,000 characters; removing material is offered
+  only before the path is built; a lesson that draws on two documents is longer than the session
+  estimate assumes.
 
 ### As built (RS2): the notebook at the centre
 - A note has a kind (`notes.kind`, migration 30): a plain note, a **question** (open until you mark
