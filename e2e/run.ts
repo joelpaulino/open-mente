@@ -1077,6 +1077,22 @@ try {
     await shot(page, "15b-space-path");
     log(`research space: a gist path of ${path.concepts.length} concepts planned from the material; readings: ${links.map((r) => `${r.from} › ${r.locator}${r.assign ? "" : " (also)"}`).join(" / ")}`);
 
+    // What the material assumes (RS3): background the path names instead of teaching is offered as
+    // suggested goals. Starting one makes an ordinary goal (no model call); the space then offers to open it.
+    const assumes = page.locator(".space-assumes");
+    if (await assumes.count()) {
+      const topic = (await assumes.locator(".assumes-list li span").first().innerText()).trim();
+      await assumes.getByRole("button", { name: "Start a goal" }).first().click();
+      await page.getByRole("heading", { level: 1, name: `Learn ${topic}` }).waitFor({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 15_000 });
+      await page.locator("nav").getByRole("button", { name: "Sleep and Memory: A Short Review" }).click();
+      await page.locator(".space-assumes").getByRole("button", { name: "Open its goal" }).waitFor({ timeout: 15_000 });
+      await page.locator(".space-assumes").scrollIntoViewIfNeeded();
+      await shot(page, "15d-space-assumes");
+      log(`space assumes: "${topic}" started as its own goal, and the space offers to open it`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    } else log("space assumes: this path named no assumed background, so nothing was suggested");
+
     // The notebook at the centre (RS2). Beside the reader: write a question you still have.
     await page.locator(".library li", { hasText: "Sleep and Memory: A Short Review" }).getByRole("button", { name: "Read", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 10_000 });

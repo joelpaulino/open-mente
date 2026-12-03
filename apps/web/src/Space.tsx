@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { assumedBackground, backgroundGoal } from "./assumes.ts";
 import { useJobs } from "./jobs.tsx";
 
 const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -340,5 +341,73 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * What the material takes for granted (RS3): the background its path names instead of teaching.
+ * Each is a suggested goal: nothing exists, and nothing is spent, until you start one, and then it
+ * is an ordinary goal planned on its own page. One you've started is offered to open instead.
+ */
+export function SpaceAssumes({ summary, onOpenGoal }: { summary: GoalSummary; onOpenGoal: (slug: string) => void }) {
+  const { goal } = summary;
+  const topics = assumedBackground(summary.plan?.plan.draft.assumptions ?? []);
+  // The goals that exist, to tell a suggestion from one already started.
+  const [goals, setGoals] = useState<{ slug: string; statement: string }[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (topics.length) api.listGoals().then((g) => live && setGoals(g)).catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [goal.slug, topics.length]);
+  if (!topics.length) return null;
+
+  async function start(topic: string) {
+    setBusy(topic);
+    setError(null);
+    try {
+      const made = await api.createGoal({
+        kind: "competence",
+        statement: backgroundGoal(topic).slice(0, 200),
+        // A space is named 'Understand "<title>"': the reason names the material itself.
+        why: `Background for ${goal.statement.replace(/^Understand "(.*)"$/, "$1")}`.slice(0, 300),
+        weeklyHours: goal.weeklyHours,
+        targetLevel: "working",
+        mode: goal.mode,
+      });
+      onOpenGoal(made.goal.slug);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div className="panel space-assumes">
+      <div>
+        <h2>What this material assumes</h2>
+        <p className="muted">Background it takes for granted instead of teaching. If one of these is new to you, start a goal for it: it's planned on its own page, and nothing is spent until you build its roadmap there.</p>
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <ul className="assumes-list">
+        {topics.map((topic) => {
+          const started = goals?.find((g) => g.statement.toLowerCase() === backgroundGoal(topic).toLowerCase());
+          return (
+            <li key={topic}>
+              <span>{topic}</span>
+              {/* Nothing to press until the goals are known: one already started must not be started twice. */}
+              {!goals ? null : started ? (
+                <button type="button" className="btn ghost small" onClick={() => onOpenGoal(started.slug)}>Open its goal</button>
+              ) : (
+                <button type="button" className="btn secondary small" disabled={busy !== null} onClick={() => void start(topic)}>{busy === topic ? "Starting…" : "Start a goal"}</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

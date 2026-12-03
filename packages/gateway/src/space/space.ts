@@ -268,7 +268,7 @@ export function planningRules(store: Store, goal: Goal, deeper?: TargetLevel): s
     ...headings.map((h) => `- ${h}`),
     several ? 'There are several documents: each heading is given as "document › section". A concept may draw on more than one document when they treat the same idea; say in the summary how the documents relate.' : "",
     "The learner studies each concept by reading those sections and answering questions on them, so a concept must be answerable from its sections. Skip acknowledgements, references and appendices unless the depth needs them.",
-    "Don't add concepts that teach background the material assumes. Name that background in assumptions instead (\"assumes: …\"), so the learner can choose to study it separately.",
+    "Don't add concepts that teach background the material assumes. Name that background in assumptions instead, one subject to a line, each as \"assumes: <the subject in two to six words>\" (for example \"assumes: basic probability\"; the word \"assumes:\" stays as written here whatever language the subject is in, and when the material assumes nothing, add no such line): the learner is offered each as a goal of its own to start, named after those words.",
     "The time fit doesn't matter here: keep to the concept sizes given above.",
   ]
     .filter(Boolean)
