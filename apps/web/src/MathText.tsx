@@ -18,8 +18,19 @@ export function unescapeTex(tex: string): string {
   return tex.replace(/(?<!\\)\\\\(?=[a-zA-Z])/g, "\\");
 }
 
+/**
+ * A formula set on its own line, without the sentence's punctuation (#123): "… = a_1b_1 + a_2b_2." or
+ * a matrix followed by "." shows a dot that reads as one more operator. A full stop, comma or
+ * semicolon at the very end (with any spacing commands before it) is the sentence's, not the
+ * formula's, and is left out. "\right." and the like end in a dot that is part of the formula.
+ */
+export function displayTex(tex: string): string {
+  if (/\\(right|left|middle|[bB]igg?[lrm]?)\s*\.\s*$/.test(tex)) return tex;
+  return tex.replace(/(\s|\\[,;:!> ]|~|\\q?quad(?![a-zA-Z]))*[.,;]\s*$/, "");
+}
+
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
-  const html = katex.renderToString(unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
+  const html = katex.renderToString(unescapeTex(display ? displayTex(tex) : tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
   return <span key={key} className={display ? "math-display" : "math-inline"} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MathText, tableCells, unescapeTex } from "./MathText.tsx";
+import { displayTex, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("MathText", () => {
   it("undoes a model's double escaping of commands, but keeps real line breaks", () => {
@@ -10,6 +10,23 @@ describe("MathText", () => {
     // Row breaks in real TeX stay: the formula has single-backslash commands.
     expect(unescapeTex("\\begin{aligned} x&=1\\\\y&=2\\end{aligned}")).toBe("\\begin{aligned} x&=1\\\\y&=2\\end{aligned}");
     expect(unescapeTex("\\begin{pmatrix} a & b \\\\c & d\\end{pmatrix}")).toContain("\\\\c");
+  });
+
+  it("a formula on its own line doesn't carry the sentence's punctuation (#123)", () => {
+    // The full stop after a matrix read as a dot-product operator at the end.
+    expect(displayTex("\\begin{bmatrix}17\\\\39\\end{bmatrix}.")).toBe("\\begin{bmatrix}17\\\\39\\end{bmatrix}");
+    expect(displayTex("a_1b_1 + a_2b_2 + a_3b_3.")).toBe("a_1b_1 + a_2b_2 + a_3b_3");
+    expect(displayTex("x = 1.5 \\,,")).toBe("x = 1.5");
+    expect(displayTex("f(x) = x^2 \\quad .")).toBe("f(x) = x^2");
+    // A dot that belongs to the formula stays.
+    expect(displayTex("\\left\\{ x \\right.")).toBe("\\left\\{ x \\right.");
+    expect(displayTex("a \\cdot b")).toBe("a \\cdot b");
+    expect(displayTex("1, 2, \\ldots")).toBe("1, 2, \\ldots");
+    const html = renderToStaticMarkup(<MathText text={"Then:\n\n$$\\begin{bmatrix}1\\\\2\\end{bmatrix}.$$\n\nDone."} />);
+    expect(html).toContain("math-display");
+    expect(html).not.toContain('<span class="mord">.</span>');
+    // Inside a sentence, a formula is left as written.
+    expect(renderToStaticMarkup(<MathText text={"So $x = 1.$ here"} />)).toContain("1.");
   });
 
   it("renders math inside bold, and doesn't show the dollar signs", () => {

@@ -62,6 +62,7 @@ Rules:
 - If misconceptions are listed, address each one directly in the lesson and in commonMistakes.
 - 3–6 flashcards; 1–2 check questions with a short rubric each.
 - A concept is normally taught over several sessions, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
+- A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).
 - Write everything in the learner's language. Keep the whole lesson readable in about the time given.`;
 
 export async function generateLesson(

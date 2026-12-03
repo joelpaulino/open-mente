@@ -14,6 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
+| [#124](https://github.com/joelpaulino/open-mente/pull/124) | `fix/math-punctuation` | L1: a displayed formula doesn't carry the sentence's punctuation | 🔍 |
 
 ## MVP roadmap
 
@@ -104,6 +105,9 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | S8b | **Roadmap builds survive a reload** (D59): the gateway owns the build, so reloading or closing the page doesn't stop the planner; the toast comes back and the draft arrives from the same build. Only Cancel stops it | Build my roadmap → reload → "Building your roadmap" still there → draft | ✅ | [#86](https://github.com/joelpaulino/open-mente/pull/86) |
 | G3 | **Start the roadmap over** (D58): at any time, from the goal page. A warning lists what is deleted (concepts, graded work, practice answers, flashcards, sessions, topics' own roadmaps) and what is kept, with the estimate for building a new roadmap. Afterwards the goal has no roadmap, so every setting can change and the new one is planned from them | "Delete progress and start over" → Build my roadmap | ✅ | [#79](https://github.com/joelpaulino/open-mente/pull/79) |
 | S9 | **Ask about a highlight** (D60): select any text in a session (lesson, example, problem, feedback) and an **Ask the tutor** button appears by it; the tutor opens with the passage quoted, and sending with an empty box asks to explain it. The passage travels with the question and stays in the conversation as a quote below it | Highlight a sentence → Ask the tutor → "Can you explain this?" | ✅ | [#84](https://github.com/joelpaulino/open-mente/pull/84) |
+| L1 | **Formulas on their own line don't carry the sentence's punctuation** ([#123](https://github.com/joelpaulino/open-mente/issues/123), D72): a full stop after a matrix read as a dot-product operator at the end of the formula. The page leaves a final full stop, comma or semicolon out of a displayed formula (a dot that is part of it, as in `\right.`, stays), and the lesson writer is told to keep punctuation out of displayed formulas and to write an operation the same way each time | A matrix equation ending in a full stop shows without it | 🔍 | [#124](https://github.com/joelpaulino/open-mente/pull/124) |
+| L2 | **Report a problem in a lesson** ([#123](https://github.com/joelpaulino/open-mente/issues/123)): select part of a lesson and say what is wrong; the tutor judges whether the report is right (it doesn't simply agree) and, if it is, corrects that part of the lesson. The button shows its cost | Select a formula → "the dot is in the wrong place" → corrected, or an explanation of why it is right as written | ⏭️ | |
+| L3 | **A session is called a lesson** ([#123](https://github.com/joelpaulino/open-mente/issues/123)): what the app calls a session becomes a lesson everywhere it is shown, and the reading step inside it becomes the explanation (Joel's choices). "Session" is kept for one continuous use of the app, which is not recorded yet | "Start lesson", steps Explanation → Check → Practice | 📋 | |
 
 ## Done in landed/open work (highlights)
 
