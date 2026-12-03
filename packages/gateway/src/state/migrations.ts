@@ -639,4 +639,9 @@ export const MIGRATIONS: readonly string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // 34 — a goal started from a research space (RN3c): its copy of the space's document, and the
+  // sections of it the goal is about. Every concept of the goal's roadmap cites those sections.
+  `
+  ALTER TABLE library_sources ADD COLUMN sections TEXT;
+  `,
 ];
