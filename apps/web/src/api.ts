@@ -1483,6 +1483,8 @@ export interface SpaceMessage {
   goals: { title: string; why: string }[];
   /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
   term: string | null;
+  /** The document that term was selected in. */
+  termSourceId: number | null;
   createdAt: string;
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.

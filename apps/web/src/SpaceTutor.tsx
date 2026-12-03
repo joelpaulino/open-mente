@@ -160,8 +160,6 @@ export function SpaceTutor({
     }
   }
 
-  /** The document a defined term was selected in: where a quote of the reply is from, or the one open now. */
-  const askAbout = (reply: SpaceMessage) => reply.sentences?.find((s) => s.sourceId !== null)?.sourceId ?? current?.sourceId ?? null;
   const who = view?.ask;
   const ready = question.trim().length >= 2 || !!about;
   return (
@@ -182,7 +180,7 @@ export function SpaceTutor({
               {m.term && (m.sentences ?? []).length > 0 ? (
                 // A few selected words, explained: a definition, then where the document uses the term.
                 <div className="term-card">
-                  <div className="term-name">{m.term}</div>
+                  <h3 className="term-name">{m.term}</h3>
                   {(m.sentences ?? []).some((s) => !s.quote) && <div className="term-label">What it is (the tutor's explanation)</div>}
                   <Sentences sentences={(m.sentences ?? []).filter((s) => !s.quote)} onRead={onRead} />
                   {(m.sentences ?? []).some((s) => s.quote) && <div className="term-label">In this document</div>}
@@ -207,8 +205,8 @@ export function SpaceTutor({
               {(m.sentences ?? []).length > 0 && (
                 <div>
                   {kept.has(m.id) ? <span className="hint" role="status">Kept in this space's notebook.</span> : <button type="button" className="btn ghost small" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
-                  {m.term && messages[i - 1]?.quote && askAbout(m) !== null && (
-                    <button type="button" className="btn ghost small" onClick={() => { setAbout({ sourceId: askAbout(m)!, text: messages[i - 1]!.quote! }); input.current?.focus(); }}>Ask about it</button>
+                  {m.term && m.termSourceId !== null && messages[i - 1]?.quote && (
+                    <button type="button" className="btn ghost small" onClick={() => { setAbout({ sourceId: m.termSourceId!, text: messages[i - 1]!.quote! }); input.current?.focus(); }}>Ask about it</button>
                   )}
                 </div>
               )}

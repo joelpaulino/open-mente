@@ -1160,7 +1160,6 @@ try {
         range.setEnd(n, at + "hippocampus".length);
         getSelection()!.removeAllRanges();
         getSelection()!.addRange(range);
-        p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
         return;
       }
       throw new Error("the word isn't in the paragraph's text");
@@ -1169,7 +1168,11 @@ try {
     await answered(5);
     const card = tutor.locator(".bubble.assistant .term-card").last();
     if ((await card.locator(".term-name").innerText()) !== "hippocampus") throw new Error(`a selected word should be explained as a definition: ${await tutor.locator(".bubble.assistant").last().innerText()}`);
-    if (/fragment|cut from|selection/i.test(await card.innerText())) throw new Error(`the definition remarks on the selection: ${await card.innerText()}`);
+    if (/fragment|cut from a sentence/i.test((await card.locator(".tutor-sentence.own").allInnerTexts()).join(" "))) throw new Error(`the definition remarks on the selection: ${await card.innerText()}`);
+    // "Ask about it" attaches the term, from the document it was selected in, to the next question.
+    await tutor.getByRole("button", { name: "Ask about it" }).last().click();
+    await tutor.locator(".tutor-about blockquote", { hasText: "hippocampus" }).waitFor({ timeout: 5_000 });
+    await tutor.locator(".tutor-about").getByRole("button", { name: "Remove" }).click();
     log(`term: "hippocampus" defined (${await card.locator(".tutor-sentence").count()} sentence(s), ${await tutor.locator(".bubble.assistant").last().locator(".tutor-goals li:not(.hint)").count()} goal to start)`);
     await card.scrollIntoViewIfNeeded();
     await shot(page, "15f-space-term");

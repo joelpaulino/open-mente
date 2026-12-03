@@ -502,7 +502,7 @@ describe("research spaces (RS1)", () => {
     expect(turn.messages[0]).toMatchObject({ text: "Explain this simply.", quote: "positional encoding," });
     expect(turn.messages[1].sentences).toEqual([{ text: "Positional encoding is a way of telling a model where each word sits in a sentence.", quote: null, sourceId: null, title: null, where: null }]);
     // The reply is saved as the definition of that term, which is how the page shows it.
-    expect(turn.messages[1].term).toBe("positional encoding");
+    expect(turn.messages[1]).toMatchObject({ term: "positional encoding", termSourceId: sourceId });
     const prompt = prompts.at(-1)!;
     expect(prompt).toContain('The learner selected the words "positional encoding" in the document and asks you to explain them simply. They name a concept');
     expect(prompt).toContain("Don't remark on the selection");
