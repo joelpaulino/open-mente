@@ -66,8 +66,8 @@ const LINK_MS = 3 * 60 * 60 * 1000;
 export const ANSWER_CHARS = 6000;
 const REQUEST_BYTES = 64 * 1024;
 /** A photo as the phone sends it (made smaller there first), the request that carries one, and how many a link holds. */
-export const PHOTO_BYTES = 1_500_000;
-const PHOTO_REQUEST_BYTES = 3_200_000;
+export const PHOTO_BYTES = 1_000_000;
+const PHOTO_REQUEST_BYTES = 1_900_000;
 const MAX_PHOTOS = 12;
 /**
  * A request that doesn't open with the key is simply refused: with a 256-bit key there is nothing to
@@ -174,9 +174,15 @@ export class PhoneLinks {
     return this.forSession(sessionId)?.photos.get(key)?.data ?? null;
   }
 
-  /** Forget a question's photo: it was read and confirmed, or the learner doesn't want it. */
-  discardPhoto(sessionId: string, key: string): void {
-    this.forSession(sessionId)?.photos.delete(key);
+  /** When a question's photo arrived: which photo it is, if one was taken again since. */
+  photoAt(sessionId: string, key: string): string | null {
+    return this.forSession(sessionId)?.photos.get(key)?.at ?? null;
+  }
+
+  /** Forget a question's photo: it was read and confirmed, or the learner doesn't want it. With `at`, only if it is still that photo (one taken again since is kept). */
+  discardPhoto(sessionId: string, key: string, at?: string | null): void {
+    const photos = this.forSession(sessionId)?.photos;
+    if (photos && (!at || photos.get(key)?.at === at)) photos.delete(key);
   }
 
   close(sessionId: string): void {
@@ -290,6 +296,8 @@ export class PhoneLinks {
     if (req.method === "POST" && box) {
       const link = this.links.get(box[1]!);
       if (!link || link.expiresAt <= Date.now()) return void res.writeHead(410, HEADERS).end("This link has ended.");
+      // Said to be too large: refused before any of it is read.
+      if (Number(req.headers["content-length"] ?? 0) > PHOTO_REQUEST_BYTES) return void res.writeHead(413, { ...HEADERS, connection: "close" }).end("Too large.");
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of req) {

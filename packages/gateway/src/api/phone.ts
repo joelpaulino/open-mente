@@ -71,14 +71,16 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
     }
     const photo = phone.photo(sessionId, key);
     if (route[2] === "photo" && req.method === "DELETE") {
-      await readJsonBody(req);
-      phone.discardPhoto(sessionId, key);
+      // Which photo the learner was looking at: one taken again since then isn't thrown away unseen.
+      const body = (await readJsonBody(req)) as { at?: unknown } | null;
+      phone.discardPhoto(sessionId, key, typeof body?.at === "string" ? body.at : null);
       sendJson(res, 200, phone.status(sessionId));
       return true;
     }
     if (!photo) throw new HttpError(404, "not_found", "There's no photo for that question.");
     if (route[2] === "photo" && req.method === "GET") {
-      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      // Shown as a picture and nothing else, whatever its bytes hold.
+      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "content-disposition": 'inline; filename="photo.jpg"' });
       res.end(photo);
       return true;
     }
@@ -88,13 +90,14 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
       if (!deps.streamer) throw new HttpError(503, "unavailable", "Reading a photo isn't available.");
       const config = await loadConfig(deps.home ?? openmenteHome());
       if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      const question = lessonQuestions(store, sessionId)?.questions.find((q) => q.key === key);
       const s = store.session(sessionId);
+      const at = phone.photoAt(sessionId, key);
       try {
-        const read = await withUsage({ goalId: s.goalId, sessionId }, () => readHandwriting({ streamer: deps.streamer!, config }, photo, question?.prompt ?? ""));
-        sendJson(res, 200, { text: read.text });
+        const read = await withUsage({ goalId: s.goalId, sessionId }, () => readHandwriting({ streamer: deps.streamer!, config }, photo));
+        // `at`: which photo this is the reading of.
+        sendJson(res, 200, { text: read.text, at });
       } catch (err) {
-        if (err instanceof ModelCallError) throw new HttpError(502, "model", `${friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model")} Reading a photo needs a model that can read images.`);
+        if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
         throw new HttpError(502, "model", (err as Error).message);
       }
       return true;

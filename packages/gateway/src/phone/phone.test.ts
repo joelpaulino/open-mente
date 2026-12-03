@@ -200,7 +200,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     expect(phone.photo("s1", "check:0")!.equals(jpeg)).toBe(true);
     // Not a JPEG, too large, for a question that takes none, or not in the lesson: refused.
     expect(await c.call({ op: "photo", key: "check:0", data: Buffer.from("<svg onload=alert(1)>".repeat(20)).toString("base64") })).toMatchObject({ error: "bad_photo" });
-    expect(await c.call({ op: "photo", key: "check:0", data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_600_000)]).toString("base64") })).toMatchObject({ error: "bad_photo" });
+    expect(await c.call({ op: "photo", key: "check:0", data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_010_000)]).toString("base64") })).toMatchObject({ error: "bad_photo" });
     expect(await c.call({ op: "photo", key: "item:abc", data: jpeg.toString("base64") })).toMatchObject({ error: "unknown_question" });
     expect(phone.photo("s1", "check:0")!.equals(jpeg)).toBe(true);
     // A large request that isn't a photo is refused like any bad one.

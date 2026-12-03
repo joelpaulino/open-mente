@@ -731,8 +731,10 @@ export const phoneStatus = (sessionId: string) => call<{ open: true; connected: 
 /** Where the computer shows a question's photo from (this computer only). */
 export const phonePhotoUrl = (sessionId: string, key: string, at: string) => `${phonePath(sessionId)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`;
 /** Have the photo read: what is written in it, as text and formulas, copied and not corrected. One model call. */
-export const readPhonePhoto = (sessionId: string, key: string) => send<{ text: string }>("POST", `${phonePath(sessionId)}/read/${encodeURIComponent(key)}`, {}).then((r) => r.text);
-export const discardPhonePhoto = (sessionId: string, key: string) => sendAs<unknown>("DELETE", `${phonePath(sessionId)}/photo/${encodeURIComponent(key)}`, {});
+export const readPhonePhoto = (sessionId: string, key: string) => send<{ text: string; /** Which photo was read. */ at: string | null }>("POST", `${phonePath(sessionId)}/read/${encodeURIComponent(key)}`, {});
+/** Forget the photo the learner was shown (`at`); the reply is what the phone has sent, as it is now. */
+export const discardPhonePhoto = (sessionId: string, key: string, at: string) =>
+  sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[] } | { open: false }>("DELETE", `${phonePath(sessionId)}/photo/${encodeURIComponent(key)}`, { at });
 export const closePhoneLink = (sessionId: string) => sendAs<{ open: false }>("DELETE", phonePath(sessionId), {});
 export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
