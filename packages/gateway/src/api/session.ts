@@ -334,8 +334,12 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (!lesson) throw new HttpError(404, "not_found", "This session has no lesson to correct.");
     if ((assets.reports ?? []).length >= MAX_REPORTS) throw new HttpError(409, "conflict", "This lesson has taken all the reports it can. Prepare the session again for a fresh one.");
     const judged = await withUsage({ goalId: goal.id, sessionId: s.id }, () => judgeReport(llm, goal, lesson, body)).catch(modelError);
-    // The lesson as it is now: a report answered meanwhile may have changed it.
-    s = store.session(s.id);
+    // The lesson as it is now: a report answered meanwhile may have changed it (or the session is gone).
+    try {
+      s = store.session(s.id);
+    } catch (err) {
+      toHttp(err);
+    }
     const now = assetsOf(s);
     if (JSON.stringify(now.lesson) !== JSON.stringify(lesson)) throw new HttpError(409, "conflict", "The lesson changed while this was being checked. Report it again if it is still wrong.");
     s = store.updateSession(s.id, { assets: { ...now, lesson: judged.lesson, reports: [...(now.reports ?? []), judged.report] } });

@@ -9,16 +9,19 @@ export function ReportOutcome({ report }: { report: LessonReport }) {
   return (
     <div className="report-outcome">
       <p>
-        <strong>{report.edits.length ? "Corrected." : report.verdict === "right" ? "You're right, but the correction couldn't be placed." : "The lesson stands as written."}</strong>
+        <strong>{report.edits.length ? "Corrected." : report.verdict === "wrong" ? "The lesson stands as written." : report.missed ? "You're right, but the correction couldn't be placed." : "You're right."}</strong>
       </p>
       <MathText text={report.reason} />
       {report.edits.map((e, i) => (
         <div key={i} className="report-edit">
           <span className="hint">In {e.label}</span>
-          <del><MathText text={e.before} /></del>
-          <ins><MathText text={e.after} /></ins>
+          {/* As written in the lesson: a piece of a formula doesn't render on its own. */}
+          <del>{e.before}</del>
+          <ins>{e.after}</ins>
         </div>
       ))}
+      {report.edits.length > 0 && !!report.missed && <p className="hint">{report.missed === 1 ? "One more change" : `${report.missed} more changes`} the tutor asked for couldn't be placed.</p>}
+      {report.edits.length > 0 && <p className="hint">Flashcards and check questions already made from this lesson aren't changed.</p>}
       {report.verdict === "right" && report.edits.length === 0 && <p className="hint">Preparing the session again writes a fresh lesson.</p>}
     </div>
   );
@@ -53,7 +56,7 @@ export function ReportProblem({
   const ready = problem.trim().length >= 5;
 
   async function send() {
-    if (busy || !ready) return;
+    if (busy || !ready || report) return;
     setBusy(true);
     setError(null);
     try {

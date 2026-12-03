@@ -561,7 +561,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const text = selectionText(sel.getRangeAt(0));
       const r = sel.getRangeAt(0).getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 130), window.innerWidth - 290), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
+      // The buttons, centred on the selection and kept on the screen: three of them in the lesson's text.
+      const wide = inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260;
+      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
     const onScroll = () => setPick((p) => (p ? null : p));

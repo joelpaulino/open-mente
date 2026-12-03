@@ -33,32 +33,35 @@ export interface LessonReport {
   reason: string;
   /** What was changed. Empty when the lesson stands, or when a change couldn't be placed. */
   edits: LessonEdit[];
+  /** Changes the tutor asked for that couldn't be placed in the lesson. */
+  missed: number;
   model: string | null;
 }
 
-type Part = { id: string; label: string; text: string; max: number; set: (lesson: VerifiedLesson, text: string) => VerifiedLesson };
+type Part = { id: string; label: string; text: string; min: number; max: number; set: (lesson: VerifiedLesson, text: string) => VerifiedLesson };
 
 /** The parts of a lesson the learner reads, each with how to write it back. Answers and checks of worked examples are computed, so they aren't here. */
 export function lessonParts(lesson: VerifiedLesson): Part[] {
-  const parts: Part[] = [{ id: "intro", label: "the introduction", text: lesson.intro, max: 2000, set: (l, text) => ({ ...l, intro: text }) }];
+  const parts: Part[] = [{ id: "intro", label: "the introduction", text: lesson.intro, min: 10, max: 2000, set: (l, text) => ({ ...l, intro: text }) }];
   lesson.sections.forEach((s, i) => {
     const put = (key: "heading" | "body") => (l: VerifiedLesson, text: string) => ({ ...l, sections: l.sections.map((x, j) => (j === i ? { ...x, [key]: text } : x)) });
-    parts.push({ id: `s${i + 1}.heading`, label: `the heading "${s.heading}"`, text: s.heading, max: 120, set: put("heading") });
-    parts.push({ id: `s${i + 1}.body`, label: `"${s.heading}"`, text: s.body, max: 6000, set: put("body") });
+    parts.push({ id: `s${i + 1}.heading`, label: `the heading "${s.heading}"`, text: s.heading, min: 2, max: 120, set: put("heading") });
+    parts.push({ id: `s${i + 1}.body`, label: `"${s.heading}"`, text: s.body, min: 10, max: 6000, set: put("body") });
   });
   lesson.workedExamples.forEach((e, i) => {
     const put = (key: "problem" | "steps") => (l: VerifiedLesson, text: string) => ({ ...l, workedExamples: l.workedExamples.map((x, j) => (j === i ? { ...x, [key]: text } : x)) });
-    parts.push({ id: `e${i + 1}.problem`, label: `worked example ${i + 1}`, text: e.problem, max: 2000, set: put("problem") });
-    parts.push({ id: `e${i + 1}.steps`, label: `the steps of worked example ${i + 1}`, text: e.steps, max: 6000, set: put("steps") });
+    parts.push({ id: `e${i + 1}.problem`, label: `worked example ${i + 1}`, text: e.problem, min: 5, max: 2000, set: put("problem") });
+    parts.push({ id: `e${i + 1}.steps`, label: `the steps of worked example ${i + 1}`, text: e.steps, min: 5, max: 6000, set: put("steps") });
   });
-  lesson.keyIdeas.forEach((k, i) => parts.push({ id: `k${i + 1}`, label: "a key idea", text: k, max: 400, set: (l, text) => ({ ...l, keyIdeas: l.keyIdeas.map((x, j) => (j === i ? text : x)) }) }));
-  lesson.commonMistakes.forEach((k, i) => parts.push({ id: `m${i + 1}`, label: "a common mistake", text: k, max: 400, set: (l, text) => ({ ...l, commonMistakes: l.commonMistakes.map((x, j) => (j === i ? text : x)) }) }));
+  lesson.keyIdeas.forEach((k, i) => parts.push({ id: `k${i + 1}`, label: "a key idea", text: k, min: 3, max: 400, set: (l, text) => ({ ...l, keyIdeas: l.keyIdeas.map((x, j) => (j === i ? text : x)) }) }));
+  lesson.commonMistakes.forEach((k, i) => parts.push({ id: `m${i + 1}`, label: "a common mistake", text: k, min: 3, max: 400, set: (l, text) => ({ ...l, commonMistakes: l.commonMistakes.map((x, j) => (j === i ? text : x)) }) }));
   return parts;
 }
 
 const VerdictSchema = z.object({
   verdict: z.enum(["right", "wrong"]),
-  reason: z.string().trim().min(5).max(900),
+  // Trimmed to, not failed on: a long answer is still an answer.
+  reason: z.string().trim().min(5).transform((s) => s.slice(0, 900)),
   edits: z
     .array(z.object({ part: z.string().trim().max(20), find: z.string().min(1).max(3000), replace: z.string().max(4000) }))
     .max(8)
@@ -102,7 +105,7 @@ export function applyEdits(lesson: VerifiedLesson, edits: readonly { part: strin
     }
     const text = (part.text.slice(0, at) + e.replace + part.text.slice(at + e.find.length)).trim();
     // A part can't be emptied or outgrow what a lesson holds.
-    if (text.length < 2 || text.length > part.max) {
+    if (text.length < part.min || text.length > part.max) {
       missed.push(e.part);
       continue;
     }
@@ -117,21 +120,23 @@ export function applyEdits(lesson: VerifiedLesson, edits: readonly { part: strin
  * none of its replacements could be placed (it is told which, and to copy the words exactly).
  */
 export async function judgeReport(deps: LlmDeps, goal: Goal, lesson: VerifiedLesson, input: { quote: string; problem: string }): Promise<{ lesson: VerifiedLesson; report: LessonReport }> {
-  const quote = flat(input.quote).slice(0, REPORT_QUOTE_CHARS);
-  const problem = flat(input.problem).slice(0, REPORT_CHARS);
+  const quote = input.quote.slice(0, REPORT_QUOTE_CHARS);
+  const problem = input.problem.slice(0, REPORT_CHARS);
   const user = [
     `Goal: ${goal.statement}`,
     `Lesson: ${lesson.title}`,
     `Reply in: ${goal.language}`,
     "",
     "The lesson, in parts:",
-    ...lessonParts(lesson).map((p) => `<<<part ${p.id}\n${flat(p.text)}\npart>>>`),
+    // As written, so that what the tutor copies into "find" is what the lesson holds.
+    ...lessonParts(lesson).map((p) => `<<<part ${p.id}\n${p.text}\npart>>>`),
+    ...lesson.workedExamples.flatMap((e, i) => (e.answer ? [`Worked example ${i + 1}'s stored final answer (computed; can't be edited here): ${e.answer}`] : [])),
     "",
     "What the learner selected (as displayed, so formulas may look different from their source):",
-    `<<<selection\n${quote}\nselection>>>`,
+    `<<<selection\n${flat(quote)}\nselection>>>`,
     "",
     "What they say is wrong:",
-    `<<<report\n${problem}\nreport>>>`,
+    `<<<report\n${flat(problem)}\nreport>>>`,
   ].join("\n");
   let call = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, VerdictSchema, { maxTokens: 4000 });
   let result = applyEdits(lesson, call.value.verdict === "right" ? call.value.edits : []);
@@ -149,6 +154,6 @@ export async function judgeReport(deps: LlmDeps, goal: Goal, lesson: VerifiedLes
   }
   return {
     lesson: result.lesson,
-    report: { ts: new Date().toISOString(), quote, problem, verdict: call.value.verdict, reason: call.value.reason, edits: result.applied, model: call.model },
+    report: { ts: new Date().toISOString(), quote, problem, verdict: call.value.verdict, reason: call.value.reason, edits: result.applied, missed: result.missed.length, model: call.model },
   };
 }

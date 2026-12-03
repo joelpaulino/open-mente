@@ -701,6 +701,8 @@ export interface LessonReport {
   verdict: "right" | "wrong";
   reason: string;
   edits: { label: string; before: string; after: string }[];
+  /** Changes the tutor asked for that couldn't be placed. */
+  missed?: number;
   model: string | null;
 }
 /** Report a problem in the lesson. The tutor judges it and corrects the lesson only if the report is right. */

@@ -855,6 +855,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .report-problem textarea { width: 100%; }
 .report-outcome { display: grid; gap: 6px; font-size: 14px; }
 .report-edit { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.report-edit del, .report-edit ins { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .report-edit del { color: var(--muted); }
 .report-edit ins { text-decoration: none; }
 .lesson-reports { margin-top: 16px; font-size: 14px; }
