@@ -233,7 +233,7 @@ export function NotebookPane({
             </div>
           )}
           {note.kind === "explanation" && (
-            <p className="hint note-kind">Your explanation{note.origin ? `, from your answer in a lesson on ${note.origin.label}` : ""}. You can improve it here; answering that question again replaces it. Grading doesn't read it back.</p>
+            <p className="hint note-kind">Your explanation{note.origin ? (note.origin.kind === "resource" ? `, from explaining back what your tutor said about ${note.origin.label}` : `, from your answer in a lesson on ${note.origin.label}`) : ""}. You can improve it here; {note.origin?.kind === "resource" ? "explaining that reply back again" : "answering that question again"} replaces it. Grading doesn't read it back.</p>
           )}
           <input
             className="note-title"
