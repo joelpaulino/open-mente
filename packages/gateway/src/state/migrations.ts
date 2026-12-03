@@ -624,4 +624,10 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX space_messages_by_goal ON space_messages (goal_id, id);
   `,
+  // 32 — goals a tutor suggested (D67): an ordinary goal remembers the goal or research space whose
+  // tutor suggested it. A link of its own, not the parent link of a sub-goal: deleting where it came
+  // from leaves the goal.
+  `
+  ALTER TABLE goals ADD COLUMN suggested_from TEXT REFERENCES goals(id) ON DELETE SET NULL;
+  `,
 ];

@@ -109,6 +109,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D64 | 2026-12-02 | A highlight carries your own note (NB5) | Joel: "When I highlight, add a note just saves the highlighted text and doesn't let me add my own content." *Add to notebook* becomes *Add note*: a small editor anchored to the selection, with the quote card above (read-only, as now) and the learner's own text below in the same visual editor, a notebook picker, Save and Cancel (Esc). The picker defaults to the notebook that owns what is being read: the session's goal or space, or the standalone notebook a resource belongs to (D63); a resource that belongs to neither defaults to the last notebook used. Stored as before (`quote` + `origin` for the passage, `doc`/`text` for the learner's words), so search and the tutor see both; graders never do (D55). With no text, it's saved as the quote alone; ⌘↵ saves. The same applies in sessions (beside *Ask the tutor*, D60) and in the reader. |
 | D65 | 2026-12-02 | Highlights stay visible (NB6) | Joel: "the highlighted text does not indicate at all that the text had a note added to it." (RD1a marks saved passages in the reader, but nothing shows a note, and lessons aren't marked.) A note's `origin` JSON gains an **anchor**, written when the note is made and never changed by editing (as D53 says of `origin`): where it was highlighted (a resource's copy, or a session's lesson section) and the passage as exact text with a few words before and after (as W3C text-quote selectors do), so it's found again after the page is redrawn, matched the way RD1a checks quotes (letters and digits only). Wherever that text is shown, the passage gets a highlight background, and one with the learner's own words also gets a note marker. Hover previews the note; click opens it in the side panel (when several notes overlap: a short list). The notebook's quote card gets *Show in text*, which opens the source, scrolls to the passage and flashes it. An anchor that no longer matches is shown on the note as "not found in the current text", and the note is kept. Older notes without an anchor are matched by their quote and origin. |
 | D66 | 2026-12-02 | A research space is the document, not a course (§13e, RN1–RN4) | Joel, after using RS1–RS4: "I do not like how the research space works. It basically feels like a course that was generated via a link. A research space should be a copy of the given document that allows me to read it while using the tutor and notebook tools available. In addition, it should have the ability to recommend goals for understanding that document to the level that I pick when I initially create the space." He approved a mock of it ("this is much better") and said the new design replaces the research-space plans. Decided with Joel: goals are recommended when he presses a button (opening a space stays free); the tutor beside the document is a running conversation; existing spaces are converted (material and notebooks kept, generated paths and their sessions dropped); a tutor reply offers an optional "Check my understanding". |
+| D67 | 2026-12-02 | Goals a tutor suggests can be started (RN3a) | Joel: "when I ask my tutor in research mode to suggest learning goals… they should be convertible to actual learning goals", then "in general tutor should have this power". Wherever the learner talks to a tutor, a goal it suggests carries a **Start goal** button. Starting one creates an ordinary goal (no model call, nothing spent until its roadmap is built) that takes after the goal or space it was suggested in and remembers it (`goals.suggested_from`); it is not a sub-goal, and outlives where it came from. The learner stays where they are. |
 
 ## 4. Architecture
 
@@ -781,6 +782,20 @@ existing spaces open this way) → RN2 the tutor beside the document (conversati
 actions, checked quotes, keep, check my understanding) → RN3 recommended goals → RN4 convert
 existing spaces' data and remove the first design's code. The research-question rows (RQ1–RQ3)
 build on these.
+
+### As built (RN3a): goals a tutor suggests (D67)
+- The space tutor's reply may carry `goals` (a name and a reason each) when the learner asks what to
+  learn; the session tutor, which streams prose, ends such a reply with `GOAL: <name> | <why>`
+  lines, which the page takes out of the text. Either way each is shown with **Start goal**.
+- `POST /api/goals/:id/suggested-goals` makes the goal: a competence goal named as suggested, with
+  the reason as its "why" and the target, hours, mode and language of where it was suggested;
+  `goals.suggested_from` (migration 32) records that, and is cleared, not followed, when that goal
+  or space is deleted. `GET` lists what was started from one, which is how a suggestion shows
+  **Open goal** instead. Names are matched without regard to case.
+- Known limits: a started goal that is later renamed is offered again; a suggestion is only as
+  good as the tutor's reply, and nothing checks it against the learner's existing goals; the
+  session tutor's lines are read by their form, so a reply that writes them differently shows
+  them as text.
 
 ### As built (RN2a): the tutor beside the document
 - The conversation is one per space (`space_messages`, migration 31): a question with the passage

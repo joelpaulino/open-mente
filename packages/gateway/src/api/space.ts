@@ -5,6 +5,7 @@ import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
+import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { askTutor, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
@@ -50,10 +51,12 @@ export interface SpaceApiDeps {
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
  * would do the work), `POST /api/goals/:id/space/depth`, and `/api/goals/:id/space/tutor` (RN2: the
  * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over).
+ * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor)?$/.exec(path);
-  if (path !== "/api/spaces" && !one) return false;
+  const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
+  if (path !== "/api/spaces" && !one && !suggested) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const home = deps.home ?? openmenteHome();
@@ -101,6 +104,22 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       await writeGoalWorkspace(store, home, store.getGoal(slug).id);
       sendJson(res, 201, { slug });
       return true;
+    }
+    // /api/goals/:id/suggested-goals — goals this goal's (or space's) tutor suggested and the learner
+    // started (D67): list them, or start one. An ordinary goal is made; no model is called.
+    if (suggested) {
+      const from = store.getGoal(suggested[1]!);
+      if (method === "GET") {
+        sendJson(res, 200, { started: startedFrom(store, from.id) });
+        return true;
+      }
+      if (method === "POST") {
+        const suggestion = z.strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default("") }).parse(await readJsonBody(req));
+        const goal = startSuggestedGoal(store, from, suggestion);
+        await writeGoalWorkspace(store, home, goal.id);
+        sendJson(res, 201, { slug: goal.slug, started: startedFrom(store, from.id) });
+        return true;
+      }
     }
     if (one) {
       const goal = store.getGoal(one[1]!);
