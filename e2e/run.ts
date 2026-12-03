@@ -620,10 +620,20 @@ try {
   await page.locator(".graph-plot .gl-container canvas, .graph-plot canvas").first().waitFor({ timeout: 20_000 });
   await page.waitForTimeout(800);
   await shot(page, "05h-graph-surface");
+  // Where an equation holds: a circle (a contour), then a sphere (an isosurface).
+  await graphBox.fill("x^2 + y^2 = 9");
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "The curve where" }).waitFor({ timeout: 5_000 });
+  await page.locator(".graph-plot .contour").first().waitFor({ timeout: 20_000 });
+  await graphBox.fill("x^2 + y^2 + z^2 = 4");
+  await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "The surface where" }).waitFor({ timeout: 5_000 });
+  await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });
+  await page.waitForTimeout(800);
+  await shot(page, "05j-graph-sphere");
   await graphBox.fill("y = x +");
   await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
   await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();
-  log("graph: a curve and a surface drawn from the side menu; a formula that can't be read says so");
+  if (await page.locator(".graph-plot").isVisible()) throw new Error("an old graph is still shown beside the error");
+  log("graph: a curve, a surface, a circle and a sphere drawn from the side menu; a formula that can't be read says so");
 
   // A check question: in math and the sciences mostly a problem to work out (its box asks for the steps).
   const answer = page.locator(".check-question textarea").first();

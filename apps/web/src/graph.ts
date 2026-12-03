@@ -6,9 +6,9 @@ import { compile, parse, type MathNode } from "mathjs";
  *
  * - y = f(x), x = f(y), or an expression in one variable: a curve.
  * - r = f(θ): a polar curve.
- * - An equation in x and y (x² + y² = 1): the curve where it holds.
+ * - An equation in two variables (x² + y² = 1): the curve where it holds.
  * - z = f(x, y), or an expression in two variables: a surface.
- * - An equation in x, y and z (x² + y² + z² = 4): the surface where it holds.
+ * - An equation in three variables (x² + y² + z² = 4): the surface where it holds.
  *
  * Other letters are values to give first, one per line ("a = 2"), so a family of curves can be tried.
  */
@@ -18,7 +18,7 @@ export type Graph =
   | { kind: "polar"; f: (theta: number) => number }
   | { kind: "implicit2"; x: string; y: string; f: (x: number, y: number) => number }
   | { kind: "surface"; x: string; y: string; z: string; f: (x: number, y: number) => number }
-  | { kind: "implicit3"; f: (x: number, y: number, z: number) => number };
+  | { kind: "implicit3"; x: string; y: string; z: string; f: (x: number, y: number, z: number) => number };
 
 export interface Parsed {
   graph: Graph;
@@ -28,8 +28,15 @@ export interface Parsed {
   scope: Record<string, number>;
 }
 
-const CONSTANTS = new Set(["e", "pi", "i", "E", "PI", "phi", "tau", "Infinity", "NaN", "true", "false"]);
+/** Names that are numbers, not variables. Others (phi, tau, i, E) are letters a formula uses as variables. */
+const CONSTANTS = new Set(["e", "pi", "Infinity", "NaN", "true", "false"]);
 const THETA = new Set(["theta", "θ", "t"]);
+/** Functions a formula may call (with or without brackets): their names are never variables. */
+const FUNCTIONS = ["sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "sqrt", "abs", "nthRoot", "floor", "ceil", "round", "sign"];
+const FN = FUNCTIONS.join("|");
+/** Greek letters a lesson writes as \alpha …: each a single variable, never split into letters. */
+const GREEK = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu", "nu", "xi", "rho", "sigma", "tau", "phi", "chi", "psi", "omega", "Gamma", "Delta", "Theta", "Lambda", "Sigma", "Phi", "Psi", "Omega"];
+const WORDS = new Set([...FUNCTIONS, ...GREEK, "pi", "Infinity", "NaN"]);
 
 /** The letters in an expression that are variables: not functions, not constants, not values given. */
 function variables(node: MathNode, scope: Record<string, number>): string[] {
@@ -45,72 +52,204 @@ function variables(node: MathNode, scope: Record<string, number>): string[] {
   return [...found].sort();
 }
 
-/** A function of named variables, evaluated with the given values; anything not a real number is NaN. */
-function fn(node: MathNode, names: string[], scope: Record<string, number>): (...v: number[]) => number {
+type Fn = ((...v: number[]) => number) & { why: (...v: number[]) => string | null };
+
+/** A function of named variables, evaluated with the given values; anything not a real number is NaN. `why` says what went wrong at a point. */
+function fn(node: MathNode, names: string[], scope: Record<string, number>): Fn {
   const code = node.compile();
-  return (...v: number[]) => {
+  const run = (v: number[]) => {
     const s: Record<string, number> = { ...scope };
     names.forEach((n, i) => (s[n] = v[i]!));
+    return code.evaluate(s) as unknown;
+  };
+  const f = (...v: number[]) => {
     try {
-      const r = code.evaluate(s) as unknown;
+      const r = run(v);
       return typeof r === "number" && Number.isFinite(r) ? r : NaN;
     } catch {
       return NaN;
     }
   };
+  return Object.assign(f, {
+    why: (...v: number[]) => {
+      try {
+        const r = run(v);
+        return typeof r === "number" ? null : `it gives ${typeof r === "object" ? "something other than a real number" : String(r)}`;
+      } catch (err) {
+        return (err as Error).message;
+      }
+    },
+  });
+}
+
+/** Throws with a plain reason when a formula gives no real number anywhere it would be drawn (a function that doesn't exist, say). */
+function drawable(f: Fn, points: number[][]) {
+  if (points.some((p) => Number.isFinite(f(...p)))) return;
+  const why = points.map((p) => f.why(...p)).find(Boolean);
+  throw new Error(`It can't be worked out as a number anywhere it would be drawn${why ? ` (${why})` : ""}. Check the names of functions: ln is log, and powers are written x^2.`);
+}
+const span = (n: number, lo = -10, hi = 10) => Array.from({ length: n }, (_, i) => lo + ((hi - lo) * (i + 0.5)) / n);
+const grid2 = span(15).flatMap((a) => span(15).map((b) => [a, b]));
+const grid3 = span(7, -6, 6).flatMap((a) => span(7, -6, 6).flatMap((b) => span(7, -6, 6).map((c) => [a, b, c])));
+
+/** The variables in the order they go on the axes: x, y, z first, then the others by name. */
+function axes(names: string[]): string[] {
+  const rank = (n: string) => (n === "x" ? 0 : n === "y" ? 1 : n === "z" ? 2 : 3);
+  return [...names].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+/** The text of a braced group (or a single token) at i, and where it ends. */
+function readGroup(s: string, i: number): { text: string; end: number } {
+  while (s[i] === " ") i++;
+  if (s[i] === "{") {
+    let depth = 0;
+    for (let j = i; j < s.length; j++) {
+      if (s[j] === "{") depth++;
+      else if (s[j] === "}" && --depth === 0) return { text: s.slice(i + 1, j), end: j + 1 };
+    }
+    return { text: s.slice(i + 1), end: s.length };
+  }
+  if (s[i] === "\\") {
+    const m = /^\\[A-Za-z]+/.exec(s.slice(i));
+    if (m) return { text: m[0], end: i + m[0].length };
+  }
+  return { text: s[i] ?? "", end: Math.min(i + 1, s.length) };
+}
+
+/** Fractions, roots, powers and subscripts, with groups read by their nesting (a fraction may hold a power or a root). */
+function expand(s: string): string {
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const rest = s.slice(i);
+    const cmd = /^\\(d|t)?frac/.exec(rest);
+    if (cmd) {
+      const a = readGroup(s, i + cmd[0].length);
+      const b = readGroup(s, a.end);
+      out += `((${expand(a.text)})/(${expand(b.text)}))`;
+      i = b.end;
+      continue;
+    }
+    if (rest.startsWith("\\sqrt")) {
+      let j = i + 5;
+      let n: string | null = null;
+      if (s[j] === "[") {
+        const close = s.indexOf("]", j);
+        n = s.slice(j + 1, close < 0 ? s.length : close);
+        j = close < 0 ? s.length : close + 1;
+      }
+      const a = readGroup(s, j);
+      out += n ? `nthRoot(${expand(a.text)}, ${expand(n)})` : `sqrt(${expand(a.text)})`;
+      i = a.end;
+      continue;
+    }
+    // \log_{b} x is log(x, b).
+    const logBase = /^\\log\s*_/.exec(rest);
+    if (logBase) {
+      const base = readGroup(s, i + logBase[0].length);
+      let j = base.end;
+      while (s[j] === " ") j++;
+      let arg: string;
+      if (s[j] === "(" || s.startsWith("\\left(", j)) {
+        const open = s.indexOf("(", j);
+        let depth = 0;
+        let k = open;
+        for (; k < s.length; k++) {
+          if (s[k] === "(") depth++;
+          else if (s[k] === ")" && --depth === 0) break;
+        }
+        arg = s.slice(open + 1, k).replace(/\\right$/, "");
+        j = k + 1;
+      } else {
+        const g = readGroup(s, j);
+        const word = /^[0-9.]*[A-Za-z]?/.exec(s.slice(j))![0];
+        arg = g.text.startsWith("\\") || s[j] === "{" ? g.text : word || g.text;
+        j = g.text.startsWith("\\") || s[j] === "{" ? g.end : j + Math.max(word.length, 1);
+      }
+      out += ` log(${expand(arg)}, ${expand(base.text)}) `;
+      i = j;
+      continue;
+    }
+    if (s[i] === "^") {
+      const a = readGroup(s, i + 1);
+      out += `^(${expand(a.text)})`;
+      i = a.end;
+      continue;
+    }
+    // A subscript is part of the name: v_{0} is the variable v_0.
+    if (s[i] === "_") {
+      const a = readGroup(s, i + 1);
+      out += `_${a.text.replace(/[^A-Za-z0-9]/g, "")}`;
+      i = a.end;
+      continue;
+    }
+    out += s[i];
+    i++;
+  }
+  return out;
 }
 
 /** Typeset math (TeX) as mathjs reads it: enough for the formulas a lesson writes. */
 export function fromTex(tex: string): string {
   let s = tex.trim().replace(/^\${1,2}|\${1,2}$/g, "");
-  const group = (re: RegExp, to: (...a: string[]) => string) => {
-    let prev;
-    do {
-      prev = s;
-      s = s.replace(re, to as never);
-    } while (s !== prev);
-  };
-  s = s.replace(/\\left|\\right/g, "").replace(/\\[,;:! ]/g, " ");
-  group(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, (_m, a, b) => `((${a})/(${b}))`);
-  group(/\\sqrt\[([^\]]*)\]\{([^{}]*)\}/g, (_m, n, a) => `nthRoot(${a}, ${n})`);
-  group(/\\sqrt\{([^{}]*)\}/g, (_m, a) => `sqrt(${a})`);
   s = s
+    .replace(/\\left|\\right/g, "")
+    .replace(/\\(quad|qquad)\b/g, " ")
+    .replace(/\\[,;:! ]/g, " ")
+    .replace(/\\(text|mathrm|operatorname)\s*\{([^{}]*)\}/g, "$2");
+  s = expand(s)
     .replace(/\\cdot|\\times/g, "*")
     .replace(/\\div/g, "/")
-    .replace(/\\(sin|cos|tan|sec|csc|cot|arcsin|arccos|arctan|sinh|cosh|tanh|exp|log|ln)\b/g, (_m, f: string) => ` ${f === "ln" ? "log" : f === "arcsin" ? "asin" : f === "arccos" ? "acos" : f === "arctan" ? "atan" : f} `)
-    .replace(/\\pi/g, "pi")
-    .replace(/\\theta/g, "theta")
-    .replace(/\\(alpha|beta|gamma|lambda|mu|omega|phi)/g, "$1")
+    .replace(/\\(arcsin|arccos|arctan|ln|sin|cos|tan|sec|csc|cot|sinh|cosh|tanh|exp|log)\b/g, (_m, f: string) => ` ${f === "ln" ? "log" : f.startsWith("arc") ? `a${f.slice(3)}` : f} `)
+    .replace(/\\([A-Za-z]+)/g, "$1")
     .replace(/\{/g, "(")
     .replace(/\}/g, ")")
     .replace(/\\/g, "");
-  // A function written without brackets (\sin x, \ln 2x) takes the next letter or number as its argument.
-  s = s.replace(/\b(sin|cos|tan|sec|csc|cot|asin|acos|atan|sinh|cosh|tanh|exp|log)\s+(\d*\.?\d*[A-Za-z]*\w*)/g, (m, f: string, arg: string) => (arg ? `${f}(${arg})` : m));
+  // In typeset math a run of letters is a product (mx is m times x), unless it is a function or a Greek letter.
+  s = s.replace(/[A-Za-z][A-Za-z0-9_]*/g, (w) => (w.length > 1 && /^[A-Za-z]+$/.test(w) && !WORDS.has(w) ? w.split("").join("*") : w));
   return s.replace(/\s+/g, " ").trim();
+}
+
+/** What is written by hand, as mathjs reads it: ln, sin^2 x, sin x, f(x) = …, and a letter before brackets as a product. */
+function normalize(line: string): string {
+  return (
+    line
+      .replace(/\bln\b/g, "log")
+      // sin^2 x and sin^(2)(x) are (sin x)^2.
+      .replace(new RegExp(`\\b(${FN})\\s*\\^\\s*(\\([^()]*\\)|[0-9.]+)\\s*(\\([^()]*\\)|[0-9.]*[A-Za-z_]\\w*|[0-9.]+)`, "g"), (_m, f: string, p: string, a: string) => `${f}(${a.replace(/^\((.*)\)$/, "$1")})^${p}`)
+      // A function written without brackets (sin x, log 2x) takes the next letter or number.
+      .replace(new RegExp(`\\b(${FN})\\s+([0-9.]*[A-Za-z_]\\w*|[0-9.]+)`, "g"), "$1($2)")
+      // f(x) = … is y = …; r(θ) = … is r = …; x(t) = … is x = ….
+      .replace(/^([A-Za-z])\s*\(\s*([A-Za-z]\w*)\s*\)\s*=/, (_m, f: string) => (/[fghFGH]/.test(f) ? "y =" : `${f} =`))
+      // A single letter before brackets is a product, as written by hand: x(x + 1).
+      .replace(/(^|[^A-Za-z0-9_.])([A-Za-z])\s*\(/g, "$1$2*(")
+  );
 }
 
 /** Read what was typed (one or more lines; values first) as a graph. Throws with a plain reason when it can't be drawn. */
 export function readGraph(input: string): Parsed {
-  const lines = input
-    .split(/\n|;/)
+  // Lines, or parts split by ";" (but not TeX's "\;" space).
+  const typed = input
+    .split(/\n|(?<!\\);/)
     .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => (/\\[a-z]|\\\(|\$/.test(l) ? fromTex(l) : l));
-  if (lines.length === 0) throw new Error("Type an equation or an expression, such as y = x^2 or x^2 + y^2 = 1.");
+    .filter(Boolean);
+  if (typed.length === 0) throw new Error("Type an equation or an expression, such as y = x^2 or x^2 + y^2 = 1.");
+  const lines = typed.map((l) => normalize(/\\[A-Za-z]|\\\(|\$/.test(l) ? fromTex(l) : l));
   const scope: Record<string, number> = {};
   // Values for letters, given before the equation: a = 2.
-  for (const line of lines.slice(0, -1)) {
+  lines.slice(0, -1).forEach((line, i) => {
     const m = /^([A-Za-z]\w*)\s*=\s*(.+)$/.exec(line);
-    if (!m) throw new Error(`"${line}" isn't a value: give one as a = 2, on a line before the equation.`);
-    const value = compile(m[2]!).evaluate({ ...scope }) as unknown;
-    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`"${line}" isn't a number.`);
+    if (!m) throw new Error(`"${typed[i]}" isn't a value: give one as a = 2, on a line before the equation.`);
+    let value: unknown;
+    try {
+      value = compile(m[2]!).evaluate({ ...scope }) as unknown;
+    } catch {
+      value = null;
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`"${typed[i]}" isn't a number. Values (a = 2) go first, and the equation goes on the last line.`);
     scope[m[1]!] = value;
-  }
-  // f(x) = … is y = …; after that a single letter before brackets is a product, as written by hand: x(x + 1).
-  const last = lines
-    .at(-1)!
-    .replace(/^[a-z]\s*\(\s*([a-z])\s*\)\s*=/i, "y =")
-    .replace(/(^|[^A-Za-z0-9_.])([A-Za-z])\s*\(/g, "$1$2*(");
+  });
+  const last = lines.at(-1)!;
   const sides = last.split("=");
   if (sides.length > 2) throw new Error("Write one equation (a single =).");
   let lhs: MathNode | null = null;
@@ -125,47 +264,62 @@ export function readGraph(input: string): Parsed {
   }
   const lhsName = lhs && lhs.type === "SymbolNode" ? (lhs as unknown as { name: string }).name : null;
   const rv = variables(rhs, scope);
-  const all = [...new Set([...(lhs ? variables(lhs, scope) : []), ...rv])].sort();
-  const extra = (allowed: string[]) => all.filter((v) => !allowed.includes(v));
+  const all = axes([...new Set([...(lhs ? variables(lhs, scope) : []), ...rv])]);
+  const shown = typed.at(-1)!.replace(/\s+/g, " ");
 
   // Solved for one variable: y = f(x), x = f(y), z = f(x, y), r = f(θ).
-  if (lhsName && !rv.includes(lhsName)) {
+  if (lhsName && !CONSTANTS.has(lhsName) && !(lhsName in scope) && !rv.includes(lhsName)) {
     if (lhsName === "r" && rv.every((v) => THETA.has(v)) && rv.length <= 1) {
       const t = rv[0] ?? "theta";
-      return { graph: { kind: "polar", f: fn(rhs, [t], scope) }, says: `A polar curve: r as θ goes round.`, scope };
+      const f = fn(rhs, [t], scope);
+      drawable(f, span(24, 0, 2 * Math.PI).map((v) => [v]));
+      return { graph: { kind: "polar", f }, says: `A polar curve: r as θ goes round.`, scope };
     }
     if (rv.length <= 1) {
       const v = rv[0] ?? (lhsName === "x" ? "y" : "x");
-      return { graph: { kind: "curve", x: v, y: lhsName, f: fn(rhs, [v], scope), swap: lhsName === "x" && v === "y" }, says: `${lhsName} as a function of ${v}.`, scope };
+      const f = fn(rhs, [v], scope);
+      drawable(f, span(41).map((t) => [t]));
+      return { graph: { kind: "curve", x: v, y: lhsName, f, swap: lhsName === "x" && v === "y" }, says: `${lhsName} as a function of ${v}.`, scope };
     }
     if (rv.length === 2) {
-      const [a, b] = rv as [string, string];
-      return { graph: { kind: "surface", x: a, y: b, z: lhsName, f: fn(rhs, [a, b], scope) }, says: `A surface: ${lhsName} over ${a} and ${b}.`, scope };
+      const [a, b] = axes(rv) as [string, string];
+      const f = fn(rhs, [a, b], scope);
+      drawable(f, grid2);
+      return { graph: { kind: "surface", x: a, y: b, z: lhsName, f }, says: `A surface: ${lhsName} over ${a} and ${b}.`, scope };
     }
-    throw new Error(`${lhsName} depends on ${rv.length} variables (${rv.join(", ")}): a graph can show up to two. Give values for the others first (${rv[2]} = 1).`);
+    throw new Error(`${lhsName} depends on ${rv.length} variables (${rv.join(", ")}): a graph can show up to two. Give values for the others first (${axes(rv)[2]} = 1).`);
   }
   // An equation that isn't solved for one variable: where it holds.
   if (lhs) {
     const diff = parse(`(${sides[0]}) - (${sides[1]})`);
     if (all.length <= 2) {
-      const [a = "x", b = "y"] = all.length === 2 ? all : all[0] === "y" ? ["x", "y"] : [all[0] ?? "x", "y"];
-      return { graph: { kind: "implicit2", x: a, y: b, f: fn(diff, [a, b], scope) }, says: `The curve where ${last.replace(/\s+/g, " ")} holds.`, scope };
+      const [a, b] = (all.length === 2 ? all : all[0] === "y" ? ["x", "y"] : [all[0] ?? "x", "y"]) as [string, string];
+      const f = fn(diff, [a, b], scope);
+      drawable(f, grid2);
+      return { graph: { kind: "implicit2", x: a, y: b, f }, says: `The curve where ${shown} holds.`, scope };
     }
     if (all.length === 3) {
-      return { graph: { kind: "implicit3", f: fn(diff, all, scope) }, says: `The surface where ${last.replace(/\s+/g, " ")} holds (${all.join(", ")}).`, scope };
+      const [a, b, c] = all as [string, string, string];
+      const f = fn(diff, [a, b, c], scope);
+      drawable(f, grid3);
+      return { graph: { kind: "implicit3", x: a, y: b, z: c, f }, says: `The surface where ${shown} holds (${all.join(", ")}).`, scope };
     }
-    throw new Error(`It has ${all.length} variables (${all.join(", ")}): a graph can show up to three. Give values for the others first, one a line (${extra(all.slice(0, 3))[0]} = 1).`);
+    throw new Error(`It has ${all.length} variables (${all.join(", ")}): a graph can show up to three. Give values for the others first, one a line (${all[3]} = 1).`);
   }
   // An expression: a curve in one variable, a surface in two.
   if (rv.length <= 1) {
     const v = rv[0] ?? "x";
-    return { graph: { kind: "curve", x: v, y: "y", f: fn(rhs, [v], scope), swap: false }, says: `y = ${last} as a function of ${v}.`, scope };
+    const f = fn(rhs, [v], scope);
+    drawable(f, span(41).map((t) => [t]));
+    return { graph: { kind: "curve", x: v, y: "y", f, swap: false }, says: `y = ${shown} as a function of ${v}.`, scope };
   }
   if (rv.length === 2) {
-    const [a, b] = rv as [string, string];
-    return { graph: { kind: "surface", x: a, y: b, z: "z", f: fn(rhs, [a, b], scope) }, says: `A surface: z = ${last} over ${a} and ${b}.`, scope };
+    const [a, b] = axes(rv) as [string, string];
+    const f = fn(rhs, [a, b], scope);
+    drawable(f, grid2);
+    return { graph: { kind: "surface", x: a, y: b, z: "z", f }, says: `A surface: z = ${shown} over ${a} and ${b}.`, scope };
   }
-  throw new Error(`An expression in three variables (${rv.join(", ")}) is a value in space: write it as an equation, such as ${last} = 1, to see the surface where it holds.`);
+  throw new Error(`An expression in three variables (${rv.join(", ")}) is a value in space: write it as an equation, such as ${shown} = 1, to see the surface where it holds.`);
 }
 
 export interface Range {
@@ -209,9 +363,17 @@ export function sampleCurve(f: (v: number) => number, range: Range, n = 800): { 
 export function sampleGrid(f: (a: number, b: number) => number, ra: Range, rb: Range, n: number): { a: number[]; b: number[]; z: (number | null)[][] } {
   const a = Array.from({ length: n + 1 }, (_, i) => ra.min + ((ra.max - ra.min) * i) / n);
   const b = Array.from({ length: n + 1 }, (_, i) => rb.min + ((rb.max - rb.min) * i) / n);
-  const z = b.map((y) => a.map((x) => {
-    const v = f(x, y);
-    return Number.isFinite(v) ? v : null;
-  }));
+  const z = b.map((y) =>
+    a.map((x) => {
+      const v = f(x, y);
+      return Number.isFinite(v) ? v : null;
+    }),
+  );
   return { a, b, z };
+}
+
+/** The range for a 3D view: the one chosen, kept within ±6 so it stays quick to draw (or the one chosen if it lies outside that). */
+export function range3(range: Range): Range {
+  const r = { min: Math.max(range.min, -6), max: Math.min(range.max, 6) };
+  return r.max - r.min > 1e-9 ? r : range;
 }

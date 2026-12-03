@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromTex, readGraph, sampleCurve, sampleGrid } from "./graph.ts";
+import { fromTex, range3, readGraph, sampleCurve, sampleGrid } from "./graph.ts";
 
 describe("reading what is typed as a graph", () => {
   it("draws y = f(x), x = f(y), f(x) = … and a bare expression as curves", () => {
@@ -52,7 +52,8 @@ describe("reading what is typed as a graph", () => {
   it("reads typeset formulas from a lesson", () => {
     expect(fromTex("$y = \\frac{1}{x}$")).toBe("y = ((1)/(x))");
     expect(fromTex("$$f(x) = \\sqrt{x^{2} + 1}$$")).toBe("f(x) = sqrt(x^(2) + 1)");
-    expect(fromTex("\\sin\\theta \\cdot \\ln x")).toBe("sin(theta) * log(x)");
+    expect(fromTex("\\sin\\theta \\cdot \\ln x")).toBe("sin theta * log x");
+    expect(readGraph("$y = \\sin\\theta \\cdot \\ln x$").graph.kind).toBe("surface");
     expect(fromTex("r = 2\\cos(\\theta)")).toBe("r = 2 cos (theta)");
     expect(readGraph("$r = 1 + \\sin\\theta$").graph.kind).toBe("polar");
     expect(readGraph("$y = \\frac{1}{x}$").graph.kind).toBe("curve");
@@ -60,6 +61,64 @@ describe("reading what is typed as a graph", () => {
     if (polar.kind === "polar") expect(polar.f(0)).toBe(2);
     const bell = readGraph("$y = e^{-x^{2}}$").graph;
     if (bell.kind === "curve") expect(bell.f(0)).toBe(1);
+  });
+});
+
+describe("what a lesson writes, and what goes wrong (review of #141)", () => {
+  const at = (input: string, ...v: number[]) => {
+    const g = readGraph(input).graph;
+    return (g.f as (...a: number[]) => number)(...v);
+  };
+
+  it("says why when a formula gives no number anywhere, instead of drawing nothing", () => {
+    expect(() => readGraph("y = sinc(x)")).toThrow(/can't be worked out as a number.*sinc/);
+    expect(at("y = ln(x)", Math.E)).toBeCloseTo(1);
+  });
+
+  it("reads fractions and roots that hold powers, roots and exponentials", () => {
+    expect(at("$y = \\frac{x^{2}}{2}$", 4)).toBe(8);
+    expect(at("$y = \\frac{1}{\\sqrt{x}}$", 4)).toBe(0.5);
+    expect(at("$f(x)=\\frac{1}{1+e^{-x}}$", 0)).toBe(0.5);
+    expect(at("$y = \\sqrt[3]{x^{2}}$", 8)).toBeCloseTo(4);
+    expect(at("$y = \\log_{2} x$", 8)).toBeCloseTo(3);
+    expect(at("$y = \\log_{10}(x)$", 100)).toBeCloseTo(2);
+  });
+
+  it("keeps TeX's spacing as space, not a new line", () => {
+    expect(readGraph("$y = 2\\;x$").scope).toEqual({});
+    expect(at("$y = 2\\;x$", 3)).toBe(6);
+  });
+
+  it("reads sin x, sin^2 x and typeset products of letters", () => {
+    expect(at("y = sin x", Math.PI / 2)).toBeCloseTo(1);
+    expect(at("$y = \\cos^2 x$", 0)).toBeCloseTo(1);
+    expect(at("$y = \\sin^{2}(x)$", Math.PI / 2)).toBeCloseTo(1);
+    expect(readGraph("$F = ma$").graph).toMatchObject({ kind: "surface", x: "a", y: "m", z: "F" });
+    expect(readGraph("m = 2\nb = 1\n$y = mx + b$").graph.kind).toBe("curve");
+    expect(at("m = 2\nb = 1\n$y = mx + b$", 3)).toBe(7);
+    expect(readGraph("v_0 = 1\n$v = v_{0} + at$").graph).toMatchObject({ kind: "surface", x: "a", y: "t", z: "v" });
+  });
+
+  it("puts x, y and z on their own axes, and names the others", () => {
+    expect(readGraph("$x^2 + y^2 = r^2$").graph).toMatchObject({ kind: "implicit3", x: "x", y: "y", z: "r" });
+    expect(readGraph("t^2 + x^2 = 1").graph).toMatchObject({ kind: "implicit2", x: "x", y: "t" });
+  });
+
+  it("treats phi, tau and i as letters to give a value, not built-in numbers", () => {
+    expect(() => readGraph("$y = \\sin(x + \\phi) + \\tau$")).toThrow(/up to two/);
+    expect(at("phi = 0\n$y = \\sin(x + \\phi)$", Math.PI / 2)).toBeCloseTo(1);
+  });
+
+  it("reads r(θ) = …, x(t) = …, and says plainly when the equation isn't last", () => {
+    expect(readGraph("r(theta) = theta").graph.kind).toBe("polar");
+    expect(readGraph("x(t) = t^2").graph).toMatchObject({ kind: "curve", x: "t", y: "x" });
+    expect(() => readGraph("y = x^2; a = 2")).toThrow(/equation goes on the last line/);
+  });
+
+  it("keeps a 3D range the right way round", () => {
+    expect(range3({ min: -10, max: 10 })).toEqual({ min: -6, max: 6 });
+    expect(range3({ min: 8, max: 20 })).toEqual({ min: 8, max: 20 });
+    expect(range3({ min: 6, max: 9 })).toEqual({ min: 6, max: 9 });
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { readGraph, sampleCurve, sampleGrid, type Parsed, type Range } from "./graph.ts";
+import { range3, readGraph, sampleCurve, sampleGrid, type Parsed, type Range } from "./graph.ts";
 
 /** A few to start from. */
 const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
@@ -10,7 +10,15 @@ type PlotlyLib = {
 };
 let plotly: Promise<PlotlyLib> | null = null;
 /** The plotting library is large: loaded the first time a graph is drawn. */
-const loadPlotly = () => (plotly ??= import("plotly.js-dist-min").then((m) => (m as unknown as { default: PlotlyLib }).default));
+const loadPlotly = () =>
+  (plotly ??= import("plotly.js-dist-min").then(
+    (m) => (m as unknown as { default: PlotlyLib }).default,
+    (err: unknown) => {
+      // Not kept when it fails to load: the next draw tries again.
+      plotly = null;
+      throw err;
+    },
+  ));
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -19,7 +27,7 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * equation in x and y holds, a surface z = f(x, y), or the surface where an equation in x, y and z
  * holds. Drawn on this computer from what is typed; no model is called and nothing is sent.
  */
-export function GraphPanel({ start = "" }: { /** A formula to start from (one selected in the lesson). */ start?: string }) {
+export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to start from (one selected in the lesson). */ start?: string; /** Changes each time one is chosen, even the same one again. */ startSeq?: number }) {
   const [text, setText] = useState(start || EXAMPLES[0]!);
   const [range, setRange] = useState<Range>({ min: -10, max: 10 });
   const [parsed, setParsed] = useState<Parsed | null>(null);
@@ -30,7 +38,7 @@ export function GraphPanel({ start = "" }: { /** A formula to start from (one se
   // A formula chosen in the lesson replaces what is here.
   useEffect(() => {
     if (start) setText(start);
-  }, [start]);
+  }, [start, startSeq]);
 
   useEffect(() => {
     let live = true;
@@ -39,7 +47,9 @@ export function GraphPanel({ start = "" }: { /** A formula to start from (one se
         const p = readGraph(text);
         setParsed(p);
         setError(null);
-        void draw(p).catch((e: Error) => live && setError(e.message));
+        void draw(p)
+          .catch((e: Error) => live && setError(e.message))
+          .finally(() => setDrawing(false));
       } catch (e) {
         setParsed(null);
         setError((e as Error).message);
@@ -51,12 +61,13 @@ export function GraphPanel({ start = "" }: { /** A formula to start from (one se
     };
   }, [text, range.min, range.max]);
 
-  useEffect(
-    () => () => {
-      if (plot.current) void loadPlotly().then((P) => plot.current && P.purge(plot.current));
-    },
-    [],
-  );
+  // The plot's WebGL context and listeners are let go when the panel closes (the element, read now: React clears the ref first).
+  useEffect(() => {
+    const el = plot.current;
+    return () => {
+      if (el && plotly) void plotly.then((P) => P.purge(el)).catch(() => {});
+    };
+  }, []);
 
   async function draw(p: Parsed) {
     const el = plot.current;
@@ -69,7 +80,7 @@ export function GraphPanel({ start = "" }: { /** A formula to start from (one se
     const axis = (title: string, r?: [number, number]) => ({ title: { text: title }, gridcolor: grid, zerolinecolor: ink, color: ink, ...(r ? { range: r } : {}) });
     const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin: { l: 48, r: 16, t: 16, b: 44 }, showlegend: false };
     const g = p.graph;
-    const r3 = { min: Math.max(range.min, -6), max: Math.min(range.max, 6) };
+    const r3 = range3(range);
     let data: unknown[];
     let layout: Record<string, unknown>;
     if (g.kind === "curve") {
@@ -108,10 +119,9 @@ export function GraphPanel({ start = "" }: { /** A formula to start from (one se
             vs.push(Number.isFinite(v) ? v : 1e6);
           }
       data = [{ type: "isosurface", x: xs, y: ys, z: zs, value: vs, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: [[0, line], [1, line]], showscale: false }];
-      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis("x"), yaxis: axis("y"), zaxis: axis("z") } };
+      layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z) } };
     }
     await P.react(el, data, layout, { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] });
-    setDrawing(false);
   }
 
   return (
@@ -132,7 +142,8 @@ export function GraphPanel({ start = "" }: { /** A formula to start from (one se
         <input type="number" value={range.max} step={1} aria-label="To" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber > range.min && setRange((r) => ({ ...r, max: e.target.valueAsNumber }))} />
       </div>
       {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status">{parsed.says}{drawing ? " Drawing…" : ""}</p>}
-      <div ref={plot} className="graph-plot" />
+      {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
+      <div ref={plot} className="graph-plot" hidden={!!error} />
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). Drag a 3D graph to turn it.</p>
     </div>
   );

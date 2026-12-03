@@ -534,7 +534,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
   const [tutorOpen, setTutorOpen] = useState(false);
   /** The graph drawer: open, and a formula chosen in the lesson to start from. */
-  const [graph, setGraph] = useState<{ open: boolean; start: string }>({ open: false, start: "" });
+  const [graph, setGraph] = useState<{ open: boolean; start: string; seq: number }>({ open: false, start: "", seq: 0 });
   // The goal's notebook beside the session (NB1): write notes while studying; a highlight can be
   // added as a quote card. One side panel at a time: the notes or the tutor.
   // `openSeq` asks the panel to open `noteId`; `refresh` asks it to re-read its list. Neither remounts it,
@@ -858,6 +858,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /** Open a note in the notes beside the lesson. */
   function openNote(noteId: number) {
     setTutorOpen(false);
+    setGraph((g) => ({ ...g, open: false }));
     setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh }));
   }
   // Passages saved from this lesson's text (here, or in an earlier lesson on the same concept) are marked in it.
@@ -910,7 +911,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       }}
     >
     {(phoneButton) => (
-    <section className={`page session ${tutorOpen || notes.open || graph.open ? "with-tutor" : ""}`}>
+    <section className={`page session ${tutorOpen || notes.open || (graph.open && !summary) ? "with-tutor" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
@@ -1307,7 +1308,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               className="btn secondary small"
               title="Draw this formula, here on your computer"
               onClick={() => {
-                setGraph({ open: true, start: pick.text });
+                setGraph((g) => ({ open: true, start: pick.text, seq: g.seq + 1 }));
                 setPick(null);
                 setTutorOpen(false);
                 setNotes((n) => ({ ...n, open: false }));
@@ -1356,6 +1357,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 className="btn ghost small"
                 onClick={() => {
                   setTutorOpen(false);
+                  setGraph((g) => ({ ...g, open: false }));
                   setNotes((n) => ({ open: true, noteId: added.noteId, openSeq: n.openSeq + 1, refresh: n.refresh + 1 }));
                   setAdded(null);
                 }}
@@ -1406,7 +1408,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             <button type="button" className="btn ghost small" onClick={() => setGraph((g) => ({ ...g, open: false }))}>Close</button>
           </div>
           <Suspense fallback={<p className="hint">Loading…</p>}>
-            <GraphPanel start={graph.start} />
+            <GraphPanel start={graph.start} startSeq={graph.seq} />
           </Suspense>
         </aside>
       )}
