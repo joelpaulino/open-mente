@@ -241,7 +241,7 @@ export async function askTutor(
         }
       },
       deps.resolve ?? resolveTarget,
-      { maxTokens: 3500, ...(deps.signal ? { signal: deps.signal } : {}) },
+      { maxTokens: 3500, live: true, ...(deps.signal ? { signal: deps.signal } : {}) },
     ),
   );
   let value: { goals?: unknown[] | null } = {};
