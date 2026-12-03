@@ -84,7 +84,8 @@ describe("answering a lesson from a phone (PH1)", () => {
     const c = client((await phone.open("s1")).url);
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
-    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions, drafts: [], photos: [], dir: "s", re: 1 });
+    // No grader given: nothing is gradable here, and no cost is asked for.
+    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -231,6 +232,55 @@ describe("answering a lesson from a phone (PH1)", () => {
     expect((await c.call({ op: "answer", key: "item:o", text: "2,0,1" })).drafts).toHaveLength(2);
     // A photo is of written work, not an answer to a choice.
     expect(await c.call({ op: "photo", key: "item:c", data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), randomBytes(500)]).toString("base64") })).toMatchObject({ error: "unknown_question" });
+  });
+
+  it("grades an answer submitted on the phone, through the grader it is given, and counts it for the computer (PH4)", async () => {
+    const graded: string[] = [];
+    const grading = new PhoneLinks({
+      webDir,
+      questions: () => ({ title: "Limits", questions: [
+        { key: "check:0", group: "Check", prompt: "Why?", typed: true, answer: "text", gradable: true, byModel: true },
+        { key: "teach", group: "Teach-back", prompt: "Explain it.", typed: true, answer: "text", gradable: false },
+      ] }),
+      address: () => "127.0.0.1",
+      submit: async (_s, q, text) => {
+        graded.push(`${q.key}=${text}`);
+        if (text === "fail") throw new Error("The grader isn't reachable.");
+        return { score: 0.8, correct: null, feedback: "Good: near, not at." };
+      },
+      gradeCost: async () => ({ low: 0.0002, high: 0.0007 }),
+      limits: { gapMs: 0, perQuestion: 2 },
+    });
+    try {
+      const c = client((await grading.open("s1")).url);
+      const opened = await c.call({ op: "open" });
+      expect(opened.questions.map((q: { gradable: boolean }) => q.gradable)).toEqual([true, false]);
+      expect(opened.cost).toEqual({ low: 0.0002, high: 0.0007 });
+      expect(await c.call({ op: "submit", key: "check:0", text: "Because the limit looks near a." })).toMatchObject({ ok: true, result: { score: 0.8, feedback: "Good: near, not at." } });
+      expect(graded).toEqual(["check:0=Because the limit looks near a."]);
+      expect(grading.status("s1")).toMatchObject({ graded: 1 });
+      // Not gradable here, empty, or the grader failing: said, and nothing counted.
+      expect(await c.call({ op: "submit", key: "teach", text: "x" })).toMatchObject({ error: "unknown_question" });
+      expect(await c.call({ op: "submit", key: "check:0", text: "  " })).toMatchObject({ error: "bad_answer" });
+      expect(await c.call({ op: "submit", key: "check:0", text: "fail" })).toMatchObject({ error: "grading", message: "The grader isn't reachable." });
+      expect(grading.status("s1")).toMatchObject({ graded: 1 });
+      // Grading costs: a few tries a question at most (the "fail" above was the second).
+      expect(await c.call({ op: "submit", key: "check:0", text: "again" })).toMatchObject({ error: "limit" });
+    } finally {
+      grading.shutdown();
+    }
+  });
+
+  it("doesn't grade answers from the phone back to back", async () => {
+    const spaced = new PhoneLinks({ webDir, questions: () => ({ title: "L", questions: [{ key: "check:0", group: "Check", prompt: "Why?", typed: true, answer: "text", gradable: true }] }), address: () => "127.0.0.1", submit: async () => ({ score: 1, correct: null, feedback: "Yes." }) });
+    try {
+      const c = client((await spaced.open("s1")).url);
+      await c.call({ op: "open" });
+      expect(await c.call({ op: "submit", key: "check:0", text: "one" })).toMatchObject({ ok: true });
+      expect(await c.call({ op: "submit", key: "check:0", text: "two" })).toMatchObject({ error: "too_soon" });
+    } finally {
+      spaced.shutdown();
+    }
   });
 
   it("says so when this computer isn't on a local network", async () => {

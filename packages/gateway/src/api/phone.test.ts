@@ -12,7 +12,8 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import { lessonQuestions } from "./phone.ts";
+import { lessonQuestions, phoneGrading } from "./phone.ts";
+import { SessionPreparer } from "../session/prepare.ts";
 
 let home: string;
 let store: Store;
@@ -24,9 +25,11 @@ const recorded: Record<string, unknown>[] = [];
 const json = { "content-type": "application/json" };
 
 const streamer: Streamer = {
-  streamSimple: () =>
+  streamSimple: (_m, c) =>
     (async function* (): AsyncGenerator<StreamEvent> {
-      yield { type: "text_delta", delta: "$2 + 2 = 4$" };
+      // The grader answers in its own shape; reading a photo, with what was written.
+      const grading = (c.systemPrompt ?? "").includes("grade a learner's short written answer");
+      yield { type: "text_delta", delta: grading ? '```json\n{"score": 0.9, "feedback": "Yes: near a, not at a.", "misconception": null}\n```' : "$2 + 2 = 4$" };
       yield { type: "done", reason: "stop", message: { usage: { input: 2000, output: 20, cacheRead: 0, cacheWrite: 0 } } };
     })(),
 };
@@ -38,13 +41,14 @@ beforeEach(async () => {
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
   const goal = store.createGoal({ kind: "competence", statement: "Learn limits", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
-  sessionId = store.createSession(goal.id, "h", { focus: { title: "Limits" } });
+  const conceptId = store.addConcept(goal.id, { title: "Limits", pack: "general", masteryCriteria: "Explains a limit" });
+  sessionId = store.createSession(goal.id, "h", { focus: { conceptId, title: "Limits", pack: "general", masteryCriteria: "Explains a limit" } });
   const lesson = { title: "Limits", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ question: "Why does the limit ignore $f(a)$?", rubric: ["near, not at"] }], tooBig: null };
   store.updateSession(sessionId, { status: "active", assets: { lesson, itemIds: [], models: {}, rejectedPractice: 0 } });
-  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => lessonQuestions(store, id), address: () => "127.0.0.1" });
+  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => lessonQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base) });
   recorded.length = 0;
   setUsageRecorder((call) => void recorded.push(call as unknown as Record<string, unknown>));
-  server = createGateway({ store, home, streamer, phone, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
+  server = createGateway({ store, home, streamer, phone, preparer: new SessionPreparer({ store, streamer, home }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
@@ -70,8 +74,8 @@ describe("the computer's side of answering from a phone", () => {
     expect(q).toEqual({
       title: "Limits",
       questions: [
-        { key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true, answer: "text", result: null },
-        { key: "teach", group: "Teach-back", prompt: expect.stringContaining("Limits"), typed: true, answer: "text", result: null },
+        { key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true, answer: "text", gradable: true, byModel: true, result: null },
+        { key: "teach", group: "Teach-back", prompt: expect.stringContaining("Limits"), typed: true, answer: "text", gradable: false, result: null },
       ],
     });
     expect(JSON.stringify(q)).not.toContain("near, not at");
@@ -80,7 +84,9 @@ describe("the computer's side of answering from a phone", () => {
     const s = store.session(sessionId);
     store.updateSession(sessionId, { progress: { ...s.progress, checks: [{ index: 0, answer: "x", score: 0.75, feedback: "The rubric says near, not at.", misconception: null }] } });
     const graded = lessonQuestions(store, sessionId)!.questions[0]!;
-    expect(graded.result).toEqual({ score: 0.75, correct: null });
+    // With its feedback (PH4): the learner reads how it went on the phone. The rubric still never goes.
+    expect(graded.result).toEqual({ score: 0.75, correct: null, feedback: "The rubric says near, not at." });
+    store.updateSession(sessionId, { progress: { ...s.progress, checks: [{ index: 0, answer: "x", score: 0.75, feedback: "Close: say what the limit looks at.", misconception: null }] } });
     expect(JSON.stringify(lessonQuestions(store, sessionId))).not.toContain("near, not at");
   });
 
@@ -116,6 +122,19 @@ describe("the computer's side of answering from a phone", () => {
     expect((await (await fetch(photoUrl, { method: "DELETE", headers: json, body: JSON.stringify({ at: "another photo" }) })).json()).photos).toHaveLength(1);
     expect((await (await fetch(photoUrl, { method: "DELETE", headers: json, body: JSON.stringify({ at: status.photos[0].at }) })).json()).photos).toEqual([]);
     expect((await fetch(photoUrl)).status).toBe(404);
+
+    // Submit on the phone (PH4): graded through the lesson's own route, saved like an answer given on the computer.
+    const { origin, pathname, hash } = new URL(link.url);
+    const k = new Uint8Array(Buffer.from(hash.slice(1), "base64url"));
+    const nonce = new Uint8Array(randomBytes(24));
+    const sealed = nacl.secretbox(new Uint8Array(Buffer.from(JSON.stringify({ dir: "c", op: "submit", key: "check:0", text: "Because the limit looks near a, not at a.", device: "d".repeat(24), seq: Date.now() + 1000 }))), nonce, k);
+    const res = await (await fetch(`${origin}${pathname}/x`, { method: "POST", body: JSON.stringify({ n: Buffer.from(nonce).toString("base64url"), c: Buffer.from(sealed).toString("base64url") }) })).json();
+    const reply = JSON.parse(Buffer.from(nacl.secretbox.open(new Uint8Array(Buffer.from(res.c, "base64url")), new Uint8Array(Buffer.from(res.n, "base64url")), k)!).toString("utf8"));
+    expect(reply).toMatchObject({ ok: true, result: { score: 0.9, correct: null, feedback: "Yes: near a, not at a." } });
+    const saved = store.session(sessionId).progress.checks as { index: number; answer: string; score: number }[];
+    expect(saved).toMatchObject([{ index: 0, answer: "Because the limit looks near a, not at a.", score: 0.9 }]);
+    expect(recorded.some((c) => c.purpose === "grade" && c.sessionId === sessionId)).toBe(true);
+    expect((await (await fetch(`${base}/api/sessions/${sessionId}/phone`)).json()).graded).toBe(1);
 
     expect(await (await fetch(`${base}/api/sessions/${sessionId}/phone`, { method: "DELETE", headers: json, body: "{}" })).json()).toEqual({ open: false });
     await expect(fetch(link.url)).rejects.toThrow();

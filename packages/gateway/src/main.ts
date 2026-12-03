@@ -1,5 +1,5 @@
 import { loadConfig, openmenteHome } from "./config.ts";
-import { lessonQuestions } from "./api/phone.ts";
+import { lessonQuestions, phoneGrading } from "./api/phone.ts";
 import { PhoneLinks } from "./phone/phone.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
@@ -71,9 +71,12 @@ const indexer = new Indexer(store, embedder);
 const exams = new StandingExams({ store, streamer, verifier, art });
 // Answering a lesson from a phone (PH1): nothing listens on the network until a link is opened.
 // OPENMENTE_PHONE_HOST replaces the local network's address (the e2e run uses this computer itself).
-const phone = new PhoneLinks({ webDir, questions: (id) => lessonQuestions(store, id), ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
+// Grading an answer submitted on the phone (PH4) goes through this gateway's own routes (set once it listens).
+let self = "";
+const phone = new PhoneLinks({ ...phoneGrading(() => self), webDir, questions: (id) => lessonQuestions(store, id), ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
 const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, indexer, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
+self = `http://127.0.0.1:${bound}`;
 
 scheduler.start();
 // Anything saved while the app was closed (or before search existed) gets indexed now, in the background.

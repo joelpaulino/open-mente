@@ -126,10 +126,14 @@ function Qr({ modules }: { modules: boolean[][] }) {
  * questions and shows its QR code. While the link is open, what the phone sends is read every
  * couple of seconds and offered beside each answer box (through `PhoneDraft`).
  */
-export function PhoneAnswers({ sessionId, children }: { /** The lesson under way, or null when there is none to answer. */ sessionId: string | null; children: (button: ReactNode) => ReactNode }) {
+export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson under way, or null when there is none to answer. */ sessionId: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the lesson is read again (PH4). */ onGraded?: () => void }) {
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
   const [shown, setShown] = useState(false);
+  /** How many answers the phone had graded, as last seen: a link starts from none, one picked up again from its own count. */
+  const gradedRef = useRef(0);
+  const onGradedRef = useRef(onGraded);
+  onGradedRef.current = onGraded;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,7 +145,14 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
     setShown(false);
     setError(null);
     if (!sessionId) return;
-    api.phoneStatus(sessionId).then((s) => live && s.open && setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] })).catch(() => {});
+    api
+      .phoneStatus(sessionId)
+      .then((s) => {
+        if (!live || !s.open) return;
+        gradedRef.current = s.graded ?? 0;
+        setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -156,6 +167,11 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
         .phoneStatus(sessionId)
         .then((s) => {
           if (!live) return;
+          // The phone had an answer graded since last time: the lesson shows it.
+          if (s.open && (s.graded ?? 0) !== gradedRef.current) {
+            gradedRef.current = s.graded ?? 0;
+            onGradedRef.current?.();
+          }
           if (s.open) setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
           else {
             // It ended (it ran out, or the lesson did): the panel with its code goes too.
@@ -178,6 +194,7 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
     setError(null);
     try {
       setLink(await api.openPhoneLink(sessionId));
+      gradedRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [] });
       setShown(true);
     } catch (e) {
