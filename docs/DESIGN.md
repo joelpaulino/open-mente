@@ -781,8 +781,8 @@ your notebook at the centre.
   the learner's own words and their pasted passage is what's used.
 - Known limits, for RS3: a long reading is seen by the lesson only up to its 9,000 characters.
   (Several materials and one space per link: RS3a. Going deeper: RS3b. Practice: RS3c.)
-- Not yet: the deeper depths' extras
-  and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
+- Not yet: the deeper depths' extras and suggested goals for what the material leads to (RS3),
+  asking the material (RS4), a conversation as the final check. (What it assumes: RS3e.)
 
 ### As built (RS3e): what the material assumes
 - The planner already keeps background out of a space's path and names it in the draft's
@@ -794,7 +794,9 @@ your notebook at the centre.
 - Only a short subject is offered: a sentence, or a clause of one, is left out rather than turned
   into an awkward goal.
 - Known limits: a started goal is recognised by its name; the list comes from the path as planned
-  (and from additions when going deeper), so it doesn't change as you learn.
+  (and from additions when going deeper), so it doesn't change as you learn; the goal is named
+  "Learn <subject>" in English whatever language the subject is written in; several subjects joined
+  by commas on one line become one goal.
 
 ### As built (RS3c): practice from the material
 - In a space, the writer of practice problems is given the passages the concept is studied from

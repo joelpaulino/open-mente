@@ -7,14 +7,14 @@
 export function assumedBackground(assumptions: readonly string[]): string[] {
   const out: string[] = [];
   for (const a of assumptions) {
-    const said = /^\s*assumes\s*:?\s+(.+?)\s*$/i.exec(a)?.[1];
+    const said = /^\s*(?:[-•*]\s*)?assumes\s*:\s*(.+?)\s*$/i.exec(a)?.[1];
     if (!said) continue;
     // One assumption can name several things: "linear algebra; basic probability".
     for (const part of said.split(/\s*;\s*/)) {
       const topic = part.replace(/[.\s]+$/, "").trim();
-      // Only a subject in a few words can name a goal: a sentence, or a leftover clause of one, is not offered.
+      // Only a subject in a few words can name a goal: a sentence, a leftover clause of one, or "nothing" is not offered.
       const words = topic.split(/\s+/).length;
-      if (topic.length < 3 || topic.length > 80 || words > 8 || /^(you|we|they|it|this|that|these|those|which|and|but|so)\b/i.test(topic)) continue;
+      if (topic.length < 3 || topic.length > 80 || words > 8 || /^(you|we|they|it|this|that|these|those|which|and|but|so|no|none|nothing|the learner|the reader)\b/i.test(topic)) continue;
       if (!out.some((x) => x.toLowerCase() === topic.toLowerCase())) out.push(topic);
     }
   }

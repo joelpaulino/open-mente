@@ -6,7 +6,13 @@ describe("what a space's material assumes", () => {
     expect(
       assumedBackground([
         "assumes: basic neural networks.",
-        "Assumes linear algebra; basic probability",
+        "- Assumes:linear algebra; basic probability",
+        // Without the colon it is a note of the planner's, not a subject.
+        "Assumes 3 hours a week is realistic",
+        "assumes: none",
+        "assumes: no prior knowledge of sleep science",
+        "assumes: nothing beyond school biology",
+        "assumes: the learner reads English",
         "The references section was skipped.",
         "assumes:",
         "ASSUMES: Basic Neural Networks",

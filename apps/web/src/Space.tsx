@@ -353,12 +353,12 @@ export function SpaceAssumes({ summary, onOpenGoal }: { summary: GoalSummary; on
   const { goal } = summary;
   const topics = assumedBackground(summary.plan?.plan.draft.assumptions ?? []);
   // The goals that exist, to tell a suggestion from one already started.
-  const [goals, setGoals] = useState<{ slug: string; statement: string }[]>([]);
+  const [goals, setGoals] = useState<{ slug: string; statement: string }[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    if (topics.length) api.listGoals().then((g) => live && setGoals(g)).catch(() => {});
+    if (topics.length) api.listGoals().then((g) => live && setGoals(g)).catch((e) => live && setError((e as Error).message));
     return () => {
       live = false;
     };
@@ -372,7 +372,8 @@ export function SpaceAssumes({ summary, onOpenGoal }: { summary: GoalSummary; on
       const made = await api.createGoal({
         kind: "competence",
         statement: backgroundGoal(topic).slice(0, 200),
-        why: `Background for ${goal.statement}`.slice(0, 300),
+        // A space is named 'Understand "<title>"': the reason names the material itself.
+        why: `Background for ${goal.statement.replace(/^Understand "(.*)"$/, "$1")}`.slice(0, 300),
         weeklyHours: goal.weeklyHours,
         targetLevel: "working",
         mode: goal.mode,
@@ -380,6 +381,7 @@ export function SpaceAssumes({ summary, onOpenGoal }: { summary: GoalSummary; on
       onOpenGoal(made.goal.slug);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
       setBusy(null);
     }
   }
@@ -392,11 +394,12 @@ export function SpaceAssumes({ summary, onOpenGoal }: { summary: GoalSummary; on
       {error && <p className="error-text" role="alert">{error}</p>}
       <ul className="assumes-list">
         {topics.map((topic) => {
-          const started = goals.find((g) => g.statement.toLowerCase() === backgroundGoal(topic).toLowerCase());
+          const started = goals?.find((g) => g.statement.toLowerCase() === backgroundGoal(topic).toLowerCase());
           return (
             <li key={topic}>
               <span>{topic}</span>
-              {started ? (
+              {/* Nothing to press until the goals are known: one already started must not be started twice. */}
+              {!goals ? null : started ? (
                 <button type="button" className="btn ghost small" onClick={() => onOpenGoal(started.slug)}>Open its goal</button>
               ) : (
                 <button type="button" className="btn secondary small" disabled={busy !== null} onClick={() => void start(topic)}>{busy === topic ? "Starting…" : "Start a goal"}</button>
