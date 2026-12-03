@@ -852,3 +852,12 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .highlight-note .note-body { min-height: 72px; max-height: 180px; overflow-y: auto; }
 .highlight-note-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .highlight-note-foot select { height: 32px; width: auto; max-width: 180px; }
+.report-problem textarea { width: 100%; }
+.report-outcome { display: grid; gap: 6px; font-size: 14px; }
+.report-edit { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.report-edit del, .report-edit ins { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.report-edit del { color: var(--muted); }
+.report-edit ins { text-decoration: none; }
+.lesson-reports { margin-top: 16px; font-size: 14px; }
+.lesson-reports summary { cursor: pointer; color: var(--muted); }
+.lesson-report { display: grid; gap: 6px; margin-top: 10px; }

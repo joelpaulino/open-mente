@@ -19,6 +19,7 @@ import { friendlyModelError } from "./setup.ts";
 import { withUsage } from "../usage/scope.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
 import { usageTotals } from "../usage/ledger.ts";
+import { judgeReport, MAX_REPORTS, REPORT_CHARS, REPORT_QUOTE_CHARS } from "../session/correct.ts";
 
 export interface SessionDeps extends PracticeDeps {
   /** Notes what each finished session showed about the learner (K4). */
@@ -47,6 +48,8 @@ const AskSchema = z.strictObject({
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
 });
+/** A problem reported in the lesson (L2): what was selected, and what the learner says is wrong with it. */
+const ReportSchema = z.strictObject({ quote: z.string().trim().min(3).max(REPORT_QUOTE_CHARS), problem: z.string().trim().min(5, "Say what is wrong in a few words.").max(REPORT_CHARS) });
 const CompleteSchema = z.strictObject({ reflection: z.string().trim().max(2000).optional().nullable() });
 
 interface CheckResult {
@@ -140,6 +143,8 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     // The learner's own sources for this concept, and the reading this session assigned (N1).
     sources: assets.sources ?? [],
     reading: assets.reading ?? null,
+    // Problems the learner reported in the lesson, and what the tutor made of each (L2).
+    reports: assets.reports ?? [],
     // Teach-back (F1): who to explain to, the rubric, and the attempts so far. Only with a lesson.
     teach: (() => {
       const focus = (s.blueprint as Blueprint).focus;
@@ -167,7 +172,7 @@ function toHttp(err: unknown): never {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|complete)$/.exec(path);
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
@@ -320,6 +325,35 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
     throw new HttpError(502, "grader", msg);
   };
+
+  // POST /report — the learner selected part of the lesson and says something is wrong with it (L2).
+  // The tutor judges the report; the lesson is changed only if it is right, by replacements code places.
+  if (action === "report") {
+    const body = ReportSchema.parse(await readJsonBody(req));
+    const lesson = assets.lesson;
+    if (!lesson) throw new HttpError(404, "not_found", "This session has no lesson to correct.");
+    if ((assets.reports ?? []).length >= MAX_REPORTS) throw new HttpError(409, "conflict", "This lesson has taken all the reports it can. Prepare the session again for a fresh one.");
+    const judged = await withUsage({ goalId: goal.id, sessionId: s.id }, () => judgeReport(llm, goal, lesson, body)).catch(modelError);
+    // The lesson as it is now: a report answered meanwhile may have changed it (or the session is gone).
+    try {
+      s = store.session(s.id);
+    } catch (err) {
+      toHttp(err);
+    }
+    const now = assetsOf(s);
+    if (JSON.stringify(now.lesson) !== JSON.stringify(lesson)) throw new HttpError(409, "conflict", "The lesson changed while this was being checked. Report it again if it is still wrong.");
+    s = store.updateSession(s.id, { assets: { ...now, lesson: judged.lesson, reports: [...(now.reports ?? []), judged.report] } });
+    store.addJournal(
+      goal.id,
+      "session",
+      judged.report.edits.length
+        ? `Lesson "${lesson.title}" corrected after a report ("${body.problem.slice(0, 120)}"): ${judged.report.edits.length} change${judged.report.edits.length === 1 ? "" : "s"}.`
+        : `A problem was reported in the lesson "${lesson.title}" ("${body.problem.slice(0, 120)}"); ${judged.report.verdict === "right" ? "the tutor agreed but couldn't place a correction" : "the tutor found the lesson right as written"}.`,
+    );
+    await writeGoalWorkspace(store, home, goal.id);
+    sendJson(res, 200, { report: judged.report, session: sessionView(store, s, true) });
+    return true;
+  }
   /** Grade an attempt and store it. The session's first graded attempt is evidence; later ones show the improvement only. */
   const gradeAttempt = async (attempt: TeachAttempt): Promise<TeachAttempt> => {
     const focus = bp.focus!;

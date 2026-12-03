@@ -5,6 +5,7 @@ import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
 import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
+import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
@@ -540,14 +541,18 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
   // button by the selection; the passage then travels with the question.
   const [quote, setQuote] = useState<string | null>(null);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number } | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean } | null>(null);
   /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
   const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
+  /** A passage of the lesson being reported as wrong. */
+  const [reporting, setReporting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
   useEffect(() => {
     const inside = (n: Node | null | undefined) => {
       const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
       return !!el?.closest(".page.session") && !el.closest(".tutor, textarea, input, math-field, .ask-selection, .highlight-note");
     };
+    // In the lesson's own text: the part a problem can be reported in.
+    const inLesson = (n: Node | null) => !!(n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".lesson");
     const onSelect = () => {
       const sel = window.getSelection();
       const editing = /^(TEXTAREA|INPUT|MATH-FIELD)$/.test(document.activeElement?.tagName ?? "");
@@ -556,7 +561,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const text = selectionText(sel.getRangeAt(0));
       const r = sel.getRangeAt(0).getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      setPick({ text: text.slice(0, 2000), x: Math.min(Math.max(8, r.left + r.width / 2 - 130), window.innerWidth - 290), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom });
+      // The buttons, centred on the selection and kept on the screen: three of them in the lesson's text.
+      const wide = inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260;
+      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
     const onScroll = () => setPick((p) => (p ? null : p));
@@ -1001,6 +1008,21 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "learn" && session!.lesson ? (
         <>
           <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
+          {(session!.reports ?? []).length > 0 && (
+            <details className="lesson-reports">
+              <summary>
+                {session!.reports!.length === 1 ? "A problem you reported" : `${session!.reports!.length} problems you reported`}
+                {session!.reports!.some((r) => r.edits.length) ? ": this lesson was corrected" : ""}
+              </summary>
+              {session!.reports!.map((r) => (
+                <div key={r.ts} className="lesson-report">
+                  <blockquote>{r.quote.length > 200 ? `${r.quote.slice(0, 200)}…` : r.quote}</blockquote>
+                  <p className="muted">You said: {r.problem}</p>
+                  <ReportOutcome report={r} />
+                </div>
+              ))}
+            </details>
+          )}
           <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button></div>
         </>
       ) : step === "check" && session!.lesson && rereading ? (
@@ -1080,7 +1102,31 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               Add note
             </button>
           )}
+          {session.lesson && pick.lesson && !reporting && (
+            <button
+              type="button"
+              className="btn secondary small"
+              title="Something wrong here? Your tutor checks it and corrects the lesson if you're right."
+              onClick={() => {
+                setReporting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom });
+                setPick(null);
+              }}
+            >
+              Report a problem
+            </button>
+          )}
         </div>
+      )}
+      {reporting && session && (
+        <ReportProblem
+          key={reporting.text}
+          sessionId={session.id}
+          quote={reporting.text}
+          at={reporting}
+          estimate={costs?.report}
+          onDone={(next) => setSession((now) => (now && now.id === next.id ? { ...now, lesson: next.lesson, reports: next.reports ?? [] } : now))}
+          onClose={() => setReporting(null)}
+        />
       )}
       {noting && notebookId && session && (
         <HighlightNote

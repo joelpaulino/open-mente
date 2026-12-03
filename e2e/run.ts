@@ -523,6 +523,32 @@ try {
   await shot(page, "05e-notes-beside-session");
   log("notebook: highlight added as a quote card; note written with bold, a link and a formula");
   await notes.getByRole("button", { name: "Close" }).click();
+  // A problem reported in the lesson (L2): select part of it and say what is wrong. The tutor judges the
+  // report; a wrong one leaves the lesson as written, with the reason.
+  const lede = page.locator(".page.lesson .lede").first();
+  await lede.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  const ledeBefore = await lede.innerText();
+  await lede.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.locator(".ask-selection").getByRole("button", { name: "Report a problem" }).click();
+  const reportBox = page.locator(".report-problem");
+  await reportBox.locator("textarea").fill("This introduction is completely wrong: it should say that two plus two equals five.");
+  await reportBox.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+  await shot(page, "05f-report-problem");
+  await reportBox.getByRole("button", { name: "Check it" }).click();
+  await reportBox.locator(".report-outcome").waitFor({ timeout: 120_000 });
+  const outcome = await reportBox.locator(".report-outcome").innerText();
+  if (!/The lesson stands as written/.test(outcome)) throw new Error(`a report that is plainly wrong should leave the lesson as written: ${outcome}`);
+  if ((await lede.innerText()) !== ledeBefore) throw new Error("the lesson changed after a report the tutor found wrong");
+  await shot(page, "05g-report-outcome");
+  await reportBox.getByRole("button", { name: "Done" }).click();
+  await page.locator(".lesson-reports summary").waitFor({ timeout: 5_000 });
+  log(`lesson report: a wrong report left the lesson as written ("${outcome.replace(/\s+/g, " ").slice(0, 120)}")`);
   await page.getByRole("button", { name: "I've got it, check me" }).click();
   log("lesson read");
 
