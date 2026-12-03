@@ -159,7 +159,8 @@ export async function generateLesson(
   const checks: CheckQuestion[] = [];
   for (const q of value.checkQuestions) {
     if (q.kind !== "problem" || !q.answer || !q.check || !deps.verifier || (concept.pack !== "math" && concept.pack !== "science")) {
-      checks.push({ ...q, verified: false });
+      // Not proved: neither the grader nor the learner is given an answer that may be wrong.
+      checks.push({ ...q, answer: null, verified: false });
       continue;
     }
     try {
@@ -170,7 +171,7 @@ export async function generateLesson(
           : await deps.verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", q.check, q.answer, q.variables ?? [], 1e-3, 1e-9]);
       if (r.ok) checks.push({ ...q, verified: true });
       // The stated answer is wrong: the question would grade the learner wrongly, so it isn't asked.
-      else if (/^stated answer .+ != computed/.test(r.reason ?? "")) continue;
+      else if (/^stated answer [\s\S]+ != computed/.test(r.reason ?? "")) continue;
       // It couldn't be checked (an answer the checker can't read, a check that didn't run): asked with no answer to hold to.
       else checks.push({ ...q, answer: null, verified: false });
     } catch {
