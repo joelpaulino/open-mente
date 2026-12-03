@@ -275,7 +275,7 @@ export function NotebookPane({
             <button type="button" className="btn secondary" onClick={() => void create("question")} title="Something you still want to understand: your tutor sees it first and comes back to it">New question</button>
           </div>
           {notes.length === 0 ? (
-            <p className="muted">No notes yet. Write one, or highlight something in a session and choose <strong>Add to notebook</strong>.</p>
+            <p className="muted">No notes yet. Write one, or highlight something in a session and choose <strong>Add note</strong>.</p>
           ) : (
             <ul className="note-list">
               {notes.map((n) => (
