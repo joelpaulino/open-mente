@@ -130,3 +130,60 @@ export function sectionsDocument(store: Store, spaceId: string, names: string[],
 export function sectionPlaces(store: Store, spaceId: string): { label: string; sourceId: number; block: number }[] {
   return offeredSections(store, spaceId).map((s) => ({ label: s.label, sourceId: s.sourceId, block: s.block }));
 }
+
+/**
+ * A goal started from a space's recommended goal gets the space's copy of each document it names
+ * (RN3c): a resource of its own, with the same saved copy and figures, that remembers the sections
+ * the goal is about. When the goal's roadmap is approved, each concept cites those sections
+ * (`linkSpaceSections`): its lessons teach from them and link back to them in the copy.
+ */
+export function copySpaceSections(store: Store, spaceId: string, goalId: string, names: string[]): number {
+  const hits = resolveSections(offeredSections(store, spaceId), names);
+  const bySource = new Map<number, string[]>();
+  for (const s of hits) bySource.set(s.sourceId, [...(bySource.get(s.sourceId) ?? []), s.heading]);
+  const space = store.getGoal(spaceId);
+  let made = 0;
+  for (const [sourceId, headings] of bySource) {
+    const src = store.db.get<{ kind: string; title: string; url: string | null }>("SELECT kind, title, url FROM library_sources WHERE id = ?", sourceId);
+    if (!src) continue;
+    // Whole headings, as many as a locator holds.
+    const kept: string[] = [];
+    for (const h of headings) if ([...kept, h].join("; ").length <= 400) kept.push(h);
+    const label = space.statement.replace(/^Understand "|"$/g, "").slice(0, 120);
+    const { lastInsertRowid } = store.db.run(
+      "INSERT INTO library_sources (goal_id, kind, title, url, note, excerpt, status, created_at, sections) VALUES (?, ?, ?, ?, ?, NULL, 'active', ?, ?)",
+      goalId,
+      src.kind,
+      src.title,
+      src.url,
+      `From your research space "${label}".`,
+      new Date().toISOString(),
+      kept.join("; "),
+    );
+    const copy = Number(lastInsertRowid);
+    // The same saved copy, figures included: read here, never fetched again.
+    store.db.run(
+      "INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words) SELECT ?, url, title, byline, site, published, retrieved_at, via, blocks, words FROM snapshots WHERE source_id = ?",
+      copy,
+      sourceId,
+    );
+    store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) SELECT ?, seq, type, data FROM snapshot_images WHERE source_id = ?", copy, sourceId);
+    made++;
+  }
+  return made;
+}
+
+/** After a roadmap is approved: every concept of a goal started from a space cites the sections the goal is about. */
+export function linkSpaceSections(store: Store, goalId: string): number {
+  const copies = store.db.all<{ id: number; sections: string }>("SELECT id, sections FROM library_sources WHERE goal_id = ? AND sections IS NOT NULL AND status = 'active'", goalId);
+  if (copies.length === 0) return 0;
+  let linked = 0;
+  for (const c of store.concepts(goalId)) {
+    for (const copy of copies) {
+      // A link the learner made already (or changed) stays as it is.
+      const { changes } = store.db.run("INSERT OR IGNORE INTO source_concepts (source_id, concept_id, locator, assign) VALUES (?, ?, ?, 0)", copy.id, c.id, copy.sections || null);
+      linked += Number(changes);
+    }
+  }
+  return linked;
+}

@@ -352,10 +352,11 @@ export function linkPath(store: Store, goal: Goal, draft: Pick<Draft, "concepts"
  */
 export function sectionText(store: Store, sourceId: number, locator: string | null, maxChars: number): string | null {
   if (!locator) return null;
-  // Only in a research space, where locators are the material's headings: anywhere else a locator is
-  // the learner's own words ("ch. 3") and their pasted passage is what they chose.
+  // Only where locators are the copy's own headings: in a research space, and in a space's copy given
+  // to a goal started from it (RN3c). Anywhere else a locator is the learner's own words ("ch. 3") and
+  // their pasted passage is what they chose.
   const row = store.db.get<{ blocks: string }>(
-    "SELECT sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id JOIN goals g ON g.id = s.goal_id WHERE sn.source_id = ? AND g.space = 1",
+    "SELECT sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id JOIN goals g ON g.id = s.goal_id WHERE sn.source_id = ? AND (g.space = 1 OR s.sections IS NOT NULL)",
     sourceId,
   );
   if (!row) return null;

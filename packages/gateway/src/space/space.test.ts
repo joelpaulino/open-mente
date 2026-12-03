@@ -1,4 +1,5 @@
 import { askTutor, spaceMessages, termOf } from "./tutor.ts";
+import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
@@ -571,6 +572,24 @@ describe("research spaces (RS1)", () => {
     expect(store.sources(goal.id)).toMatchObject([{ kind: "notes", title: "3 Positional Encoding" }]);
     expect(store.sources(goal.id)[0]!.text).toContain("positional encoding");
     expect((await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json()).started).toEqual([{ title: "Understand positional encoding", slug: started.slug, mastered: 0, total: 0 }]);
+
+    // RN3c: it also has the space's copy of that document among its resources, remembering the sections.
+    const copies = store.db.all<{ id: number; title: string; sections: string; note: string }>("SELECT id, title, sections, note FROM library_sources WHERE goal_id = ?", goal.id);
+    expect(copies).toMatchObject([{ title: expect.stringContaining("Attention"), sections: "3 Positional Encoding", note: expect.stringContaining("research space") }]);
+    const original = store.db.get<{ blocks: string }>("SELECT blocks FROM snapshots WHERE source_id = (SELECT id FROM library_sources WHERE goal_id = ?)", store.getGoal(slug).id)!;
+    expect(store.db.get<{ blocks: string }>("SELECT blocks FROM snapshots WHERE source_id = ?", copies[0]!.id)!.blocks).toBe(original.blocks);
+    // Once its roadmap is approved, each concept cites those sections, and a lesson on it is given their text.
+    const a = store.addConcept(goal.id, { title: "Sinusoidal encodings", pack: "general", masteryCriteria: "x" });
+    const b = store.addConcept(goal.id, { title: "Learned encodings", pack: "general", masteryCriteria: "x" });
+    expect(linkSpaceSections(store, goal.id)).toBe(2);
+    expect(linkSpaceSections(store, goal.id)).toBe(0); // done once
+    for (const id of [a, b]) {
+      const { sources } = sourcesFor(store, id);
+      expect(sources).toMatchObject([{ locator: "3 Positional Encoding", excerpt: expect.stringContaining("positional encoding") }]);
+    }
+    // Deleting the space leaves the goal and its copy.
+    store.deleteGoal(store.getGoal(slug).id);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM snapshots WHERE source_id = ?", copies[0]!.id)!.n).toBe(1);
   });
 
   it("a few selected words are explained as the concept they name, not restated as a fragment", async () => {

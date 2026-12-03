@@ -15,7 +15,7 @@ export function startedFrom(store: Store, fromId: string): { title: string; slug
 }
 
 /** Start one. No model is called. Starting the same suggestion twice gives the goal that is already there. */
-export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title: string; why: string }, document?: { title: string; text: string } | null): Goal {
+export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title: string; why: string }, document?: { title: string; text: string } | null, alsoInTx?: (goal: Goal) => void): Goal {
   const already = startedFrom(store, from.id).find((g) => g.title.toLowerCase() === suggestion.title.toLowerCase());
   if (already) return store.getGoal(already.slug);
   return store.db.tx(() => {
@@ -23,6 +23,7 @@ export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title
     store.db.run("UPDATE goals SET suggested_from = ? WHERE id = ?", from.id, goal.id);
     // Recommended from a document's sections (RN3b): they are the goal's own document, which its roadmap is planned from.
     if (document) store.setSource(goal.id, "notes", document.title, document.text);
+    alsoInTx?.(goal);
     return goal;
   });
 }

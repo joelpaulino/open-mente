@@ -6,7 +6,7 @@ import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
-import { MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
+import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
@@ -121,7 +121,9 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         const { sections, ...suggestion } = z
           .strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default(""), /** From a space's recommended goals: the sections it names become the goal's document. */ sections: z.array(z.string().trim().max(300)).max(8).optional() })
           .parse(await readJsonBody(req));
-        const goal = startSuggestedGoal(store, from, suggestion, from.space && sections?.length ? sectionsDocument(store, from.id, sections) : null);
+        const fromSections = !!from.space && !!sections?.length;
+        // The sections are the goal's document (what its roadmap is planned from), and the space's copy of them one of its resources (what its lessons cite, RN3c).
+        const goal = startSuggestedGoal(store, from, suggestion, fromSections ? sectionsDocument(store, from.id, sections!) : null, fromSections ? (g) => void copySpaceSections(store, from.id, g.id, sections!) : undefined);
         await writeGoalWorkspace(store, home, goal.id);
         sendJson(res, 201, { slug: goal.slug, started: startedFrom(store, from.id) });
         return true;
