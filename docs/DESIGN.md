@@ -784,6 +784,18 @@ your notebook at the centre.
 - Not yet: the deeper depths' extras
   and suggested goals (RS3), asking the material (RS4), a conversation as the final check.
 
+### As built (RS3e): what the material assumes
+- The planner already keeps background out of a space's path and names it in the draft's
+  assumptions. It is now asked to name each as "assumes: <subject in two to six words>", one to a
+  line. A space with an approved path lists those subjects under **What this material assumes**.
+- Each is a suggested goal: **Start a goal** creates an ordinary goal ("Learn <subject>", with the
+  space as its reason, the space's hours and mode, the working target) and opens it; no model is
+  called until its roadmap is built there. A subject whose goal exists is offered to open instead.
+- Only a short subject is offered: a sentence, or a clause of one, is left out rather than turned
+  into an awkward goal.
+- Known limits: a started goal is recognised by its name; the list comes from the path as planned
+  (and from additions when going deeper), so it doesn't change as you learn.
+
 ### As built (RS3c): practice from the material
 - In a space, the writer of practice problems is given the passages the concept is studied from
   (the sections its readings name, `sourceTextsFor`) and told to write every problem so it is
