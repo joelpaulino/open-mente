@@ -1481,6 +1481,8 @@ export interface SpaceMessage {
   dropped: number;
   /** For a reply: goals the tutor suggested, each of which can be started as a goal of its own. */
   goals: { title: string; why: string }[];
+  /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
+  term: string | null;
   createdAt: string;
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.

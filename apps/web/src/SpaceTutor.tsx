@@ -160,6 +160,8 @@ export function SpaceTutor({
     }
   }
 
+  /** The document a defined term was selected in: where a quote of the reply is from, or the one open now. */
+  const askAbout = (reply: SpaceMessage) => reply.sentences?.find((s) => s.sourceId !== null)?.sourceId ?? current?.sourceId ?? null;
   const who = view?.ask;
   const ready = question.trim().length >= 2 || !!about;
   return (
@@ -177,7 +179,18 @@ export function SpaceTutor({
             </div>
           ) : (
             <div key={m.id} className="bubble assistant">
-              <Sentences sentences={m.sentences ?? []} onRead={onRead} />
+              {m.term && (m.sentences ?? []).length > 0 ? (
+                // A few selected words, explained: a definition, then where the document uses the term.
+                <div className="term-card">
+                  <div className="term-name">{m.term}</div>
+                  {(m.sentences ?? []).some((s) => !s.quote) && <div className="term-label">What it is (the tutor's explanation)</div>}
+                  <Sentences sentences={(m.sentences ?? []).filter((s) => !s.quote)} onRead={onRead} />
+                  {(m.sentences ?? []).some((s) => s.quote) && <div className="term-label">In this document</div>}
+                  <Sentences sentences={(m.sentences ?? []).filter((s) => s.quote)} onRead={onRead} />
+                </div>
+              ) : (
+                <Sentences sentences={m.sentences ?? []} onRead={onRead} />
+              )}
               <SuggestedGoals
                 fromSlug={slug}
                 goals={m.goals}
@@ -189,11 +202,14 @@ export function SpaceTutor({
                 onOpenGoal={onOpenGoal}
               />
               {(m.sentences ?? []).length === 0 && <p className="muted">The tutor's answer couldn't be backed by the document's own words, so it isn't shown. Try asking another way.</p>}
-              {(m.sentences ?? []).some((s) => !s.quote) && <p className="hint">{(m.sentences ?? []).some((s) => s.quote) ? "Sentences without a quote are the tutor's own explanation, not the document's words." : "This is the tutor's own explanation, not the document's words."}</p>}
+              {!m.term && (m.sentences ?? []).some((s) => !s.quote) && <p className="hint">{(m.sentences ?? []).some((s) => s.quote) ? "Sentences without a quote are the tutor's own explanation, not the document's words." : "This is the tutor's own explanation, not the document's words."}</p>}
               {m.dropped > 0 && (m.sentences ?? []).length > 0 && <p className="hint">{m.dropped === 1 ? "One sentence was" : `${m.dropped} sentences were`} left out: the words given for {m.dropped === 1 ? "it" : "them"} aren't in the document.</p>}
               {(m.sentences ?? []).length > 0 && (
                 <div>
                   {kept.has(m.id) ? <span className="hint" role="status">Kept in this space's notebook.</span> : <button type="button" className="btn ghost small" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
+                  {m.term && messages[i - 1]?.quote && askAbout(m) !== null && (
+                    <button type="button" className="btn ghost small" onClick={() => { setAbout({ sourceId: askAbout(m)!, text: messages[i - 1]!.quote! }); input.current?.focus(); }}>Ask about it</button>
+                  )}
                 </div>
               )}
             </div>

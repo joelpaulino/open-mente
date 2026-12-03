@@ -765,6 +765,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tutor-sentence { display: grid; gap: 4px; }
 .tutor-sentence + .tutor-sentence { margin-top: 10px; }
 .tutor-sentence.own { padding-left: 10px; border-left: 2px dotted var(--line-strong); }
+.term-card { display: grid; gap: 6px; }
+.term-name { font-size: 17px; font-weight: 600; }
+.term-label { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.term-card .tutor-sentence.own { padding-left: 0; border-left: 0; }
 .ask-selection .ask-cost { margin-left: 6px; font-weight: 400; color: var(--muted); }
 .tutor-sentence blockquote .link { display: block; margin-top: 2px; font-size: 13px; text-align: left; }
 .space-tutor .bubble.assistant { display: grid; gap: 8px; max-width: 100%; }

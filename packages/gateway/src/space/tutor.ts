@@ -44,6 +44,8 @@ export interface SpaceMessage {
   dropped: number;
   /** For a reply: goals the tutor suggested, each of which the learner can start as a goal of its own (D67). */
   goals: SuggestedGoal[];
+  /** For a reply: the term it defines, when the learner selected a few words and asked to have them explained (D71). Shown as a definition. */
+  term: string | null;
   createdAt: string;
 }
 
@@ -55,10 +57,10 @@ export interface SuggestedGoal {
 }
 
 type Row = { id: number; role: "user" | "tutor"; text: string; quote: string | null; data: string | null; created_at: string };
-type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[] };
+type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; term?: string };
 const message = (r: Row): SpaceMessage => {
   const data = r.data ? (JSON.parse(r.data) as Data) : null;
-  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], createdAt: r.created_at };
+  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], term: data?.term ?? null, createdAt: r.created_at };
 };
 
 /** The conversation with the tutor in a space, oldest first. */
@@ -181,7 +183,7 @@ export async function askTutor(
       ? [
           term
             ? // "Explain" on a word or phrase: explain the concept. The selection isn't a passage to restate, and isn't to be commented on.
-              `The learner selected the words "${flat(term)}" in the document and asks you to explain them simply. They name a concept: say in plain words what it is (your own explanation), then, where the passages show it, how this document uses it (with a quote). Explain the concept itself. Don't remark on the selection: not that it is short, a fragment, or cut from a sentence.`
+              `The learner selected the words "${flat(term)}" in the document and asks you to explain them simply. They name a concept: say in plain words what it is (your own explanation), then, where the passages show it, how this document uses it (with a quote). Explain the concept itself. Don't remark on the selection: not that it is short, a fragment, or cut from a sentence. This reply also has "goals", with one entry: a goal for learning this concept properly, which the learner can start from the definition. Don't mention it in the sentences.`
             : "The learner asks you to explain the selected passage simply: say what it means in plainer words, then what in it matters. Don't remark on the selection itself (its length, or where it starts and ends).",
         ]
       : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : [])]),
@@ -269,6 +271,6 @@ export async function askTutor(
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}) }),
+    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(term && input.explain ? { term } : {}) }),
   }));
 }
