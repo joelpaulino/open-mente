@@ -400,17 +400,13 @@ describe("research spaces (RS1)", () => {
     expect(sectionText(store, id, null, 1000)).toBeNull();
   });
 
-  it("answers a question from the saved copy alone, keeping only sentences whose quote is really there (RS4)", async () => {
-    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
+  it("the tutor beside the document: a running conversation whose claims about the document carry quotes that are really there (RN2)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     expect((await (await fetch(`${base}/api/goals/${slug}/space`)).json()).ask).toMatchObject({ model: "ollama/test", local: true, estimate: { models: { tutor: "ollama/test" } } });
-
-    // Nothing in the material is about the question (sharing "what", "is", "the" and "of" doesn't count): no model is called.
-    const none = await (await post(`/api/goals/${slug}/space/ask`, { question: "What is the capital of Mongolia?" })).json();
-    expect(none.answer).toEqual({ covered: false, sentences: [], dropped: 0, missing: null, passages: 0 });
-    expect(prompts).toEqual([]);
+    expect(await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).toEqual({ messages: [] });
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
 
     replies.push({
-      covered: true,
       sentences: [
         { text: "It explains positional encoding at length.", passage: 1, quote: "this part of the paper explains positional encoding at some length" },
         // The quote is real but in another passage than the one named: kept, under the passage it is in.
@@ -418,29 +414,53 @@ describe("research spaces (RS1)", () => {
         { text: "It beat every earlier model.", passage: 1, quote: "our model beats every earlier model on all tasks" },
         { text: "Encoding.", passage: 1, quote: "positional encoding" },
         { text: "Encoding again.", passage: 1, quote: "— — — encoding" },
+        // The tutor's own explanation: kept, and marked as not from the document.
+        { text: "An encoding here is a way of writing position as numbers.", passage: null, quote: null },
       ],
     });
-    const asked = await (await post(`/api/goals/${slug}/space/ask`, { question: "What does it say about positional encoding and results?" })).json();
-    expect(asked.answer).toMatchObject({ covered: true, dropped: 3, missing: null });
-    expect(asked.answer.sentences).toEqual([
-      { text: "It explains positional encoding at length.", quote: "this part of the paper explains positional encoding at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "3 Positional Encoding" },
+    const first = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What does it say about positional encoding and results?" })).json();
+    expect(first.messages).toHaveLength(2);
+    expect(first.messages[0]).toMatchObject({ role: "user", text: "What does it say about positional encoding and results?", quote: null, sentences: null });
+    expect(first.messages[1]).toMatchObject({ role: "tutor", dropped: 3 });
+    expect(first.messages[1].sentences).toEqual([
+      { text: "It explains positional encoding at length.", quote: "this part of the paper explains positional encoding at some length", sourceId, title: "Attention Is Enough", where: "3 Positional Encoding" },
       // Shown as the copy words it, not as the model did.
-      { text: "It also reports results.", quote: "this part of the paper explains results at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "4 Results" },
+      { text: "It also reports results.", quote: "this part of the paper explains results at some length", sourceId, title: "Attention Is Enough", where: "4 Results" },
+      { text: "An encoding here is a way of writing position as numbers.", quote: null, sourceId: null, title: null, where: null },
     ]);
-    // The model saw the question and numbered passages of the copy, as material; the best match first.
+    // The model saw the level, the question and numbered passages of the copy, as material.
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain("What does it say about positional encoding and results?");
+    expect(prompts[0]).toContain("Gist (able to say what it is and why it matters)");
     expect(prompts[0]).toMatch(/<<<passage 1 — Attention Is Enough, (3 Positional Encoding|4 Results)\n/);
-    expect(prompts[0]).toContain("positional encoding paragraph 2");
+    expect(prompts[0]).not.toContain("The conversation so far");
 
-    // The material doesn't cover it; and an answer with no checkable quote isn't an answer.
-    replies.push({ covered: false, sentences: [], missing: "It would have to give training times." });
-    expect((await (await post(`/api/goals/${slug}/space/ask`, { question: "How long did the results take to train?" })).json()).answer).toMatchObject({ covered: false, sentences: [], missing: "It would have to give training times." });
-    replies.push({ covered: true, sentences: [{ text: "Fast.", passage: 2, quote: "training took twelve hours on eight machines" }] });
-    expect((await (await post(`/api/goals/${slug}/space/ask`, { question: "How long did the results take to train?" })).json()).answer).toMatchObject({ covered: false, sentences: [], dropped: 1 });
+    // A follow-up about a selected passage: the selection is the first passage, and the earlier turns go along.
+    replies.push({ sentences: [{ text: "It means the section is long.", passage: 1, quote: "explains self-attention at some length" }] });
+    const picked = "self-attention paragraph 2: this part of the paper explains self-attention at some length";
+    const second = await (await post(`/api/goals/${slug}/space/tutor`, { selection: { sourceId, text: picked }, explain: true })).json();
+    expect(second.messages[0]).toMatchObject({ role: "user", text: "Explain this simply.", quote: picked });
+    expect(second.messages[1].sentences).toEqual([{ text: "It means the section is long.", quote: "explains self-attention at some length", sourceId, title: "Attention Is Enough", where: null }]);
+    expect(prompts[1]).toContain("<<<passage 1 (the learner selected this one) — Attention Is Enough\nself-attention paragraph 2");
+    expect(prompts[1]).toContain("The conversation so far:\nLearner: What does it say about positional encoding and results?\nTutor: It explains positional encoding at length. It also reports results. An encoding");
+    expect(prompts[1]).toContain("explain the selected passage simply");
 
+    // A question the document has nothing on still gets a turn: the tutor is told so and answers from its own knowledge.
+    replies.push({ sentences: [{ text: "The document doesn't say; the capital is Ulaanbaatar.", passage: null, quote: null }] });
+    const third = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What is the capital of Mongolia?" })).json();
+    expect(prompts[2]).toContain("No passage of the document is close to this question.");
+    expect(third.messages[1].sentences[0]).toMatchObject({ quote: null });
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
+
+    // Words that aren't in the copy can't be asked about as the document's; a turn needs a question or a selection.
+    expect((await post(`/api/goals/${slug}/space/tutor`, { selection: { sourceId, text: "words that are nowhere in this paper at all" } })).status).toBe(400);
+    expect((await post(`/api/goals/${slug}/space/tutor`, {})).status).toBe(400);
+    expect((await post(`/api/goals/${slug}/space/tutor`, { explain: true, question: "Explain" })).status).toBe(400);
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
+
+    // Starting over clears it; an ordinary goal has no such conversation.
+    expect(await (await fetch(`${base}/api/goals/${slug}/space/tutor`, { method: "DELETE", headers: json, body: "{}" })).json()).toEqual({ messages: [] });
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toEqual([]);
     const plain = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
-    expect((await post(`/api/goals/${plain.slug}/space/ask`, { question: "What is this?" })).status).toBe(404);
-    expect((await post(`/api/goals/${slug}/space/ask`, { question: "" })).status).toBe(400);
+    expect((await post(`/api/goals/${plain.slug}/space/tutor`, { question: "What is this?" })).status).toBe(404);
   });
 });

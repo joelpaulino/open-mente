@@ -3,7 +3,8 @@ import * as api from "./api.ts";
 import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
-import { MaterialForm, SpaceAsk } from "./Space.tsx";
+import { MaterialForm } from "./Space.tsx";
+import { SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 
 /** A space is named 'Understand "<title>"' as a goal; on its own page it goes by the title. */
 const titleOf = (statement: string) => statement.replace(/^Understand "(.*)"$/, "$1");
@@ -32,6 +33,8 @@ export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [notes, setNotes] = useState<{ refresh: number; noteId: number | null; openSeq: number; marks: number }>({ refresh: 0, noteId: null, openSeq: 0, marks: 0 });
   const [adding, setAdding] = useState(false);
+  /** A passage selected in the document and sent to the tutor. */
+  const [request, setRequest] = useState<TutorRequest | null>(null);
 
   const load = () =>
     api
@@ -141,6 +144,10 @@ export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary
               marksVersion={notes.marks}
               embedded
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
+              onAsk={(text, explain) => {
+                setTab("tutor");
+                setRequest((r) => ({ sourceId, text, explain, seq: (r?.seq ?? 0) + 1 }));
+              }}
               onOpenNote={(id) => {
                 setTab("notebook");
                 setNotes((n) => ({ ...n, refresh: n.refresh + 1, noteId: id, openSeq: n.openSeq + 1 }));
@@ -160,8 +167,10 @@ export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary
           </div>
           {/* Both stay mounted: a question half typed, or a note half written, survives a look at the other tab. */}
           <div hidden={tab !== "tutor"}>
-            <SpaceAsk
+            <SpaceTutor
               slug={goal.slug}
+              request={request}
+              current={current ? { sourceId: current.sourceId, title: current.title } : null}
               onRead={(id, passage) => open(id, passage ? { find: passage } : {})}
               onKept={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
             />
