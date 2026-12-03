@@ -1,10 +1,11 @@
+import { HighlightNote } from "./HighlightNote.tsx";
 import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import katex from "katex";
 import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
-import type { NoteSummary, Snapshot } from "./api.ts";
+import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** A date the page gave for itself, if it reads as one. */
@@ -145,7 +146,9 @@ export function Reader({
   const [error, setError] = useState<string | null>(null);
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [highlights, setHighlights] = useState<NoteSummary[]>([]);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number } | null>(null);
+  /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
@@ -182,7 +185,7 @@ export function Reader({
     };
   }, [sourceId]);
 
-  // A selection inside the article offers "Add to notebook" by it.
+  // A selection inside the article offers "Add note" by it.
   useEffect(() => {
     const inside = (n: Node | null | undefined) => !!n && !!body.current?.contains(n);
     const onSelect = () => {
@@ -198,7 +201,7 @@ export function Reader({
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
-      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40) });
+      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom });
     };
     const hide = () => setPick(null);
     document.addEventListener("selectionchange", onSelect);
@@ -242,18 +245,15 @@ export function Reader({
     return () => clearTimeout(t);
   }, [said]);
 
-  async function highlight(text: string) {
-    if (!notebookId || !data) return;
-    try {
-      const { doc: _doc, ...note } = await api.addNote(notebookId, { quote: text, origin: { kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id } });
-      setHighlights((h) => [...h, note]);
-      setLastAdded(note.id);
-      setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
-      onNoted?.();
-      setSaid({ ok: true, text: "Added to your notebook" });
-    } catch (e) {
-      setSaid({ ok: false, text: (e as Error).message });
-    }
+  /** A note on a passage was saved (NB5): it is marked in the text, and the notebook beside it shows it. */
+  function noted({ doc: _doc, ...note }: Note) {
+    setNoting(null);
+    // In another notebook than this goal's, it isn't one of this copy's marks here.
+    if (note.notebookId === notebookId) setHighlights((h) => [...h, note]);
+    setLastAdded(note.notebookId === notebookId ? note.id : null);
+    setNotes((n) => (n.open ? { ...n, refresh: n.refresh + 1 } : n));
+    onNoted?.();
+    setSaid({ ok: true, text: "Added to your notebook" });
   }
   async function refresh() {
     if (!data) return;
@@ -322,7 +322,8 @@ export function Reader({
           return <p key={i} className={at(i)}>{text}</p>;
         })}
       </div>
-      {pick && notebookId && (
+      {/* While a note is being written, a new selection doesn't offer to replace it. */}
+      {pick && notebookId && !noting && (
         <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
@@ -344,14 +345,24 @@ export function Reader({
             type="button"
             className={`btn small ${onAsk ? "secondary" : ""}`}
             onClick={() => {
-              void highlight(pick.text);
+              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom });
               setPick(null);
-              window.getSelection()?.removeAllRanges();
             }}
           >
-            Add to notebook
+            Add note
           </button>
         </div>
+      )}
+      {noting && notebookId && data && (
+        <HighlightNote
+          key={noting.text}
+          quote={noting.text}
+          at={noting}
+          notebookId={notebookId}
+          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id }}
+          onSaved={noted}
+          onCancel={() => setNoting(null)}
+        />
       )}
       {said && (
         <div className="toast note-added" role="status">
