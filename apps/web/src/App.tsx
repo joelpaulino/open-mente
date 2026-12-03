@@ -617,9 +617,9 @@ export function App() {
             onOpenGoal={(slug) => void load(slug)}
             onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
             onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
-            onRead={(id) => {
+            onRead={(id, passage) => {
               setReading(id);
-              setReadingAt({ passage: null, from: "goal" });
+              setReadingAt({ passage: passage ?? null, from: "goal" });
               setView("reader");
             }}
             onNotebooks={() => {

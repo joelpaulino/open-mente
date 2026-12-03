@@ -382,4 +382,46 @@ describe("research spaces (RS1)", () => {
     expect(sectionText(store, id, "Nowhere", 1000)).toBeNull();
     expect(sectionText(store, id, null, 1000)).toBeNull();
   });
+
+  it("answers a question from the saved copy alone, keeping only sentences whose quote is really there (RS4)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
+    expect((await (await fetch(`${base}/api/goals/${slug}/space`)).json()).ask).toMatchObject({ models: { tutor: "ollama/test" } });
+
+    // Nothing in the material shares a word with the question: no model is called.
+    const none = await (await post(`/api/goals/${slug}/space/ask`, { question: "Zebrafish husbandry?" })).json();
+    expect(none.answer).toEqual({ covered: false, sentences: [], dropped: 0, missing: null, passages: 0 });
+    expect(prompts).toEqual([]);
+
+    replies.push({
+      covered: true,
+      sentences: [
+        { text: "It explains positional encoding at length.", passage: 1, quote: "this part of the paper explains positional encoding at some length" },
+        // The quote is real but in another passage than the one named: kept, under the passage it is in.
+        { text: "It also reports results.", passage: 1, quote: "This part of the paper explains results — at some length" },
+        { text: "It beat every earlier model.", passage: 1, quote: "our model beats every earlier model on all tasks" },
+        { text: "Encoding.", passage: 1, quote: "positional encoding" },
+      ],
+    });
+    const asked = await (await post(`/api/goals/${slug}/space/ask`, { question: "What does it say about positional encoding and results?" })).json();
+    expect(asked.answer).toMatchObject({ covered: true, dropped: 2, missing: null });
+    expect(asked.answer.sentences).toEqual([
+      { text: "It explains positional encoding at length.", quote: "this part of the paper explains positional encoding at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "3 Positional Encoding" },
+      { text: "It also reports results.", quote: "This part of the paper explains results — at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "4 Results" },
+    ]);
+    // The model saw the question and numbered passages of the copy, as material; the best match first.
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("What does it say about positional encoding and results?");
+    expect(prompts[0]).toMatch(/<<<passage 1 — Attention Is Enough, (3 Positional Encoding|4 Results)\n/);
+    expect(prompts[0]).toContain("positional encoding paragraph 2");
+
+    // The material doesn't cover it; and an answer with no checkable quote isn't an answer.
+    replies.push({ covered: false, sentences: [], missing: "It would have to give training times." });
+    expect((await (await post(`/api/goals/${slug}/space/ask`, { question: "How long did the results take to train?" })).json()).answer).toMatchObject({ covered: false, sentences: [], missing: "It would have to give training times." });
+    replies.push({ covered: true, sentences: [{ text: "Fast.", passage: 2, quote: "training took twelve hours on eight machines" }] });
+    expect((await (await post(`/api/goals/${slug}/space/ask`, { question: "How long did the results take to train?" })).json()).answer).toMatchObject({ covered: false, sentences: [], dropped: 1 });
+
+    const plain = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    expect((await post(`/api/goals/${plain.slug}/space/ask`, { question: "What is this?" })).status).toBe(404);
+    expect((await post(`/api/goals/${slug}/space/ask`, { question: "" })).status).toBe(400);
+  });
 });

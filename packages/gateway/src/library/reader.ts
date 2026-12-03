@@ -537,8 +537,11 @@ export function pasteSnapshot(store: Store, sourceId: number, text: string, now 
 /** Letters and digits only, lower-cased: quotes are compared this way, so spacing, hyphenation and quote marks don't matter. */
 const bare = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-/** Is this passage in the snapshot? Checked by code: a quote counts only if it's really there (§13d). */
-export function quoteInSnapshot(snapshot: Snapshot, quote: string): boolean {
+/** Is this quote in the text? Checked by code: a quote counts only if it's really there (§13d). */
+export function quoteInText(text: string, quote: string): boolean {
   const q = bare(quote);
-  return q.length >= 3 && bare(snapshotText(snapshot.blocks)).includes(q);
+  return q.length >= 3 && bare(text).includes(q);
 }
+
+/** Is this passage in the snapshot? */
+export const quoteInSnapshot = (snapshot: Snapshot, quote: string): boolean => quoteInText(snapshotText(snapshot.blocks), quote);

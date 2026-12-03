@@ -165,9 +165,10 @@ type Row = { id: number; kind: "snapshot" | "note"; ref_id: number; heading: str
 /**
  * The passages closest to a question, best first, at most `perItem` from one resource or note.
  * Passages with a vector are ranked by meaning (with a small bonus for sharing the question's words);
- * the rest, or all of them when `embedder` is null or fails, by words alone.
+ * the rest, or all of them when `embedder` is null or fails, by words alone. `loose`: a passage
+ * sharing any of the question's words counts (for picking what a model reads, not for a results list).
  */
-export async function search(store: Store, embedder: Embedder | null, query: string, opts: { goalId?: string | null; limit?: number; perItem?: number } = {}): Promise<{ hits: SearchHit[]; by: "meaning" | "words" }> {
+export async function search(store: Store, embedder: Embedder | null, query: string, opts: { goalId?: string | null; limit?: number; perItem?: number; loose?: boolean } = {}): Promise<{ hits: SearchHit[]; by: "meaning" | "words" }> {
   const q = query.trim().slice(0, 500);
   if (q.length < 2) return { hits: [], by: "words" };
   const rows = store.db.all<Row>("SELECT id, kind, ref_id, heading, text, vector, model FROM search_passages");
@@ -203,10 +204,10 @@ export async function search(store: Store, embedder: Embedder | null, query: str
       if (dot !== null) {
         const meaning = Math.min(1, Math.max(0, (dot - SIM_UNRELATED) / (SIM_SAME - SIM_UNRELATED)));
         // Kept for its words alone (too far in meaning): say so, as for a passage without a vector.
-        if (dot < floor) return { r, score: shared * 0.6, by: "words" as const, keep: shared === 1 };
+        if (dot < floor) return { r, score: shared * 0.6, by: "words" as const, keep: opts.loose ? shared > 0 : shared === 1 };
         return { r, score: Math.min(1, meaning * 0.85 + shared * 0.15), by: "meaning" as const, keep: true };
       }
-      return { r, score: shared * 0.6, by: "words" as const, keep: shared === 1 };
+      return { r, score: shared * 0.6, by: "words" as const, keep: opts.loose ? shared > 0 : shared === 1 };
     })
     .filter((x) => x.keep)
     .sort((a, b) => b.score - a.score);
