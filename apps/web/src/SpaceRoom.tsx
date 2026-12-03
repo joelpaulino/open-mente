@@ -107,7 +107,7 @@ export function SpaceRoom({ summary, onChanged, onEdit, onNotebooks }: { summary
               {several ? (
                 <div className="contents-doc">
                   <button type="button" className={m.sourceId === sourceId ? "active" : ""} onClick={() => open(m.sourceId)}>{m.title}</button>
-                  <ConfirmButton className="link" label={`Remove ${m.title}`} ask="Remove it from this space? Its saved copy goes; your notes stay." yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message))}>
+                  <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message))}>
                     Remove
                   </ConfirmButton>
                 </div>

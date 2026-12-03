@@ -264,7 +264,7 @@ export function NotebookPane({
                   {others.map((b) => <option key={b.id} value={b.id}>{b.kind === "general" ? "General notes" : b.title}</option>)}
                 </select>
               )}
-              <ConfirmButton className="btn danger secondary small" ask="Delete this note? It can't be undone." yes="Delete it" onConfirm={() => void remove(note)}>Delete note</ConfirmButton>
+              <ConfirmButton key={note.id} className="btn danger secondary small" ask="Delete this note? It can't be undone." yes="Delete it" onConfirm={() => void remove(note)}>Delete note</ConfirmButton>
             </span>
           </div>
         </div>

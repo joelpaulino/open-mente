@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 
 /**
  * A button that asks before it acts, in the page itself: the first press shows the question with
- * "yes" and Cancel in its place. The desktop app's web view shows no browser dialogs
+ * "yes" and Cancel in its place (Escape cancels too). Give it a `key` when what it acts on can
+ * change under it, so a question asked about one thing is never answered for another. The desktop app's web view shows no browser dialogs
  * (`window.confirm` answers "no" without asking), so a confirmation can't be left to one.
  */
 export function ConfirmButton({
@@ -37,12 +38,11 @@ export function ConfirmButton({
     );
   }
   return (
-    <span className="confirm-inline" role="alertdialog" aria-label={ask}>
+    <span className="confirm-inline" role="alertdialog" aria-label={ask} onKeyDown={(e) => e.key === "Escape" && setAsking(false)}>
       <span>{ask}</span>
       <button
         type="button"
         className="btn danger small"
-        autoFocus
         onClick={() => {
           setAsking(false);
           onConfirm();
@@ -50,7 +50,8 @@ export function ConfirmButton({
       >
         {yes}
       </button>
-      <button type="button" className="btn ghost small" onClick={() => setAsking(false)}>Cancel</button>
+      {/* Focus lands on Cancel: a second press of Enter after the first doesn't carry out something that can't be undone. */}
+      <button type="button" className="btn ghost small" autoFocus onClick={() => setAsking(false)}>Cancel</button>
     </span>
   );
 }
