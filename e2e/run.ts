@@ -543,7 +543,7 @@ try {
   await page.mouse.move(markedAt.x, markedAt.y);
   await page.locator(".note-mark-tip", { hasText: "My own words about this passage." }).waitFor({ timeout: 5_000 });
   await shot(page, "05h-highlight-marked");
-  await page.mouse.click(markedBox.x + 60, markedBox.y + 12);
+  await page.mouse.click(markedAt.x, markedAt.y);
   await notes.locator(".note-body", { hasText: "My own words about this passage." }).waitFor({ timeout: 10_000 });
   // Show in text (NB6b): from the note, the passage is brought into view and pointed out.
   await notes.locator(".quote-card").getByRole("button", { name: "Show in text" }).first().click();
