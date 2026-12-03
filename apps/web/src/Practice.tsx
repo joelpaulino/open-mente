@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PhoneDraft } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
@@ -385,6 +386,7 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
       )}
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
 
+      {!item.exam && !item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />}
       <div className="actions">
         <button
           type="button"

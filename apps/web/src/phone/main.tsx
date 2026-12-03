@@ -1,0 +1,205 @@
+import { StrictMode, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import nacl from "tweetnacl";
+import { MathText } from "../MathText.tsx";
+import "../styles.css";
+
+/**
+ * The page a phone opens to answer a lesson's questions (PH1, D78). It is served by the computer on
+ * the local network and holds nothing of the lesson itself: the questions arrive encrypted, and
+ * answers leave encrypted, with a key that came in the QR code after the "#" (which a browser never
+ * sends). What is sent is a draft on the computer; nothing is graded until it is submitted there.
+ */
+
+interface Question {
+  key: string;
+  group: string;
+  prompt: string;
+  typed: boolean;
+}
+interface Draft {
+  key: string;
+  text: string;
+  at: string;
+}
+
+const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const utf8 = new TextEncoder();
+const text = new TextDecoder();
+
+/** Something kept on this phone for this link; a private window may refuse, and then it lasts as long as the page. */
+const memory = new Map<string, string>();
+const keep = {
+  get(name: string): string | null {
+    try {
+      return localStorage.getItem(name) ?? memory.get(name) ?? null;
+    } catch {
+      return memory.get(name) ?? null;
+    }
+  },
+  set(name: string, value: string) {
+    memory.set(name, value);
+    try {
+      localStorage.setItem(name, value);
+    } catch {
+      // Kept for this page only.
+    }
+  },
+};
+
+const linkId = location.pathname.split("/")[2] ?? "";
+/** The key from the QR code: read once, kept for this link on this phone, and taken out of the address bar. */
+function linkKey(): Uint8Array | null {
+  const fromHash = location.hash.slice(1);
+  if (fromHash) {
+    keep.set(`om-phone-key:${linkId}`, fromHash);
+    history.replaceState(null, "", location.pathname);
+  }
+  const saved = keep.get(`om-phone-key:${linkId}`);
+  try {
+    const key = saved ? unb64(saved) : null;
+    return key && key.length === nacl.secretbox.keyLength ? key : null;
+  } catch {
+    return null;
+  }
+}
+/** This phone, to the link: the first phone to use a link is the only one it answers. */
+function deviceId(): string {
+  const name = `om-phone-device:${linkId}`;
+  const had = keep.get(name);
+  if (had) return had;
+  const made = b64(nacl.randomBytes(24));
+  keep.set(name, made);
+  return made;
+}
+/** Each request is numbered higher than the last, so one that is recorded and sent again is refused. */
+function nextSeq(): number {
+  const name = `om-phone-seq:${linkId}`;
+  const seq = Math.max(Date.now(), Number(keep.get(name) ?? 0) + 1);
+  keep.set(name, String(seq));
+  return seq;
+}
+
+class LinkError extends Error {}
+
+async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promise<T> {
+  const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+  const seq = nextSeq();
+  // "c": from the phone. The computer's replies say "s" and which request they answer.
+  const sealed = nacl.secretbox(utf8.encode(JSON.stringify({ ...request, dir: "c", device: deviceId(), seq })), nonce, key);
+  let res: Response;
+  try {
+    res = await fetch(`/p/${linkId}/x`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: b64(nonce), c: b64(sealed) }) });
+  } catch {
+    throw new Error("Couldn't reach your computer. Check that this phone is on the same Wi-Fi and that OpenMente is open.");
+  }
+  if (res.status === 410) throw new LinkError("This link has ended. Open a new one from the lesson on your computer.");
+  if (res.status === 429) throw new Error("Too many requests at once. Wait a few seconds and try again.");
+  if (!res.ok) throw new Error("Your computer didn't accept that. Scan the code again from the lesson.");
+  const { n, c } = (await res.json()) as { n: string; c: string };
+  const plain = nacl.secretbox.open(unb64(c), unb64(n), key);
+  // Only the computer has the key: a reply that doesn't open with it didn't come from the computer.
+  if (!plain) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
+  const value = JSON.parse(text.decode(plain)) as T & { error?: string; dir?: string; re?: number };
+  // It must be the computer's reply to this very request: not an earlier reply, and not a request sent back.
+  if (!value || value.dir !== "s" || value.re !== seq) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
+  if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
+  if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
+  if (value.error) throw new Error("Your computer didn't accept that.");
+  return value;
+}
+
+function Phone() {
+  const key = useRef(linkKey());
+  const [lesson, setLesson] = useState<{ title: string; questions: Question[] } | null>(null);
+  const [sent, setSent] = useState<Map<string, Draft>>(new Map());
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ended, setEnded] = useState<string | null>(null);
+
+  const fail = (e: unknown) => {
+    if (!(e instanceof LinkError)) return setError((e as Error).message);
+    // The link is over: its key is of no more use, and isn't kept on this phone.
+    try {
+      localStorage.removeItem(`om-phone-key:${linkId}`);
+    } catch {
+      // Nothing was kept.
+    }
+    setEnded(e.message);
+  };
+  const took = (drafts: Draft[]) => setSent(new Map(drafts.map((d) => [d.key, d])));
+
+  useEffect(() => {
+    if (!key.current) return;
+    send<{ title: string; questions: Question[]; drafts: Draft[] }>(key.current, { op: "open" })
+      .then((r) => {
+        setLesson({ title: r.title, questions: r.questions });
+        took(r.drafts);
+        // What was sent before is shown again, to go on from.
+        setTexts((t) => ({ ...Object.fromEntries(r.drafts.map((d) => [d.key, d.text])), ...t }));
+      })
+      .catch(fail);
+  }, []);
+
+  async function answer(q: Question) {
+    if (busy || !key.current) return;
+    setBusy(q.key);
+    setError(null);
+    try {
+      took((await send<{ drafts: Draft[] }>(key.current, { op: "answer", key: q.key, text: texts[q.key] ?? "" })).drafts);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!key.current) return <main className="phone"><h1>OpenMente</h1><p className="alert error">This link is incomplete. Scan the code shown in the lesson on your computer.</p></main>;
+  if (ended) return <main className="phone"><h1>OpenMente</h1><p className="alert muted-alert">{ended}</p></main>;
+  if (!lesson) return <main className="phone"><h1>OpenMente</h1>{error ? <p className="alert error" role="alert">{error}</p> : <p className="muted thinking">Connecting to your computer…</p>}</main>;
+
+  const groups = [...new Set(lesson.questions.map((q) => q.group))];
+  return (
+    <main className="phone">
+      <h1>{lesson.title}</h1>
+      <p className="hint">What you send appears beside each question on your computer as a draft. Nothing is graded until you submit it there.</p>
+      {error && <p className="alert error" role="alert">{error}</p>}
+      {groups.map((g) => (
+        <section key={g}>
+          <h2>{g}</h2>
+          {lesson.questions.filter((q) => q.group === g).map((q) => {
+            const draft = sent.get(q.key);
+            const value = texts[q.key] ?? "";
+            const same = !!draft && draft.text === value;
+            return (
+              <article key={q.key} className="panel phone-question">
+                <MathText text={q.prompt} />
+                {q.typed ? (
+                  <>
+                    <textarea rows={4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
+                    <div className="phone-send">
+                      <button type="button" className="btn" disabled={busy !== null || same || (!value.trim() && !draft)} onClick={() => void answer(q)}>
+                        {busy === q.key ? "Sending…" : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
+                      </button>
+                      {same && <span className="hint" role="status">On your computer ✓</span>}
+                    </div>
+                  </>
+                ) : (
+                  <p className="hint">This one is answered on your computer.</p>
+                )}
+              </article>
+            );
+          })}
+        </section>
+      ))}
+    </main>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Phone />
+  </StrictMode>,
+);
