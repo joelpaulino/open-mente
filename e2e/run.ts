@@ -613,6 +613,14 @@ try {
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
+    // More to practise on while checking (CK2): written now, its cost by the button, added below.
+    const more = page.locator(".more-checks");
+    await more.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await more.getByRole("button", { name: /More (problems|check questions)/ }).click();
+    await page.waitForFunction((n) => document.querySelectorAll(".check-question").length > n, checks, { timeout: 120_000 });
+    log(`check: ${(await page.locator(".check-question").count()) - checks} more question(s) written while checking`);
+    await page.locator(".check-question").last().scrollIntoViewIfNeeded();
+    await shot(page, "06-more-checks");
     // Answer on my phone (PH1): a link for this lesson's questions, shown as a QR code. A second browser plays the
     // phone: it opens the link, sees the questions, and sends an answer, which arrives here as a draft to use.
     const [made] = await Promise.all([

@@ -906,3 +906,19 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .note-choices { position: fixed; z-index: 47; width: 290px; display: grid; gap: 4px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
 .note-choices .link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .note-not-found { margin: 4px 0 0; }
+
+/* The lesson's tools, down the right-hand side (icons with their names); the drawers open beside it. */
+.lesson-rail { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 11; display: grid; gap: 6px; padding: 8px 6px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); }
+.lesson-rail button { display: grid; justify-items: center; gap: 3px; width: 64px; padding: 8px 4px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 11px; line-height: 1.2; text-align: center; cursor: pointer; }
+.lesson-rail button svg { width: 20px; height: 20px; color: var(--text, inherit); }
+.lesson-rail button:hover { background: var(--surface-2); color: inherit; }
+.lesson-rail button.active { background: var(--accent-soft); color: inherit; }
+.page.session { padding-right: 96px; }
+.session .tutor { right: 92px; }
+@media (min-width: 1200px) { .session.with-tutor { padding-right: 476px; } .session.with-tutor:has(.notes-drawer) { padding-right: 536px; } }
+@media (max-width: 700px) { .lesson-rail { top: auto; bottom: 12px; transform: none; display: flex; } .page.session { padding-right: 0; padding-bottom: 96px; } .session .tutor { right: 16px; bottom: 96px; } }
+.step-tools { display: flex; justify-content: flex-end; }
+.phone-button { display: inline-flex; align-items: center; gap: 6px; }
+.phone-button svg { width: 16px; height: 16px; }
+.more-checks .btn { display: inline-flex; align-items: center; gap: 6px; }
+.more-checks .btn svg { width: 16px; height: 16px; }

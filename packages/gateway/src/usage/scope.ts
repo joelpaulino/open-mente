@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Role } from "../config.ts";
 
 /** What a model call was for. Shown on the Usage page; also the unit estimates are built from. */
-export const PURPOSES = ["plan", "lesson", "practice", "grade", "diagnose", "answer_check", "tutor", "integrity", "standing", "transcript", "sources", "goals", "handwriting", "test"] as const;
+export const PURPOSES = ["plan", "lesson", "practice", "grade", "diagnose", "answer_check", "tutor", "integrity", "standing", "transcript", "sources", "goals", "handwriting", "checks", "test"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
 /**

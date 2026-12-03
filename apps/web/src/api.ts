@@ -739,6 +739,8 @@ export const discardPhonePhoto = (sessionId: string, key: string, at: string) =>
 export const closePhoneLink = (sessionId: string) => sendAs<{ open: false }>("DELETE", phonePath(sessionId), {});
 export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
+/** More check questions while checking: written and (in math) proved, then added after the lesson's own. One model call. */
+export const moreChecks = (id: string, count = 2) => send<{ session: SessionView; added: number }>("POST", `/api/sessions/${id}/more-checks`, { count });
 export const checkAnswer = (id: string, index: number, answer: string) =>
   send<{ result: CheckResult; counted: boolean; rubric: string[]; /** A problem's final answer, once answered. */ answer?: string | null }>("POST", `/api/sessions/${id}/check`, { index, answer });
 export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary; usage: UsageTotals }>("POST", `/api/sessions/${id}/complete`, { reflection });

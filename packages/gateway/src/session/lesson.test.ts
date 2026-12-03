@@ -3,7 +3,7 @@ import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
-import { generateLesson } from "./lesson.ts";
+import { generateLesson, moreChecks } from "./lesson.ts";
 
 let verifier: Verifier;
 beforeAll(() => {
@@ -93,5 +93,30 @@ describe("check questions in math and the sciences are mostly problems to solve"
     const { lesson: other } = await make("programming");
     expect(seen).not.toContain("This is a math or science concept");
     expect(other.checkQuestions).toMatchObject([{ kind: "explain", question: "Why use functions?" }]);
+  });
+});
+
+describe("more check questions while checking (CK2)", () => {
+  it("writes new ones, proves math problems, and leaves out one already asked", { timeout: 180_000 }, async () => {
+    const asked = { ...lesson, workedExamples: [], checkQuestions: [{ kind: "problem" as const, question: "Differentiate $x^3$.", rubric: ["3x^2"], answer: "3*x**2", verified: true }] };
+    reply = {
+      checkQuestions: [
+        { kind: "problem", question: "Differentiate $x^4$.", rubric: ["4x^3"], answer: "4*x**3", check: "diff(x**4, x)", variables: ["x"] },
+        { kind: "problem", question: "Differentiate $x^3$.", rubric: ["3x^2"], answer: "3*x**2", check: "diff(x**3, x)", variables: ["x"] },
+        { kind: "problem", question: "Differentiate $x^5$.", rubric: ["5x^4"], answer: "6*x**4", check: "diff(x**5, x)", variables: ["x"] },
+      ],
+    };
+    const { checks } = await moreChecks(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
+      { statement: "Learn calculus", targetLevel: "working", language: "en" } as Goal,
+      { title: "Power rule", pack: "math", masteryCriteria: "Differentiate powers", prereqs: [] } as unknown as ConceptView,
+      asked as never,
+      3,
+    );
+    expect(seen).toContain("Already asked:\n- Differentiate $x^3$.");
+    expect(seen).toContain("write problems to solve by hand");
+    // x^4 is new and proved; x^3 was asked already; x^5's stated answer is wrong, so it is left out.
+    expect(checks.map((q) => [q.question, q.verified])).toEqual([["Differentiate $x^4$.", true]]);
+    reply = lesson;
   });
 });

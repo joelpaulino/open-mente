@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { LuSmartphone } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { PhoneDraft as Draft, PhoneLink as Link, PhonePhoto as Photo } from "./api.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -200,7 +201,8 @@ export function PhoneAnswers({ sessionId, children }: { /** The lesson under way
     if (forSession === sessionId && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [] });
   };
   const button = !sessionId ? null : (
-    <button type="button" className="btn ghost small" disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
+    <button type="button" className={`btn ${open ? "secondary" : "ghost"} small phone-button`} disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
+      <LuSmartphone aria-hidden="true" />
       {open ? (status!.connected ? "Phone connected" : "Waiting for your phone") : "Answer on my phone"}
     </button>
   );
