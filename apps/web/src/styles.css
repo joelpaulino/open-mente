@@ -751,3 +751,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .space-material .material + .material { padding-top: 14px; border-top: 1px solid var(--line); }
 .material-form { display: grid; gap: 14px; }
 .space-material .material-form { padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* What a space's material assumes: suggested goals (RS3) */
+.space-assumes { display: grid; gap: 12px; }
+.assumes-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.assumes-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
