@@ -200,7 +200,12 @@ export function Reader({
       // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
       setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40) });
     };
-    const hide = () => setPick(null);
+    // The buttons sit by the selection, so they go when the text moves under them. Something else
+    // scrolling (the tutor's panel following a reply) leaves them where they are.
+    const hide = (e: Event) => {
+      const moved = e.target;
+      if (moved === document || (moved instanceof Node && !!body.current && moved.contains(body.current))) setPick(null);
+    };
     document.addEventListener("selectionchange", onSelect);
     window.addEventListener("scroll", hide, true);
     return () => {
