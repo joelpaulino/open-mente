@@ -212,7 +212,7 @@ function DepthCard({ d, chosen, onChoose }: { d: SpaceDepth; chosen: boolean; on
       <span className="depth-can">You'll be able to {d.can}.</span>
       <span className="depth-facts">
         <span>
-          <strong>{range(d.concepts)}</strong> short {d.concepts[1] === 1 ? "session" : "sessions"}
+          <strong>{range(d.concepts)}</strong> short {d.concepts[1] === 1 ? "lesson" : "lessons"}
         </span>
         {/* In a card there's room for one short figure: the cost, or the tokens when a model has no price (which model is on hover and by the button). */}
         {all && <span className="hint" title={modelsText(all) || "With your models"}>{all.costUsd ? costText(all) : tokenRange(all.tokens)}</span>}

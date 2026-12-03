@@ -43,7 +43,7 @@ export async function handleExplanations(deps: ExplanationsDeps, req: IncomingMe
       const { explanation } = ReviewSchema.parse(await readJsonBody(req));
       const { goal, concept } = store.conceptWithGoal(review[1]!);
       const previous = keptExplanations(store, goal.id, now).find((e) => e.conceptId === concept.id);
-      if (!previous) throw new HttpError(409, "conflict", "Teach this concept back in a session first; then you can explain it again from memory.");
+      if (!previous) throw new HttpError(409, "conflict", "Teach this concept back in a lesson first; then you can explain it again from memory.");
       const home = deps.home ?? openmenteHome();
       const config = await loadConfig(home);
       if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");

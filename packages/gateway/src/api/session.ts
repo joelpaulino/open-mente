@@ -176,7 +176,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   if (!goalRoute && !sessionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
-  if (!store || !preparer) throw new HttpError(503, "state_unavailable", "Sessions aren't available.");
+  if (!store || !preparer) throw new HttpError(503, "state_unavailable", "Lessons aren't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
 
@@ -270,14 +270,14 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
 
   if (action === "start") {
     await readJsonBody(req);
-    if (s.status === "ready" && !preparer.isFresh(s)) throw new HttpError(409, "stale", "This session is out of date; preparing a new one.");
-    if (s.status !== "ready" && s.status !== "active") throw new HttpError(409, "not_ready", "This session isn't ready.");
+    if (s.status === "ready" && !preparer.isFresh(s)) throw new HttpError(409, "stale", "This lesson is out of date; preparing a new one.");
+    if (s.status !== "ready" && s.status !== "active") throw new HttpError(409, "not_ready", "This lesson isn't ready.");
     if (s.status === "ready") s = store.updateSession(s.id, { status: "active", startedAt: true });
     sendJson(res, 200, { session: sessionView(store, s, true) });
     return true;
   }
 
-  if (s.status !== "active") throw new HttpError(409, "not_active", "Start the session first.");
+  if (s.status !== "active") throw new HttpError(409, "not_active", "Start the lesson first.");
 
   if (action === "step") {
     const { step } = StepSchema.parse(await readJsonBody(req));
@@ -331,8 +331,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   if (action === "report") {
     const body = ReportSchema.parse(await readJsonBody(req));
     const lesson = assets.lesson;
-    if (!lesson) throw new HttpError(404, "not_found", "This session has no lesson to correct.");
-    if ((assets.reports ?? []).length >= MAX_REPORTS) throw new HttpError(409, "conflict", "This lesson has taken all the reports it can. Prepare the session again for a fresh one.");
+    if (!lesson) throw new HttpError(404, "not_found", "This lesson has no explanation to correct.");
+    if ((assets.reports ?? []).length >= MAX_REPORTS) throw new HttpError(409, "conflict", "This explanation has taken all the reports it can. Prepare the lesson again for a fresh one.");
     const judged = await withUsage({ goalId: goal.id, sessionId: s.id }, () => judgeReport(llm, goal, lesson, body)).catch(modelError);
     // The lesson as it is now: a report answered meanwhile may have changed it (or the session is gone).
     try {
@@ -341,14 +341,14 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       toHttp(err);
     }
     const now = assetsOf(s);
-    if (JSON.stringify(now.lesson) !== JSON.stringify(lesson)) throw new HttpError(409, "conflict", "The lesson changed while this was being checked. Report it again if it is still wrong.");
+    if (JSON.stringify(now.lesson) !== JSON.stringify(lesson)) throw new HttpError(409, "conflict", "The explanation changed while this was being checked. Report it again if it is still wrong.");
     s = store.updateSession(s.id, { assets: { ...now, lesson: judged.lesson, reports: [...(now.reports ?? []), judged.report] } });
     store.addJournal(
       goal.id,
       "session",
       judged.report.edits.length
-        ? `Lesson "${lesson.title}" corrected after a report ("${body.problem.slice(0, 120)}"): ${judged.report.edits.length} change${judged.report.edits.length === 1 ? "" : "s"}.`
-        : `A problem was reported in the lesson "${lesson.title}" ("${body.problem.slice(0, 120)}"); ${judged.report.verdict === "right" ? "the tutor agreed but couldn't place a correction" : "the tutor found the lesson right as written"}.`,
+        ? `The explanation in "${lesson.title}" was corrected after a report ("${body.problem.slice(0, 120)}"): ${judged.report.edits.length} change${judged.report.edits.length === 1 ? "" : "s"}.`
+        : `A problem was reported in the explanation in "${lesson.title}" ("${body.problem.slice(0, 120)}"); ${judged.report.verdict === "right" ? "the tutor agreed but couldn't place a correction" : "the tutor found the explanation right as written"}.`,
     );
     await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, { report: judged.report, session: sessionView(store, s, true) });
@@ -386,7 +386,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   // POST /teach — the learner's explanation; a student at the audience's level asks up to 3 questions.
   if (action === "teach") {
     const { explanation } = TeachSchema.parse(await readJsonBody(req));
-    if (!assets.lesson || !bp.focus) throw new HttpError(404, "not_found", "This session has no lesson to teach back.");
+    if (!assets.lesson || !bp.focus) throw new HttpError(404, "not_found", "This lesson has nothing to teach back.");
     // The first attempt is the one that counts, so it can't be reworked after seeing the student's
     // questions: answer them first. Later attempts (shown, not counted) can be replaced freely.
     if (teachOf(s).some((a) => !a.result) && !teachOf(s).some((a) => a.result)) {
@@ -515,7 +515,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       appeal: { reason: body.reason ?? null, originalScore: prior.score, originalFeedback: prior.feedback, model: grade.model },
     };
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
-    store.addJournal(goal.id, "session", `Second opinion on an explanation: ${Math.round(prior.score * 100)}% → ${Math.round(grade.score * 100)}%.`);
+    store.addJournal(goal.id, "session", `Second opinion on your answer to a check question: ${Math.round(prior.score * 100)}% → ${Math.round(grade.score * 100)}%.`);
     await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, { result, differentModel: !!prior.model && !!grade.model && grade.model !== prior.model });
     return true;
@@ -546,7 +546,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
             config,
             {
               systemPrompt: extra ? `${system}\n\n${extra}` : system,
-              messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${transcript ? "Learner: " : ""}${question}${quote ? "\n\n(The lines starting with > just above are a passage the learner highlighted in this session; this question is about it.)" : ""}`, timestamp: Date.now() }],
+              messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${transcript ? "Learner: " : ""}${question}${quote ? "\n\n(The lines starting with > just above are a passage the learner highlighted in this lesson; this question is about it.)" : ""}`, timestamp: Date.now() }],
             },
             onDelta,
             resolveTarget,
@@ -678,7 +678,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       summary.reviews ? `${summary.reviews} reviews` : null,
       newMisconceptions.length ? `to work on: ${newMisconceptions.join("; ")}` : null,
     ].filter(Boolean);
-    store.addJournal(goal.id, "session", `Session on ${summary.concept ?? "reviews"}: ${parts.join(", ") || "done"}.${reflection ? ` Reflection: ${reflection}` : ""}`);
+    store.addJournal(goal.id, "session", `Lesson on ${summary.concept ?? "reviews"}: ${parts.join(", ") || "done"}.${reflection ? ` Reflection: ${reflection}` : ""}`);
     await writeGoalWorkspace(store, home, goal.id);
     // In the background: note what this session showed about the learner (its own errors are logged).
     void deps.transcript?.afterSession(s.id); // once: only an active session can be completed

@@ -94,7 +94,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
         : "Never write graded work for the learner (essays, answers to assigned problems). Give feedback on their own work, ask guiding questions, or teach on a parallel example."
       : "";
   return [
-    "You are OpenMente, the learner's patient personal tutor, answering a question during a study session.",
+    "You are OpenMente, the learner's patient personal tutor, answering a question during a lesson.",
     `The learner's goal: ${goal.statement}. Target: ${goal.targetLevel}.`,
     concept ? `Today's concept: ${concept}.` : null,
     lessonSummary ? `Today's lesson covered: ${lessonSummary}` : null,

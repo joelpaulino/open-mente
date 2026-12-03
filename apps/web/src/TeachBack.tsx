@@ -67,7 +67,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
                 {a.result!.gaps.map((g, k) => (
                   <li key={k}>
                     {g.gap}
-                    {g.place && <span className="tag">Go back to: {g.place.kind === "lesson" ? "the lesson, “" + g.place.label + "”" : g.place.label}</span>}
+                    {g.place && <span className="tag">Go back to: {g.place.kind === "lesson" ? "the tutor's explanation, “" + g.place.label + "”" : g.place.label}</span>}
                   </li>
                 ))}
               </ul>

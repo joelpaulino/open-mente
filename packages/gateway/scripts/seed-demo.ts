@@ -64,8 +64,8 @@ const card = store.addCard(vectors, "What does span{v, w} mean?", "Every linear 
 store.addCard(matrices, "What does the column space of A contain?", "Every output Ax");
 store.reviewCard(card, Rating.Good);
 
-store.addJournal(goal.id, "session", "Session 1: vectors and linear combinations; 4/4 problems verified");
-store.addJournal(goal.id, "session", "Session 2: matrices as maps; confused matrix product with entrywise product");
+store.addJournal(goal.id, "session", "Lesson 1: vectors and linear combinations; 4/4 problems verified");
+store.addJournal(goal.id, "session", "Lesson 2: matrices as maps; confused matrix product with entrywise product");
 
 const dir = await writeGoalWorkspace(store, home, goal.id);
 store.close();

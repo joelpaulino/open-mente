@@ -9,7 +9,7 @@ export function ReportOutcome({ report }: { report: LessonReport }) {
   return (
     <div className="report-outcome">
       <p>
-        <strong>{report.edits.length ? "Corrected." : report.verdict === "wrong" ? "The lesson stands as written." : report.missed ? "You're right, but the correction couldn't be placed." : "You're right."}</strong>
+        <strong>{report.edits.length ? "Corrected." : report.verdict === "wrong" ? "The explanation stands as written." : report.missed ? "You're right, but the correction couldn't be placed." : "You're right."}</strong>
       </p>
       <MathText text={report.reason} />
       {report.edits.map((e, i) => (
@@ -21,8 +21,8 @@ export function ReportOutcome({ report }: { report: LessonReport }) {
         </div>
       ))}
       {report.edits.length > 0 && !!report.missed && <p className="hint">{report.missed === 1 ? "One more change" : `${report.missed} more changes`} the tutor asked for couldn't be placed.</p>}
-      {report.edits.length > 0 && <p className="hint">Flashcards and check questions already made from this lesson aren't changed.</p>}
-      {report.verdict === "right" && report.edits.length === 0 && <p className="hint">Preparing the session again writes a fresh lesson.</p>}
+      {report.edits.length > 0 && <p className="hint">Flashcards and check questions already made from this explanation aren't changed.</p>}
+      {report.verdict === "right" && report.edits.length === 0 && <p className="hint">Preparing the lesson again writes a fresh explanation.</p>}
     </div>
   );
 }
@@ -100,7 +100,7 @@ export function ReportProblem({
             <span>What's wrong here?</span>
             <textarea rows={3} autoFocus value={problem} maxLength={600} placeholder="e.g. the dot is in the wrong place in this formula" onChange={(e) => setProblem(e.target.value)} />
           </label>
-          <p className="hint">Your tutor checks it. If you're right, the lesson is corrected; if not, it says why the lesson is right as written.</p>
+          <p className="hint">Your tutor checks it. If you're right, the explanation is corrected; if not, it says why the explanation is right as written.</p>
           {error && <p className="error-text" role="alert">{error}</p>}
           <div className="highlight-note-foot">
             <ActionCost estimate={estimate} />

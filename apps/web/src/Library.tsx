@@ -94,7 +94,7 @@ function SourceForm({ concepts, initial, onSave, onCancel }: { concepts: Concept
                   aria-label={`Where in the resource: ${c.title}`}
                   onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, locator: e.target.value } })}
                 />
-                <label className="check" title="Sessions on this concept give you a guide to this reading instead of a written lesson. One reading per concept: this replaces another resource's.">
+                <label className="check" title="Lessons on this concept give you a guide to this reading instead of a written explanation. One reading per concept: this replaces another resource's.">
                   <input type="checkbox" checked={links[c.id]!.assign} onChange={(e) => setLinks({ ...links, [c.id]: { ...links[c.id]!, assign: e.target.checked } })} />
                   <span>Assign as my reading</span>
                 </label>
@@ -315,7 +315,7 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
       <div className="head-row">
         <div>
           <h2>Resources</h2>
-          <p className="muted">The books, papers, videos, sites and people you learn from. Lessons cite them, and a resource you assign becomes that session's reading.</p>
+          <p className="muted">The books, papers, videos, sites and people you learn from. Lessons cite them, and a resource you assign becomes that lesson's reading.</p>
         </div>
         <span className="row-end">
           <button type="button" className="btn ghost small" disabled={busy} onClick={() => void suggest()} title="Your tutor model proposes well-known resources; you decide which to keep">

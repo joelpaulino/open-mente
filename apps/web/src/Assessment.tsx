@@ -100,7 +100,7 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
           <p className="lede">
             {a?.kind === "checkpoint" || ("kind" in start && start.kind === "checkpoint")
               ? `${a?.checkpoint ?? "Show what this milestone covered."} Pass with 80%.`
-              : "A few questions spread across your roadmap. Concepts you already know are placed out, and your sessions start past them."}{" "}
+              : "A few questions spread across your roadmap. Concepts you already know are placed out, and your lessons start past them."}{" "}
             One answer each, no hints, and you'll see how you did at the end.
           </p>
         )}
@@ -157,7 +157,7 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
             {a.kind === "checkpoint"
               ? a.result.passed
                 ? "The next milestone is open."
-                : "Your next sessions focus on what you missed. Take it again when you're ready."
+                : "Your next lessons focus on what you missed. Take it again when you're ready."
               : "Your roadmap now starts at your frontier. Answers and solutions are below."}
           </p>
           <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to goal</button></div>

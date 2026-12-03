@@ -283,7 +283,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           <RoadmapCost estimate={estimate} remaining />
           {estimate && concepts.length > 0 && (
             <p className="hint">
-              <strong>Study</strong> any concept for a session about it on the spot: <CostHint estimate={estimate.session} per="a session" />.
+              <strong>Study</strong> any concept for a lesson about it on the spot: <CostHint estimate={estimate.session} per="a lesson" />.
             </p>
           )}
 
@@ -305,7 +305,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div>
                 <h2>Up next: {next.title}</h2>
                 <p className="muted">
-                  This is a big topic: a whole subject in itself, too big for a few sessions. It gets its own roadmap, planned now that you've reached it,
+                  This is a big topic: a whole subject in itself, too big for a few lessons. It gets its own roadmap, planned now that you've reached it,
                   and counts here once that roadmap is mastered.
                 </p>
                 <label className="field focus-box">
@@ -325,8 +325,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div>
                 <h2>Up next: {next.title}</h2>
                 <p className="muted">
-                  {next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."} A session is a short
-                  warm-up, a lesson, a few questions in your own words, and practice.
+                  {next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."} A lesson is a short
+                  warm-up, an explanation, a few questions in your own words, and practice.
                 </p>
                 {focusOpen ? (
                   <label className="field focus-box">
@@ -334,13 +334,13 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                     <textarea rows={2} value={focus} maxLength={1000} placeholder="e.g. constrained optimization; I know single-variable calculus; use NumPy" onChange={(e) => setFocus(e.target.value)} />
                   </label>
                 ) : (
-                  <button type="button" className="link" onClick={() => setFocusOpen(true)}>Add a focus for this session…</button>
+                  <button type="button" className="link" onClick={() => setFocusOpen(true)}>Add a focus for this lesson…</button>
                 )}
               </div>
               <div className="cta">
-                <button type="button" className="btn" onClick={() => onSession(focus)}>Start session</button>
+                <button type="button" className="btn" onClick={() => onSession(focus)}>Start lesson</button>
                 {dueCards > 0 && <span className="hint">{dueCards} review{dueCards === 1 ? "" : "s"} due</span>}
-                {estimate && <CostHint estimate={estimate.session} per="a session" />}
+                {estimate && <CostHint estimate={estimate.session} per="a lesson" />}
               </div>
             </div>
           )}
@@ -359,7 +359,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div>
                 <h2>{openOf("diagnostic") ? "Finish your starting-point check" : "Find your starting point"}</h2>
                 <p className="muted">
-                  About 10 minutes: a few questions spread across your roadmap. Concepts you already know are placed out, and your sessions start past them.
+                  About 10 minutes: a few questions spread across your roadmap. Concepts you already know are placed out, and your lessons start past them.
                 </p>
               </div>
               <div className="cta">
@@ -436,7 +436,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         <button
                           type="button"
                           className="btn ghost small"
-                          title={c.big ? "Plan this topic's own roadmap" : "Too big for a few sessions? Give this topic its own roadmap"}
+                          title={c.big ? "Plan this topic's own roadmap" : "Too big for a few lessons? Give this topic its own roadmap"}
                           onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}
                         >
                           {c.big ? "Plan this topic" : "Break down"}
@@ -446,7 +446,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         <button
                           type="button"
                           className="btn ghost small"
-                          title={c.status === "mastered" ? "A refresher session on this concept" : "A session on this concept now: lesson, check and practice"}
+                          title={c.status === "mastered" ? "A refresher lesson on this concept" : "A lesson on this concept now: explanation, check and practice"}
                           onClick={() => onStudy({ id: c.id, title: c.title })}
                         >
                           Study
@@ -459,7 +459,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                     {breaking?.id === c.id && (
                       <div className="break-down">
                         <p className="muted">
-                          <strong>{c.title}</strong> gets its own roadmap: its own concepts, sessions and checkpoints, planned when you open it. It counts
+                          <strong>{c.title}</strong> gets its own roadmap: its own concepts, lessons and checkpoints, planned when you open it. It counts
                           here once that roadmap is mastered. Nothing else on this roadmap changes.
                         </p>
                         <label className="field">
@@ -529,7 +529,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               {(redo.info.impact.attempts > 0 || redo.info.impact.cards > 0 || redo.info.impact.sessions > 0) && (
                 <li>
                   {redo.info.impact.attempts} practice answer{redo.info.impact.attempts === 1 ? "" : "s"}, {redo.info.impact.cards} flashcard
-                  {redo.info.impact.cards === 1 ? "" : "s"} and {redo.info.impact.sessions} session{redo.info.impact.sessions === 1 ? "" : "s"} go with them.
+                  {redo.info.impact.cards === 1 ? "" : "s"} and {redo.info.impact.sessions} lesson{redo.info.impact.sessions === 1 ? "" : "s"} go with them.
                 </li>
               )}
               {redo.info.impact.subgoals.length > 0 && (

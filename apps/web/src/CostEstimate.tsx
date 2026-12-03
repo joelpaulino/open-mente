@@ -61,7 +61,7 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
   const sessions = r.sessions[0] === r.sessions[1] ? `${r.sessions[0]}` : `${r.sessions[0]}–${r.sessions[1]}`;
   return (
     <p className="hint roadmap-cost">
-      {remaining ? "Finishing this plan" : "Completing this plan"}: about {sessions} sessions,{" "}
+      {remaining ? "Finishing this plan" : "Completing this plan"}: about {sessions} lessons,{" "}
       {priced(r) ? (
         <strong title={modelsText(r)}>≈ {formatUsdRange(r.costUsd)} with your models</strong>
       ) : (
