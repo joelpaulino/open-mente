@@ -1303,6 +1303,27 @@ try {
     await room.locator(".contents-doc button", { hasText: "My sleep notes" }).first().click();
     await room.locator(".reader-body p", { hasText: "how naps went in my own week, note 1" }).waitFor({ timeout: 10_000 });
     await shot(page, "15c-space-materials");
+    // The Goals tab (RN3b): what was started from the space, and goals recommended for the document when asked (the button says what it costs).
+    await room.getByRole("tab", { name: "Goals" }).click();
+    const goalsTab = room.locator(".space-goals");
+    await goalsTab.getByRole("list", { name: "Goals started from this space" }).locator("li").first().waitFor({ timeout: 10_000 });
+    await goalsTab.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await goalsTab.getByRole("button", { name: "Recommend goals" }).click();
+    await goalsTab.getByRole("button", { name: "Recommend again" }).waitFor({ timeout: 120_000 });
+    const recommended = goalsTab.locator('ul[aria-label="Background this document assumes"] li, ul[aria-label="Ideas in this document"] li');
+    const nRec = await recommended.count();
+    if (!nRec) throw new Error(`no goals were recommended for the document: ${await goalsTab.innerText()}`);
+    // Each names a section of the document, and starting one adds it to what was started here.
+    if (!(await recommended.first().locator("button.link").count())) throw new Error(`a recommended goal names no section: ${await recommended.first().innerText()}`);
+    const recName = await recommended.first().locator("strong").innerText();
+    const startedBefore = await goalsTab.getByRole("list", { name: "Goals started from this space" }).locator("li").count();
+    await recommended.first().getByRole("button", { name: "Start goal" }).click();
+    await recommended.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
+    if ((await goalsTab.getByRole("list", { name: "Goals started from this space" }).locator("li").count()) !== startedBefore + 1) throw new Error("the started goal isn't listed under what was started from this space");
+    await goalsTab.scrollIntoViewIfNeeded();
+    await shot(page, "15g-space-goals-tab");
+    log(`space goals: ${nRec} recommended for the document; "${recName}" started with its sections as its document`);
+    await room.getByRole("tab", { name: "Tutor" }).click();
     log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a conversation with the tutor that ended with suggested goals, one started as "${goalName}" (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
 } catch (err) {

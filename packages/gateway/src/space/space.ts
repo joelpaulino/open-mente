@@ -156,14 +156,21 @@ export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
 const fold = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** A section as the planner is offered it: which material it is in, and a name that is unique in the space. */
-interface Offered {
+export interface Offered {
   sourceId: number;
   heading: string;
   /** The heading; with several materials, "<material> › <heading>", so two "Introduction"s are told apart. */
   label: string;
   words: number;
   text: string;
+  /** The block of its material's copy it starts at. */
+  block: number;
 }
+
+/** Every section of a space's material, as it is named to a model and to the learner. */
+export const offeredSections = (store: Store, goalId: string): Offered[] => offered(store, goalId);
+/** The sections a model named, of those offered. */
+export const resolveSections = (all: Offered[], names: string[]): Offered[] => resolve(all, names);
 
 function offered(store: Store, goalId: string): Offered[] {
   const all = snapshots(store, goalId).map((r) => ({ r, sections: sectionsOf(r.parsed) }));
@@ -187,6 +194,7 @@ function offered(store: Store, goalId: string): Offered[] {
       label: several ? `${name} › ${s.heading}` : s.heading,
       words: s.words,
       text: s.text,
+      block: s.block,
     }));
   });
 }

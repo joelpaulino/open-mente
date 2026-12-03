@@ -526,6 +526,53 @@ describe("research spaces (RS1)", () => {
     expect(listNotes(store, book.id).find((n) => n.id === kept.id)!.text).toBe("someone else's words");
   });
 
+  it("the Goals tab: goals recommended for the document name its real sections, and a started one takes them as its document (RN3b)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "working" })).json();
+    const before = await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json();
+    expect(before).toMatchObject({ recommended: null, suggested: [], started: [], depth: "working" });
+    // Every section's place in the document goes with the tab, so a goal's sections can be shown.
+    expect(before.sections.find((x: { label: string }) => x.label === "3 Positional Encoding")).toMatchObject({ sourceId: store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id, block: expect.any(Number) });
+    const sections = (await (await fetch(`${base}/api/goals/${slug}/space`)).json()).material[0].sections.map((x: { heading: string }) => x.heading);
+    expect(sections).toContain("3 Positional Encoding");
+
+    replies.push({
+      background: [
+        { title: "Learn how sequence models read text.", why: "Section 2 assumes them.", sections: [sections[1]], hours: 6.4 },
+        { title: "Learn something the document never mentions", why: "x", sections: ["No such section"], hours: 3 }, // names no real section: dropped
+      ],
+      ideas: [
+        { title: "Understand positional encoding", why: "It is the paper's own idea.", sections: ["3 positional encoding", "Not a section"], hours: null },
+        { title: "understand positional encoding", why: "again", sections: ["3 Positional Encoding"] }, // the same goal twice
+        "not an entry",
+      ],
+    });
+    const made = await post(`/api/goals/${slug}/space/goals`, {});
+    expect(made.status).toBe(201);
+    const tab = await made.json();
+    expect(tab.recommended).toMatchObject({
+      depth: "working",
+      background: [{ title: "Learn how sequence models read text", why: "Section 2 assumes them.", sections: [sections[1]], hours: 6 }],
+      ideas: [{ title: "Understand positional encoding", sections: ["3 Positional Encoding"], hours: null }],
+    });
+    // The model was given the document's map and the level, not the whole document.
+    const asked = prompts.at(-1)!;
+    expect(asked).toContain("<<<section 3 Positional Encoding (");
+    expect(asked).toContain("The level the learner chose: Working");
+    // Kept: looking again costs nothing.
+    const calls = prompts.length;
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json()).recommended.ideas).toHaveLength(1);
+    expect(prompts.length).toBe(calls);
+
+    // Started: an ordinary goal whose document is the sections it named; no model is called.
+    const started = await (await post(`/api/goals/${slug}/suggested-goals`, { title: "Understand positional encoding", why: "It is the paper's own idea.", sections: ["3 Positional Encoding"] })).json();
+    expect(prompts.length).toBe(calls);
+    const goal = store.getGoal(started.slug);
+    expect(goal.space).toBeFalsy();
+    expect(store.sources(goal.id)).toMatchObject([{ kind: "notes", title: "3 Positional Encoding" }]);
+    expect(store.sources(goal.id)[0]!.text).toContain("positional encoding");
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json()).started).toEqual([{ title: "Understand positional encoding", slug: started.slug, mastered: 0, total: 0 }]);
+  });
+
   it("a few selected words are explained as the concept they name, not restated as a fragment", async () => {
     expect(termOf("neural networks,")).toBe("neural networks");
     expect(termOf("  “Positional encoding”. ")).toBe("Positional encoding");
@@ -666,7 +713,7 @@ describe("research spaces (RS1)", () => {
     expect(prompts[prompts.length - 1]).toContain("(goals suggested: Learn how neural networks are trained; Understand sequence models before attention)");
     store.db.run("DELETE FROM space_messages WHERE id IN (SELECT id FROM space_messages ORDER BY id DESC LIMIT 2)");
     // What was started is listed for where it was suggested; starting it again gives the same goal.
-    expect(await (await fetch(`${base}/api/goals/${slug}/suggested-goals`)).json()).toEqual({ started: [{ title: "Learn how neural networks are trained", slug: startedSlug }] });
+    expect(await (await fetch(`${base}/api/goals/${slug}/suggested-goals`)).json()).toEqual({ started: [{ title: "Learn how neural networks are trained", slug: startedSlug, mastered: 0, total: 0 }] });
     expect((await (await post(`/api/goals/${slug}/suggested-goals`, { title: "learn how neural networks are trained" })).json()).slug).toBe(startedSlug);
     expect((await post(`/api/goals/${slug}/suggested-goals`, { title: "No" })).status).toBe(400);
     // Any goal's tutor can suggest one, not only a space's: the new goal takes after the goal it came from.

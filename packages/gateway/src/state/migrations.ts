@@ -630,4 +630,13 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE goals ADD COLUMN suggested_from TEXT REFERENCES goals(id) ON DELETE SET NULL;
   `,
+  // 33 — goals recommended for a research space's document (RN3b): the last ones asked for, kept
+  // so the Goals tab shows them again without another call.
+  `
+  CREATE TABLE space_recommendations (
+    goal_id    TEXT PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+    data       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  `,
 ];

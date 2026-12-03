@@ -1527,8 +1527,37 @@ export interface SpaceMessage {
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.
 const suggestedPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/suggested-goals`;
-export const startedGoals = (slug: string) => call<{ started: { title: string; slug: string }[] }>(suggestedPath(slug)).then((r) => r.started);
-export const startSuggestedGoal = (slug: string, suggestion: { title: string; why: string }) => send<{ slug: string; started: { title: string; slug: string }[] }>("POST", suggestedPath(slug), suggestion);
+/** A goal started from a goal's or space's tutor, with how far it has got (no concepts until its roadmap is built). */
+export interface StartedGoal {
+  title: string;
+  slug: string;
+  mastered: number;
+  total: number;
+}
+export const startedGoals = (slug: string) => call<{ started: StartedGoal[] }>(suggestedPath(slug)).then((r) => r.started);
+/** Start a suggested goal. From a space's recommended goals, the sections it names become the goal's document. */
+export const startSuggestedGoal = (slug: string, suggestion: { title: string; why: string; sections?: string[] }) =>
+  send<{ slug: string; started: StartedGoal[] }>("POST", suggestedPath(slug), { title: suggestion.title, why: suggestion.why, ...(suggestion.sections?.length ? { sections: suggestion.sections } : {}) });
+/** A goal recommended for understanding a space's document: the sections it comes from, and roughly how long it takes. */
+export interface RecommendedGoal {
+  title: string;
+  why: string;
+  sections: string[];
+  hours: number | null;
+}
+/** A space's Goals tab: what was last recommended, what the tutor suggested, what was started, and what recommending costs. */
+export interface SpaceGoals {
+  recommended: { background: RecommendedGoal[]; ideas: RecommendedGoal[]; depth: string | null; createdAt: string } | null;
+  suggested: { title: string; why: string }[];
+  started: StartedGoal[];
+  /** Where each of the document's sections is, by the name a goal gives it. */
+  sections: { label: string; sourceId: number; block: number }[];
+  depth: string | null;
+  ask: { estimate: Estimate | null; model: string; local: boolean } | null;
+}
+const spaceGoalsPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/goals`;
+export const getSpaceGoals = (slug: string) => call<SpaceGoals>(spaceGoalsPath(slug));
+export const recommendSpaceGoals = (slug: string) => send<SpaceGoals>("POST", spaceGoalsPath(slug), {});
 const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
 export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
 /** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */
