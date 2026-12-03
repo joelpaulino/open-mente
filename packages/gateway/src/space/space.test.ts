@@ -586,7 +586,15 @@ describe("research spaces (RS1)", () => {
     for (const id of [a, b]) {
       const { sources } = sourcesFor(store, id);
       expect(sources).toMatchObject([{ locator: "3 Positional Encoding", excerpt: expect.stringContaining("positional encoding") }]);
+      // And facts in its lessons are checked against those sections (N1b).
+      expect(sourceTextsFor(store, id)).toMatchObject([{ excerpt: expect.stringContaining("positional encoding") }]);
     }
+    // A link the learner removes isn't put back when an extension adds concepts: only the new ones are linked.
+    store.db.run("DELETE FROM source_concepts WHERE concept_id = ?", a);
+    const c = store.addConcept(goal.id, { title: "Relative positions", pack: "general", masteryCriteria: "x" });
+    expect(linkSpaceSections(store, goal.id, ["Relative positions"])).toBe(1);
+    expect(sourcesFor(store, a).sources).toEqual([]);
+    expect(sourcesFor(store, c).sources).toHaveLength(1);
     // Deleting the space leaves the goal and its copy.
     store.deleteGoal(store.getGoal(slug).id);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM snapshots WHERE source_id = ?", copies[0]!.id)!.n).toBe(1);

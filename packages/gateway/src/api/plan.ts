@@ -401,7 +401,7 @@ export async function handlePlan(
         const extension = store.db.tx(() => {
           const approved = store.approveExtension(goal.id, id);
           linkPath(store, goal, approved.extension);
-          linkSpaceSections(store, goal.id);
+          linkSpaceSections(store, goal.id, approved.extension.concepts.map((c) => c.title));
           return approved;
         });
         await writeGoalWorkspace(store, home, goal.id);

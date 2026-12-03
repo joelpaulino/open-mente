@@ -144,19 +144,21 @@ export function copySpaceSections(store: Store, spaceId: string, goalId: string,
   const space = store.getGoal(spaceId);
   let made = 0;
   for (const [sourceId, headings] of bySource) {
-    const src = store.db.get<{ kind: string; title: string; url: string | null }>("SELECT kind, title, url FROM library_sources WHERE id = ?", sourceId);
+    const src = store.db.get<{ kind: string; title: string; url: string | null; excerpt: string | null }>("SELECT kind, title, url, excerpt FROM library_sources WHERE id = ?", sourceId);
     if (!src) continue;
     // Whole headings, as many as a locator holds.
     const kept: string[] = [];
     for (const h of headings) if ([...kept, h].join("; ").length <= 400) kept.push(h);
     const label = space.statement.replace(/^Understand "|"$/g, "").slice(0, 120);
     const { lastInsertRowid } = store.db.run(
-      "INSERT INTO library_sources (goal_id, kind, title, url, note, excerpt, status, created_at, sections) VALUES (?, ?, ?, ?, ?, NULL, 'active', ?, ?)",
+      "INSERT INTO library_sources (goal_id, kind, title, url, note, excerpt, status, created_at, sections) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)",
       goalId,
       src.kind,
       src.title,
       src.url,
       `From your research space "${label}".`,
+      // The copy's text, as the original has it: what facts in its lessons are checked against (N1b).
+      src.excerpt,
       new Date().toISOString(),
       kept.join("; "),
     );
@@ -173,12 +175,17 @@ export function copySpaceSections(store: Store, spaceId: string, goalId: string,
   return made;
 }
 
-/** After a roadmap is approved: every concept of a goal started from a space cites the sections the goal is about. */
-export function linkSpaceSections(store: Store, goalId: string): number {
+/**
+ * After a roadmap is approved: every concept of a goal started from a space cites the sections the
+ * goal is about. After an extension is approved, only its new concepts (`only`, by title): a link the
+ * learner removed from an earlier concept isn't put back.
+ */
+export function linkSpaceSections(store: Store, goalId: string, only?: readonly string[]): number {
   const copies = store.db.all<{ id: number; sections: string }>("SELECT id, sections FROM library_sources WHERE goal_id = ? AND sections IS NOT NULL AND status = 'active'", goalId);
   if (copies.length === 0) return 0;
   let linked = 0;
   for (const c of store.concepts(goalId)) {
+    if (only && !only.includes(c.title)) continue;
     for (const copy of copies) {
       // A link the learner made already (or changed) stays as it is.
       const { changes } = store.db.run("INSERT OR IGNORE INTO source_concepts (source_id, concept_id, locator, assign) VALUES (?, ?, ?, 0)", copy.id, c.id, copy.sections || null);
