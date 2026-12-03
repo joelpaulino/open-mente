@@ -534,8 +534,13 @@ try {
   );
   const marked = page.locator(".page.lesson .lede").first();
   await marked.scrollIntoViewIfNeeded();
-  const markedBox = (await marked.boundingBox())!;
-  await page.mouse.move(markedBox.x + 60, markedBox.y + 12);
+  // Point at the marked passage itself: where it starts in the paragraph depends on what the lesson says.
+  const markedAt = await page.evaluate(() => {
+    const range = [...(CSS.highlights.get("note-passage") as unknown as Set<Range>)][0]!;
+    const r = [...range.getClientRects()].find((b) => b.width > 8)!;
+    return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(markedAt.x, markedAt.y);
   await page.locator(".note-mark-tip", { hasText: "My own words about this passage." }).waitFor({ timeout: 5_000 });
   await shot(page, "05h-highlight-marked");
   await page.mouse.click(markedBox.x + 60, markedBox.y + 12);
