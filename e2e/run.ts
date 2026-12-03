@@ -1157,6 +1157,36 @@ try {
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
+    // A word or two selected and "Explain simply": the reply is a definition of the term, with a goal to start from it.
+    // In view and at rest first: the buttons aren't offered for a selection off the screen, and scrolling hides them.
+    await room.locator(".reader-body p", { hasText: "hippocampus" }).first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await room.locator(".reader-body p", { hasText: "hippocampus" }).first().evaluate((p) => {
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = n.textContent!.indexOf("hippocampus");
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at);
+        range.setEnd(n, at + "hippocampus".length);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(range);
+        return;
+      }
+      throw new Error("the word isn't in the paragraph's text");
+    });
+    await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
+    await answered(5);
+    const card = tutor.locator(".bubble.assistant .term-card").last();
+    if ((await card.locator(".term-name").innerText()) !== "hippocampus") throw new Error(`a selected word should be explained as a definition: ${await tutor.locator(".bubble.assistant").last().innerText()}`);
+    if (/fragment|cut from a sentence/i.test((await card.locator(".tutor-sentence.own").allInnerTexts()).join(" "))) throw new Error(`the definition remarks on the selection: ${await card.innerText()}`);
+    // "Ask about it" attaches the term, from the document it was selected in, to the next question.
+    await tutor.getByRole("button", { name: "Ask about it" }).last().click();
+    await tutor.locator(".tutor-about blockquote", { hasText: "hippocampus" }).waitFor({ timeout: 5_000 });
+    await tutor.locator(".tutor-about").getByRole("button", { name: "Remove" }).click();
+    log(`term: "hippocampus" defined (${await card.locator(".tutor-sentence").count()} sentence(s), ${await tutor.locator(".bubble.assistant").last().locator(".tutor-goals li:not(.hint)").count()} goal to start)`);
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, "15f-space-term");
     const sentences = await tutor.locator(".bubble.assistant .tutor-sentence").count();
     await tutor.scrollIntoViewIfNeeded();
     await shot(page, "15-space-document");
