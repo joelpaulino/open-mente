@@ -49,7 +49,8 @@ export class SessionScheduler {
     if (!slot || new Date(slot.start).getTime() - now.getTime() > PREPARE_AHEAD_MS) return [];
     return this.#store
       .listGoals()
-      .filter((g) => g.status === "active" && this.#store.concepts(g.id).length > 0 && !this.#preparer.isPreparing(g.id))
+      // A research space is read, not studied in sessions (D66): a path left from its first design isn't prepared.
+      .filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0 && !this.#preparer.isPreparing(g.id))
       .filter((g) => {
         const s = this.#store.currentSession(g.id);
         if (!s) return true;

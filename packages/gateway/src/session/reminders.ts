@@ -47,7 +47,7 @@ export class Reminders {
     const profile = this.#store.getProfile();
     if (!profile) return [];
     const now = this.#now();
-    const goals = this.#store.listGoals().filter((g) => g.status === "active" && this.#store.concepts(g.id).length > 0);
+    const goals = this.#store.listGoals().filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0);
     if (goals.length === 0) return [];
     const out: Reminder[] = [];
 

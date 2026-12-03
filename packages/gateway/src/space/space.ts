@@ -207,13 +207,11 @@ export function markSpace(store: Store, goalId: string): Goal {
 }
 
 /**
- * Choose how deeply to understand the material. It sets the goal's target, which the path is then
- * planned for. Only before there is a path: after that, the target is raised or lowered like any
- * goal's (G2), which keeps what was learned.
+ * Choose how well to understand the material (D66): when the space is made, or from its page at any
+ * time. It is stored as the goal's target too, which is what the depth is read back from.
  */
 export function chooseDepth(store: Store, goal: Goal, depth: Depth): Goal {
   if (!goal.space) throw new StateError("invalid", "This goal isn't a research space.");
-  if (store.concepts(goal.id).length > 0) throw new StateError("conflict", "This space already has a path. Change its target from Edit goal instead.");
   store.db.run("UPDATE goals SET depth = ?, target_level = ?, updated_at = ? WHERE id = ?", depth, DEPTH_INFO[depth].target, new Date().toISOString(), goal.id);
   return store.getGoal(goal.id);
 }

@@ -153,8 +153,8 @@ describe("research spaces (RS1)", () => {
     store.db.run("UPDATE goals SET target_level = 'proficient' WHERE id = ?", goal.id);
     expect(store.getGoal(slug).depth).toBe("working");
     store.db.run("UPDATE goals SET target_level = 'familiar' WHERE id = ?", goal.id);
-    // With a path, the depth is the goal's target: changed like any goal's, not here.
-    expect((await post(`/api/goals/${slug}/space/depth`, { depth: "working" })).status).toBe(409);
+    // The level is the learner's to change at any time (D66), path or not.
+    expect(await (await post(`/api/goals/${slug}/space/depth`, { depth: "working" })).json()).toEqual({ depth: "working", targetLevel: "proficient" });
   });
 
   it("goes deeper from the material: raising the target plans the additions from it and gives them their readings (RS3)", async () => {
@@ -289,10 +289,15 @@ describe("research spaces (RS1)", () => {
     expect(texts[0]!.excerpt.length).toBeLessThanOrEqual(6100);
     expect(texts.reduce((n, t) => n + t.excerpt.length, 0)).toBeLessThanOrEqual(12_100);
 
-    // Once there is a path, material is added by planning again, not slipped in underneath it.
+    // A space is its documents (D66): more can be added at any time, whatever was planned from the earlier ones.
     const late = await post(`/api/goals/${slug}/space/material`, { title: "Late", text: "late ".repeat(120) });
-    expect(late.status).toBe(409);
-    expect((await late.json()).message).toContain("already has a path");
+    expect(late.status).toBe(201);
+    expect((await late.json()).material.map((m: { title: string }) => m.title)).toContain("Late");
+
+    // Made with its level; and a space's leftover path isn't prepared for study sessions.
+    const made = await (await post("/api/spaces", { title: "With a level", text: "level ".repeat(120), depth: "expert" })).json();
+    expect(store.getGoal(made.slug)).toMatchObject({ space: true, depth: "expert", targetLevel: "expert" });
+    expect((await post("/api/spaces", { title: "Bad level", text: "level ".repeat(120), depth: "deep" })).status).toBe(400);
   });
 
   it("gives every material its share of the planner's sections, and tells apart two with the same name", async () => {

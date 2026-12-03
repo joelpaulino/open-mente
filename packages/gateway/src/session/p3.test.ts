@@ -13,6 +13,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { buildBlueprint } from "./blueprint.ts";
 import { notifyLine, Reminders } from "./reminders.ts";
+import { markSpace } from "../space/space.ts";
 
 let home: string;
 let store: Store;
@@ -119,6 +120,12 @@ describe("reminders", () => {
     expect(sent.find((s) => s.title.startsWith("Study session at"))).toMatchObject({ body: "Up next: Limits (A competence goal)." });
     sent = [];
     await r.tick();
+    expect(sent.filter((s) => s.title.startsWith("Study session"))).toEqual([]);
+  });
+
+  it("doesn't remind about a research space: it is read, not studied in sessions (D66)", async () => {
+    markSpace(store, store.listGoals()[0]!.id);
+    await reminders().tick();
     expect(sent.filter((s) => s.title.startsWith("Study session"))).toEqual([]);
   });
 

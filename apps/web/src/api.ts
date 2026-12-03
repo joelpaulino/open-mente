@@ -1472,7 +1472,7 @@ export interface SpaceAnswer {
 }
 export const askSpace = (slug: string, question: string) => send<{ answer: SpaceAnswer }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/ask`, { question }).then((r) => r.answer);
 /** Start a space from a link, or from a document's text. No model is called. */
-export const createSpace = (input: { url: string } | { title: string; text: string }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
+export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space, before its path is built. No model is called. */
 export const addSpaceMaterial = (slug: string, input: { url: string } | { title: string; text: string }) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
 export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
