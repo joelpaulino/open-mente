@@ -779,6 +779,9 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-sources button > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tutor-sources .cite { margin: 0; vertical-align: 0; flex: none; }
 .term-card { display: grid; gap: 6px; }
+.tutor-check { display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 14px; }
+.tutor-check textarea { width: 100%; }
+.tutor-check blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--muted); white-space: pre-wrap; }
 .term-name { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .term-label { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .ask-selection .ask-cost { margin-left: 6px; font-weight: 400; color: var(--muted); }

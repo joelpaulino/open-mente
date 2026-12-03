@@ -1475,6 +1475,8 @@ export interface SpaceView {
   model: { ref: string; refs: string[]; local: boolean } | null;
   /** Asking the tutor about the document: the model that answers, whether it runs on this computer, and what one question would cost. */
   ask?: { estimate: Estimate | null; model: string; local: boolean } | null;
+  /** What "Check my understanding" on a tutor reply costs. */
+  check?: { estimate: Estimate | null } | null;
 }
 /** A turn of the conversation with the tutor beside a space's document (RN2). */
 /** One sentence of a tutor's reply: with a quote it is what the document says (checked against the copy); without, the tutor's own explanation. */
@@ -1501,6 +1503,8 @@ export interface SpaceMessage {
   term: string | null;
   /** The document that term was selected in. */
   termSourceId: number | null;
+  /** For a reply: you explained it back and had that checked. The latest try. */
+  check: { explanation: string; score: number; feedback: string; noteId: number | null; model: string | null } | null;
   createdAt: string;
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.
@@ -1530,6 +1534,9 @@ export async function askSpaceTutor(
   if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
   return messages;
 }
+/** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
+export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
+  sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);
 export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
 /** Start a space from a link, or from a document's text. No model is called. */
 export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);

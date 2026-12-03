@@ -6,7 +6,7 @@ import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { Indexer } from "../search/index.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
-import { askTutor, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
+import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -57,8 +57,9 @@ export interface SpaceApiDeps {
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor)?$/.exec(path);
+  const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/check$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && !one && !suggested) return false;
+  if (path !== "/api/spaces" && !one && !suggested && !check) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const home = deps.home ?? openmenteHome();
@@ -123,6 +124,18 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         return true;
       }
     }
+    // POST /space/tutor/:message/check — explain a tutor reply back and have that checked (RN2b). The grader is the only thing called.
+    if (check && method === "POST") {
+      const goal = store.getGoal(check[1]!);
+      if (!goal.space) throw new HttpError(404, "not_found", "This goal isn't a research space.");
+      const { explanation } = z.strictObject({ explanation: z.string().trim().min(20, "Explain it in a sentence or two at least.").max(CHECK_CHARS) }).parse(await readJsonBody(req));
+      const config = await loadConfig(home);
+      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      const message = await withUsage({ goalId: goal.id }, () => checkUnderstanding({ streamer: deps.streamer, config }, store, goal, Number(check[2]), explanation));
+      await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, { message });
+      return true;
+    }
     if (one) {
       const goal = store.getGoal(one[1]!);
       if (!goal.space) throw new HttpError(404, "not_found", "This goal isn't a research space.");
@@ -134,19 +147,23 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
         // What the path would cost at each depth: planning it once from this material, then a session a concept.
         // One question to the tutor: it reads the passages picked for it, the recent turns and the notebook's open questions; a reply that can't be used is asked for once more.
-        const [estimates, askEstimate] = model
+        const [estimates, askEstimate, checkEstimate] = model
           ? await Promise.all([
               quickEstimate(async () => {
                 const plan = await estimatePlan(ctx, planningChars(store, goal));
                 return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
               }),
               quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(TUTOR_CHARS / 4) }])),
+              // Explaining a reply back: one grading call, once more if its reply can't be used.
+              quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
             ])
-          : [null, null];
+          : [null, null, null];
         const tutors = chainFor(config, "tutor");
         sendJson(res, 200, {
           // The tutor answers questions about the material: it, not the planner, is who the passages go to.
           ask: tutors[0] ? { estimate: askEstimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
+          // What "Check my understanding" on a reply costs.
+          check: model ? { estimate: checkEstimate } : null,
           material: spaceMaterial(store, goal.id),
           depth: goal.depth ?? null,
           depths: DEPTHS.map((d) => {

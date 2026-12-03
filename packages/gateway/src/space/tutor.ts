@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
-import { notesPrompt } from "../notes/notes.ts";
+import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
+import { gradeOpenAnswer } from "../session/grading.ts";
 import { search, syncPassages } from "../search/index.ts";
 import type { Embedder } from "../search/embedder.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
@@ -50,7 +51,19 @@ export interface SpaceMessage {
   term: string | null;
   /** The document that term was selected in. */
   termSourceId: number | null;
+  /** For a reply: the learner explained it back and had that checked (RN2b). The latest try. */
+  check: UnderstandingCheck | null;
   createdAt: string;
+}
+
+/** "Check my understanding" on a tutor reply: the learner's own explanation of it, graded against what the reply said. */
+export interface UnderstandingCheck {
+  explanation: string;
+  score: number;
+  feedback: string;
+  /** The note it was kept as (their own explanation), when it was mostly right. */
+  noteId: number | null;
+  model: string | null;
 }
 
 export interface SuggestedGoal {
@@ -61,10 +74,10 @@ export interface SuggestedGoal {
 }
 
 type Row = { id: number; role: "user" | "tutor"; text: string; quote: string | null; data: string | null; created_at: string };
-type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; term?: string; termSourceId?: number };
+type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; term?: string; termSourceId?: number; check?: UnderstandingCheck };
 const message = (r: Row): SpaceMessage => {
   const data = r.data ? (JSON.parse(r.data) as Data) : null;
-  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, createdAt: r.created_at };
+  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
 };
 
 /** The conversation with the tutor in a space, oldest first. */
@@ -277,4 +290,59 @@ export async function askTutor(
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
     reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
   }));
+}
+
+/** How much of an explanation given back is read. */
+export const CHECK_CHARS = 4000;
+
+/**
+ * Check my understanding (RN2b): the learner explains a tutor reply back in their own words. It is
+ * graded against what the reply said (each of its sentences is a point to have understood), by the
+ * grader, which sees the question, the reply's points and the explanation and nothing else. One
+ * that is mostly right is kept in the space's notebook as the learner's own explanation, replacing
+ * an earlier one for the same reply. A space has no concepts to master, so this is practice: it is
+ * shown and kept, and counts toward nothing.
+ */
+export async function checkUnderstanding(deps: LlmDeps, store: Store, goal: Goal, messageId: number, explanation: string): Promise<SpaceMessage> {
+  const rows = store.db.all<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE goal_id = ? ORDER BY id", goal.id);
+  const at = rows.findIndex((r) => r.id === messageId);
+  const row = rows[at];
+  const reply = row ? message(row) : null;
+  if (!row || !reply || reply.role !== "tutor" || !reply.sentences?.length) throw new StateError("not_found", "There's no tutor reply here to explain back.");
+  const asked = at > 0 && rows[at - 1]!.role === "user" ? message(rows[at - 1]!) : null;
+  const about = reply.term ?? asked?.quote ?? null;
+  const question = `Explain in your own words what you were just told${asked ? ` when you asked: "${asked.text.slice(0, 400)}"` : ""}${about ? ` (about: "${about.slice(0, 300)}")` : ""}. The rubric lists what the tutor said, sentence by sentence: count only the ones that are about the subject. A sentence about the conversation itself (what the tutor was or wasn't given, an offer, a next step) is not something to restate, and leaving it out costs nothing.`;
+  const grade = await gradeOpenAnswer(
+    deps,
+    goal,
+    { question, rubric: [...reply.sentences.slice(0, 8).map((s) => s.text.slice(0, 300)), "In the learner's own words, not the reply's sentences copied or lightly reworded"] },
+    explanation.slice(0, CHECK_CHARS),
+    [],
+  );
+  // The reply as it is now: the conversation may have been cleared while this was graded.
+  const now = store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ? AND goal_id = ?", messageId, goal.id);
+  if (!now) throw new StateError("not_found", "That conversation was cleared.");
+  const data = JSON.parse(now.data ?? "{}") as Data;
+  let noteId = data.check?.noteId ?? null;
+  if (grade.score >= KEEP_ANSWER_SCORE) {
+    const from = reply.sentences.find((s) => s.sourceId !== null);
+    const title = (reply.term ?? asked?.text ?? "What my tutor explained").replace(/\s+/g, " ").trim().slice(0, 200);
+    try {
+      const kept = noteId !== null && store.db.get<{ id: number }>("SELECT id FROM notes WHERE id = ? AND kind = 'explanation'", noteId);
+      if (kept) updateNote(store, kept.id, { doc: textDoc(explanation) });
+      else
+        noteId = addNote(
+          store,
+          goalNotebook(store, goal.id).id,
+          { title, doc: textDoc(explanation), ...(from ? { origin: { kind: "resource" as const, label: (from.title ?? "").slice(0, 200), resourceId: from.sourceId! } } : {}) },
+          "explanation",
+        ).id;
+    } catch (err) {
+      // An extra: the check is shown whether or not the note can be written.
+      console.error(`space: explanation not kept: ${(err as Error).message}`);
+    }
+  }
+  const check: UnderstandingCheck = { explanation: explanation.slice(0, CHECK_CHARS), score: grade.score, feedback: grade.feedback, noteId: grade.score >= KEEP_ANSWER_SCORE ? noteId : (data.check?.noteId ?? null), model: grade.model };
+  store.db.run("UPDATE space_messages SET data = ? WHERE id = ?", JSON.stringify({ ...data, check }), messageId);
+  return message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", messageId)!);
 }
