@@ -28,12 +28,36 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   if (s.status !== "active") return null;
   const assets = (s.assets ?? { lesson: null, itemIds: [] }) as SessionAssets;
   const questions: PhoneQuestion[] = [];
-  assets.lesson?.checkQuestions.forEach((q, i) => questions.push({ key: `check:${i}`, group: "Check", prompt: q.question, typed: true }));
-  if (assets.lesson) questions.push({ key: "teach", group: "Teach-back", prompt: `Explain **${assets.lesson.title}** in your own words, as you would to someone who hasn't studied it.`, typed: true });
+  // How each went once graded on the computer: a score (and, for a checked problem, right or not). No feedback,
+  // rubric or solution goes to the phone: those are read on the computer.
+  const checks = (s.progress.checks as { index: number; score: number }[] | undefined) ?? [];
+  const teach = ((s.progress.teach as { result?: { score: number; counted?: boolean } }[] | undefined) ?? []).filter((t) => t.result);
+  assets.lesson?.checkQuestions.forEach((q, i) => {
+    const done = checks.find((c) => c.index === i);
+    questions.push({ key: `check:${i}`, group: "Check", prompt: q.question, typed: true, answer: "text", result: done ? { score: done.score, correct: null } : null });
+  });
+  if (assets.lesson) {
+    const graded = teach.find((t) => t.result!.counted) ?? teach[0];
+    questions.push({
+      key: "teach",
+      group: "Teach-back",
+      prompt: `Explain **${assets.lesson.title}** in your own words, as you would to someone who hasn't studied it.`,
+      typed: true,
+      answer: "text",
+      result: graded ? { score: graded.result!.score, correct: null } : null,
+    });
+  }
   for (const id of [...assets.itemIds, ...(assets.reviewItemIds ?? [])]) {
     try {
-      const item = publicItem(store.item(id)) as unknown as { id: string; type: string; prompt: string };
-      questions.push({ key: `item:${item.id}`, group: "Practice", prompt: item.prompt, typed: TYPED.has(item.type) });
+      const row = store.item(id);
+      const item = publicItem(row) as unknown as { id: string; type: string; prompt: string; options?: string[]; events?: string[]; exam?: boolean };
+      // While an exam is open its results stay hidden, here as on the computer.
+      const first = item.exam ? undefined : row.attempts.find((a) => a.kind === "answer");
+      const result = first ? { score: first.score, correct: first.correct } : null;
+      const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result };
+      if (item.type === "choice" && item.options?.length) questions.push({ ...base, typed: true, answer: "choice", options: item.options });
+      else if (item.type === "chronology" && item.events?.length) questions.push({ ...base, typed: true, answer: "order", options: item.events });
+      else questions.push({ ...base, typed: TYPED.has(item.type), answer: "text" });
     } catch {
       // An item that is gone isn't asked.
     }

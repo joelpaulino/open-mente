@@ -16,6 +16,18 @@ interface Question {
   group: string;
   prompt: string;
   typed: boolean;
+  answer?: "text" | "choice" | "order";
+  options?: string[];
+  result?: { score: number; correct: boolean | null } | null;
+}
+
+/** An ordering as the computer takes it: each event's number, in the order chosen. */
+const startOrder = (q: Question) => (q.options ?? []).map((_, i) => i).join(",");
+
+/** How it went, once submitted on the computer. */
+function Result({ r }: { r: NonNullable<Question["result"]> }) {
+  const text = r.correct === true ? "✓ Right" : r.correct === false ? "✗ Not right" : `${Math.round(r.score * 100)}%`;
+  return <p className={`phone-result ${r.correct === false ? "wrong" : ""}`} role="status">Graded on your computer: <strong>{text}</strong>. The feedback is there.</p>;
 }
 interface Draft {
   key: string;
@@ -154,6 +166,7 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
   if (!value || value.dir !== "s" || value.re !== seq) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
   if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
   if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
+  if (value.error === "bad_answer") throw new Error("That answer doesn't fit the question. Choose again.");
   if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
   if (value.error === "too_many_photos") throw new Error("This lesson already has as many photos as it takes. Take one back first.");
   if (value.error) throw new Error("Your computer didn't accept that.");
@@ -185,6 +198,16 @@ function Phone() {
 
   useEffect(() => {
     if (!key.current) return;
+    const read = () =>
+      send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[] }>(key.current!, { op: "open" }).then((r) => {
+        setLesson({ title: r.title, questions: r.questions });
+        took(r.drafts);
+        setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
+      });
+    // Looked at again every little while, so a question graded on the computer shows how it went here.
+    const again = setInterval(() => {
+      if (document.visibilityState === "visible") read().catch((e) => e instanceof LinkError && fail(e));
+    }, 8000);
     send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[] }>(key.current, { op: "open" })
       .then((r) => {
         setLesson({ title: r.title, questions: r.questions });
@@ -194,14 +217,15 @@ function Phone() {
         setTexts((t) => ({ ...Object.fromEntries(r.drafts.map((d) => [d.key, d.text])), ...t }));
       })
       .catch(fail);
+    return () => clearInterval(again);
   }, []);
 
-  async function answer(q: Question) {
+  async function answer(q: Question, text = texts[q.key] ?? "") {
     if (busy || !key.current) return;
     setBusy(q.key);
     setError(null);
     try {
-      took((await send<{ drafts: Draft[] }>(key.current, { op: "answer", key: q.key, text: texts[q.key] ?? "" })).drafts);
+      took((await send<{ drafts: Draft[] }>(key.current, { op: "answer", key: q.key, text })).drafts);
     } catch (e) {
       fail(e);
     } finally {
@@ -245,7 +269,60 @@ function Phone() {
             return (
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
-                {q.typed ? (
+                {q.result && <Result r={q.result} />}
+                {q.typed && q.answer === "choice" ? (
+                  <>
+                    <div className="options" role="radiogroup" aria-label="Choose one">
+                      {(q.options ?? []).map((o, k) => (
+                        <label key={k} className={`option ${value === String(k) ? "selected" : ""}`}>
+                          <input type="radio" name={`phone-${q.key}`} checked={value === String(k)} onChange={() => setTexts((t) => ({ ...t, [q.key]: String(k) }))} />
+                          <span className="dot" aria-hidden="true" />
+                          <span className="option-label"><MathText text={o} /></span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="phone-send">
+                      <button type="button" className="btn" disabled={busy !== null || same || !value} onClick={() => void answer(q)}>{busy === q.key ? "Sending…" : draft ? "Send again" : "Send to my computer"}</button>
+                      {same && <span className="hint" role="status">On your computer ✓</span>}
+                    </div>
+                  </>
+                ) : q.typed && q.answer === "order" ? (
+                  <>
+                    <ol className="phone-order">
+                      {(value || startOrder(q)).split(",").map(Number).map((ev, pos, all) => {
+                        const move = (by: -1 | 1) => {
+                          const next = [...all];
+                          [next[pos], next[pos + by]] = [next[pos + by]!, next[pos]!];
+                          setTexts((t) => ({ ...t, [q.key]: next.join(",") }));
+                        };
+                        return (
+                          <li key={ev}>
+                            <span><MathText text={q.options?.[ev] ?? ""} /></span>
+                            <span className="phone-order-moves">
+                              <button type="button" className="btn ghost small" aria-label="Earlier" disabled={pos === 0} onClick={() => move(-1)}>↑</button>
+                              <button type="button" className="btn ghost small" aria-label="Later" disabled={pos === all.length - 1} onClick={() => move(1)}>↓</button>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    <div className="phone-send">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={busy !== null || (!!draft && draft.text === (value || startOrder(q)))}
+                        onClick={() => {
+                          // The order as shown, even if nothing was moved.
+                          if (!value) setTexts((t) => ({ ...t, [q.key]: startOrder(q) }));
+                          void answer(q, value || startOrder(q));
+                        }}
+                      >
+                        {busy === q.key ? "Sending…" : draft ? "Send again" : "Send this order"}
+                      </button>
+                      {!!draft && draft.text === (value || startOrder(q)) && <span className="hint" role="status">On your computer ✓</span>}
+                    </div>
+                  </>
+                ) : q.typed ? (
                   <>
                     <textarea rows={4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
                     <div className="phone-send">

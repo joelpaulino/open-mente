@@ -67,9 +67,21 @@ async function sendPhoto(url: string, key: string, data: Buffer) {
 describe("the computer's side of answering from a phone", () => {
   it("names the lesson's questions without what would give the answers away", () => {
     const q = lessonQuestions(store, sessionId)!;
-    expect(q).toEqual({ title: "Limits", questions: [{ key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true }, { key: "teach", group: "Teach-back", prompt: expect.stringContaining("Limits"), typed: true }] });
+    expect(q).toEqual({
+      title: "Limits",
+      questions: [
+        { key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true, answer: "text", result: null },
+        { key: "teach", group: "Teach-back", prompt: expect.stringContaining("Limits"), typed: true, answer: "text", result: null },
+      ],
+    });
     expect(JSON.stringify(q)).not.toContain("near, not at");
     expect(lessonQuestions(store, "nope")).toBeNull();
+    // Once graded on the computer, how it went goes with the question (a score; no feedback or rubric).
+    const s = store.session(sessionId);
+    store.updateSession(sessionId, { progress: { ...s.progress, checks: [{ index: 0, answer: "x", score: 0.75, feedback: "The rubric says near, not at.", misconception: null }] } });
+    const graded = lessonQuestions(store, sessionId)!.questions[0]!;
+    expect(graded.result).toEqual({ score: 0.75, correct: null });
+    expect(JSON.stringify(lessonQuestions(store, sessionId))).not.toContain("near, not at");
   });
 
   it("opens, reports and closes a link; shows a question's photo, has it read, and forgets it", async () => {

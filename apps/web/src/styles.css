@@ -893,3 +893,13 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .phone-photo-view { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .phone-photo-view.large { cursor: zoom-out; }
 .phone-photo-view.large img { max-width: 100%; max-height: none; }
+.phone-order { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.phone-order li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.phone-order-moves { display: flex; gap: 4px; flex-shrink: 0; }
+.phone-result { margin: 0; font-size: 14px; color: var(--muted); }
+.phone-result.wrong strong { color: var(--danger, #c0392b); }
+/* Nothing on the phone page may be wider than the phone: a long formula scrolls within its question. */
+.phone { overflow-x: hidden; }
+.phone-question { min-width: 0; }
+.phone-question .math-display, .phone-question .katex-display { overflow-x: auto; overflow-y: hidden; }
+.phone-question .katex { white-space: normal; }
