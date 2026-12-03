@@ -56,6 +56,7 @@ export function NotebookPane({
   compact = false,
   movable = [],
   onChanged,
+  onShow,
 }: {
   notebookId: number;
   openNoteId?: number | null;
@@ -64,6 +65,8 @@ export function NotebookPane({
   compact?: boolean;
   movable?: Notebook[];
   onChanged?: () => void;
+  /** Open a saved copy at a passage (NB6): where the notebook isn't already beside that text. */
+  onShow?: (resourceId: number, passage: string) => void;
 }) {
   const [book, setBook] = useState<Notebook | null>(null);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
@@ -243,7 +246,17 @@ export function NotebookPane({
           {note.quote && (
             <figure className="quote-card">
               <blockquote>{note.quote}</blockquote>
-              {note.origin && <figcaption className="muted">Highlighted in {note.origin.kind === "session" ? "a lesson on " : ""}{note.origin.label}</figcaption>}
+              {note.origin && (
+                <figcaption className="muted">
+                  Highlighted in {note.origin.kind === "session" ? "a lesson on " : ""}{note.origin.label}
+                  {onShow && note.origin.kind === "resource" && note.origin.resourceId !== undefined && (
+                    <>
+                      {" · "}
+                      <button type="button" className="link" onClick={() => onShow(note.origin!.resourceId!, note.quote!)}>Show in text</button>
+                    </>
+                  )}
+                </figcaption>
+              )}
             </figure>
           )}
           <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
@@ -299,7 +312,7 @@ export function NotebookPane({
 }
 
 /** The Notebooks page: every notebook, search across them, and the one that's open. */
-export function Notebooks({ startSlug = null, startNote = null }: { startSlug?: string | null; /** A note to open straight away (a search result). */ startNote?: { notebookId: number; noteId: number } | null }) {
+export function Notebooks({ startSlug = null, startNote = null, onShow }: { startSlug?: string | null; /** A note to open straight away (a search result). */ startNote?: { notebookId: number; noteId: number } | null; /** Open a saved copy at a passage. */ onShow?: (resourceId: number, passage: string) => void }) {
   const [books, setBooks] = useState<Notebook[] | null>(null);
   const [openId, setOpenId] = useState<number | null>(startNote?.notebookId ?? null);
   const [noteId, setNoteId] = useState<number | null>(startNote?.noteId ?? null);
@@ -388,7 +401,7 @@ export function Notebooks({ startSlug = null, startNote = null }: { startSlug?: 
           )}
         </aside>
         <div className="panel notebooks-main">
-          {openId ? <NotebookPane notebookId={openId} openNoteId={noteId} openSeq={openSeq} movable={books ?? []} onChanged={() => void reload()} /> : <p className="muted thinking">Opening your notebooks…</p>}
+          {openId ? <NotebookPane notebookId={openId} openNoteId={noteId} openSeq={openSeq} movable={books ?? []} onChanged={() => void reload()} {...(onShow ? { onShow } : {})} /> : <p className="muted thinking">Opening your notebooks…</p>}
         </div>
       </div>
     </section>

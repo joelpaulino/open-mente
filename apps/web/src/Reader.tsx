@@ -5,6 +5,7 @@ import katex from "katex";
 import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
+import { anchorOf, useNoteMarks, type Anchor } from "./marks.ts";
 import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -146,9 +147,9 @@ export function Reader({
   const [error, setError] = useState<string | null>(null);
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [highlights, setHighlights] = useState<NoteSummary[]>([]);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number } | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
@@ -201,7 +202,7 @@ export function Reader({
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
-      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom });
+      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom, anchor: anchorOf(body.current, range) });
     };
     // The buttons sit by the selection, so they go when the text moves under them. Something else
     // scrolling (the tutor's panel following a reply) leaves them where they are.
@@ -250,6 +251,14 @@ export function Reader({
     const t = setTimeout(() => setSaid(null), 6000);
     return () => clearTimeout(t);
   }, [said]);
+
+  // A marked passage that has your own words on it shows a note marker; pointing at it shows the
+  // words, and clicking it opens the note (NB6). The passage's background is the reader's own mark.
+  const noteMarks = useNoteMarks(
+    body,
+    highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null })),
+    { paint: false, onOpen: (noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 }))), version: `${data?.source.id ?? ""}:${data?.snapshot.blocks.length ?? 0}` },
+  );
 
   /** A note on a passage was saved (NB5): it is marked in the text, and the notebook beside it shows it. */
   function noted({ doc: _doc, ...note }: Note) {
@@ -351,7 +360,7 @@ export function Reader({
             type="button"
             className={`btn small ${onAsk ? "secondary" : ""}`}
             onClick={() => {
-              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom });
+              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom, anchor: pick.anchor });
               setPick(null);
             }}
           >
@@ -359,13 +368,14 @@ export function Reader({
           </button>
         </div>
       )}
+      {noteMarks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.min(noteMarks.tip.x + 12, window.innerWidth - 300), top: noteMarks.tip.y + 18 }}>{noteMarks.tip.text}</div>}
       {noting && notebookId && data && (
         <HighlightNote
           key={noting.text}
           quote={noting.text}
           at={noting}
           notebookId={notebookId}
-          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id }}
+          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id, ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
           onSaved={noted}
           onCancel={() => setNoting(null)}
         />

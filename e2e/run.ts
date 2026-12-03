@@ -523,6 +523,23 @@ try {
   await shot(page, "05e-notes-beside-session");
   log("notebook: highlight added as a quote card; note written with bold, a link and a formula");
   await notes.getByRole("button", { name: "Close" }).click();
+  // Highlights stay visible (NB6): the passage is marked in the lesson, with the note marker because it has
+  // your words; pointing at it shows them, and clicking it opens the note.
+  await page.waitForFunction(
+    () => Number(document.querySelector<HTMLElement>("[data-note-marks]")?.dataset.noteMarks ?? 0) >= 1 && CSS.highlights.has("note-passage") && CSS.highlights.has("note-own"),
+    undefined,
+    { timeout: 10_000 },
+  );
+  const marked = page.locator(".page.lesson .lede").first();
+  await marked.scrollIntoViewIfNeeded();
+  const markedBox = (await marked.boundingBox())!;
+  await page.mouse.move(markedBox.x + 60, markedBox.y + 12);
+  await page.locator(".note-mark-tip", { hasText: "My own words about this passage." }).waitFor({ timeout: 5_000 });
+  await shot(page, "05h-highlight-marked");
+  await page.mouse.click(markedBox.x + 60, markedBox.y + 12);
+  await notes.locator(".note-body", { hasText: "My own words about this passage." }).waitFor({ timeout: 10_000 });
+  await notes.getByRole("button", { name: "Close" }).click();
+  log("highlight: the passage is marked in the lesson; its note shows on hover and opens on click");
   // A problem reported in the lesson (L2): select part of it and say what is wrong. The tutor judges the
   // report; a wrong one leaves the lesson as written, with the reason.
   const lede = page.locator(".page.lesson .lede").first();
