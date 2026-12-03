@@ -1457,8 +1457,8 @@ export interface SpaceView {
   depths: SpaceDepth[];
   /** The model that plans and teaches, and whether it runs on this computer. */
   model: { ref: string; refs: string[]; local: boolean } | null;
-  /** What asking the material one question would cost. */
-  ask?: Estimate | null;
+  /** Asking the material a question: the tutor model that answers, whether it runs on this computer, and what one question would cost. */
+  ask?: { estimate: Estimate | null; model: string; local: boolean } | null;
 }
 /** An answer from a space's material (RS4): each sentence with the words of the material that back it. */
 export interface SpaceAnswer {

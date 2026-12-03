@@ -99,16 +99,20 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         const model = models[0] ?? null;
         const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
         // What the path would cost at each depth: planning it once from this material, then a session a concept.
-        const estimates = model
-          ? await quickEstimate(async () => {
-              const plan = await estimatePlan(ctx, planningChars(store, goal));
-              return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
-            })
-          : null;
-        // One question: the tutor reads the passages picked for it; a reply that can't be used is asked for once more.
-        const ask = model ? await quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(ASK_CHARS / 4) }])) : null;
+        // Asking the material one question: the tutor reads the passages picked for it; a reply that can't be used is asked for once more.
+        const [estimates, askEstimate] = model
+          ? await Promise.all([
+              quickEstimate(async () => {
+                const plan = await estimatePlan(ctx, planningChars(store, goal));
+                return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
+              }),
+              quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(ASK_CHARS / 4) }])),
+            ])
+          : [null, null];
+        const tutors = chainFor(config, "tutor");
         sendJson(res, 200, {
-          ask,
+          // The tutor answers questions about the material: it, not the planner, is who the passages go to.
+          ask: tutors[0] ? { estimate: askEstimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
           material: spaceMaterial(store, goal.id),
           depth: goal.depth ?? null,
           depths: DEPTHS.map((d) => {

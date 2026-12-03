@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getSnapshot, quoteInSnapshot, quoteInText } from "../library/reader.ts";
+import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { search, syncPassages } from "../search/index.ts";
 import type { Embedder } from "../search/embedder.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
@@ -11,7 +11,7 @@ export const ASK_CHARS = ASK_PASSAGES * 1200;
 
 export interface AskedSentence {
   text: string;
-  /** The words of the material that back it: checked by code to be in the saved copy. */
+  /** The words of the material that back it, as the saved copy has them: checked by code to be there. */
   quote: string;
   sourceId: number;
   title: string;
@@ -55,8 +55,7 @@ Rules:
  */
 export async function askMaterial(deps: LlmDeps, store: Store, embedder: Embedder | null, goal: Goal, question: string): Promise<Asked> {
   syncPassages(store);
-  const found = await search(store, embedder, question, { goalId: goal.id, limit: 40, perItem: ASK_PASSAGES, loose: true });
-  const passages = found.hits.filter((h) => h.kind === "resource").slice(0, ASK_PASSAGES);
+  const passages = (await search(store, embedder, question, { goalId: goal.id, limit: ASK_PASSAGES, perItem: ASK_PASSAGES, material: true })).hits;
   if (!passages.length) return { covered: false, sentences: [], dropped: 0, missing: null, passages: 0 };
   const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
   const user = [
@@ -70,8 +69,9 @@ export async function askMaterial(deps: LlmDeps, store: Store, embedder: Embedde
   const sentences: AskedSentence[] = [];
   let dropped = 0;
   for (const s of value.covered ? value.sentences : []) {
-    // A quote of a word or two shows nothing.
-    const long = s.quote.split(/\s+/).length >= 4;
+    // A quote of a word or two shows nothing. (Where words aren't spaced, a dozen characters stand for four words.)
+    const words = s.quote.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const long = words.length >= 4 || words.some((w) => w.length >= 12 && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(w));
     const named = passages[s.passage - 1];
     const p = long ? (named && quoteInText(named.passage, s.quote) ? named : passages.find((x) => quoteInText(x.passage, s.quote))) : undefined;
     // Checked once more against the copy itself: the index can lag behind a copy that was refreshed.
@@ -80,7 +80,8 @@ export async function askMaterial(deps: LlmDeps, store: Store, embedder: Embedde
       dropped++;
       continue;
     }
-    sentences.push({ text: s.text, quote: s.quote, sourceId: p.id, title: p.title, where: p.where });
+    // Shown, and found again in the reader, as the copy words it: the model may have changed a dash or a capital.
+    sentences.push({ text: s.text, quote: quoteFrom(p.passage, s.quote) ?? s.quote, sourceId: p.id, title: p.title, where: p.where });
   }
   return { covered: sentences.length > 0, sentences, dropped, missing: sentences.length ? null : (value.missing ?? null), passages: passages.length };
 }

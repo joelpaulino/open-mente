@@ -787,22 +787,28 @@ your notebook at the centre.
 ### As built (RS4): ask your material
 - A space with a path has **Ask your material**. Local search (RD1b, on this computer) picks up to
   six passages of the space's saved copies closest to the question; for this it also counts a
-  passage that shares any of the question's words, so it works while the search model is loading.
-  When nothing is close, no model is called and the page says so.
+  passage that has one of the question's telling words (four letters or more, not a common
+  question word), so it works while the search model is loading. When nothing is close, no model
+  is called and the page says so.
 - The tutor model is given the question and those passages, as delimited material, and must answer
   from them alone: 1 to 6 sentences, each with a quote copied from one passage. Code keeps a
   sentence only if its quote has four words or more and is really in one of the passages given and
   in the saved copy (compared by letters and digits, as highlights are); the others are left out
   and counted on the page. With nothing left, or when the model says the passages don't answer,
   the page says the material doesn't answer it.
-- Each quote links to the reader, opened at those words. **Keep in notebook** saves the answer as
-  a note marked as the tutor's words, titled with the question.
+- A quote is shown as the copy words it (the model may have changed a dash or a capital), and
+  links to the reader, opened at those words. **Keep in notebook** saves the answer as a note
+  marked as the tutor's words, titled with the question. The last answer in a space stays on its
+  page while the app is open.
+- The panel names the tutor model, which is the one that answers.
 - The Ask button shows its estimate (one tutor call carrying the passages, two if the reply can't
   be used the first time); the panel says only the picked passages are sent to the model, or that
   the model runs on this computer.
 - Known limits: an answer isn't stored unless kept, and each question stands alone; only the
   material is searched, not notes; the check is that the quote is there, not that the sentence
-  follows from it; a formula in a quote is shown as its TeX.
+  follows from it; a formula in a quote is shown as its TeX; the list of common question words
+  is English, so in other languages a passage can be picked for a word that says little; these
+  calls are counted with the tutor's in Usage, and feed the tutor's average used for estimates.
 
 ### As built (RS3e): what the material assumes
 - The planner already keeps background out of a space's path and names it in the draft's

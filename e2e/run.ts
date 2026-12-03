@@ -1099,7 +1099,8 @@ try {
       const ask = page.locator(".space-ask");
       await ask.locator("input").fill("What does sleep do for memory?");
       await ask.getByRole("button", { name: "Ask" }).click();
-      await ask.locator(".ask-answer").waitFor({ timeout: 120_000 });
+      await ask.locator(".ask-answer h3, .error-text").first().waitFor({ timeout: 120_000 });
+      if (await ask.locator(".error-text").count()) throw new Error(`asking the material failed: ${await ask.locator(".error-text").innerText()}`);
       const sentences = await ask.locator(".ask-answer li").count();
       if (!sentences) throw new Error(`asking the material gave no answer: ${await ask.locator(".ask-answer").innerText()}`);
       const quotes = await ask.locator(".ask-answer blockquote").count();

@@ -543,5 +543,27 @@ export function quoteInText(text: string, quote: string): boolean {
   return q.length >= 3 && bare(text).includes(q);
 }
 
+/**
+ * The words of `text` that a quote matches, exactly as the text has them (a quote may differ from
+ * them in case, spacing and punctuation and still count), or null when they can't be located.
+ */
+export function quoteFrom(text: string, quote: string): string | null {
+  const q = bare(quote);
+  if (q.length < 3) return null;
+  // The text reduced as quotes are compared, remembering where each kept character came from.
+  let flat = "";
+  const from: number[] = [];
+  let i = 0;
+  for (const ch of text) {
+    for (const _ of bare(ch)) from.push(i);
+    flat += bare(ch);
+    i += ch.length;
+  }
+  const at = flat.indexOf(q);
+  if (at < 0) return null;
+  const last = from[at + q.length - 1]!;
+  return text.slice(from[at]!, last + String.fromCodePoint(text.codePointAt(last)!).length);
+}
+
 /** Is this passage in the snapshot? */
 export const quoteInSnapshot = (snapshot: Snapshot, quote: string): boolean => quoteInText(snapshotText(snapshot.blocks), quote);

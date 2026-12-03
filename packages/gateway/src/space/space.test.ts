@@ -385,10 +385,10 @@ describe("research spaces (RS1)", () => {
 
   it("answers a question from the saved copy alone, keeping only sentences whose quote is really there (RS4)", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
-    expect((await (await fetch(`${base}/api/goals/${slug}/space`)).json()).ask).toMatchObject({ models: { tutor: "ollama/test" } });
+    expect((await (await fetch(`${base}/api/goals/${slug}/space`)).json()).ask).toMatchObject({ model: "ollama/test", local: true, estimate: { models: { tutor: "ollama/test" } } });
 
-    // Nothing in the material shares a word with the question: no model is called.
-    const none = await (await post(`/api/goals/${slug}/space/ask`, { question: "Zebrafish husbandry?" })).json();
+    // Nothing in the material is about the question (sharing "what", "is", "the" and "of" doesn't count): no model is called.
+    const none = await (await post(`/api/goals/${slug}/space/ask`, { question: "What is the capital of Mongolia?" })).json();
     expect(none.answer).toEqual({ covered: false, sentences: [], dropped: 0, missing: null, passages: 0 });
     expect(prompts).toEqual([]);
 
@@ -400,13 +400,15 @@ describe("research spaces (RS1)", () => {
         { text: "It also reports results.", passage: 1, quote: "This part of the paper explains results — at some length" },
         { text: "It beat every earlier model.", passage: 1, quote: "our model beats every earlier model on all tasks" },
         { text: "Encoding.", passage: 1, quote: "positional encoding" },
+        { text: "Encoding again.", passage: 1, quote: "— — — encoding" },
       ],
     });
     const asked = await (await post(`/api/goals/${slug}/space/ask`, { question: "What does it say about positional encoding and results?" })).json();
-    expect(asked.answer).toMatchObject({ covered: true, dropped: 2, missing: null });
+    expect(asked.answer).toMatchObject({ covered: true, dropped: 3, missing: null });
     expect(asked.answer.sentences).toEqual([
       { text: "It explains positional encoding at length.", quote: "this part of the paper explains positional encoding at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "3 Positional Encoding" },
-      { text: "It also reports results.", quote: "This part of the paper explains results — at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "4 Results" },
+      // Shown as the copy words it, not as the model did.
+      { text: "It also reports results.", quote: "this part of the paper explains results at some length", sourceId: expect.any(Number), title: "Attention Is Enough", where: "4 Results" },
     ]);
     // The model saw the question and numbered passages of the copy, as material; the best match first.
     expect(prompts).toHaveLength(1);
