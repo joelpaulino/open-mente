@@ -1461,6 +1461,14 @@ export interface SpaceView {
   ask?: { estimate: Estimate | null; model: string; local: boolean } | null;
 }
 /** A turn of the conversation with the tutor beside a space's document (RN2). */
+/** One sentence of a tutor's reply: with a quote it is what the document says (checked against the copy); without, the tutor's own explanation. */
+export interface TutorSentence {
+  text: string;
+  quote: string | null;
+  sourceId: number | null;
+  title: string | null;
+  where: string | null;
+}
 export interface SpaceMessage {
   id: number;
   role: "user" | "tutor";
@@ -1468,7 +1476,7 @@ export interface SpaceMessage {
   /** For a question: the passage it was about. */
   quote: string | null;
   /** For a reply: its sentences. One with a quote is what the document says, checked against the copy; one without is the tutor's own explanation. */
-  sentences: { text: string; quote: string | null; sourceId: number | null; title: string | null; where: string | null }[] | null;
+  sentences: TutorSentence[] | null;
   /** Sentences left out because their quote wasn't in the document. */
   dropped: number;
   /** For a reply: goals the tutor suggested, each of which can be started as a goal of its own. */
@@ -1482,7 +1490,26 @@ export const startSuggestedGoal = (slug: string, suggestion: { title: string; wh
 const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
 export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
 /** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */
-export const askSpaceTutor = (slug: string, turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) => send<{ messages: SpaceMessage[] }>("POST", tutorPath(slug), turn).then((r) => r.messages);
+/**
+ * The reply arrives sentence by sentence: `onSentence` is called with each one as soon as the model
+ * has written it and its quote has been checked. Resolves with the two saved turns when it's done.
+ */
+export async function askSpaceTutor(
+  slug: string,
+  turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean },
+  onSentence: (s: TutorSentence) => void,
+): Promise<SpaceMessage[]> {
+  const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }) });
+  let messages: SpaceMessage[] | null = null;
+  let failed: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "sentence") onSentence((data as { sentence: TutorSentence }).sentence);
+    else if (name === "done") messages = (data as { messages: SpaceMessage[] }).messages;
+    else if (name === "error") failed = (data as { message: string }).message;
+  });
+  if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
+  return messages;
+}
 export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
 /** Start a space from a link, or from a document's text. No model is called. */
 export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);

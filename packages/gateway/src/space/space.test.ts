@@ -1,3 +1,4 @@
+import { askTutor } from "./tutor.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -48,6 +49,10 @@ let server: Server;
 let base: string;
 let prompts: string[];
 let replies: unknown[];
+/** When set, a reply is streamed in pieces of this many characters, and each piece is logged. */
+let pieces: number | null;
+let log: string[];
+let testStreamer: Streamer;
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
 
@@ -58,18 +63,31 @@ beforeEach(async () => {
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
   prompts = [];
   replies = [];
-  const streamer: Streamer = {
+  pieces = null;
+  log = [];
+  const streamer: Streamer = (testStreamer = {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
         prompts.push(typeof content === "string" ? content : "");
+        if (replies[0] === "__fail__") {
+          replies.shift();
+          yield { type: "text_delta", delta: '{"sentences": [' };
+          throw new Error("connection lost");
+        }
         // A test can queue its own replies. Otherwise: the path, but the first reply leaves the sections out,
         // as a model following only the general format would.
         const reply = replies.shift() ?? (prompts.length === 1 ? { ...PATH, concepts: PATH.concepts.map(({ sections: _sections, ...c }) => c) } : PATH);
-        yield { type: "text_delta", delta: JSON.stringify(reply) };
+        const text = typeof reply === "string" ? reply : JSON.stringify(reply);
+        if (pieces) {
+          for (let i = 0; i < text.length; i += pieces) {
+            log.push("piece");
+            yield { type: "text_delta", delta: text.slice(i, i + pieces) };
+          }
+        } else yield { type: "text_delta", delta: text };
         yield { type: "done", reason: "stop" };
       })(),
-  };
+  });
   const fetchPage: Fetch = async (url) => (url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
   server = createGateway({ home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
@@ -398,6 +416,61 @@ describe("research spaces (RS1)", () => {
     expect(both.length).toBeLessThan(1000);
     expect(sectionText(store, id, "Nowhere", 1000)).toBeNull();
     expect(sectionText(store, id, null, 1000)).toBeNull();
+  });
+
+  it("the tutor's reply is checked and shown sentence by sentence as the model writes it", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
+    const goal = store.getGoal(slug);
+    const REPLY = {
+      sentences: [
+        { text: "It explains positional encoding at length.", passage: 1, quote: "this part of the paper explains positional encoding at some length" },
+        { text: "It beat every earlier model.", passage: 1, quote: "our model beats every earlier model on all tasks" }, // not in the document
+        { text: "An encoding here is a way of writing position as numbers.", passage: null, quote: null },
+      ],
+      goals: [{ title: "Learn how positions are encoded", why: "Section 3 assumes it." }],
+    };
+    // Directly: each kept sentence is handed over while later pieces of the reply are still arriving.
+    pieces = 12;
+    replies.push(REPLY);
+    const config = await loadConfig(home);
+    const turn = await askTutor({ streamer: testStreamer, config }, store, null, goal, { question: "What does it say about positional encoding?" }, (s) => log.push(`sentence: ${s.text}`));
+    const first = log.indexOf("sentence: It explains positional encoding at length.");
+    const second = log.indexOf("sentence: An encoding here is a way of writing position as numbers.");
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeGreaterThan(first);
+    expect(log.slice(first + 1, second)).toContain("piece"); // more of the reply arrived between them
+    expect(log.slice(second + 1)).toContain("piece"); // and after the last sentence (the goals)
+    expect(log.filter((l) => l.startsWith("sentence:"))).toHaveLength(2); // the unbacked one was never shown
+    // What was shown is what is saved; the goals at the end of the reply are read too.
+    expect(turn.reply).toMatchObject({ dropped: 1, goals: [{ title: "Learn how positions are encoded" }] });
+    expect(turn.reply.sentences!.map((s) => s.text)).toEqual(["It explains positional encoding at length.", "An encoding here is a way of writing position as numbers."]);
+    expect(turn.reply.sentences![0]).toMatchObject({ sourceId, where: "3 Positional Encoding" });
+    expect(prompts).toHaveLength(1); // one model call
+
+    // Over the wire: sentence events, then the two saved turns.
+    replies.push(REPLY);
+    const res = await post(`/api/goals/${slug}/space/tutor`, { question: "What does it say about positional encoding, once more?", stream: true });
+    expect(res.headers.get("content-type")).toMatch(/text\/event-stream/);
+    const events = [...(await res.text()).matchAll(/event: (\w+)\ndata: (.*)\n/g)].map((m) => ({ event: m[1]!, data: JSON.parse(m[2]!) }));
+    expect(events.map((e) => e.event)).toEqual(["sentence", "sentence", "done"]);
+    expect(events[0]!.data.sentence).toMatchObject({ text: "It explains positional encoding at length.", sourceId });
+    expect(events[2]!.data.messages.map((m: { role: string }) => m.role)).toEqual(["user", "tutor"]);
+    expect(events[2]!.data.messages[1].sentences).toEqual([events[0]!.data.sentence, events[1]!.data.sentence]);
+
+    // A reply that isn't in the asked-for shape shows nothing as it streams, and is asked for again whole.
+    replies.push("I think it is about encodings.", { sentences: [{ text: "It is about encodings, in my own words.", passage: null, quote: null }] });
+    const before = prompts.length;
+    const again = await askTutor({ streamer: testStreamer, config }, store, null, goal, { question: "In short?" });
+    expect(prompts.length - before).toBe(2);
+    expect(again.reply.sentences!.map((s) => s.text)).toEqual(["It is about encodings, in my own words."]);
+
+    // A model failure mid-reply: an error event, and neither turn is saved.
+    const count = store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM space_messages")!.n;
+    replies.push("__fail__");
+    const failed = await post(`/api/goals/${slug}/space/tutor`, { question: "Will this fail?", stream: true });
+    expect(await failed.text()).toMatch(/event: error\ndata: \{"message":/);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM space_messages")!.n).toBe(count);
   });
 
   it("the tutor beside the document: a running conversation whose claims about the document carry quotes that are really there (RN2)", async () => {

@@ -1103,6 +1103,14 @@ try {
     await tutor.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
     await tutor.locator("input").fill("What does sleep do for memory?");
     await tutor.getByRole("button", { name: "Ask" }).click();
+    // The reply arrives sentence by sentence: a checked sentence is on the page while the tutor is still writing.
+    // Whether that is visible depends on the model: Claude 5 models reach the gateway whole (the model
+    // library holds their output until the reply ends), so this is reported, not required. The
+    // sentence-by-sentence path itself is covered by the gateway's tests with a model that streams.
+    const early = await page
+      .waitForFunction(() => !!document.querySelector(".space-tutor .bubble.assistant:has(.thinking) .tutor-sentence") || document.querySelectorAll(".space-tutor .bubble.assistant:not(:has(.thinking))").length > 0 || !!document.querySelector(".space-tutor .error-text"), undefined, { timeout: 120_000, polling: 50 })
+      .then(() => tutor.locator(".bubble.assistant:has(.thinking) .tutor-sentence").count());
+    log(early ? `tutor: ${early} sentence(s) on the page while it was still writing` : "tutor: this model's reply reached the gateway whole, so its sentences appeared together");
     await answered(1);
     const quoted = await tutor.locator(".bubble.assistant blockquote").count();
     if (!quoted) throw new Error(`the tutor's answer about the document shows no quote: ${await tutor.locator(".bubble.assistant").innerText()}`);
