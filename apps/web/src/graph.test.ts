@@ -10,6 +10,11 @@ describe("reading what is typed as a graph", () => {
     expect(swapped).toMatchObject({ kind: "curve", swap: true, x: "y", y: "x" });
     expect(readGraph("f(x) = 2x").graph.kind).toBe("curve");
     expect(readGraph("sin(t)").graph).toMatchObject({ kind: "curve", x: "t" });
+    // Written as by hand: 2x, x y and x(x + 1) are products.
+    const product = readGraph("y = x(x + 1)").graph;
+    if (product.kind === "curve") expect(product.f(3)).toBe(12);
+    const surface = readGraph("z = 2x y").graph;
+    if (surface.kind === "surface") expect(surface.f(2, 3)).toBe(12);
   });
 
   it("draws r = f(θ) as a polar curve", () => {

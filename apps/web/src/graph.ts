@@ -106,7 +106,11 @@ export function readGraph(input: string): Parsed {
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`"${line}" isn't a number.`);
     scope[m[1]!] = value;
   }
-  const last = lines.at(-1)!.replace(/^[a-z]\s*\(\s*([a-z])\s*\)\s*=/i, (_m, v: string) => (v === "x" ? "y =" : `y = `));
+  // f(x) = … is y = …; after that a single letter before brackets is a product, as written by hand: x(x + 1).
+  const last = lines
+    .at(-1)!
+    .replace(/^[a-z]\s*\(\s*([a-z])\s*\)\s*=/i, "y =")
+    .replace(/(^|[^A-Za-z0-9_.])([A-Za-z])\s*\(/g, "$1$2*(");
   const sides = last.split("=");
   if (sides.length > 2) throw new Error("Write one equation (a single =).");
   let lhs: MathNode | null = null;
