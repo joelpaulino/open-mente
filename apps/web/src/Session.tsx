@@ -1082,7 +1082,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           <ul className="rubric">
             {summary.practice.answered > 0 && <li>Practice: {summary.practice.correct} of {summary.practice.answered} right on the first try</li>}
             {summary.review && summary.review.answered > 0 && <li>From earlier ({summary.review.concept}): {summary.review.correct} of {summary.review.answered} right</li>}
-            {summary.check !== null && <li>Your answers to the check: {summary.check}%{summary.checkRetried ? " after answering again (your first answers are the ones that count toward the concept's score)" : ""}</li>}
+            {summary.check !== null && <li>Your answers to the check: {summary.check}%</li>}
             {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
             {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
             {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}

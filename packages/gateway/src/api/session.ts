@@ -316,11 +316,22 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
     }
-    const first = !checksOf(s).some((c) => c.index === body.index);
+    const before = checksOf(s).find((c) => c.index === body.index);
+    const first = !before;
     // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
     // (Joel's choice), so asking for many can't raise mastery. A misconception they show is still noted.
     if (first && !q.extra) {
       store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
+    }
+    // Answered again: the latest answer is the one that counts (Joel's choice, D92), as work done now.
+    if (!first && !q.extra) {
+      store.db.run("UPDATE evidence SET score = ?, ts = ? WHERE concept_id = ? AND artifact_ref = ?", grade.score, new Date().toISOString(), bp.focus.conceptId, `check:${s.id}:${body.index}`);
+      store.recomputeMastery(bp.focus.conceptId);
+      // A clean answer this time clears the misunderstanding the earlier one showed.
+      if (before.misconception && grade.score >= 0.8 && !grade.misconception) {
+        const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", bp.focus.conceptId, before.misconception);
+        if (m) store.resolveMisconception(m.id);
+      }
     }
     if (first && grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
@@ -707,8 +718,6 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       review: reviewItems.length ? { concept: assets.reviewConcept?.title ?? null, answered: reviewFirsts.length, correct: reviewFirsts.filter((f) => f.kind === "answer" && f.correct).length, total: reviewItems.length } : null,
       practice: { answered: firsts.length, correct: firsts.filter((f) => f.first.correct).length, total: items.length },
       check: checks.length ? Math.round((checks.reduce((a, c) => a + c.score, 0) / checks.length) * 100) : null,
-      // An answer given again shows its new grade; the first is what counted (so the two can differ, and the page says so).
-      checkRetried: checks.some((c) => c.resubmitted),
       reviews: (s.progress.reviews as number | undefined) ?? 0,
       newMisconceptions,
       cardsAdded,

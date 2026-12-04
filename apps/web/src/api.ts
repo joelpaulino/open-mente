@@ -686,8 +686,6 @@ export interface SessionSummary {
   review?: { concept: string | null; answered: number; correct: number; total: number } | null;
   practice: { answered: number; correct: number; total: number };
   check: number | null;
-  /** Some check answers were given again: `check` is the later grades, and the first ones are what counted toward the concept's score. */
-  checkRetried?: boolean;
   reviews: number;
   newMisconceptions: string[];
   cardsAdded: number;
