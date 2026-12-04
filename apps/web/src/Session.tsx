@@ -1084,7 +1084,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             {summary.check !== null && <li>Your answers to the check: {summary.check}%</li>}
             {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
             {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
-            {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {m}</li>)}
+            {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
           </ul>
           {/* What this lesson did for the concept, and so what comes next. */}
           {summary.standing && summary.concept && (
