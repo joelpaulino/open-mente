@@ -16,15 +16,30 @@ export function RowMenu({ label, items }: { label: string; items: { label: strin
     const right = Math.max(8, window.innerWidth - r.right);
     setAt(window.innerHeight - r.bottom < 60 + items.length * 64 ? { right, bottom: window.innerHeight - r.top + 4 } : { right, top: r.bottom + 4 });
   };
-  // The page scrolling under it would leave it behind: it closes.
+  // The page scrolling under it would leave it behind: it closes once its button has moved (a scroll
+  // that was already under way when it opened, and hasn't moved the button since, is let be).
+  // Esc closes it wherever the keyboard is, and Tab moves on from it.
   useEffect(() => {
     if (!open) return;
-    const away = () => setAt(null);
+    const from = button.current?.getBoundingClientRect();
+    const away = () => {
+      const now = button.current?.getBoundingClientRect();
+      if (!from || !now || Math.abs(now.top - from.top) > 2 || Math.abs(now.left - from.left) > 2) setAt(null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setAt(null);
+        button.current?.focus();
+      } else if (e.key === "Tab") setAt(null);
+    };
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", away);
+    window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("scroll", away, true);
       window.removeEventListener("resize", away);
+      window.removeEventListener("keydown", key);
     };
   }, [open]);
   if (!items.length) return null;
@@ -40,7 +55,7 @@ export function RowMenu({ label, items }: { label: string; items: { label: strin
       {open && (
         <>
           <span className="row-menu-backdrop" onClick={close} />
-          <span className="row-menu-list panel" role="menu" aria-label={label} style={at ?? undefined} onKeyDown={(e) => e.key === "Escape" && close()}>
+          <span className="row-menu-list panel" role="menu" aria-label={label} style={at ?? undefined}>
             {items.map((item, i) => (
               <button
                 key={item.label}
@@ -48,7 +63,8 @@ export function RowMenu({ label, items }: { label: string; items: { label: strin
                 role="menuitem"
                 autoFocus={i === 0}
                 onClick={() => {
-                  setOpen(false);
+                  // Back to the button first: what the item opens may take the keyboard from there.
+                  close();
                   item.onSelect();
                 }}
               >

@@ -1019,9 +1019,12 @@ try {
   if (await big.count()) {
     const topic = (await big.locator(".title").innerText()).trim();
     // An ordinary concept is broken down from the menu at the end of its row; Esc puts the menu away.
+    await big.scrollIntoViewIfNeeded();
     await big.getByRole("button", { name: /^More for / }).click();
     await big.getByRole("menuitem", { name: /Break down/ }).waitFor({ timeout: 5_000 });
     await shot(page, "08a2b-row-menu");
+    // Still open after the page has settled (a scroll that brought the row into view mustn't close it).
+    if (!(await big.getByRole("menu").isVisible())) throw new Error("the row's menu closed by itself");
     await page.keyboard.press("Escape");
     await big.getByRole("menu").waitFor({ state: "detached", timeout: 5_000 });
     await big.getByRole("button", { name: /^More for / }).click();

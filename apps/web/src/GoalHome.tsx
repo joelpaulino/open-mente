@@ -521,6 +521,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             value={breaking.context}
                             maxLength={1000}
                             placeholder="e.g. I know single-variable calculus; I need multivariable optimization and Taylor expansions for finance"
+                            // Opened from the row's menu: the keyboard goes where the next thing to do is.
+                            autoFocus
                             onChange={(e) => setBreaking({ ...breaking, context: e.target.value })}
                           />
                         </label>
