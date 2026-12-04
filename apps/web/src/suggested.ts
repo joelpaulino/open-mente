@@ -49,14 +49,16 @@ export function namedWorks(text: string, streaming = false): { rest: string; wor
   for (const line of text.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     const said = fenced ? undefined : /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**ARTWORK\**:\**\s*(.+?)\r?$/.exec(line)?.[1];
-    const tidy = (t: string) => t.replace(/[*`_"“”]/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+    const tidy = (t: string) => t.replace(/[*`_"“”<>]/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
     const parts = (said ?? "").split("|").map(tidy);
     // "Artist | Title"; a title alone names a work too (an anonymous one, a building).
     const [artist, title] = parts.length > 1 ? [parts[0]! || null, parts.slice(1).join(" ")] : [null, parts[0] ?? ""];
-    if (!said || title.length < 2 || title.length > 160 || (artist?.length ?? 0) > 100 || works.length >= 3) {
+    if (!said || title.length < 2 || title.length > 160 || (artist?.length ?? 0) > 100) {
       if (!(streaming && !fenced && /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**ARTWORK/.test(line))) rest.push(line);
       continue;
     }
+    // More than three were asked not to be written: the rest aren't shown, as pictures or as text.
+    if (works.length >= 3) continue;
     if (!works.some((w) => w.title.toLowerCase() === title.toLowerCase() && (w.artist ?? "").toLowerCase() === (artist ?? "").toLowerCase())) works.push({ artist, title });
   }
   return { rest: rest.join("\n").trimEnd(), works };

@@ -56,17 +56,27 @@ const wordsOf = (t: string) => t.normalize("NFKD").replace(/\p{M}/gu, "").toLowe
 /**
  * Whether a record is the work that was asked for: the telling words of its title are in the
  * record's text (all of them for a short title, three in four for a long one), and the artist's
- * surname too when one was given. Kept strict: no image is better than the wrong one.
+ * surname too when one was given. `title`: the record's text is a catalogue title, so it must also
+ * be mostly the title asked for ("David" isn't "The Young David Playing the Harp"). Kept strict:
+ * no image is better than the wrong one.
  */
-export function sameWork(asked: { artist: string | null; title: string }, record: { text: string; artist?: string | null }): boolean {
+export function sameWork(asked: { artist: string | null; title: string }, record: { text: string; artist?: string | null; title?: boolean }): boolean {
   const have = new Set(wordsOf(`${record.text} ${record.artist ?? ""}`));
-  const has = (w: string) => have.has(w) || [...have].some((x) => x.length > 3 && w.length > 3 && (x.startsWith(w) || w.startsWith(x)));
-  const telling = wordsOf(asked.title).filter((w) => !SMALL.has(w) && w.length > 1);
+  // The same word, or the same with an ending ("lily" and "lilies" differ; "wave" and "waves" don't): "night" isn't "nighthawks".
+  const has = (w: string) => have.has(w) || [...have].some((x) => x.length > 3 && w.length > 3 && Math.abs(x.length - w.length) <= 2 && (x.startsWith(w) || w.startsWith(x)));
+  // A number is telling however short: "No. 1" isn't "No. 2".
+  const telling = wordsOf(asked.title).filter((w) => !SMALL.has(w) && (w.length > 1 || /\d/.test(w)));
   if (!telling.length) return false;
   const found = telling.filter(has).length;
-  if (found < (telling.length <= 3 ? telling.length : Math.ceil(telling.length * 0.75))) return false;
-  const surname = wordsOf(asked.artist ?? "").filter((w) => !SMALL.has(w)).pop();
-  return !surname || has(surname);
+  if (found < (telling.length <= 3 ? telling.length : Math.ceil(telling.length * 0.75)) || telling.some((w) => /\d/.test(w) && !have.has(w))) return false;
+  if (record.title) {
+    const theirs = wordsOf(record.text).filter((w) => !SMALL.has(w) && w.length > 1);
+    const ours = new Set(telling);
+    if (theirs.filter((w) => ours.has(w) || [...ours].some((x) => x.length > 3 && w.length > 3 && Math.abs(x.length - w.length) <= 2 && (x.startsWith(w) || w.startsWith(x)))).length < theirs.length * 0.6) return false;
+  }
+  // The surname, or the one name an artist goes by ("Rembrandt van Rijn" is "Rembrandt" in most records). No name, or "unknown": the title decides.
+  const names = wordsOf(asked.artist ?? "").filter((w) => !SMALL.has(w) && !/^(unknown|anonymous|anon)$/.test(w));
+  return !names.length || has(names[names.length - 1]!) || (names[0]!.length >= 5 && has(names[0]!));
 }
 
 export class ArtError extends Error {}
@@ -126,6 +136,8 @@ export class ArtLibrary {
 
   #record(f: Found): Artwork {
     const id = `${f.source}-${f.sourceId}`;
+    // The page links to it: only a web address is kept.
+    if (!/^https:\/\//.test(f.pageUrl ?? "")) f = { ...f, pageUrl: null };
     this.#db.run(
         `INSERT INTO artworks (id, source, source_id, title, artist, date_text, year_start, year_end, medium, credit, image_url, page_url, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -142,8 +154,20 @@ export class ArtLibrary {
    * then the museums, then Wikimedia Commons. The answer is remembered, so the same work is shown
    * again at once and offline; one that wasn't found is looked for again a day later.
    */
-  async find(asked: { artist: string | null; title: string }): Promise<Artwork | null> {
+  find(asked: { artist: string | null; title: string }): Promise<Artwork | null> {
     const key = `${wordsOf(asked.artist ?? "").join(" ")}|${wordsOf(asked.title).join(" ")}`;
+    // Asked for twice at once (two replies naming it, a page shown twice): looked up once.
+    let looking = this.#finding.get(key);
+    if (!looking) {
+      looking = this.#find(key, asked).finally(() => this.#finding.delete(key));
+      this.#finding.set(key, looking);
+    }
+    return looking;
+  }
+
+  readonly #finding = new Map<string, Promise<Artwork | null>>();
+
+  async #find(key: string, asked: { artist: string | null; title: string }): Promise<Artwork | null> {
     const known = this.#db.get<{ artwork_id: string | null; looked_at: string }>("SELECT artwork_id, looked_at FROM artwork_lookups WHERE key = ?", key);
     if (known?.artwork_id) return this.get(known.artwork_id);
     if (known && this.#now().getTime() - Date.parse(known.looked_at) < LOOK_AGAIN_MS) return null;
@@ -153,17 +177,18 @@ export class ArtLibrary {
     let unreachable = false;
     const reach = <T>(looking: Promise<T>, none: T): Promise<T> => looking.catch(() => ((unreachable = true), none));
     const pictured = await reach(this.#wikipediaPicture(asked, q), null);
-    // An article about the work with no free picture means the work is still in copyright: a file
-    // someone marked as public domain on Commons isn't trusted over that.
-    const inCopyright = pictured === "not free";
+    // An article about the work whose own picture isn't free means the work is still in copyright:
+    // a file someone marked as public domain on Commons isn't trusted over that. Nor when Wikipedia
+    // couldn't be asked: without its answer, a Commons file isn't shown (and so never remembered).
+    const inCopyright = pictured === "not free" || unreachable;
     let hit: Found | null | undefined = pictured === "not free" ? null : pictured;
     if (!hit) {
       const [aic, met] = await Promise.all([reach(this.#searchAic(q, 3), []), reach(this.#searchMet(q, 3), [])]);
-      hit = [...aic, ...met].find((f) => sameWork(asked, { text: f.title, artist: f.artist }));
+      hit = [...aic, ...met].find((f) => sameWork(asked, { text: f.title, artist: f.artist, title: true }));
     }
     if (!inCopyright) hit ??= (await reach(this.#searchCommons(q), [])).find((f) => sameWork(asked, { text: f.about }));
     const artwork = hit ? this.#record(hit) : null;
-    if (!artwork && unreachable) return null;
+    if (!artwork && unreachable) throw new ArtError("The sources couldn't be reached just now.");
     this.#db.run(
       "INSERT INTO artwork_lookups (key, artwork_id, looked_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET artwork_id = excluded.artwork_id, looked_at = excluded.looked_at",
       key, artwork?.id ?? null, this.#now().toISOString(),
@@ -175,7 +200,8 @@ export class ArtLibrary {
    * The picture at the head of the work's English Wikipedia article, when the article is about
    * the work asked for (by its name, a name it redirects from, its picture's name or its short
    * description) and the picture is in the public domain. "not free": there is such an article,
-   * and it has no free picture.
+   * and the picture at its head isn't under a free licence (the work is in copyright). An article
+   * with no picture, or one that is free but needs credit, says nothing either way.
    */
   async #wikipediaPicture(asked: { artist: string | null; title: string }, q: string): Promise<Found | "not free" | null> {
     const api = "https://en.wikipedia.org/w/api.php";
@@ -194,7 +220,12 @@ export class ArtLibrary {
       if (!page || !sameWork(asked, { text: `${page.title} ${h.redirecttitle ?? ""} ${(page.pageimage ?? "").replace(/_/g, " ")} ${page.description ?? ""}` })) continue;
       const file = page.pageimage ? (await this.#commonsFiles({ titles: `File:${page.pageimage}` }))[0] : undefined;
       if (file) return { ...file, title: page.title.slice(0, 300), pageUrl: page.fullurl ?? file.pageUrl };
-      notFree = true;
+      if (page.pageimage) continue;
+      // No free picture at its head: is there one at all? (Asked again for a picture under any licence.)
+      const any = Object.values(
+        ((await this.#json(`${api}?${new URLSearchParams({ action: "query", format: "json", titles: page.title, prop: "pageimages", piprop: "name", pilicense: "any" })}`)) as { query?: { pages?: Record<string, { title: string; pageimage?: string }> } }).query?.pages ?? {},
+      ).find((p) => p.title === page.title);
+      if (any?.pageimage) notFree = true;
     }
     return notFree ? "not free" : null;
   }

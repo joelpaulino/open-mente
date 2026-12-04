@@ -8,7 +8,7 @@ const looked = new Map<string, Promise<api.FoundArtwork | null>>();
 const lookUp = (w: NamedWork) => {
   const key = `${w.artist ?? ""}|${w.title}`.toLowerCase();
   if (!looked.has(key)) {
-    // One that couldn't be asked about (the gateway is busy, offline) is asked about again next time.
+    // One that couldn't be asked about (offline, the sources unreachable) is asked about again next time.
     looked.set(key, api.findArtwork(w.artist, w.title).catch(() => (looked.delete(key), null)));
   }
   return looked.get(key)!;
@@ -41,8 +41,10 @@ function TutorArtwork({ work }: { work: NamedWork }) {
     };
   }, [work.artist, work.title]);
   const asked = [work.artist, work.title].filter(Boolean).join(", ");
+  // The picture itself couldn't be loaded: the link to find it stands in.
+  const [broken, setBroken] = useState(false);
   if (found === undefined) return <p className="hint tutor-artwork" role="status">Looking for {asked}…</p>;
-  if (!found) {
+  if (!found || broken) {
     return (
       <p className="tutor-artwork">
         <ResourceTitle title={asked} search />
@@ -51,7 +53,7 @@ function TutorArtwork({ work }: { work: NamedWork }) {
   }
   return (
     <figure className="artwork tutor-artwork">
-      <img src={found.image} alt={asked} loading="lazy" />
+      <img src={found.image} alt={[found.title, found.artist].filter(Boolean).join(", ")} loading="lazy" onError={() => setBroken(true)} />
       <figcaption>
         <span>{[found.title, found.artist, found.dateText].filter(Boolean).join(", ")}</span>
         <span className="hint">

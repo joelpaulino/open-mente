@@ -45,7 +45,9 @@ describe("works of art a tutor names in a reply (D89)", () => {
   it("shows at most three, once each, and leaves code and half-written lines alone", () => {
     const many = namedWorks(["ARTWORK: A | One", "ARTWORK: a | one", "ARTWORK: B | Two", "ARTWORK: C | Three", "ARTWORK: D | Four"].join("\n"));
     expect(many.works.map((w) => w.title)).toEqual(["One", "Two", "Three"]);
-    expect(many.rest).toBe("ARTWORK: D | Four");
+    // A fourth isn't shown at all, as a picture or as text.
+    expect(many.rest).toBe("");
+    expect(namedWorks("ARTWORK: <Raphael> | <Madonna of the Meadow>").works).toEqual([{ artist: "Raphael", title: "Madonna of the Meadow" }]);
     expect(namedWorks("```\nARTWORK: X | Y\n```").works).toEqual([]);
     // While the reply is still arriving, a line that names nothing yet isn't shown as text.
     expect(namedWorks("See below.\nARTWORK: R", true)).toEqual({ rest: "See below.", works: [] });

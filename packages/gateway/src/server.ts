@@ -114,7 +114,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handlePhone(opts, req, res, url.pathname)) return;
     if (await handleSession(opts, req, res, url.pathname)) return;
     if (await handleUsage(opts, req, res, url)) return;
-    if (await handleArt(opts, req, res, url)) return;
+    if (await handleArt(opts, req, res, url.pathname)) return;
     if (await handleAssessments(opts, req, res, url.pathname)) return;
     if (await handleStanding(opts, req, res, url.pathname)) return;
     if (await handleSpace(opts, req, res, url.pathname)) return;

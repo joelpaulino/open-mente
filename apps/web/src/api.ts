@@ -516,7 +516,7 @@ export interface FoundArtwork {
   image: string;
 }
 export const findArtwork = (artist: string | null, title: string) =>
-  call<{ artwork: FoundArtwork | null }>(`/api/art/find?title=${encodeURIComponent(title)}${artist ? `&artist=${encodeURIComponent(artist)}` : ""}`).then((r) => r.artwork);
+  send<{ artwork: FoundArtwork | null }>("POST", "/api/art/find", { title, artist }).then((r) => r.artwork);
 export const listArt = (slug: string) => call<{ artworks: UploadedArtwork[] }>(`/api/goals/${encodeURIComponent(slug)}/art`).then((r) => r.artworks);
 
 /** Add your own image (a lecture slide, a photo from a museum visit) with what you know about it. */
