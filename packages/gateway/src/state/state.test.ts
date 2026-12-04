@@ -7,6 +7,7 @@ import { renderJournal, renderLearner, renderPlan } from "../workspace/render.ts
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { Db } from "./db.ts";
 import { computeMastery, conceptStatus, MASTERED, stillHeld } from "./mastery.ts";
+import { buildBlueprint } from "../session/blueprint.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { slugify, Store, type GoalInput } from "./store.ts";
 
@@ -110,6 +111,82 @@ describe("concept graph", () => {
     expect(status()).toEqual({ Vectors: "ready", Matrices: "locked" });
     for (let i = 0; i < 4; i++) store.recordEvidence(vec, { kind: "problem", score: 1, grader: "deterministic" });
     expect(status()).toEqual({ Vectors: "mastered", Matrices: "ready" });
+  });
+});
+
+describe("the same concept in two goals (D93)", () => {
+  const two = () => {
+    const a = store.createGoal(GOAL);
+    const b = store.createGoal({ ...GOAL, statement: "Another goal" });
+    const vectors = store.addConcept(a.id, { title: "Review: vectors and dot products", pack: "math", masteryCriteria: "x" });
+    const again = store.addConcept(b.id, { title: "Review: vectors and matrices", pack: "math", masteryCriteria: "y" });
+    const after = store.addConcept(b.id, { title: "Recurrent networks", pack: "general", masteryCriteria: "z" });
+    store.addPrereq(again, after);
+    return { a, b, vectors, again, after };
+  };
+  const at = (goalId: string, id: string) => store.concepts(goalId).find((c) => c.id === id)!;
+
+  it("is studied once: the linked concept takes what was done on it to the other, and stands where that one stands", () => {
+    const { a, b, vectors, again, after } = two();
+    store.recordEvidence(vectors, { kind: "explain", score: 0.4, grader: "llm" });
+    clock = new Date(clock.getTime() + 60_000);
+    store.recordEvidence(again, { kind: "explain", score: 1, grader: "llm" });
+    store.addMisconception(again, "thinks a dot product is a vector");
+    store.addMisconception(vectors, "thinks a dot product is a vector");
+    store.linkSameAs(again, vectors);
+
+    const linked = at(b.id, again);
+    expect(linked.sameAs).toEqual({ conceptId: vectors, title: "Review: vectors and dot products", goalSlug: a.slug, goalStatement: a.statement });
+    // Both pieces of graded work are the other concept's now; this one shows that concept's score.
+    expect(store.db.all("SELECT 1 FROM evidence WHERE concept_id = ?", vectors)).toHaveLength(2);
+    expect(store.db.all("SELECT 1 FROM evidence WHERE concept_id = ?", again)).toHaveLength(0);
+    expect(linked.mastery.estimate).toBeCloseTo(at(a.id, vectors).mastery.estimate!, 10);
+    expect(linked.status).toBe("in_progress");
+    expect(at(a.id, vectors).openMisconceptions).toEqual(["thinks a dot product is a vector"]);
+    expect(linked.openMisconceptions).toEqual([]);
+    // It isn't taught in this goal's lessons, and what depends on it waits for it to be mastered there.
+    expect(at(b.id, after).status).toBe("locked");
+    for (let i = 0; i < 6; i++) {
+      clock = new Date(clock.getTime() + 60_000);
+      store.recordEvidence(vectors, { kind: "explain", score: 1, grader: "llm" });
+    }
+    expect(at(a.id, vectors).status).toBe("mastered");
+    expect(at(b.id, again).status).toBe("mastered");
+    expect(at(b.id, after).status).toBe("ready");
+  });
+
+  it("isn't taught in the goal that points elsewhere: its lessons go to what is its own", () => {
+    const { a, b, vectors, again, after } = two();
+    expect(buildBlueprint(store, b.id, clock).focus?.conceptId).toBe(again);
+    store.linkSameAs(again, vectors);
+    // Strict: what comes next rests on it, so this goal waits for it to be mastered in the other.
+    expect(buildBlueprint(store, b.id, clock).focus ?? null).toBeNull();
+    expect(buildBlueprint(store, a.id, clock).focus?.conceptId).toBe(vectors);
+    // Relaxed: it waits too (as for a topic with its own roadmap), but a concept can be picked to study meanwhile;
+    // the linked one, asked for by name, still isn't taught here.
+    store.updateGoal(b.id, { mode: "relaxed" });
+    expect(buildBlueprint(store, b.id, clock).focus ?? null).toBeNull();
+    expect(buildBlueprint(store, b.id, clock, after).focus?.conceptId).toBe(after);
+    expect(buildBlueprint(store, b.id, clock, again).focus ?? null).toBeNull();
+  });
+
+  it("can be undone, follows a chain to the concept that is really studied, and refuses what makes no sense", () => {
+    const { a, b, vectors, again } = two();
+    const c = store.createGoal({ ...GOAL, statement: "A third goal" });
+    const third = store.addConcept(c.id, { title: "Vectors, briefly", pack: "math", masteryCriteria: "w" });
+    store.linkSameAs(again, vectors);
+    // Said to be the same as one that is itself studied elsewhere: it points to where that is studied.
+    store.linkSameAs(third, again);
+    expect(at(c.id, third).sameAs?.conceptId).toBe(vectors);
+    expect(() => store.linkSameAs(again, store.addConcept(b.id, { title: "Other", pack: "math", masteryCriteria: "v" }))).toThrow(/same goal/);
+    // Offered: other goals' own concepts, not ones studied elsewhere.
+    expect(store.sameAsCandidates(c.id).flatMap((g) => g.concepts.map((x) => x.title)).sort()).toEqual(["Other", "Recurrent networks", "Review: vectors and dot products"]);
+    store.unlinkSameAs(again);
+    expect(at(b.id, again).sameAs).toBeUndefined();
+    expect(() => store.unlinkSameAs(again)).toThrow(/already studied here/);
+    // The goal it was studied in goes: the concept is its own goal's again.
+    store.deleteGoal(a.id);
+    expect(at(c.id, third).sameAs).toBeUndefined();
   });
 });
 

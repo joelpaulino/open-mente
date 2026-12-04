@@ -686,4 +686,11 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE mastery ADD COLUMN mastered_at TEXT;
   `,
+  // 38 — the same concept in two goals (D93): a concept that is studied in another goal points to
+  // the concept it is there. If that one goes (its goal deleted, its roadmap started over), this
+  // one is its goal's own again.
+  `
+  ALTER TABLE concepts ADD COLUMN same_as TEXT REFERENCES concepts(id) ON DELETE SET NULL;
+  CREATE INDEX concepts_by_same_as ON concepts (same_as);
+  `,
 ];

@@ -124,6 +124,11 @@ export interface ConceptView {
   oneConcept?: boolean;
   /** Broken down into its own roadmap (H2): studied there, and mastered when that roadmap is. */
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
+  /**
+   * The same concept as one in another goal (D93): studied there, not here. Its mastery, lessons
+   * and status here are that concept's.
+   */
+  sameAs?: { conceptId: string; title: string; goalSlug: string; goalStatement: string } | null;
   /** Beyond the goal's target since it was lowered (G2b): kept and studiable, but not required. */
   optional: boolean;
 }
@@ -602,6 +607,21 @@ export class Store {
     );
     const statusOf = new Map<string, ConceptStatus>();
     const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
+    // Concepts that are the same as one in another goal (D93): where that one stands is where these stand.
+    // (Read directly, not through `concepts()` of the other goal: two goals may each point at the other.)
+    const sameOf = new Map<string, NonNullable<ConceptView["sameAs"]>>();
+    for (const o of this.db.all<{ here: string; id: string; title: string; slug: string; statement: string; placed_at: string | null; estimate: number | null; confidence: number | null; evidence_count: number | null; mastered_at: string | null; lessons: number }>(
+      `SELECT c.id AS here, o.id, o.title, g.slug, g.statement, o.placed_at, m.estimate, m.confidence, m.evidence_count, m.mastered_at,
+         (SELECT COUNT(*) FROM sessions s WHERE s.goal_id = o.goal_id AND s.status = 'done' AND json_extract(s.blueprint, '$.focus.conceptId') = o.id) AS lessons
+       FROM concepts c JOIN concepts o ON o.id = c.same_as JOIN goals g ON g.id = o.goal_id LEFT JOIN mastery m ON m.concept_id = o.id WHERE c.goal_id = ?`,
+      goalId,
+    )) {
+      sameOf.set(o.here, { conceptId: o.id, title: o.title, goalSlug: o.slug, goalStatement: o.statement });
+      mastery.set(o.here, { estimate: o.estimate, confidence: o.confidence ?? 0, evidenceCount: o.evidence_count ?? 0, ...(o.mastered_at ? { held: true } : {}) });
+      if (o.placed_at) placed.add(o.here);
+      else placed.delete(o.here);
+      lessonsOf.set(o.here, o.lessons);
+    }
     // Concepts broken down into sub-goals (H2): their progress is the sub-goal's required concepts.
     const subOf = new Map<string, NonNullable<ConceptView["subgoal"]>>();
     for (const g of this.db.all<{ id: string; slug: string; statement: string; parent_concept_id: string }>(
@@ -634,7 +654,8 @@ export class Store {
         // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
         // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
         // milestone only until they're mastered there, so one made of such topics can't lock the rest forever.
-        const apart = (c: string) => subOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
+        // Nor are concepts studied in another goal (D93).
+        const apart = (c: string) => subOf.has(c) || sameOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
         const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!) && !apart(c));
         const waiting = members.some((c) => packOf.has(c) && apart(c) && !isMastered(c));
         if (!m.passed_at && !blocking && (checkpoint || waiting)) blocking = m.title;
@@ -679,8 +700,65 @@ export class Store {
         big: (r as unknown as { big: number }).big === 1,
         ...((r as unknown as { big: number }).big === -1 ? { oneConcept: true } : {}),
         ...(sub ? { subgoal: sub } : {}),
+        ...(sameOf.has(r.id) ? { sameAs: sameOf.get(r.id)! } : {}),
       };
     });
+  }
+
+  // ---------- the same concept in two goals (D93) ----------
+
+  /**
+   * Concepts of the learner's other goals that one of this goal's could be the same as: each goal's
+   * own concepts (not ones that are themselves studied elsewhere, nor broken down or big), newest goal first.
+   */
+  sameAsCandidates(goalId: string): { goal: { slug: string; statement: string }; concepts: { id: string; title: string; status: ConceptStatus; estimate: number | null }[] }[] {
+    const out = [];
+    for (const g of this.db.all<{ id: string; slug: string; statement: string }>("SELECT id, slug, statement FROM goals WHERE id != ? ORDER BY created_at DESC", goalId)) {
+      const concepts = this.concepts(g.id).filter((c) => !c.sameAs && !c.subgoal && !c.big).map((c) => ({ id: c.id, title: c.title, status: c.status, estimate: c.mastery.estimate }));
+      if (concepts.length) out.push({ goal: { slug: g.slug, statement: g.statement }, concepts });
+    }
+    return out;
+  }
+
+  /**
+   * This concept is the same as one in another goal: from now on it is studied there. What was done
+   * on it here goes with it (graded work, flashcards, open misunderstandings), so nothing is lost and
+   * the other concept's score reflects all of it. Concepts that were the same as this one follow.
+   */
+  linkSameAs(conceptId: string, otherId: string): { goalId: string; otherGoalId: string } {
+    return this.db.tx(() => {
+      const here = this.db.get<{ id: string; goal_id: string; title: string; big: number }>("SELECT id, goal_id, title, big FROM concepts WHERE id = ?", conceptId);
+      const find = (id: string) => this.db.get<{ id: string; goal_id: string; title: string; same_as: string | null; big: number }>("SELECT id, goal_id, title, same_as, big FROM concepts WHERE id = ?", id);
+      let other = find(otherId);
+      // One that is itself studied elsewhere stands for the concept it points to.
+      if (other?.same_as) other = find(other.same_as);
+      if (!here || !other) throw new StateError("not_found", "Concept not found.");
+      if (here.goal_id === other.goal_id) throw new StateError("invalid", "Those are two concepts of the same goal.");
+      if (here.big === 1 || other.big === 1) throw new StateError("conflict", "A big topic has its own roadmap: it can't stand for a concept of another goal.");
+      if (this.db.get("SELECT 1 FROM goals WHERE parent_concept_id IN (?, ?)", here.id, other.id)) throw new StateError("conflict", "A concept with its own roadmap can't be shared this way.");
+      this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", other.id, here.id);
+      this.db.run("UPDATE concepts SET same_as = ? WHERE same_as = ?", other.id, here.id);
+      this.db.run("UPDATE evidence SET concept_id = ? WHERE concept_id = ?", other.id, here.id);
+      this.db.run("UPDATE cards SET concept_id = ? WHERE concept_id = ?", other.id, here.id);
+      // A misunderstanding noted on both is kept once.
+      this.db.run("DELETE FROM misconceptions WHERE concept_id = ? AND status = 'open' AND description IN (SELECT description FROM misconceptions WHERE concept_id = ? AND status = 'open')", here.id, other.id);
+      this.db.run("UPDATE misconceptions SET concept_id = ? WHERE concept_id = ?", other.id, here.id);
+      this.db.run("DELETE FROM mastery WHERE concept_id = ?", here.id);
+      this.recomputeMastery(other.id);
+      const there = this.db.get<{ statement: string }>("SELECT statement FROM goals WHERE id = ?", other.goal_id)!.statement;
+      this.addJournal(here.goal_id, "plan", `"${here.title}" is the same concept as "${other.title}" in "${there}": it is studied there from now on, and what you had done on it here went with it.`);
+      return { goalId: here.goal_id, otherGoalId: other.goal_id };
+    });
+  }
+
+  /** Study it here after all: the concept is this goal's own again. What was done on it stays with the other concept. */
+  unlinkSameAs(conceptId: string): { goalId: string } {
+    const here = this.db.get<{ goal_id: string; title: string; same_as: string | null }>("SELECT goal_id, title, same_as FROM concepts WHERE id = ?", conceptId);
+    if (!here) throw new StateError("not_found", "Concept not found.");
+    if (!here.same_as) throw new StateError("conflict", "This concept is already studied here.");
+    this.db.run("UPDATE concepts SET same_as = NULL WHERE id = ?", conceptId);
+    this.addJournal(here.goal_id, "plan", `"${here.title}" is studied in this goal again.`);
+    return { goalId: here.goal_id };
   }
 
   /**
@@ -985,9 +1063,11 @@ export class Store {
         if (sub?.status === "approved") expanded.set(g.title, sub.plan.timeFit.studyHours);
       }
     }
+    // Concepts studied in another goal (D93) take their hours there.
+    const elsewhere = new Set(this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND same_as IS NOT NULL", goalId).map((r) => r.title));
     view.plan.timeFit = timeFit({
       // Optional concepts (beyond a lowered target) aren't part of the required roadmap.
-      studyHours: view.plan.draft.concepts.filter((c) => !optional.has(c.title)).reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
+      studyHours: view.plan.draft.concepts.filter((c) => !optional.has(c.title) && !elsewhere.has(c.title)).reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
       weeklyHours: goal.weeklyHours,
       deadline: goal.deadline,
       profileWeeklyHours: profileMinutes / 60,

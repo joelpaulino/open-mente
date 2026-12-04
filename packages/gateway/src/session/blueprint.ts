@@ -96,15 +96,16 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   const goal = store.getGoal(goalId);
   const profile = store.getProfile();
   const all = store.concepts(goal.id);
-  const chosen = chosenId ? (all.find((c) => c.id === chosenId && !c.subgoal && !c.big) ?? null) : null;
+  const chosen = chosenId ? (all.find((c) => c.id === chosenId && !c.subgoal && !c.big && !c.sameAs) ?? null) : null;
   // Optional concepts (beyond a lowered target) are studied only when the learner picks them.
   // Concepts broken down into their own roadmap (H2) are studied there, not in this goal's sessions.
   // Nor are big topics (H3) that don't have one yet: they wait for "Plan this topic".
-  const concepts = all.filter((c) => !c.optional && !c.subgoal && !c.big);
+  // Nor concepts that are the same as one in another goal (D93): they are studied there.
+  const concepts = all.filter((c) => !c.optional && !c.subgoal && !c.big && !c.sameAs);
   // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
   // When the roadmap's frontier is inside a sub-goal (a broken-down concept that's open), this goal has
   // nothing of its own to teach next: relaxed mode doesn't skip past it to something locked.
-  const insideSubgoal = all.some((c) => (c.subgoal || c.big) && !c.optional && (c.status === "ready" || c.status === "in_progress"));
+  const insideSubgoal = all.some((c) => (c.subgoal || c.big || c.sameAs) && !c.optional && (c.status === "ready" || c.status === "in_progress"));
   const open = concepts.some((c) => c.status === "ready" || c.status === "in_progress");
   const frontier = chosen ? null : goal.kind === "maintenance" ? null : insideSubgoal && !open ? null : pickFocus(concepts, goal.mode);
   const refresh = chosen

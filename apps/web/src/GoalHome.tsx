@@ -31,6 +31,7 @@ export function conceptLabel(
       : { label: "Own roadmap, not planned yet", badge: "soft" };
   }
   if (c.big && c.status !== "mastered") return { label: "Big topic", badge: "soft", title: "A whole subject in itself: it gets its own roadmap when you reach it" };
+  if (c.sameAs && c.status !== "mastered") return { label: "In another goal", badge: "soft", title: `The same concept as "${c.sameAs.title}" in "${c.sameAs.goalStatement}": studied there, and mastered here when it is there` };
   if (c.optional && c.status !== "mastered") return { label: "Optional", badge: "muted", title: "Beyond your target since you lowered it. Study it any time; it's not required." };
   if (c.status === "mastered") return c.placed ? { label: "Placed out", badge: "ok", title: "You showed you know this in the starting-point check" } : { label: "Mastered", badge: "ok" };
   if (c.status === "locked" && c.gatedBy) return { label: `After checkpoint: ${c.gatedBy}`, badge: "muted", title: `Pass the "${c.gatedBy}" checkpoint first (strict mode)` };
@@ -52,6 +53,11 @@ export const MASTERED_AT = 80;
  * mastered, where the label says it all).
  */
 export function conceptProgress(c: ConceptView): { text: string; percent: number | null } | null {
+  // Studied in another goal (D93): where it stands there, since that is where it stands here.
+  if (c.sameAs && c.status !== "mastered") {
+    const where = `Studied in "${c.sameAs.goalStatement.length > 46 ? `${c.sameAs.goalStatement.slice(0, 45)}…` : c.sameAs.goalStatement}"`;
+    return c.mastery.estimate === null ? { text: `${where}: not started there yet`, percent: null } : { text: `${where}: ${standing(c.mastery.estimate, false)}`, percent: Math.round(c.mastery.estimate * 100) };
+  }
   if (c.status === "mastered" || c.subgoal || (!c.lessons && !c.mastery.evidenceCount)) return null;
   const percent = c.mastery.estimate === null ? null : Math.round(c.mastery.estimate * 100);
   const lessons = c.lessons ? `${c.lessons} lesson${c.lessons === 1 ? "" : "s"} done` : null;
@@ -168,6 +174,39 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       setTopicBusy(false);
     }
   }
+  /** A concept being said to be the same as one in another goal (D93): the others to pick from, once read. */
+  const [linking, setLinking] = useState<{ id: string; candidates: api.SameAsCandidates[] | null; choice: string; busy: boolean; error: string | null } | null>(null);
+  async function openLinking(id: string) {
+    setBreaking(null);
+    setLinking({ id, candidates: null, choice: "", busy: false, error: null });
+    try {
+      const candidates = await api.sameAsCandidates(id);
+      setLinking((l) => (l?.id === id ? { ...l, candidates } : l));
+    } catch (e) {
+      setLinking((l) => (l?.id === id ? { ...l, candidates: [], error: (e as Error).message } : l));
+    }
+  }
+  async function link() {
+    if (!linking?.choice) return;
+    setLinking({ ...linking, busy: true, error: null });
+    try {
+      await api.linkSameAs(linking.id, linking.choice);
+      setLinking(null);
+      onChanged();
+    } catch (e) {
+      setLinking((l) => (l ? { ...l, busy: false, error: (e as Error).message } : l));
+    }
+  }
+  const [rowError, setRowError] = useState<string | null>(null);
+  async function studyHere(id: string) {
+    setRowError(null);
+    try {
+      await api.unlinkSameAs(id);
+      onChanged();
+    } catch (e) {
+      setRowError((e as Error).message);
+    }
+  }
   async function breakDown() {
     if (!breaking) return;
     setBreaking({ ...breaking, busy: true, error: null });
@@ -210,12 +249,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
   // Work that doesn't show in "mastered" yet: lessons finished, and concepts worked on but not there.
-  const lessonsDone = concepts.reduce((n, c) => n + (c.lessons ?? 0), 0);
-  const underway = required.filter((c) => c.status !== "mastered" && !c.subgoal && ((c.lessons ?? 0) > 0 || c.mastery.evidenceCount > 0)).length;
+  // (A concept studied in another goal shows that goal's work on it: counted there, not here.)
+  const lessonsDone = concepts.reduce((n, c) => n + (c.sameAs ? 0 : (c.lessons ?? 0)), 0);
+  const underway = required.filter((c) => c.status !== "mastered" && !c.subgoal && !c.sameAs && ((c.lessons ?? 0) > 0 || c.mastery.evidenceCount > 0)).length;
   // This goal's own next concept first; a topic with its own roadmap only when nothing here is open.
   // (Big topics rank like sub-goals: the gateway's sessions teach this goal's ordinary concepts first.)
-  const own = required.filter((c) => !c.subgoal && !c.big);
-  const apart = required.filter((c) => c.subgoal || c.big);
+  // Studied in this goal's own lessons, or apart: in a roadmap of its own, or in another goal (D93).
+  const own = required.filter((c) => !c.subgoal && !c.big && !c.sameAs);
+  const apart = required.filter((c) => c.subgoal || c.big || c.sameAs);
   const next =
     own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? apart.find((c) => c.status === "in_progress") ?? apart.find((c) => c.status === "ready");
   // What was typed for one big topic isn't sent for the next.
@@ -326,7 +367,21 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </p>
           )}
 
-          {next?.subgoal ? (
+          {next?.sameAs ? (
+            <div className="panel next">
+              <div>
+                <h2>Up next: {next.title}</h2>
+                <p className="muted">
+                  You're studying this in <strong>{next.sameAs.goalStatement}</strong>, where it is "{next.sameAs.title}"
+                  {next.mastery.estimate !== null ? ` and your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It is one concept, studied once: it counts here
+                  when it is mastered there.
+                </p>
+              </div>
+              <div className="cta">
+                <button type="button" className="btn" onClick={() => onOpenGoal(next.sameAs!.goalSlug)}>Open that goal</button>
+              </div>
+            </div>
+          ) : next?.subgoal ? (
             <div className="panel next">
               <div>
                 <h2>Up next: {next.title}</h2>
@@ -460,6 +515,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   <h2>{g.title}</h2>
                 </div>
               )}
+              {rowError && <p className="error-text" role="alert">{rowError}</p>}
               <ol className="concepts">
                 {g.items.map((c) => (
                   <li key={c.id} className={c.status}>
@@ -484,13 +540,16 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                       {c.subgoal && (
                         <button type="button" className="btn ghost small" onClick={() => onOpenGoal(c.subgoal!.slug)}>Open roadmap</button>
                       )}
+                      {c.sameAs && (
+                        <button type="button" className="btn ghost small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>Open that goal</button>
+                      )}
                       {/* A big topic's roadmap is its next step, so that stays on the row; breaking an ordinary concept down is in the menu at the end. */}
                       {!c.subgoal && c.big && c.status !== "mastered" && (
                         <button type="button" className="btn ghost small" title="Plan this topic's own roadmap" onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}>
                           Plan this topic
                         </button>
                       )}
-                      {!c.subgoal && !c.big && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {!c.subgoal && !c.big && !c.sameAs && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button
                           type="button"
                           className="btn ghost small"
@@ -500,14 +559,59 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           Study
                         </button>
                       )}
-                      {!c.subgoal && !c.big && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
+                      {!c.subgoal && !c.big && !c.sameAs && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
                       <RowMenu
                         label={`More for ${c.title}`}
-                        items={!c.subgoal && !c.big && c.status !== "mastered" ? [{ label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => setBreaking({ id: c.id, context: "", busy: false, error: null }) }] : []}
+                        items={
+                          c.sameAs
+                            ? [{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]
+                            : !c.subgoal && !c.big && c.status !== "mastered"
+                              ? [
+                                  { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => setBreaking({ id: c.id, context: "", busy: false, error: null }) },
+                                  { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => void openLinking(c.id) },
+                                ]
+                              : []
+                        }
                       />
                     </span>
+                    {linking?.id === c.id && (
+                      <div className="break-down">
+                        <p className="muted">
+                          If <strong>{c.title}</strong> is the same concept as one in another goal, study it once: it is studied there, and counts here when it is
+                          mastered there. What you've done on it here (graded answers, flashcards) goes with it. No model is called.
+                        </p>
+                        {linking.candidates === null ? (
+                          <p className="hint" role="status">Looking at your other goals…</p>
+                        ) : linking.candidates.length === 0 ? (
+                          <p className="hint">Your other goals have no concepts to pick from yet.</p>
+                        ) : (
+                          <label className="field">
+                            <span>Which concept is it?</span>
+                            <select value={linking.choice} onChange={(e) => setLinking({ ...linking, choice: e.target.value })}>
+                              <option value="" disabled>Choose a concept…</option>
+                              {linking.candidates.map((g) => (
+                                <optgroup key={g.goal.slug} label={g.goal.statement.length > 70 ? `${g.goal.statement.slice(0, 69)}…` : g.goal.statement}>
+                                  {g.concepts.map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                      {o.title} · {o.status === "mastered" ? "mastered" : o.estimate === null ? "not started" : `${Math.round(o.estimate * 100)}%`}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {linking.error && <p className="error-text" role="alert">{linking.error}</p>}
+                        <div className="actions">
+                          <button type="button" className="btn secondary small" disabled={linking.busy || !linking.choice} onClick={() => void link()}>
+                            {linking.busy ? "Linking…" : "It's the same concept"}
+                          </button>
+                          <button type="button" className="btn ghost small" disabled={linking.busy} onClick={() => setLinking(null)}>Cancel</button>
+                        </div>
+                      </div>
+                    )}
                     {breaking?.id === c.id && (
                       <div className="break-down">
                         <p className="muted">

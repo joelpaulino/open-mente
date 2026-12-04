@@ -178,6 +178,8 @@ export interface ConceptView {
   big?: boolean;
   /** Broken down into its own roadmap (H2): studied there, mastered when that roadmap is. */
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
+  /** The same concept as one in another goal (D93): studied there; its status, score and lessons here are that concept's. */
+  sameAs?: { conceptId: string; title: string; goalSlug: string; goalStatement: string } | null;
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
   /** Lessons finished on this concept. */
@@ -362,6 +364,17 @@ export const setConceptSize = (conceptId: string, big: boolean) => send<GoalSumm
 /** Break a concept down into its own roadmap (a sub-goal); its roadmap is planned on its page. */
 export const createSubgoal = (conceptId: string, context: string | null) =>
   send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/subgoal`, { context });
+
+/** What a concept could be the same as, in the learner's other goals (D93). */
+export interface SameAsCandidates {
+  goal: { slug: string; statement: string };
+  concepts: { id: string; title: string; status: ConceptView["status"]; estimate: number | null }[];
+}
+export const sameAsCandidates = (conceptId: string) => call<{ candidates: SameAsCandidates[] }>(`/api/concepts/${encodeURIComponent(conceptId)}/same-as`).then((r) => r.candidates);
+/** This concept is the same as that one of another goal: it is studied there from now on, and what was done on it here goes with it. */
+export const linkSameAs = (conceptId: string, otherId: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, { conceptId: otherId });
+/** Study it in this goal after all. */
+export const unlinkSameAs = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, {});
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);
 export const revealGoal = (slug: string) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/reveal`, {});

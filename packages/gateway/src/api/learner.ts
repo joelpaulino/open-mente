@@ -227,6 +227,33 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     return true;
   }
 
+  // The same concept in two goals (D93). GET …/same-as: what it could be the same as, in the learner's
+  // other goals. POST { conceptId }: it is that one, and is studied there from now on. DELETE: studied here again.
+  const same = /^\/api\/concepts\/([A-Za-z0-9-]+)\/same-as$/.exec(path);
+  if (same && (method === "GET" || method === "POST" || method === "DELETE")) {
+    const store = requireStore(deps);
+    try {
+      const { goal } = store.conceptWithGoal(same[1]!);
+      if (method === "GET") {
+        sendJson(res, 200, { candidates: store.sameAsCandidates(goal.id) });
+        return true;
+      }
+      const body = method === "POST" ? z.strictObject({ conceptId: z.string().min(1).max(80) }).parse(await readJsonBody(req)) : (await readJsonBody(req), null);
+      const otherGoalId = body ? store.linkSameAs(same[1]!, body.conceptId).otherGoalId : (store.unlinkSameAs(same[1]!), null);
+      // A lesson prepared about this concept (here), or resting on where the other one stood (there), is out of date.
+      store.discardUnstartedSessions(goal.id);
+      if (otherGoalId) {
+        store.discardUnstartedSessions(otherGoalId);
+        await writeGoalWorkspace(store, home, otherGoalId);
+      }
+      const workspace = await writeGoalWorkspace(store, home, goal.id);
+      sendJson(res, 200, goalSummary(store, goal.id, workspace));
+    } catch (err) {
+      stateToHttp(err);
+    }
+    return true;
+  }
+
   // POST /api/concepts/:id/size — { big }: whether a concept is a big topic (H3). Turning it off lets
   // it be studied in ordinary sessions; on, it waits for its own roadmap.
   const size = /^\/api\/concepts\/([A-Za-z0-9-]+)\/size$/.exec(path);

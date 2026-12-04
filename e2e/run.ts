@@ -1059,6 +1059,32 @@ try {
     await shot(page, "08a5-parent-with-subgoal");
     await page.evaluate(() => window.scrollTo(0, 0));
     log(`broke "${topic}" down into its own roadmap`);
+
+    // The same concept in two goals (D93): one that another goal also teaches is studied once. From a
+    // row's menu it is said to be the same as a concept of another goal; then it shows where that one
+    // stands and isn't taught here, until "Study it here instead". No model is called.
+    const twin = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
+    const twinTitle = (await twin.locator(".title").innerText()).trim();
+    const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
+    await twinRow.scrollIntoViewIfNeeded();
+    await twinRow.getByRole("button", { name: /^More for / }).click();
+    await twinRow.getByRole("menuitem", { name: /Same as a concept in another goal/ }).click();
+    const pick = twinRow.locator(".break-down select");
+    await pick.waitFor({ timeout: 10_000 });
+    const other = await pick.locator("optgroup option").first().getAttribute("value");
+    if (!other) throw new Error("no concept of another goal was offered to link to");
+    await pick.selectOption(other);
+    await twinRow.getByRole("button", { name: "It's the same concept" }).click();
+    await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ timeout: 15_000 });
+    await twinRow.getByText(/Studied in "/).waitFor({ timeout: 5_000 });
+    if (await twinRow.getByRole("button", { name: "Study", exact: true }).count()) throw new Error("a concept studied in another goal still offers a lesson here");
+    await twinRow.scrollIntoViewIfNeeded();
+    await shot(page, "08a6-same-concept");
+    await twinRow.getByRole("button", { name: /^More for / }).click();
+    await twinRow.getByRole("menuitem", { name: /Study it here instead/ }).click();
+    await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ state: "detached", timeout: 15_000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    log(`same concept: "${twinTitle}" linked to a concept of another goal, shown as studied there, then studied here again`);
   }
 
   // D44: once started, the goal, target and starting point are fixed; time and mode still change.

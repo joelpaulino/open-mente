@@ -114,7 +114,7 @@ export class Assessments {
   pick(goal: Goal, kind: AssessmentKind, milestoneId: string | null): ConceptView[] {
     // Optional concepts (beyond a lowered target) aren't tested.
     // Nor are concepts with their own roadmap (H2): they're assessed there.
-    const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c) && !c.optional && !c.subgoal && !c.big);
+    const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c) && !c.optional && !c.subgoal && !c.big && !c.sameAs);
     if (kind === "diagnostic") return spread(concepts.filter((c) => c.status !== "mastered"), MAX_CONCEPTS);
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) throw new StateError("not_found", "Milestone not found.");
@@ -128,7 +128,7 @@ export class Assessments {
     // Only what can be tested counts: a "general" concept can't hold a checkpoint shut.
     const concepts = this.#d.store.concepts(goal.id).filter((c) => m.conceptIds.includes(c.id) && packFor(c) && !c.optional);
     // Topics with their own roadmap aren't asked about here; with nothing else to ask, there's no checkpoint.
-    if (concepts.every((c) => c.subgoal || c.big)) return false;
+    if (concepts.every((c) => c.subgoal || c.big || c.sameAs)) return false;
     return goal.mode === "relaxed" || concepts.every((c) => c.status === "mastered");
   }
 
