@@ -1,4 +1,5 @@
 import { askTutor, spaceMessages, termOf } from "./tutor.ts";
+import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -420,6 +421,23 @@ describe("research spaces (RS1)", () => {
     expect(sectionText(store, id, null, 1000)).toBeNull();
   });
 
+  it("picks the passages a question is about by their words", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const goal = store.getGoal(slug);
+    const found = passagesFor(store, goal.id, "What does it say about positional encoding?", 6);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((p) => p.where === "3 Positional Encoding" && p.title === "Attention Is Enough")).toBe(true);
+    // "limit" finds "limits".
+    expect(passagesFor(store, goal.id, "result", 6)[0]!.where).toBe("4 Results");
+    // Words that are in every question find nothing by themselves; the opening is there for those.
+    expect(passagesFor(store, goal.id, "What is this about?", 6)).toEqual([]);
+    expect(passagesFor(store, goal.id, "what does this mean about zebrafish?", 6)).toEqual([]);
+    const opening = openingPassages(store, goal.id, 2);
+    expect(opening).toHaveLength(2);
+    expect(opening[0]!.passage).toContain("Abstract opening");
+    expect(passagesFor(store, goal.id, "positional encoding", 1)).toHaveLength(1);
+  });
+
   it("the tutor's reply is checked and shown sentence by sentence as the model writes it", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
@@ -436,7 +454,7 @@ describe("research spaces (RS1)", () => {
     pieces = 12;
     replies.push(REPLY);
     const config = await loadConfig(home);
-    const turn = await askTutor({ streamer: testStreamer, config }, store, null, goal, { question: "What does it say about positional encoding?" }, (s) => log.push(`sentence: ${s.text}`));
+    const turn = await askTutor({ streamer: testStreamer, config }, store, goal, { question: "What does it say about positional encoding?" }, (s) => log.push(`sentence: ${s.text}`));
     const first = log.indexOf("sentence: It explains positional encoding at length.");
     const second = log.indexOf("sentence: An encoding here is a way of writing position as numbers.");
     expect(first).toBeGreaterThan(0);
@@ -463,7 +481,7 @@ describe("research spaces (RS1)", () => {
     // A reply that isn't in the asked-for shape shows nothing as it streams, and is asked for again whole.
     replies.push("I think it is about encodings.", { sentences: [{ text: "It is about encodings, in my own words.", passage: null, quote: null }] });
     const before = prompts.length;
-    const again = await askTutor({ streamer: testStreamer, config }, store, null, goal, { question: "In short?" });
+    const again = await askTutor({ streamer: testStreamer, config }, store, goal, { question: "In short?" });
     expect(prompts.length - before).toBe(2);
     expect(again.reply.sentences!.map((s) => s.text)).toEqual(["It is about encodings, in my own words."]);
 
@@ -695,6 +713,8 @@ describe("research spaces (RS1)", () => {
     replies.push({ sentences: [{ text: "The document doesn't say; the capital is Ulaanbaatar.", passage: null, quote: null }] });
     const third = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What is the capital of Mongolia?" })).json();
     expect(prompts[2]).toContain("No passage of the document is close to this question.");
+    // It is shown how the document begins, in case the question is about the whole of it.
+    expect(prompts[2]).toContain("<<<passage 1 — Attention Is Enough, Opening\nAbstract opening");
     expect(third.messages[1].sentences[0]).toMatchObject({ quote: null });
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
 

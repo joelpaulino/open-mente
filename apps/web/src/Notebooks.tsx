@@ -163,7 +163,7 @@ export function NotebookPane({
       void flush();
     };
   }, [notebookId]);
-  // Asked to open a note (a search hit, "Open" on a highlight just added).
+  // Asked to open a note (a hit of the notes' search, "Open" on a highlight just added).
   useEffect(() => {
     if (openNoteId !== null) void open(openNoteId);
   }, [notebookId, openNoteId, openSeq]);
@@ -330,10 +330,10 @@ export function NotebookPane({
 }
 
 /** The Notebooks page: every notebook, search across them, and the one that's open. */
-export function Notebooks({ startSlug = null, startNote = null, onShow }: { startSlug?: string | null; /** A note to open straight away (a search result). */ startNote?: { notebookId: number; noteId: number } | null; /** Show the passage a note came from: its document, or its lesson in the goal it belongs to. */ onShow?: (note: NoteSummary, goalSlug: string | null) => string | void | Promise<string | void> }) {
+export function Notebooks({ startSlug = null, onShow }: { startSlug?: string | null; /** Show the passage a note came from: its document, or its lesson in the goal it belongs to. */ onShow?: (note: NoteSummary, goalSlug: string | null) => string | void | Promise<string | void> }) {
   const [books, setBooks] = useState<Notebook[] | null>(null);
-  const [openId, setOpenId] = useState<number | null>(startNote?.notebookId ?? null);
-  const [noteId, setNoteId] = useState<number | null>(startNote?.noteId ?? null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [noteId, setNoteId] = useState<number | null>(null);
   // Counts the asks to open a note, so asking for the same one twice opens it twice.
   const [openSeq, setOpenSeq] = useState(0);
   const [query, setQuery] = useState("");

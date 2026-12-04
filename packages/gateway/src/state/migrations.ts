@@ -569,7 +569,7 @@ export const MIGRATIONS: readonly string[] = [
     words         INTEGER NOT NULL
   );
   `,
-  // 27 — search (RD1b): passages of saved copies and notes, each with a vector from the local model
+  // 27 — search (RD1b; removed, see 35): passages of saved copies and notes, each with a vector from the local model
   // (NULL until it's computed). `hash` tells a changed passage from an unchanged one; `model` names
   // the model the vector came from (another model's vectors aren't comparable and are recomputed).
   `
@@ -643,5 +643,10 @@ export const MIGRATIONS: readonly string[] = [
   // sections of it the goal is about. Every concept of the goal's roadmap cites those sections.
   `
   ALTER TABLE library_sources ADD COLUMN sections TEXT;
+  `,
+  // 35 — search is removed: its passages and their vectors were derived from the saved copies and
+  // notes, which stay.
+  `
+  DROP TABLE search_passages;
   `,
 ];

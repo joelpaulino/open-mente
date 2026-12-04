@@ -125,7 +125,7 @@ export function Reader({
   onNotebooks,
 }: {
   sourceId: number;
-  /** A passage to scroll to and point out (a search result). */
+  /** A passage to scroll to and point out (a note's). */
   find?: string | null;
   /** Where to bring the text to (`seq` changes with each request): a block of the copy to put at the top, or `find` again. */
   goto?: { block: number | null; seq: number } | null;
@@ -219,7 +219,7 @@ export function Reader({
       window.removeEventListener("scroll", hide, true);
     };
   }, []);
-  // Opened from a search result: bring the passage into view and point it out for a moment.
+  // Opened at a passage: bring it into view and point it out for a moment.
   // The passage starts at a block, or partway into one: look for as much of its first line as possible
   // before settling for less (a short start like "Example" is in many blocks).
   const found = (() => {

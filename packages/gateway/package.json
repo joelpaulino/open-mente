@@ -15,13 +15,11 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.137.0",
-    "@huggingface/tokenizers": "^0.2.0",
     "@mozilla/readability": "^0.6.0",
     "@openclaw/ai": "^2026.11.12",
     "croner": "^11.0.1",
     "json5": "^2.2.3",
     "linkedom": "^0.18.15",
-    "onnxruntime-web": "1.23.2",
     "pyodide": "314.0.8",
     "qrcode-generator": "1.4.4",
     "ts-fsrs": "^6.0.1",

@@ -37,11 +37,6 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
-      # The search model (118 MB) is pinned by checksum in embedder.ts: fetch it once per version.
-      - uses: actions/cache@v4
-        with:
-          path: apps/desktop/src-tauri/embeddings
-          key: embeddings-${{ hashFiles('packages/gateway/src/search/embedder.ts') }}
       # tauri-build requires the sidecar binary to exist before Rust compiles.
       - run: pnpm --filter @openmente/desktop prepare-bundle
       - run: pnpm --filter @openmente/desktop test

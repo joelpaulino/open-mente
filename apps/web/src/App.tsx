@@ -14,14 +14,13 @@ import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
 import { Notebooks } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
-import { Search } from "./Search.tsx";
 import { SpaceNew } from "./Space.tsx";
 import { SpaceRoom } from "./SpaceRoom.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "search" | "space-new";
+type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -79,7 +78,6 @@ interface ShellProps {
   onStanding: () => void;
   onMap: () => void;
   onNotebooks: () => void;
-  onSearch: () => void;
   children: ReactNode;
 }
 
@@ -99,7 +97,7 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
   return out;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onSearch, children }: ShellProps) {
+function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, children }: ShellProps) {
   // A research space, or a topic broken down from one (it belongs with its space).
   const bySlug = new Map(goals.map((g) => [g.slug, g as Goal & { parentSlug?: string | null }]));
   const inSpace = (g: Goal & { parentSlug?: string | null }): boolean => {
@@ -142,7 +140,6 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
           <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
           <button type="button" className="btn ghost small" onClick={onMap}>Map</button>
           <button type="button" className="btn ghost small" onClick={onNotebooks}>Notebooks</button>
-          <button type="button" className="btn ghost small" onClick={onSearch}>Search</button>
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
           <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
           <button type="button" className="model-chip" onClick={onModel} title="Change model">
@@ -203,10 +200,8 @@ export function App() {
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   // The resource open in the reader (RD1).
   const [reading, setReading] = useState<number | null>(null);
-  // A passage to show in the reader (a search result), and where Back returns to.
+  // A passage to show in the reader (a note's), and where Back returns to.
   const [readingAt, setReadingAt] = useState<{ passage: string | null; from: View }>({ passage: null, from: "goal" });
-  // A note to open on the Notebooks page (a search result).
-  const [noteAt, setNoteAt] = useState<{ notebookId: number; noteId: number } | null>(null);
   // A concept the learner chose to study (a session about it), or null for the roadmap's next one.
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
@@ -569,17 +564,13 @@ export function App() {
             sourceId={reading}
             find={readingAt.passage}
             onBack={() => setView(readingAt.from)}
-            onNotebooks={() => {
-              setNoteAt(null);
-              setView("notebooks");
-            }}
+            onNotebooks={() => setView("notebooks")}
           />
         ) : null;
       case "notebooks":
         return (
           <Notebooks
             startSlug={goal?.goal.slug ?? null}
-            startNote={noteAt}
             onShow={async (note, goalSlug) => {
               const o = note.origin;
               if (o?.kind === "resource" && o.resourceId !== undefined) {
@@ -595,21 +586,6 @@ export function App() {
               if (now?.session?.id !== o.sessionId || now.session.status !== "active") return "That lesson is finished, so it can't be opened again. The passage is kept in the note.";
               setShowNote({ noteId: note.id, sessionId: o.sessionId, seq: Date.now() });
               await openSession(goalSlug, null, null);
-            }}
-          />
-        );
-      case "search":
-        return (
-          <Search
-            goal={goal ? { slug: goal.goal.slug, statement: goal.goal.statement } : null}
-            onRead={(id, passage) => {
-              setReading(id);
-              setReadingAt({ passage, from: "search" });
-              setView("reader");
-            }}
-            onNote={(notebookId, noteId) => {
-              setNoteAt({ notebookId, noteId });
-              setView("notebooks");
             }}
           />
         );
@@ -641,10 +617,7 @@ export function App() {
               onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
               onOpenGoal={(slug) => void load(slug)}
               onEdit={() => setView("goal-edit")}
-              onNotebooks={() => {
-                setNoteAt(null);
-                setView("notebooks");
-              }}
+              onNotebooks={() => setView("notebooks")}
             />
           );
         }
@@ -667,10 +640,7 @@ export function App() {
               setReadingAt({ passage: passage ?? null, from: "goal" });
               setView("reader");
             }}
-            onNotebooks={() => {
-              setNoteAt(null);
-              setView("notebooks");
-            }}
+            onNotebooks={() => setView("notebooks")}
             onAssessment={(start) => {
               setAssessment(start);
               setView("assessment");
@@ -700,11 +670,7 @@ export function App() {
         onUsage={() => setView("usage")}
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
-        onNotebooks={() => {
-          setNoteAt(null);
-          setView("notebooks");
-        }}
-        onSearch={() => setView("search")}
+        onNotebooks={() => setView("notebooks")}
       >
         {job && (
           <JobToast
