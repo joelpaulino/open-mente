@@ -149,8 +149,8 @@ export interface TutorInput {
 }
 
 /**
- * One turn with the tutor beside a space's document (D66, RN2). The passages closest to the
- * question are found on this computer; the tutor model is given them, the selection, the recent
+ * One turn with the tutor beside a space's document (D66, RN2). The passages that share the
+ * question's words are found on this computer; the tutor model is given them, the selection, the recent
  * turns and the notebook's open questions. What it says the document says must carry a quote, and
  * code keeps such a sentence only if the quote really is in a passage it was given and in the saved
  * copy. Its own explanations are kept as that, marked as not from the document.
