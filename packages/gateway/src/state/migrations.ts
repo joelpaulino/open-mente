@@ -649,4 +649,36 @@ export const MIGRATIONS: readonly string[] = [
   `
   DROP TABLE search_passages;
   `,
+  // 36 — a work a tutor names (D89): Wikimedia Commons as a third source of artworks (the table is
+  // made again, because a CHECK can't be changed), and what was looked up, so the same work is
+  // shown again without asking anyone (artwork_id NULL: it wasn't found when last looked for).
+  `
+  CREATE TABLE artworks_next (
+    id          TEXT PRIMARY KEY,          -- "aic-16568", "met-437133", "commons-<page id>", "upload-<sha256 prefix>"
+    source      TEXT NOT NULL CHECK (source IN ('aic','met','upload','commons')),
+    source_id   TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    artist      TEXT,
+    date_text   TEXT,
+    year_start  INTEGER,
+    year_end    INTEGER,
+    medium      TEXT,
+    credit      TEXT NOT NULL,
+    image_url   TEXT,
+    page_url    TEXT,
+    image_file  TEXT,
+    goal_id     TEXT REFERENCES goals(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL
+  );
+  INSERT INTO artworks_next (id, source, source_id, title, artist, date_text, year_start, year_end, medium, credit, image_url, page_url, image_file, goal_id, created_at)
+    SELECT id, source, source_id, title, artist, date_text, year_start, year_end, medium, credit, image_url, page_url, image_file, goal_id, created_at FROM artworks;
+  DROP TABLE artworks;
+  ALTER TABLE artworks_next RENAME TO artworks;
+  CREATE INDEX artworks_by_goal ON artworks (goal_id, created_at);
+  CREATE TABLE artwork_lookups (
+    key        TEXT PRIMARY KEY,           -- the artist and title asked for, folded
+    artwork_id TEXT REFERENCES artworks(id) ON DELETE SET NULL,
+    looked_at  TEXT NOT NULL
+  );
+  `,
 ];
