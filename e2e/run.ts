@@ -1279,7 +1279,7 @@ try {
     await new Promise<void>((r) => paper.listen(0, "127.0.0.1", r));
     const room = page.locator(".space-room");
     try {
-      await page.getByRole("button", { name: "+ New research space" }).click();
+      await page.getByRole("button", { name: "New research space" }).click();
       await page.getByRole("heading", { level: 1, name: "New research space" }).waitFor({ timeout: 10_000 });
       // The level is picked here, with the material.
       if ((await page.locator(".depth-card").count()) !== 4) throw new Error("a new space doesn't offer its four levels");
@@ -1294,7 +1294,7 @@ try {
     // Research has its own place in the sidebar: the space is listed there (by its material's name), not among the goals.
     await page.locator("nav .nav-label", { hasText: "Research" }).waitFor({ timeout: 10_000 });
     if (!(await page.locator("nav .nav-section + ul.nav").getByRole("button", { name: "Sleep and Memory: A Short Review" }).count())) throw new Error("the space isn't listed under Research in the sidebar");
-    if (await page.locator("nav .nav-label + ul.nav").first().getByRole("button", { name: /Sleep and Memory/ }).count()) throw new Error("the space is still listed among the goals");
+    if (await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: /Sleep and Memory/ }).count()) throw new Error("the space is still listed among the goals");
 
     // The space is the document: its text is there to read, its sections are the contents, and there is no roadmap to build.
     await room.locator(".reader-body p", { hasText: "Abstract. We review" }).waitFor({ timeout: 15_000 });
@@ -1403,7 +1403,7 @@ try {
     await offered.first().getByRole("button", { name: "Start goal" }).click();
     await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
     // It is listed with the goals, not under Research, and you're still in the space.
-    await page.locator("nav .nav-label + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
