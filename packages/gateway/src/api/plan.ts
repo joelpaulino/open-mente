@@ -20,17 +20,14 @@ import { plannerKnown } from "../standing/next.ts";
 
 /**
  * What the learner's other goals already contain, for the planner (D93): their own concepts, each
- * with a code. Not this goal's own family (the goals above and below it have their place in its
- * prompt already), and not for a research space, which is read, not planned. A failure here never blocks planning.
+ * with a code (not this goal's own family: `sameAsCandidates` leaves it out). Not for a research
+ * space, which is read, not planned. A failure here never blocks planning.
  */
 function othersFor(store: Store, goal: Goal): OtherConcept[] {
   if (goal.space) return [];
   try {
-    const rootOf = (g: Goal): string => (g.parentGoalId ? rootOf(store.getGoal(g.parentGoalId)) : g.id);
-    const mine = rootOf(goal);
     const out: OtherConcept[] = [];
     for (const group of store.sameAsCandidates(goal.id)) {
-      if (rootOf(store.getGoal(group.goal.slug)) === mine) continue;
       for (const c of group.concepts) {
         if (out.length >= 150) return out;
         out.push({

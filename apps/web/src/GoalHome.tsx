@@ -178,6 +178,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [linking, setLinking] = useState<{ id: string; candidates: api.SameAsCandidates[] | null; choice: string; busy: boolean; error: string | null } | null>(null);
   async function openLinking(id: string) {
     setBreaking(null);
+    setRowError(null);
     setLinking({ id, candidates: null, choice: "", busy: false, error: null });
     try {
       const candidates = await api.sameAsCandidates(id);
@@ -197,14 +198,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       setLinking((l) => (l ? { ...l, busy: false, error: (e as Error).message } : l));
     }
   }
-  const [rowError, setRowError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   async function studyHere(id: string) {
     setRowError(null);
     try {
       await api.unlinkSameAs(id);
       onChanged();
     } catch (e) {
-      setRowError((e as Error).message);
+      setRowError({ id, message: (e as Error).message });
     }
   }
   async function breakDown() {
@@ -244,7 +245,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // Optional concepts (beyond a lowered target) aren't tested, counted or suggested next.
   const required = concepts.filter((c) => !c.optional);
   const optionalCount = concepts.length - required.length;
-  const testable = required.some((c) => c.practice && !c.subgoal && !c.big && c.status !== "mastered");
+  const testable = required.some((c) => c.practice && !c.subgoal && !c.big && !c.sameAs && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
@@ -515,7 +516,6 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   <h2>{g.title}</h2>
                 </div>
               )}
-              {rowError && <p className="error-text" role="alert">{rowError}</p>}
               <ol className="concepts">
                 {g.items.map((c) => (
                   <li key={c.id} className={c.status}>
@@ -569,13 +569,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             ? [{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]
                             : !c.subgoal && !c.big && c.status !== "mastered"
                               ? [
-                                  { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => setBreaking({ id: c.id, context: "", busy: false, error: null }) },
+                                  { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => (setLinking(null), setBreaking({ id: c.id, context: "", busy: false, error: null })) },
                                   { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => void openLinking(c.id) },
                                 ]
                               : []
                         }
                       />
                     </span>
+                    {rowError?.id === c.id && <p className="error-text break-down" role="alert">{rowError.message}</p>}
                     {linking?.id === c.id && (
                       <div className="break-down">
                         <p className="muted">
@@ -585,7 +586,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         {linking.candidates === null ? (
                           <p className="hint" role="status">Looking at your other goals…</p>
                         ) : linking.candidates.length === 0 ? (
-                          <p className="hint">Your other goals have no concepts to pick from yet.</p>
+                          !linking.error && <p className="hint">Your other goals have no concepts to pick from yet.</p>
                         ) : (
                           <label className="field">
                             <span>Which concept is it?</span>
