@@ -64,14 +64,9 @@ const COMMON = new Set("what which when where does this that these those with fr
 
 const wordsOf = (t: string) => t.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
 
-/**
- * The passages of a goal's saved copies that share the question's words, most shared first, at most
- * `limit`. A passage counts when it has all the question's words or one of its telling ones.
- */
-export function passagesFor(store: Store, goalId: string, query: string, limit: number): Passage[] {
-  const qWords = [...new Set(wordsOf(query.trim().slice(0, 500)))];
-  if (!qWords.length) return [];
-  const rated: { p: Passage; shared: number }[] = [];
+/** Every passage of a goal's saved copies, copy by copy, with its place in its copy. */
+function passagesOf(store: Store, goalId: string): { p: Passage; seq: number }[] {
+  const out: { p: Passage; seq: number }[] = [];
   for (const s of store.db.all<{ id: number; title: string; blocks: string }>(
     "SELECT s.id, s.title, sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ORDER BY s.id",
     goalId,
@@ -82,15 +77,35 @@ export function passagesFor(store: Store, goalId: string, query: string, limit: 
     } catch {
       continue; // one unreadable copy doesn't hide the others
     }
-    for (const { heading, text } of snapshotPassages(blocks)) {
-      // A word counts when a word of the passage starts with it: "limit" finds "limits", "art" doesn't find "start".
-      const words = [...new Set(wordsOf(`${heading ?? ""} ${text}`))];
-      const has = (w: string) => words.some((x) => x.startsWith(w));
-      const shared = qWords.filter(has).length / qWords.length;
-      // A word that says what the question is about: "the", "of" and "what" are in every passage.
-      const telling = qWords.some((w) => w.length >= 4 && !COMMON.has(w) && has(w));
-      if (telling || shared === 1) rated.push({ p: { id: s.id, title: s.title, where: heading, passage: text }, shared });
-    }
+    snapshotPassages(blocks).forEach(({ heading, text }, seq) => out.push({ p: { id: s.id, title: s.title, where: heading, passage: text }, seq }));
+  }
+  return out;
+}
+
+/**
+ * The passages of a goal's saved copies that share the question's words, most shared first, at most
+ * `limit`. A passage counts when it has all the question's words or one of its telling ones.
+ */
+export function passagesFor(store: Store, goalId: string, query: string, limit: number): Passage[] {
+  const qWords = [...new Set(wordsOf(query.trim().slice(0, 500)))];
+  if (!qWords.length) return [];
+  const rated: { p: Passage; shared: number }[] = [];
+  for (const { p } of passagesOf(store, goalId)) {
+    // A word counts when a word of the passage starts with it: "limit" finds "limits", "art" doesn't find "start".
+    const words = [...new Set(wordsOf(`${p.where ?? ""} ${p.passage}`))];
+    const has = (w: string) => words.some((x) => x.startsWith(w));
+    const shared = qWords.filter(has).length / qWords.length;
+    // A word that says what the question is about: "the", "of" and "what" are in every passage.
+    const telling = qWords.some((w) => w.length >= 4 && !COMMON.has(w) && has(w));
+    if (telling || shared === 1) rated.push({ p, shared });
   }
   return rated.sort((a, b) => b.shared - a.shared).slice(0, limit).map((x) => x.p);
+}
+
+/**
+ * How a goal's saved copies begin, at most `limit` passages: the opening of each copy before the
+ * second passage of any. For a question that names nothing in the text ("What is this about?").
+ */
+export function openingPassages(store: Store, goalId: string, limit: number): Passage[] {
+  return passagesOf(store, goalId).sort((a, b) => a.seq - b.seq).slice(0, limit).map((x) => x.p);
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
-import { passagesFor } from "./passages.ts";
+import { openingPassages, passagesFor } from "./passages.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
@@ -179,6 +179,10 @@ export async function askTutor(
   const question = input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
   const query = [input.question?.trim(), selection?.text.slice(0, 300)].filter(Boolean).join(" ");
   for (const h of passagesFor(store, goal.id, query, PASSAGES)) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
+  // Nothing shares the question's words ("What is this about?" names nothing in the text): the tutor
+  // is told so and shown how the document begins, which is what a question about the whole of it needs.
+  const none = passages.length === 0;
+  if (none) for (const h of openingPassages(store, goal.id, PASSAGES)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
 
   const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
   const flat = (t: string) => clean(t).replace(/\s+/g, " ");
@@ -192,7 +196,7 @@ export async function askTutor(
     ...(before.length ? ["", "The conversation so far:", ...before.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${flat(m.text).slice(0, TURN_CHARS)}${m.quote ? ` (about: "${flat(m.quote).slice(0, 200)}")` : ""}${m.goals.length ? ` (goals suggested: ${m.goals.map((g) => flat(g.title)).join("; ")})` : ""}`)] : []),
     ...(notes ? ["", clean(notes).slice(0, NOTES_CHARS)] : []),
     "",
-    passages.length ? "The passages:" : "No passage of the document is close to this question.",
+    !none ? "The passages:" : passages.length ? "No passage of the document is close to this question. If it is about the document as a whole, this is how the document begins:" : "No passage of the document is close to this question.",
     ...passages.map((p, i) => `<<<passage ${i + 1}${i === 0 && selection && !term ? " (the learner selected this one)" : ""} — ${clean(p.title).replace(/\s+/g, " ")}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`),
     "",
     ...(input.explain

@@ -1,5 +1,5 @@
 import { askTutor, spaceMessages, termOf } from "./tutor.ts";
-import { passagesFor } from "./passages.ts";
+import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -427,9 +427,14 @@ describe("research spaces (RS1)", () => {
     const found = passagesFor(store, goal.id, "What does it say about positional encoding?", 6);
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((p) => p.where === "3 Positional Encoding" && p.title === "Attention Is Enough")).toBe(true);
-    // "limit" finds "limits"; words that are in every question find nothing by themselves.
+    // "limit" finds "limits".
     expect(passagesFor(store, goal.id, "result", 6)[0]!.where).toBe("4 Results");
+    // Words that are in every question find nothing by themselves; the opening is there for those.
+    expect(passagesFor(store, goal.id, "What is this about?", 6)).toEqual([]);
     expect(passagesFor(store, goal.id, "what does this mean about zebrafish?", 6)).toEqual([]);
+    const opening = openingPassages(store, goal.id, 2);
+    expect(opening).toHaveLength(2);
+    expect(opening[0]!.passage).toContain("Abstract opening");
     expect(passagesFor(store, goal.id, "positional encoding", 1)).toHaveLength(1);
   });
 
@@ -708,6 +713,8 @@ describe("research spaces (RS1)", () => {
     replies.push({ sentences: [{ text: "The document doesn't say; the capital is Ulaanbaatar.", passage: null, quote: null }] });
     const third = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What is the capital of Mongolia?" })).json();
     expect(prompts[2]).toContain("No passage of the document is close to this question.");
+    // It is shown how the document begins, in case the question is about the whole of it.
+    expect(prompts[2]).toContain("<<<passage 1 — Attention Is Enough, Opening\nAbstract opening");
     expect(third.messages[1].sentences[0]).toMatchObject({ quote: null });
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
 
