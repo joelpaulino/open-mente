@@ -209,6 +209,10 @@ details.advanced[open] summary { margin-bottom: 10px; }
 /* A long list of goals scrolls by itself, so the links under it stay in the window. */
 .sidebar > nav { min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
 .nav-label { padding: 0 10px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.nav-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.nav-add { display: grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.nav-add:hover { background: var(--line); color: var(--fg); }
+.nav-add svg { width: 16px; height: 16px; }
 .nav { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .nav button { width: 100%; text-align: left; border: 0; background: transparent; color: var(--fg); padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .nav button:hover { background: var(--line); }

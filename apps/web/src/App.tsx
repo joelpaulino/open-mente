@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { LuPlus } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { BudgetStatus, Goal, GoalSummary, Profile, SetupState } from "./api.ts";
 import { ConnectModel } from "./ConnectModel.tsx";
@@ -124,17 +125,18 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
       <aside className="sidebar">
         <Brand />
         <nav>
-          <div className="nav-label">Goals</div>
+          {/* Each section's "add" sits beside its heading, where it stays put however long the list is. */}
+          <div className="nav-head">
+            <span className="nav-label">Goals</span>
+            <button type="button" className="nav-add" aria-label="New goal" title="New goal" onClick={onNewGoal}><LuPlus aria-hidden="true" /></button>
+          </div>
           {list(nested(goals).filter(({ g }) => !inSpace(g)))}
-          <button type="button" className="btn ghost small" style={{ marginTop: 6 }} onClick={onNewGoal}>
-            + New goal
-          </button>
           {/* Research spaces have their own place: they start from material, not from a goal. */}
-          <div className="nav-label nav-section">Research</div>
+          <div className="nav-head nav-section">
+            <span className="nav-label">Research</span>
+            <button type="button" className="nav-add" aria-label="New research space" title="New research space" onClick={onNewSpace}><LuPlus aria-hidden="true" /></button>
+          </div>
           {list(nested(goals).filter(({ g }) => inSpace(g)))}
-          <button type="button" className="btn ghost small" style={{ marginTop: 6 }} onClick={onNewSpace}>
-            + New research space
-          </button>
         </nav>
         <div className="sidebar-foot">
           <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
