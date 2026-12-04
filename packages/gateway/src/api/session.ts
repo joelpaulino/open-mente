@@ -61,7 +61,7 @@ interface CheckResult {
   misconception: string | null;
   /** Who graded it, so a second opinion can ask someone else. */
   model?: string | null;
-  /** Submitted again after seeing the rubric: only the first answer counts, so no second opinion. */
+  /** Submitted again after seeing the rubric. For a lesson's own question the latest answer is the one that counts (D92); it gets no second opinion. */
   resubmitted?: boolean;
   /** A second opinion (one per check): it already replaced `score` and `feedback`. */
   appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
@@ -323,17 +323,18 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (first && !q.extra) {
       store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
     }
-    // Answered again: the latest answer is the one that counts (Joel's choice, D92), as work done now.
+    // Answered again: the latest answer is the one that counts (Joel's choice, D92). It keeps the
+    // question's place in time: answering again can't move it ahead of the practice done since.
     if (!first && !q.extra) {
-      store.db.run("UPDATE evidence SET score = ?, ts = ? WHERE concept_id = ? AND artifact_ref = ?", grade.score, new Date().toISOString(), bp.focus.conceptId, `check:${s.id}:${body.index}`);
-      store.recomputeMastery(bp.focus.conceptId);
+      store.rescoreEvidence(bp.focus.conceptId, `check:${s.id}:${body.index}`, grade.score);
       // A clean answer this time clears the misunderstanding the earlier one showed.
       if (before.misconception && grade.score >= 0.8 && !grade.misconception) {
         const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", bp.focus.conceptId, before.misconception);
         if (m) store.resolveMisconception(m.id);
       }
     }
-    if (first && grade.misconception) store.addMisconception(bp.focus.conceptId, grade.misconception);
+    // What the answer that counts shows is what is noted: the first answer's, or the one given again.
+    if (grade.misconception && (first || !q.extra)) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
     if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
@@ -538,8 +539,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const prior = checksOf(s).find((c) => c.index === body.index);
     if (!q || !prior || !bp.focus) throw new HttpError(404, "not_found", "Answer that question first.");
     if (prior.appeal) throw new HttpError(409, "conflict", "This answer already has a second opinion.");
-    // Only the first answer counts; one written after seeing the rubric can't replace it.
-    if (prior.resubmitted) throw new HttpError(409, "resubmitted", "Only your first answer can get a second opinion.");
+    // An answer written after seeing the rubric and the feedback doesn't get a second grader as well.
+    if (prior.resubmitted) throw new HttpError(409, "resubmitted", "An answer given again can't get a second opinion.");
     const second = secondOpinionConfig(config, prior.model ?? null);
     if (!second.model) throw new HttpError(409, "no_model", "Connect a model first.");
     let grade;

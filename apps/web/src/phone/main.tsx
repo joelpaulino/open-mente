@@ -306,7 +306,7 @@ function Phone() {
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
                 {q.result && <Result r={q.result} />}
-                {q.result && q.gradable && !q.key.startsWith("item:") && <p className="hint">You can answer again; only your first answer counts toward mastery.</p>}
+                {q.result && q.gradable && !q.key.startsWith("item:") && <p className="hint">You can answer again; your latest answer is the one that counts.</p>}
                 {q.result && q.key.startsWith("item:") ? (
                   <p className="hint">Answered on your computer. Try it again there if you like.</p>
                 ) : q.typed && q.answer === "choice" ? (

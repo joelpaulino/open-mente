@@ -348,20 +348,24 @@ describe("studying a concept of your choosing", () => {
 
 describe("a check question answered again", { timeout: 180_000 }, () => {
   it("counts by its latest answer, and a clean one clears the misunderstanding the first showed (D92)", async () => {
-    const strict = store.createGoal({ kind: "competence", statement: "Answer again", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
-    const concept = store.addConcept(strict.id, { title: "The chain rule again", pack: "math", masteryCriteria: "Explains it" });
-    const { session } = sseDone(await (await post(`/api/goals/${strict.slug}/session/prepare`)).text());
+    const relaxed = store.createGoal({ kind: "competence", statement: "Answer again", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const concept = store.addConcept(relaxed.id, { title: "The chain rule again", pack: "math", masteryCriteria: "Explains it" });
+    const { session } = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`)).text());
     await post(`/api/sessions/${session.id}/start`);
     const ref = `check:${session.id}:0`;
     const counted = () => store.db.all<{ score: number }>("SELECT score FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept, ref);
     await post(`/api/sessions/${session.id}/check`, { index: 0, answer: "Because the inner function scales things." });
     expect(counted()).toEqual([{ score: 0.5 }]);
-    expect(store.concepts(strict.id)[0]!.openMisconceptions).toHaveLength(1);
+    expect(store.concepts(relaxed.id)[0]!.openMisconceptions).toHaveLength(1);
+    const firstAt = store.db.get<{ ts: string }>("SELECT ts FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept, ref)!.ts;
+    await new Promise((r) => setTimeout(r, 15));
     const again = await (await post(`/api/sessions/${session.id}/check`, { index: 0, answer: "The rates multiply. (second try)" })).json();
     expect(again.result).toMatchObject({ score: 0.9, resubmitted: true });
-    // Still one piece of evidence, now with the latest grade; the concept's score follows it.
+    // Still one piece of evidence, now with the latest grade, at the time of the first answer (it doesn't jump ahead of work done since); the concept's score follows it.
+    const when = store.db.get<{ ts: string }>("SELECT ts FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept, ref)!.ts;
     expect(counted()).toEqual([{ score: 0.9 }]);
-    expect(store.concepts(strict.id)[0]!.mastery.estimate).toBeCloseTo(0.9, 5);
-    expect(store.concepts(strict.id)[0]!.openMisconceptions).toHaveLength(0);
+    expect(when).toBe(firstAt);
+    expect(store.concepts(relaxed.id)[0]!.mastery.estimate).toBeCloseTo(0.9, 5);
+    expect(store.concepts(relaxed.id)[0]!.openMisconceptions).toHaveLength(0);
   });
 });

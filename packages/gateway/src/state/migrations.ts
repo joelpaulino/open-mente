@@ -681,4 +681,9 @@ export const MIGRATIONS: readonly string[] = [
     looked_at  TEXT NOT NULL
   );
   `,
+  // 37 — a concept that was mastered stays mastered through a slip (D92): when it was, kept until
+  // its estimate falls below half.
+  `
+  ALTER TABLE mastery ADD COLUMN mastered_at TEXT;
+  `,
 ];
