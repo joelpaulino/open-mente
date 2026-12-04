@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestedGoals } from "./suggested.ts";
+import { namedWorks, replyParts, suggestedGoals } from "./suggested.ts";
 
 describe("goals a tutor suggests in a reply", () => {
   it("takes the GOAL lines out of the text and leaves the rest to read", () => {
@@ -28,5 +28,36 @@ describe("goals a tutor suggests in a reply", () => {
     expect(suggestedGoals("Start here.\nGOAL: Le", true)).toEqual({ rest: "Start here.", goals: [] });
     expect(suggestedGoals("Start here.\nGO", true).rest).toBe("Start here.\nGO");
     expect(suggestedGoals("The goal: finish the proof.")).toEqual({ rest: "The goal: finish the proof.", goals: [] });
+  });
+});
+
+describe("works of art a tutor names in a reply (D89)", () => {
+  it("takes the ARTWORK lines out of the text, as artist and title", () => {
+    const { rest, works } = namedWorks("Compare the two triangles.\n\nARTWORK: Peter Paul Rubens | The Descent from the Cross\n- **ARTWORK:** Raphael | \"Madonna of the Meadow\".\nARTWORK: The Parthenon");
+    expect(rest).toBe("Compare the two triangles.");
+    expect(works).toEqual([
+      { artist: "Peter Paul Rubens", title: "The Descent from the Cross" },
+      { artist: "Raphael", title: "Madonna of the Meadow" },
+      { artist: null, title: "The Parthenon" },
+    ]);
+  });
+
+  it("shows at most three, once each, and leaves code and half-written lines alone", () => {
+    const many = namedWorks(["ARTWORK: A | One", "ARTWORK: a | one", "ARTWORK: B | Two", "ARTWORK: C | Three", "ARTWORK: D | Four"].join("\n"));
+    expect(many.works.map((w) => w.title)).toEqual(["One", "Two", "Three"]);
+    // A fourth isn't shown at all, as a picture or as text.
+    expect(many.rest).toBe("");
+    expect(namedWorks("ARTWORK: <Raphael> | <Madonna of the Meadow>").works).toEqual([{ artist: "Raphael", title: "Madonna of the Meadow" }]);
+    expect(namedWorks("```\nARTWORK: X | Y\n```").works).toEqual([]);
+    // While the reply is still arriving, a line that names nothing yet isn't shown as text.
+    expect(namedWorks("See below.\nARTWORK: R", true)).toEqual({ rest: "See below.", works: [] });
+    expect(namedWorks("See below.\nARTWORK", true).rest).toBe("See below.");
+  });
+
+  it("reads a reply's goals and works together", () => {
+    const parts = replyParts("Look at it first.\nARTWORK: Claude Monet | Water Lilies\nGOAL: Learn to describe colour | It comes before interpretation.");
+    expect(parts.rest).toBe("Look at it first.");
+    expect(parts.works).toEqual([{ artist: "Claude Monet", title: "Water Lilies" }]);
+    expect(parts.goals.map((g) => g.title)).toEqual(["Learn to describe colour"]);
   });
 });

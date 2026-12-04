@@ -21,14 +21,35 @@ const UploadSchema = z.strictObject({
   medium: z.string().trim().max(200).optional().nullable().transform((v) => v || null),
 });
 
-/** `/api/art/:id/image` and `/api/goals/:id/art` (the learner's own images). */
+/** A work a tutor named (D89). Asked with POST: finding it sends requests of its own, which another site's page mustn't be able to set off. */
+const FindSchema = z.strictObject({
+  title: z.string().trim().min(2).max(200),
+  artist: z.string().trim().max(120).optional().nullable().transform((v) => v || null),
+});
+
+/** `/api/art/:id/image`, `POST /api/art/find` (a work a tutor named, D89) and `/api/goals/:id/art` (the learner's own images). */
 export async function handleArt(deps: ArtDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const image = /^\/api\/art\/([A-Za-z0-9_-]+)\/image$/.exec(path);
   const goalArt = /^\/api\/goals\/([A-Za-z0-9-]+)\/art$/.exec(path);
-  if (!image && !goalArt) return false;
+  const find = path === "/api/art/find";
+  if (!image && !goalArt && !find) return false;
   const { store, art } = deps;
   if (!store || !art) throw new HttpError(503, "art_unavailable", "Artworks aren't available.");
   const method = req.method ?? "GET";
+
+  if (find && method === "POST") {
+    const asked = FindSchema.parse(await readJsonBody(req, 2_000));
+    try {
+      // Null: no source has it, and the page offers a search link instead.
+      const a = await art.find(asked);
+      sendJson(res, 200, { artwork: a ? { id: a.id, source: a.source, title: a.title, artist: a.artist, dateText: a.dateText, credit: a.credit, pageUrl: a.pageUrl, image: `/api/art/${a.id}/image` } : null });
+    } catch (err) {
+      // The sources couldn't be reached: not an answer, so the page asks again another time.
+      if (err instanceof ArtError) throw new HttpError(503, "art_unreachable", err.message);
+      throw err;
+    }
+    return true;
+  }
 
   if (image && method === "GET") {
     try {
