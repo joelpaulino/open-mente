@@ -483,6 +483,17 @@ try {
   await drawer.locator(".bubble.assistant .math-text").first().waitFor({ timeout: 120_000 });
   await shot(page, "05d-asked-about-highlight");
   log("asked the tutor about a highlighted passage");
+  // What the tutor said can be noted too: select part of its reply, Add note, your own words under the quote.
+  await drawer.locator(".bubble.assistant .math-text p").first().click({ clickCount: 3 });
+  await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+  const chatNote = page.locator(".highlight-note");
+  await chatNote.locator(".quote-card").waitFor({ timeout: 5_000 });
+  await chatNote.locator(".note-body").click();
+  await page.keyboard.type("From the tutor: worth remembering.");
+  await shot(page, "05d2-note-from-chat");
+  await chatNote.getByRole("button", { name: "Save" }).click();
+  await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+  log("a passage of the tutor's reply was noted from the conversation, with my own words under it");
   // The tutor can suggest goals anywhere (D67): asked what to learn, its reply offers each as a goal to start (no model call to start one).
   await drawer.locator("textarea").fill("What should I learn after this? Suggest two learning goals I could start.");
   await drawer.getByRole("button", { name: "Send" }).click();

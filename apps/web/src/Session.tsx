@@ -589,19 +589,22 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // An open notes panel shows it at once, and the passage is marked.
     setNotes((n) => ({ ...n, refresh: n.refresh + 1 }));
   }
-  // Ask about a highlight: text selected in the session (not in the tutor or a text box) offers a
-  // button by the selection; the passage then travels with the question.
+  // Ask about a highlight: text selected in the session (not in a text box) offers buttons by the
+  // selection; the passage then travels with the question, or becomes a note. In the tutor panel
+  // only the conversation itself counts: what the tutor said can be noted as the lesson's text can.
   const [quote, setQuote] = useState<string | null>(null);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean } | null>(null);
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean; chat: boolean } | null>(null);
   /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null; chat: boolean } | null>(null);
   /** A passage of the lesson being reported as wrong. */
   const [reporting, setReporting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
   useEffect(() => {
     const inside = (n: Node | null | undefined) => {
       const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
-      return !!el?.closest(".page.session") && !el.closest(".tutor, textarea, input, math-field, .ask-selection, .highlight-note");
+      return !!el?.closest(".page.session") && !el.closest("textarea, input, math-field, .ask-selection, .highlight-note") && (!el.closest(".tutor") || inChat(el));
     };
+    // In the conversation with the tutor (its messages, not the rest of the panel).
+    const inChat = (n: Node | null) => !!(n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".tutor-log .bubble");
     // In the lesson's own text: the part a problem can be reported in.
     const inLesson = (n: Node | null) => !!(n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".lesson");
     const onSelect = () => {
@@ -614,7 +617,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // The buttons, centred on the selection and kept on the screen: three of them in the lesson's text.
       const wide = (inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260) + (oneFormula(text) ? 90 : 0);
-      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
+      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, chat: inChat(sel.anchorNode) || inChat(sel.focusNode), lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
     };
     // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
     const onScroll = () => setPick((p) => (p ? null : p));
@@ -1288,7 +1291,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 // Where in the explanation it is, worked out now (the selection is still there): its mark is found again by it.
                 const sel = window.getSelection();
                 const anchor = lessonText.current && sel && sel.rangeCount > 0 && lessonText.current.contains(sel.anchorNode) && lessonText.current.contains(sel.focusNode) ? anchorOf(lessonText.current, sel.getRangeAt(0)) : null;
-                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom, anchor });
+                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom, anchor, chat: pick.chat });
                 setPick(null);
               }}
             >
@@ -1345,7 +1348,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           quote={noting.text}
           at={noting}
           notebookId={notebookId}
-          origin={{ kind: "session", label: session.blueprint.focus?.title ?? goalStatement, sessionId: session.id, ...(session.blueprint.focus ? { conceptId: session.blueprint.focus.conceptId } : {}), ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
+          origin={{ kind: "session", label: session.blueprint.focus?.title ?? goalStatement, sessionId: session.id, ...(noting.chat ? { by: "tutor" as const } : {}), ...(session.blueprint.focus ? { conceptId: session.blueprint.focus.conceptId } : {}), ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
           onSaved={noted}
           onCancel={() => setNoting(null)}
         />
@@ -1394,7 +1397,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 // A passage of this lesson: the explanation, at the passage.
                 if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
                   // Highlighted in a question or a problem rather than the explanation: that has no place to show it in.
-                  if (!note.origin.anchor) return "This was highlighted in a question of this lesson, not in its explanation.";
+                  if (!note.origin.anchor) return note.origin.by === "tutor" ? "This is from your conversation with the tutor, not from the explanation." : "This was highlighted in a question of this lesson, not in its explanation.";
                   if (step === "learn" && marks.reveal(note.id)) return;
                   setShowMissed(false);
                   setPendingShow(note.id);
