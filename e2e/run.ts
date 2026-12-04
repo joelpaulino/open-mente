@@ -1018,6 +1018,19 @@ try {
   const big = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
   if (await big.count()) {
     const topic = (await big.locator(".title").innerText()).trim();
+    // An ordinary concept is broken down from the menu at the end of its row; Esc puts the menu away.
+    await big.scrollIntoViewIfNeeded();
+    await big.getByRole("button", { name: /^More for / }).click();
+    await big.getByRole("menuitem", { name: /Break down/ }).waitFor({ timeout: 5_000 });
+    await shot(page, "08a2b-row-menu");
+    // Still open after the page has settled (a scroll that brought the row into view mustn't close it).
+    if (!(await big.getByRole("menu").isVisible())) throw new Error("the row's menu closed by itself");
+    await page.keyboard.press("Escape");
+    await big.getByRole("menu").waitFor({ state: "detached", timeout: 5_000 });
+    await big.getByRole("button", { name: /^More for / }).click();
+    await big.getByRole("menuitem", { name: /Break down/ }).click();
+    await big.locator(".break-down").getByText(/gets its own roadmap/).waitFor({ timeout: 5_000 });
+    await big.locator(".break-down").getByRole("button", { name: "Cancel" }).click();
     // H3: a big topic (here marked through the API; the planner marks them itself) shows as one and offers "Plan this topic".
     const parentSlug = ((await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] }).goals[0]!.slug;
     const topicId = ((await (await fetch(`${url}/api/goals/${parentSlug}`)).json()) as { concepts: { id: string; title: string }[] }).concepts.find((c) => c.title === topic)!.id;

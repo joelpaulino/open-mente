@@ -310,6 +310,15 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .solution summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 .row-end { display: inline-flex; align-items: center; gap: 8px; }
 .concepts li { grid-template-columns: 24px 1fr auto; }
+/* A row's lesser actions, behind a ⋮ at its end. */
+.row-menu { position: relative; display: inline-flex; }
+.row-menu .icon-btn svg { width: 18px; height: 18px; }
+.row-menu .icon-btn:hover { color: var(--fg); }
+.row-menu-backdrop { position: fixed; inset: 0; z-index: 20; }
+.row-menu-list { position: fixed; z-index: 21; min-width: 220px; display: grid; gap: 2px; padding: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.row-menu-list button { display: grid; gap: 2px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.row-menu-list button:hover, .row-menu-list button:focus-visible { background: var(--surface-2); }
+.row-menu-list .hint { font-size: 12.5px; white-space: normal; }
 /* What has been done on a concept that isn't mastered yet: a meter with the mastery mark on it, and a line. */
 .concept-progress { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
 .mini-bar.mastery { position: relative; flex: 0 0 72px; overflow: visible; }

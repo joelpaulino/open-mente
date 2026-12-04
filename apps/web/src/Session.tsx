@@ -129,8 +129,8 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
       )}
       {lesson.tooBig && (
         <p className="alert muted-alert" role="note">
-          <strong>This concept is too big for one lesson.</strong> {lesson.tooBig} You can give it its own roadmap with <strong>Break down</strong> on
-          the goal page.
+          <strong>This concept is too big for one lesson.</strong> {lesson.tooBig} You can give it its own roadmap with <strong>Break down</strong>, in the
+          menu (⋮) at the end of its row on the goal page.
         </p>
       )}
       <MathText text={lesson.intro} className="lede" />
