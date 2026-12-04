@@ -8,6 +8,7 @@ import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
+import { standing } from "./GoalHome.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
@@ -26,6 +27,9 @@ import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
+/** A misunderstanding is recorded as the tutor noted it ("thinks a fragment is…"): on the page it is named as what it is. */
+const mixUp = (noted: string) => noted.replace(/^(thinks|believes)( that)? (?!of )/i, "the idea that ");
+
 const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Explanation", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
 
 export function prepText(p: PrepareProgress | null): string {
@@ -756,8 +760,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         // Opened to show a note's passage (NB6b): the lesson it was in is gone, so nothing is prepared in its place.
         else if (showNote) setShowGone(true);
         else void prepare();
-        // While new material is prepared, the warm-up reviews keep the learner busy.
-        if (st.dueCards.length && st.session?.status !== "active") setStepState("warmup");
+        // While new material is prepared, the warm-up reviews keep the learner busy. A lesson that is
+        // ready shows what it holds first (the warm-up among it), and starts with the warm-up.
+        if (st.dueCards.length && !usable(st.session)) setStepState("warmup");
       })
       .catch((e: Error) => {
         setLoaded(true);
@@ -805,7 +810,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       await go(first);
     } catch (e) {
       const msg = (e as Error).message;
-      if (/out of date/.test(msg)) void prepare();
+      // Replaced while this page was open (prepared again in the background): show the one there is now.
+      if (/out of date|isn't ready/.test(msg)) void prepare();
       else setError(msg);
     } finally {
       setBusy(false);
@@ -1079,8 +1085,19 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             {summary.check !== null && <li>Your answers to the check: {summary.check}%</li>}
             {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
             {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
-            {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {m}</li>)}
+            {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
           </ul>
+          {/* What this lesson did for the concept, and so what comes next. */}
+          {/* A refresher is on something already mastered: there is no "what comes next" to say about it. */}
+          {summary.standing && summary.concept && !bp?.refresh && (
+            <p>
+              {summary.standing.mastered
+                ? <>You've mastered <strong>{summary.concept}</strong>: your roadmap moves on from it.</>
+                : summary.standing.estimate !== null
+                  ? <>Your work on <strong>{summary.concept}</strong> is now at {standing(summary.standing.estimate, false)}. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>
+                  : null}
+            </p>
+          )}
           <p className="muted">Your next lesson is being prepared around what happened today.</p>
           {usage && usage.calls > 0 && (
             <p className="hint">
@@ -1151,19 +1168,26 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <div className="panel next stacked">
           <div>
             <h2>Today's lesson · about {bp!.minutes} minutes</h2>
+            {/* Not the first lesson on this concept: say so, and why there is another. (A refresher is one by nature.) */}
+            {!bp!.refresh && session!.prior && session!.prior.lessons > 0 && session!.prior.estimate !== null && (
+              <p className="muted">
+                Lesson {session!.prior.lessons + 1} on this concept. Your work on it so far is at {standing(session!.prior.estimate, false)}, so this is a new lesson on the same
+                concept: it goes back over what was shaky rather than repeating the last.
+              </p>
+            )}
             <ul className="rubric">
-              {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"}</li>}
+              {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"} from what you've studied</li>}
               {session!.lesson && <li>Explanation: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
               {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"}{session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
               {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
               {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
-              {bp!.remediation.length > 0 && <li>Includes work on: {bp!.remediation.join("; ")}</li>}
+              {bp!.remediation.length > 0 && <li>Goes back over: {bp!.remediation.map(mixUp).join("; ")}</li>}
               {!bp!.focus && <li>Everything on your roadmap is mastered. This lesson is reviews only.</li>}
               {bp!.context && <li>Your focus: {bp!.context}</li>}
             </ul>
           </div>
           <div className="cta">
-            <button type="button" className="btn" disabled={busy} onClick={() => void start(steps.find((s) => s !== "warmup") ?? "wrapup")}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void start(steps[0] ?? "wrapup")}>
               {busy ? "Starting…" : "Start"}
             </button>
             <button type="button" className="link push-end" disabled={busy} onClick={() => setDifferent(!different)}>

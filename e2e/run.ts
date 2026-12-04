@@ -953,6 +953,8 @@ try {
   log("session complete");
   await shot(page, "08-summary"); // viewport only: a full-page shot right before a click drops the click
   if (!(await page.getByText(/Model use for this lesson: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
+  // The summary says where the concept stands now, and so whether the roadmap moves on or the next lesson stays on it.
+  if (!(await page.getByText(/Your work on .* is now at \d+%|You've mastered /).count())) throw new Error("the lesson's summary doesn't say where the concept stands");
 
   // Visual art (P2b): practice on a visual-art concept, with real museum images served by the gateway.
   if (artGoal) {
@@ -985,6 +987,14 @@ try {
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  // The lesson just finished shows on the roadmap: the concept is mastered, or its row says a lesson is done and how far the work is.
+  if (!artGoal) {
+    const done = page.locator(".concept-progress", { hasText: /1 lesson done/ });
+    if (!(await done.count()) && !(await page.locator(".concept-label", { hasText: /^Mastered$/ }).count())) throw new Error("the finished lesson doesn't show on the roadmap");
+    if (await done.count()) await done.first().scrollIntoViewIfNeeded();
+    await shot(page, "08a0-lesson-on-roadmap");
+    log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept mastered"})`);
+  }
 
   // Relaxed mode: skip around. "Study" on a concept that isn't up next makes a session about it on the spot.
   const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
@@ -1231,6 +1241,35 @@ try {
   }
   log("usage page breaks the features out");
   log("usage page lists the run's model calls");
+
+  // Find in the page: the desktop app's ⌘F (its web view has none). A page that looks like the app's
+  // (the shell's scripts are in it) opens the bar; a browser keeps its own find.
+  {
+    const app = await page.context().newPage();
+    await app.addInitScript(() => {
+      (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    });
+    await app.goto(url);
+    await app.getByRole("button", { name: "Usage & cost" }).click();
+    await app.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
+    await app.keyboard.press("ControlOrMeta+f");
+    const bar = app.locator(".find-bar");
+    await bar.locator("input").fill("writing explanations");
+    await bar.getByText(/^1 of \d+$/).waitFor({ timeout: 5_000 });
+    const marks = () => app.evaluate(() => ({ all: (CSS as unknown as { highlights: Map<string, { size: number }> }).highlights.get("find")?.size ?? 0, current: (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has("find-current") }));
+    if (!(await marks()).all || !(await marks()).current) throw new Error("find marked nothing on the page");
+    await shot(app, "14b-find-in-page");
+    await bar.locator("input").fill("no such words on this page zzz");
+    await bar.getByText("Not found").waitFor({ timeout: 5_000 });
+    await app.keyboard.press("Escape");
+    await bar.waitFor({ state: "detached", timeout: 5_000 });
+    if ((await marks()).all) throw new Error("closing find left its marks on the page");
+    // In a browser the key is the browser's own.
+    await page.keyboard.press("ControlOrMeta+f");
+    if (await page.locator(".find-bar").count()) throw new Error("find opened in a browser, where the browser has its own");
+    await app.close();
+    log("find: ⌘F opens the bar in the app, marks the matches and counts them; Esc clears them; a browser keeps its own find");
+  }
   await shot(page, "09-usage", true);
 
   // Budget (C1b): a limit below what this run spent → reached → banner everywhere else.
@@ -1419,7 +1458,7 @@ try {
     // The sidebar has stepped aside for the open panel in a window this narrow (D88): the goal is in its list all the same.
     await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20), includeHidden: true }).first().waitFor({ state: "attached", timeout: 10_000 });
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
-    await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
+    await tutor.locator(".tutor-goals").last().scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
     // A word or two selected and "Explain simply": the reply is a definition of the term, with a goal to start from it.
     // In view and at rest first: the buttons aren't offered for a selection off the screen, and scrolling hides them.
