@@ -67,6 +67,8 @@ pub fn is_external(url: &Url) -> bool {
 /// The main window, made here (not from the config alone) so that a link meant for a new window
 /// ("Open the original", a resource's page, where to get an API key) opens in the learner's
 /// browser. The web view opens no windows of its own, so without this such a link does nothing.
+/// The page asks with `window.open` (`links.ts` in the web app): a click on the link itself never
+/// gets here, because the shell plugin's page script cancels it.
 fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("the main window is configured");
     let opener = app.clone();

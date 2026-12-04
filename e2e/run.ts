@@ -310,6 +310,18 @@ try {
     // Suggestions come without URLs; "find it" searches the web for the title instead.
     const find = page.locator(".suggested .find-link").first();
     if (!(await find.getAttribute("href"))?.startsWith("https://duckduckgo.com/?q=")) throw new Error("a suggested resource has no search link");
+    // A click on it asks for a new window with window.open, which is what the desktop app hands to the
+    // browser; the link's own click is cancelled there. (Recorded, not opened: nothing leaves this run.)
+    await page.evaluate(() => {
+      const w = window as unknown as { opened: string[] };
+      w.opened = [];
+      window.open = (url) => (w.opened.push(String(url)), null);
+    });
+    const pagesBefore = page.context().pages().length;
+    await find.click();
+    const opened = await page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+    if (opened.length !== 1 || !opened[0]!.startsWith("https://duckduckgo.com/?q=")) throw new Error(`clicking "find it" should ask for one new window with its address, got ${JSON.stringify(opened)}`);
+    if (page.context().pages().length !== pagesBefore) throw new Error("the link also opened by itself");
     await page.locator(".suggested").scrollIntoViewIfNeeded();
     await shot(page, "03b1-suggested-resources");
     await kept.first().click();
