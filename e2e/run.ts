@@ -992,6 +992,8 @@ try {
     const done = page.locator(".concept-progress", { hasText: /1 lesson done/ });
     if (!(await done.count()) && !(await page.locator(".concept-label", { hasText: /^Mastered$/ }).count())) throw new Error("the finished lesson doesn't show on the roadmap");
     if (await done.count()) await done.first().scrollIntoViewIfNeeded();
+    // The headline counts the work too: a lesson done, and a concept under way or mastered.
+    if (!(await page.locator(".stat", { hasText: /^1\s*lesson done$/ }).count())) throw new Error("the goal's headline doesn't count the finished lesson");
     await shot(page, "08a0-lesson-on-roadmap");
     log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept mastered"})`);
   }
