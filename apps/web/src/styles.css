@@ -915,6 +915,13 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .phone, .phone section, .phone-question { min-width: 0; }
 .phone-question .math-display, .phone-question .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 ::highlight(note-flash) { background-color: rgb(245 165 36 / 0.6); }
+/* Find in the page (the desktop app's ⌘F): every match, and the one being looked at. */
+::highlight(find) { background-color: #f4d874; color: #1f1a12; }
+::highlight(find-current) { background-color: #f08a24; color: #1f1a12; }
+/* Top centre: clear of the sidebar, the tools and an open panel's own heading. */
+.find-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.22); }
+.find-bar input { width: 220px; height: 32px; }
+.find-count { min-width: 64px; padding: 0 6px; font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .note-choices-backdrop { position: fixed; inset: 0; z-index: 46; }
 .note-choices { position: fixed; z-index: 47; width: 290px; display: grid; gap: 4px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
 .note-choices .link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
