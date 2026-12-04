@@ -49,7 +49,7 @@ interface Resizing {
 }
 
 /** Whether a panel can be open now without the sidebar stepping aside: a page that opens with one showing asks this first. */
-export const panelFitsBesideSidebar = () => !panelLayout(pageWidth(), remembered()).hideSidebar;
+export const panelFitsBesideSidebar = () => pageWidth() >= BESIDE_FROM && !panelLayout(pageWidth(), remembered()).hideSidebar;
 
 /** Sizes the open panel and tells the page around the lesson about it. Returns the resizer's props. */
 export function useLessonPanel(open: boolean): Resizing {

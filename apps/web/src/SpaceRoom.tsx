@@ -204,7 +204,7 @@ export function SpaceRoom({
               onNotebooks={onNotebooks}
             />
           ) : (
-            view && <p className="muted">This space has nothing to read yet. Add something on the left.</p>
+            view && <p className="muted">This space has nothing to read yet. Add something above.</p>
           )}
         </div>
 
