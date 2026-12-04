@@ -4,7 +4,6 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
-import type { Indexer } from "../search/index.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
@@ -44,7 +43,6 @@ export interface SpaceApiDeps {
   store?: Store;
   home?: string;
   streamer: Streamer;
-  indexer?: Indexer;
   fetchPage?: Fetch;
   openrouterPrices?: OpenRouterPrices;
 }
@@ -220,7 +218,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
           res.on("close", () => abort.abort());
           try {
             const turn = await withUsage({ goalId: goal.id }, () =>
-              askTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, deps.indexer?.embedder ?? null, goal, turnInput, (sentence) => send("sentence", { sentence })),
+              askTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),
             );
             send("done", { messages: [turn.asked, turn.reply] });
           } catch (err) {
@@ -232,7 +230,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
           res.end();
           return true;
         }
-        const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, deps.indexer?.embedder ?? null, goal, turnInput));
+        const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, goal, turnInput));
         sendJson(res, 200, { messages: [turn.asked, turn.reply] });
         return true;
       }

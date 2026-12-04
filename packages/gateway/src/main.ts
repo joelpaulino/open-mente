@@ -8,8 +8,6 @@ import { createFields, createTranscript } from "./api/standing.ts";
 import { StandingExams } from "./standing/exams.ts";
 import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
-import { Indexer } from "./search/index.ts";
-import { LocalEmbedder } from "./search/embedder.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -31,12 +29,6 @@ import { notifyLine, Reminders } from "./session/reminders.ts";
  * Prints exactly one line `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once listening.
  * The desktop shell waits for that line before showing the UI.
  */
-// Started again by itself as the search model's helper process (see search/embedder.ts): do only that.
-if (process.env.OPENMENTE_EMBED_CHILD === "1") {
-  const { runEmbedChild } = await import("./search/embed-child.ts");
-  await runEmbedChild();
-  process.exit(0);
-}
 
 const port = Number(process.env.OPENMENTE_PORT ?? 18790);
 const webDir = process.env.OPENMENTE_WEB_DIR || undefined;
@@ -65,22 +57,17 @@ const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
 );
 const fields = createFields(store, streamer, home);
-// Search by meaning, computed on this computer (RD1b). The model loads the first time it's needed.
-const embedder = new LocalEmbedder();
-const indexer = new Indexer(store, embedder);
 const exams = new StandingExams({ store, streamer, verifier, art });
 // Answering a lesson from a phone (PH1): nothing listens on the network until a link is opened.
 // OPENMENTE_PHONE_HOST replaces the local network's address (the e2e run uses this computer itself).
 // Grading an answer submitted on the phone (PH4) goes through this gateway's own routes (set once it listens).
 let self = "";
 const phone = new PhoneLinks({ ...phoneGrading(() => self), webDir, questions: (id) => lessonQuestions(store, id), ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, indexer, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 
 scheduler.start();
-// Anything saved while the app was closed (or before search existed) gets indexed now, in the background.
-setTimeout(() => indexer.kick(), 3000).unref();
 // Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();
@@ -92,8 +79,6 @@ function shutdown(reason: string): void {
   phone.shutdown();
   server.close(() => {
     scheduler.stop();
-    indexer.stop();
-    embedder.close();
     reminders.stop();
     void verifier.close();
     void ledger.flush().finally(() => {

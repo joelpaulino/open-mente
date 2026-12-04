@@ -2,8 +2,7 @@ import { z } from "zod";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
-import { search, syncPassages } from "../search/index.ts";
-import type { Embedder } from "../search/embedder.ts";
+import { passagesFor } from "./passages.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
@@ -159,7 +158,6 @@ export interface TutorInput {
 export async function askTutor(
   deps: LlmDeps,
   store: Store,
-  embedder: Embedder | null,
   goal: Goal,
   input: TutorInput,
   /** Called with each sentence as soon as the model has written it and its quote has been checked: the reply is shown as it arrives. */
@@ -179,10 +177,8 @@ export async function askTutor(
     if (!term) passages.push({ id: selection.sourceId, title: source.title, where: null, passage: selection.text });
   }
   const question = input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
-  syncPassages(store);
   const query = [input.question?.trim(), selection?.text.slice(0, 300)].filter(Boolean).join(" ");
-  const found = (await search(store, embedder, query, { goalId: goal.id, limit: PASSAGES, perItem: PASSAGES, material: true })).hits;
-  for (const h of found) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
+  for (const h of passagesFor(store, goal.id, query, PASSAGES)) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
 
   const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
   const flat = (t: string) => clean(t).replace(/\s+/g, " ");

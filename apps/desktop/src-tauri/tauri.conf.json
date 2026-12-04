@@ -41,8 +41,7 @@
     ],
     "resources": {
       "../../web/dist/": "web/",
-      "pyodide/": "pyodide/",
-      "embeddings/": "embeddings/"
+      "pyodide/": "pyodide/"
     },
     "macOS": {
       "minimumSystemVersion": "11.0"

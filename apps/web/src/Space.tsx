@@ -361,7 +361,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
           <p className="hint depth-where">
             {space.model.local
               ? `Planning, teaching and grading use ${space.model.refs.join(", ")}, on this computer: your material stays here.`
-              : `Planning, teaching and grading use ${space.model.refs.join(", ")}: the passages each step needs are sent to ${space.model.refs.length === 1 ? "that provider" : "those providers"}. Reading, the section map, search and your notes stay on this computer.`}
+              : `Planning, teaching and grading use ${space.model.refs.join(", ")}: the passages each step needs are sent to ${space.model.refs.length === 1 ? "that provider" : "those providers"}. Reading, the section map and your notes stay on this computer.`}
           </p>
         ) : (
           <p className="hint">Connect a model to build the path.</p>
