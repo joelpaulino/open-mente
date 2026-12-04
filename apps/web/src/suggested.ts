@@ -29,3 +29,42 @@ export function suggestedGoals(text: string, streaming = false): { rest: string;
   }
   return { rest: rest.join("\n").trimEnd(), goals };
 }
+
+/** A work of art a tutor named so the app can show it (D89). */
+export interface NamedWork {
+  artist: string | null;
+  title: string;
+}
+
+/**
+ * A tutor that can't show pictures ends its reply with lines like "ARTWORK: Raphael | Madonna of
+ * the Meadow". This takes them out of the text: what is left to read, and the works to look up and
+ * show. Read as the goal lines are: in a list or bold still counts, inside a code block doesn't,
+ * and a line still being written isn't shown half-made.
+ */
+export function namedWorks(text: string, streaming = false): { rest: string; works: NamedWork[] } {
+  const works: NamedWork[] = [];
+  const rest: string[] = [];
+  let fenced = false;
+  for (const line of text.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const said = fenced ? undefined : /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**ARTWORK\**:\**\s*(.+?)\r?$/.exec(line)?.[1];
+    const tidy = (t: string) => t.replace(/[*`_"“”]/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+    const parts = (said ?? "").split("|").map(tidy);
+    // "Artist | Title"; a title alone names a work too (an anonymous one, a building).
+    const [artist, title] = parts.length > 1 ? [parts[0]! || null, parts.slice(1).join(" ")] : [null, parts[0] ?? ""];
+    if (!said || title.length < 2 || title.length > 160 || (artist?.length ?? 0) > 100 || works.length >= 3) {
+      if (!(streaming && !fenced && /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**ARTWORK/.test(line))) rest.push(line);
+      continue;
+    }
+    if (!works.some((w) => w.title.toLowerCase() === title.toLowerCase() && (w.artist ?? "").toLowerCase() === (artist ?? "").toLowerCase())) works.push({ artist, title });
+  }
+  return { rest: rest.join("\n").trimEnd(), works };
+}
+
+/** A tutor's reply as the page shows it: the text, the goals to offer and the works to show. */
+export function replyParts(text: string, streaming = false): { rest: string; goals: Suggested[]; works: NamedWork[] } {
+  const { rest, works } = namedWorks(text, streaming);
+  return { ...suggestedGoals(rest, streaming), works };
+}
+

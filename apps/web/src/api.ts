@@ -504,6 +504,19 @@ export interface UploadedArtwork extends ArtworkLabel {
   image: string;
 }
 
+/** A work a tutor named (D89), as a source has it: its image (served by the gateway) and where it is from. Null: no source has it. */
+export interface FoundArtwork {
+  id: string;
+  source: "aic" | "met" | "commons" | "upload";
+  title: string;
+  artist: string | null;
+  dateText: string | null;
+  credit: string;
+  pageUrl: string | null;
+  image: string;
+}
+export const findArtwork = (artist: string | null, title: string) =>
+  call<{ artwork: FoundArtwork | null }>(`/api/art/find?title=${encodeURIComponent(title)}${artist ? `&artist=${encodeURIComponent(artist)}` : ""}`).then((r) => r.artwork);
 export const listArt = (slug: string) => call<{ artworks: UploadedArtwork[] }>(`/api/goals/${encodeURIComponent(slug)}/art`).then((r) => r.artworks);
 
 /** Add your own image (a lecture slide, a photo from a museum visit) with what you know about it. */

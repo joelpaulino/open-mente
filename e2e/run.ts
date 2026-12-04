@@ -520,6 +520,25 @@ try {
   if ((await panelWidth()) !== 420) throw new Error(`a double click on the panel's edge should reset it to 420 px, not ${await panelWidth()} px`);
   await page.setViewportSize({ width: 1200, height: 820 });
   log("workspace: the panel is docked; the sidebar steps aside at 1200 px and stays at 1734 px; the panel's edge resizes it");
+  // A work of art the tutor names is looked up by the app and shown under the reply (D89): the tutor
+  // can't show pictures, and writes no address. (Asks Wikipedia, the museums and Wikimedia Commons.)
+  await drawer.locator("textarea").fill("Can you show me Hokusai's The Great Wave off Kanagawa? One sentence about it is enough.");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  const shown = drawer.locator(".tutor-artwork").last();
+  await shown.locator("img, .find-link").first().waitFor({ timeout: 120_000 }).catch(async () => {
+    throw new Error(`asked to see a work of art, the tutor named none: ${await drawer.locator(".bubble.assistant").last().innerText()}`);
+  });
+  if (await drawer.getByText(/ARTWORK:/).count()) throw new Error("the tutor's ARTWORK line should be a picture, not text");
+  const picture = shown.locator("img");
+  if (await picture.count()) {
+    await page.waitForFunction((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0, await picture.elementHandle(), { timeout: 30_000 });
+    log(`artwork: the tutor named a work and the app showed it (${(await shown.locator("figcaption").innerText()).replace(/\s+/g, " ")})`);
+  } else {
+    // No source could be reached from here: the link to find it stands in.
+    log("artwork: the tutor named a work; no source had it just now, so a link to find it is offered");
+  }
+  await shown.scrollIntoViewIfNeeded();
+  await shot(page, "05f2-tutor-artwork");
   log(`session tutor: suggested goals, "${suggestedName}" started from the reply; the session goes on`);
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.

@@ -21,14 +21,26 @@ const UploadSchema = z.strictObject({
   medium: z.string().trim().max(200).optional().nullable().transform((v) => v || null),
 });
 
-/** `/api/art/:id/image` and `/api/goals/:id/art` (the learner's own images). */
-export async function handleArt(deps: ArtDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+/** `/api/art/:id/image`, `/api/art/find?artist=&title=` (a work a tutor named, D89) and `/api/goals/:id/art` (the learner's own images). */
+export async function handleArt(deps: ArtDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const path = url.pathname;
   const image = /^\/api\/art\/([A-Za-z0-9_-]+)\/image$/.exec(path);
   const goalArt = /^\/api\/goals\/([A-Za-z0-9-]+)\/art$/.exec(path);
-  if (!image && !goalArt) return false;
+  const find = path === "/api/art/find";
+  if (!image && !goalArt && !find) return false;
   const { store, art } = deps;
   if (!store || !art) throw new HttpError(503, "art_unavailable", "Artworks aren't available.");
   const method = req.method ?? "GET";
+
+  if (find && method === "GET") {
+    const title = (url.searchParams.get("title") ?? "").trim().slice(0, 200);
+    const artist = (url.searchParams.get("artist") ?? "").trim().slice(0, 120) || null;
+    if (title.length < 2) throw new HttpError(400, "invalid", "Which work?");
+    // No source has it (or none could be reached): the page offers a search link instead.
+    const a = await art.find({ artist, title }).catch(() => null);
+    sendJson(res, 200, { artwork: a ? { ...a, image: `/api/art/${a.id}/image` } : null });
+    return true;
+  }
 
   if (image && method === "GET") {
     try {

@@ -11,7 +11,7 @@ import { generateItems } from "../packs/generate.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { ArtLibrary } from "./library.ts";
+import { ArtLibrary, sameWork } from "./library.ts";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
 let fetches: string[] = [];
@@ -206,5 +206,107 @@ describe("art API", () => {
     expect(up.status).toBe(200);
     const list = await (await fetch(`${base}/api/goals/${goal.slug}/art`)).json();
     expect(list.artworks[0]).toMatchObject({ title: "Slide 4", image: expect.stringMatching(/^\/api\/art\/upload-/) });
+  });
+});
+
+/** A fake of Wikipedia and Wikimedia Commons beside the museums: two articles about works, one with a free picture. */
+let wiki: "up" | "down" = "up";
+const withWikimedia = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(String(input));
+  if (!/wikipedia|wikimedia/.test(url.hostname)) return museums(input, init);
+  fetches.push(String(input));
+  if (wiki === "down") return new Response("You are making too many requests", { status: 429 });
+  if (new Headers(init?.headers).get("user-agent") !== "OpenMente (https://github.com/joelpaulino/open-mente)") return new Response("who are you?", { status: 403 });
+  const q = url.searchParams;
+  if (url.hostname === "en.wikipedia.org" && q.get("list") === "search") {
+    const about = q.get("srsearch") ?? "";
+    return Response.json({ query: { search: /Meadow/.test(about) ? [{ title: "Madonna del Prato (Raphael)" }, { title: "Sfumato" }] : /Guernica/.test(about) ? [{ title: "Guernica (Picasso)" }] : [] } });
+  }
+  if (url.hostname === "en.wikipedia.org") {
+    return Response.json({
+      query: {
+        pages: {
+          1: { title: "Madonna del Prato (Raphael)", description: "Painting by Raphael", pageimage: "Raphael_-_Madonna_in_the_Meadow.jpg", fullurl: "https://en.wikipedia.org/wiki/Madonna_del_Prato_(Raphael)" },
+          2: { title: "Sfumato", description: "Painting technique", pageimage: "MonaLisa_sfumato.jpeg" },
+          3: { title: "Guernica (Picasso)", description: "1937 painting by Pablo Picasso" },
+        },
+      },
+    });
+  }
+  if (url.hostname === "commons.wikimedia.org") {
+    const file = (title: string, pageid: number, license: string, mime = "image/jpeg") => ({
+      pageid, index: pageid, title,
+      imageinfo: [{ thumburl: `https://thumb.wikimedia.org/thumb/${pageid}.jpg`, descriptionurl: `https://commons.wikimedia.org/wiki/${title}`, mime, extmetadata: { LicenseShortName: { value: license }, ImageDescription: { value: "<b>Still life</b> by Paul Cézanne" } } }],
+    });
+    if (q.get("titles")) return Response.json({ query: { pages: { 7: file(q.get("titles")!, 7, "Public domain") } } });
+    // A search: a file under a licence that needs credit, a scan that isn't a picture format we show, and one that will do.
+    return Response.json({ query: { pages: { 21: file("File:Cezanne Basket of Apples photo.jpg", 21, "CC BY-SA 4.0"), 22: file("File:Cezanne Basket of Apples.tif", 22, "Public domain", "image/tiff"), 23: file("File:Cézanne - The Basket of Apples.jpg", 23, "Public domain") } } });
+  }
+  if (url.hostname === "thumb.wikimedia.org") return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
+  return new Response("not found", { status: 404 });
+}) as typeof fetch;
+
+describe("a work a tutor names (D89)", () => {
+  beforeEach(() => {
+    wiki = "up";
+    art = new ArtLibrary(store.db, home, withWikimedia);
+  });
+
+  it("tells the work asked for from another of the same artist or name", () => {
+    const rubens = { artist: "Peter Paul Rubens", title: "The Descent from the Cross" };
+    expect(sameWork(rubens, { text: "The Descent from the Cross (Rubens, 1612–1614)" })).toBe(true);
+    expect(sameWork(rubens, { text: "Descent from the Cross", artist: "Rembrandt van Rijn" })).toBe(false);
+    expect(sameWork(rubens, { text: "The Raising of the Cross", artist: "Peter Paul Rubens" })).toBe(false);
+    // Accents and word endings don't matter; a title of only small words names nothing.
+    expect(sameWork({ artist: "Paul Cezanne", title: "Basket of Apples" }, { text: "Cézanne - The Basket of Apples" })).toBe(true);
+    expect(sameWork({ artist: null, title: "The Of" }, { text: "The Of" })).toBe(false);
+  });
+
+  it("shows the picture of the work's Wikipedia article, and remembers it", async () => {
+    const found = await art.find({ artist: "Raphael", title: "Madonna of the Meadow" });
+    expect(found).toMatchObject({ id: "commons-7", source: "commons", title: "Madonna del Prato (Raphael)", artist: null, credit: "Wikimedia Commons, public domain", pageUrl: "https://en.wikipedia.org/wiki/Madonna_del_Prato_(Raphael)" });
+    expect((await art.readImage("commons-7")).contentType).toBe("image/jpeg");
+    fetches = [];
+    expect((await art.find({ artist: "RAPHAEL", title: "madonna of the meadow" }))?.id).toBe("commons-7");
+    expect(fetches).toEqual([]);
+    // Practice never draws on what a tutor's reply was shown.
+    expect((await art.search(["monet"])).every((w) => w.source !== "commons")).toBe(true);
+  });
+
+  it("looks in the museums, then among Commons files, keeping only public-domain pictures", async () => {
+    expect(await art.find({ artist: "Claude Monet", title: "Water Lilies" })).toMatchObject({ id: "aic-16568", artist: "Claude Monet" });
+    expect(await art.find({ artist: "Paul Cézanne", title: "The Basket of Apples" })).toMatchObject({ id: "commons-23", title: "Cézanne - The Basket of Apples" });
+  });
+
+  it("shows nothing for a work still in copyright, and nothing it isn't sure of", async () => {
+    // Wikipedia has the article and no free picture: Commons isn't searched for one.
+    expect(await art.find({ artist: "Pablo Picasso", title: "Guernica" })).toBeNull();
+    expect(fetches.some((u) => u.includes("commons.wikimedia.org"))).toBe(false);
+    expect(await art.find({ artist: "Nobody", title: "Zzyzx Qwerty" })).toBeNull();
+    // Not found is remembered for a day.
+    fetches = [];
+    expect(await art.find({ artist: "Nobody", title: "Zzyzx Qwerty" })).toBeNull();
+    expect(fetches).toEqual([]);
+  });
+
+  it("looks again when a source couldn't be reached", async () => {
+    wiki = "down";
+    expect(await art.find({ artist: "Raphael", title: "Madonna of the Meadow" })).toBeNull();
+    wiki = "up";
+    expect((await art.find({ artist: "Raphael", title: "Madonna of the Meadow" }))?.id).toBe("commons-7");
+  });
+
+  it("answers the page's question with the image's address, or nothing", async () => {
+    const server = createGateway({ home, store, art, streamer: { streamSimple: () => (async function* () {})() } });
+    const base = `http://127.0.0.1:${await listen(server, 0)}`;
+    try {
+      const got = await (await fetch(`${base}/api/art/find?artist=Raphael&title=${encodeURIComponent("Madonna of the Meadow")}`)).json();
+      expect(got.artwork).toMatchObject({ id: "commons-7", image: "/api/art/commons-7/image" });
+      expect((await fetch(`${base}${got.artwork.image}`)).status).toBe(200);
+      expect((await (await fetch(`${base}/api/art/find?artist=Nobody&title=Zzyzx`)).json()).artwork).toBeNull();
+      expect((await fetch(`${base}/api/art/find?title=`)).status).toBe(400);
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
   });
 });
