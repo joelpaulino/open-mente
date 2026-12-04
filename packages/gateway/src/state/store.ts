@@ -781,6 +781,17 @@ export class Store {
     }
   }
 
+  /**
+   * Bring every stored estimate up to date with its evidence: at start-up, because estimates fade
+   * with time whether or not anything new is recorded, and because how they are computed can change
+   * between versions of the app (D92).
+   */
+  recomputeAllMastery(): void {
+    this.db.tx(() => {
+      for (const { concept_id } of this.db.all<{ concept_id: string }>("SELECT DISTINCT concept_id FROM evidence")) this.recomputeMastery(concept_id);
+    });
+  }
+
   /** The only writer of the mastery table. */
   recomputeMastery(conceptId: string): MasteryEstimate {
     const evidence = this.db.all<{ score: number; grader: Grader; ts: string }>(

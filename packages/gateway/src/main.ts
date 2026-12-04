@@ -40,6 +40,8 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 
 const home = openmenteHome();
 const store = new Store(statePath(home));
+// Estimates as of now, by this version's rules.
+store.recomputeAllMastery();
 const streamer = createStreamer();
 // Every model call is recorded and priced (DESIGN §13). OpenRouter prices are read live, once a day.
 const openrouterPrices = new OpenRouterPrices();

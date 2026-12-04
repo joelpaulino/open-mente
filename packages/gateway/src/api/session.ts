@@ -707,6 +707,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       review: reviewItems.length ? { concept: assets.reviewConcept?.title ?? null, answered: reviewFirsts.length, correct: reviewFirsts.filter((f) => f.kind === "answer" && f.correct).length, total: reviewItems.length } : null,
       practice: { answered: firsts.length, correct: firsts.filter((f) => f.first.correct).length, total: items.length },
       check: checks.length ? Math.round((checks.reduce((a, c) => a + c.score, 0) / checks.length) * 100) : null,
+      // An answer given again shows its new grade; the first is what counted (so the two can differ, and the page says so).
+      checkRetried: checks.some((c) => c.resubmitted),
       reviews: (s.progress.reviews as number | undefined) ?? 0,
       newMisconceptions,
       cardsAdded,

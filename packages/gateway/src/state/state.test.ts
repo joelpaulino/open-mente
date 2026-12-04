@@ -121,6 +121,35 @@ describe("mastery", () => {
     expect(computeMastery([], now)).toEqual({ estimate: null, confidence: 0, evidenceCount: 0 });
   });
 
+  it("follows recent graded work: early struggles fade as later answers come in (D92)", () => {
+    const answers = (scores: number[], grader: "llm" | "self" = "llm", from = 0) => scores.map((score, i) => ({ score, grader, ts: new Date(now.getTime() - 3_600_000 + (from + i) * 1000).toISOString() }));
+    // Two weak lessons, then a strong one: the strong one carries it (an all-time average would say 66%).
+    const struggled = answers([0.45, 0.7, 0.3, 0.7, 1, 0.15, 0.6, 0.4, 0.7, 0.5]);
+    const then = computeMastery([...struggled, ...answers([0.75, 0.67, 1, 1], "llm", 20)], now);
+    expect(then.estimate).toBeGreaterThan(MASTERED.estimate);
+    expect(then.estimate).toBeLessThan(0.9);
+    // The order is what was answered when, not the order the evidence is handed over in.
+    expect(computeMastery([...answers([0.75, 0.67, 1, 1], "llm", 20), ...struggled], now).estimate).toBeCloseTo(then.estimate!, 10);
+    // It cuts both ways: after mastery, one answer missed outright shows, and a middling one doesn't undo it.
+    const mastered = answers(Array(8).fill(1));
+    expect(computeMastery([...mastered, ...answers([0], "llm", 20)], now).estimate).toBeLessThan(MASTERED.estimate);
+    expect(computeMastery([...mastered, ...answers([0.5], "llm", 20)], now).estimate).toBeGreaterThan(MASTERED.estimate);
+    // How much evidence there is doesn't shrink because the old part counts for less: confidence is as before.
+    expect(then.confidence).toBeCloseTo(1 - Math.exp(-(14 * 0.6 * Math.pow(0.5, 1 / 24 / 45)) / 3), 2);
+  });
+
+  it("doesn't let self-rated flashcards stand in for graded work", () => {
+    const at2 = (i: number) => new Date(now.getTime() - 3_600_000 + i * 1000).toISOString();
+    const lesson = [0.45, 0.7, 0.3, 0.7, 1].map((score, i) => ({ score, grader: "llm" as const, ts: at2(i) }));
+    const cards = (score: number) => Array.from({ length: 6 }, (_, i) => ({ score, grader: "self" as const, ts: at2(10 + i) }));
+    const before = computeMastery(lesson, now).estimate!;
+    // Six cards rated Good after a 72% lesson lift it, but not over the line; rated Again, they pull a mastered concept down.
+    const lifted = computeMastery([...lesson, ...cards(0.85)], now).estimate!;
+    expect(lifted).toBeGreaterThan(before);
+    expect(lifted).toBeLessThan(MASTERED.estimate);
+    expect(computeMastery([...Array.from({ length: 8 }, (_, i) => ({ score: 1, grader: "llm" as const, ts: at2(i) })), ...cards(0)], now).estimate).toBeLessThan(MASTERED.estimate);
+  });
+
   it("weights verified results over self-reports", () => {
     const m = computeMastery(
       [
