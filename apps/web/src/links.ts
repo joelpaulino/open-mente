@@ -12,10 +12,11 @@ export function openLinksOutside(doc: Document = document): void {
   doc.addEventListener(
     "click",
     (e) => {
-      // A modified click (new window, download…) is the browser's to handle.
+      // A modified click (new window, download…) is left as it was: the browser's to handle, and in the app still nothing.
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[target="_blank"][href]') : null;
-      if (!a || !/^https?:/.test(a.href)) return;
+      // A link in a note being written is text to edit: a click there places the caret.
+      if (!a || a.isContentEditable || !/^https?:/.test(a.href)) return;
       e.preventDefault();
       e.stopPropagation();
       window.open(a.href, "_blank", "noopener,noreferrer");

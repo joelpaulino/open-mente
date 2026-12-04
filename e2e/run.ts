@@ -312,6 +312,7 @@ try {
     if (!(await find.getAttribute("href"))?.startsWith("https://duckduckgo.com/?q=")) throw new Error("a suggested resource has no search link");
     // A click on it asks for a new window with window.open, which is what the desktop app hands to the
     // browser; the link's own click is cancelled there. (Recorded, not opened: nothing leaves this run.)
+    await page.context().route("https://duckduckgo.com/**", (route) => route.abort());
     await page.evaluate(() => {
       const w = window as unknown as { opened: string[] };
       w.opened = [];
