@@ -1434,7 +1434,7 @@ try {
     // It is listed with the goals, not under Research, and you're still in the space.
     await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
-    await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
+    await tutor.locator(".tutor-goals").last().scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
     // A word or two selected and "Explain simply": the reply is a definition of the term, with a goal to start from it.
     // In view and at rest first: the buttons aren't offered for a selection off the screen, and scrolling hides them.
