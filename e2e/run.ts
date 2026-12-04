@@ -484,6 +484,8 @@ try {
   await shot(page, "05d-asked-about-highlight");
   log("asked the tutor about a highlighted passage");
   // What the tutor said can be noted too: select part of its reply, Add note, your own words under the quote.
+  // (Once the reply has finished: while it is being written the conversation scrolls under the selection.)
+  await drawer.locator(".bubble.assistant .keep-reply").first().waitFor({ timeout: 120_000 });
   await drawer.locator(".bubble.assistant .math-text p").first().click({ clickCount: 3 });
   await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
   const chatNote = page.locator(".highlight-note");
