@@ -199,6 +199,31 @@ describe("generatePlan", () => {
     expect(stages.at(-1)).toBe("checking");
   });
 
+  it("is told what the learner's other goals contain, and its 'same as' marks are settled by code (D93)", async () => {
+    const others = [
+      { code: "S1", conceptId: "c-vectors", title: "Review: vectors and dot products", goal: "Understand sequence transduction", standing: "in progress, 40%" },
+      { code: "S2", conceptId: "c-nets", title: "A neural network as a function", goal: "Understand sequence transduction", standing: "not started" },
+    ];
+    const marked = structuredClone(DRAFT) as Draft & { concepts: { sameAs?: unknown }[] };
+    marked.concepts[1]!.sameAs = "s1"; // vectors: a real code, whatever its case
+    marked.concepts[2]!.sameAs = "S9"; // matrices: a code that was never given
+    const streamer = scripted(["```json\n" + JSON.stringify(marked) + "\n```"]);
+    const r = await generatePlan({ streamer, config, goal, profile: null, sources: [], resolve, others });
+    expect(streamer.calls[0]).toContain('S1: "Review: vectors and dot products" — in the goal "Understand sequence transduction"; in progress, 40%');
+    expect(streamer.calls[0]).toContain("A concept is studied once.");
+    const by = new Map(r.draft.concepts.map((c) => [c.key, c.sameAs ?? null]));
+    expect(by.get("vectors")).toEqual({ conceptId: "c-vectors", title: "Review: vectors and dot products", goal: "Understand sequence transduction" });
+    expect(by.get("matrices")).toBeNull();
+    expect(by.get("eigen")).toBeNull();
+    // What is studied in the other goal takes its hours there: 14 h less the 3 h of vectors.
+    expect(r.timeFit.studyHours).toBe(11);
+    // With nothing to point at, nothing is said about it and no mark survives.
+    const alone = scripted(["```json\n" + JSON.stringify(marked) + "\n```"]);
+    const plain = await generatePlan({ streamer: alone, config, goal, profile: null, sources: [], resolve });
+    expect(alone.calls[0]).not.toContain("studied once");
+    expect(plain.draft.concepts.every((c) => !c.sameAs)).toBe(true);
+  });
+
   it("feeds problems back to the model and accepts the repaired draft", async () => {
     const broken = structuredClone(DRAFT);
     broken.concepts[0]!.prereqs = ["missing"];
@@ -269,6 +294,30 @@ describe("plan API and approval", () => {
     // A goal with a roadmap can't be re-planned or re-approved (yet).
     expect((await post(`/api/goals/${goal.slug}/plan`, {})).status).toBe(409);
     expect((await post(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {})).status).toBe(409);
+  });
+
+  it("approving a roadmap links what was planned as the same as another goal's concept, if that concept is still there (D93)", () => {
+    const first = store.createGoal({ ...GOAL, statement: "The first goal" });
+    const theirs = store.addConcept(first.id, { title: "Review: vectors and dot products", pack: "math", masteryCriteria: "x" });
+    store.recordEvidence(theirs, { kind: "explain", score: 0.4, grader: "llm" });
+    const goal = store.createGoal(GOAL);
+    const draft = structuredClone(DRAFT);
+    draft.concepts.find((c) => c.key === "vectors")!.sameAs = { conceptId: theirs, title: "Review: vectors and dot products", goal: "The first goal" };
+    draft.concepts.find((c) => c.key === "eigen")!.sameAs = { conceptId: "gone", title: "Deleted since", goal: "A goal that was deleted" };
+    const plan = store.saveDraftPlan(goal.id, { draft, timeFit: timeFit({ studyHours: 11, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    // The draft's time fit leaves out what is studied elsewhere: 14 h less the 3 h and the 6 h marked.
+    expect(store.currentPlan(goal.id)!.plan.timeFit.studyHours).toBe(5);
+    store.approvePlan(goal.id, plan.id);
+    const made = store.concepts(goal.id);
+    const vectors = made.find((c) => c.title === "Vectors")!;
+    expect(vectors.sameAs).toMatchObject({ conceptId: theirs, goalSlug: first.slug });
+    expect(vectors.status).toBe("in_progress");
+    expect(vectors.mastery.estimate).toBeCloseTo(0.4, 5);
+    // The one whose concept is gone is an ordinary concept of this goal, hours and all.
+    expect(made.find((c) => c.title === "Eigenvalues")!.sameAs).toBeUndefined();
+    expect(store.currentPlan(goal.id)!.plan.timeFit.studyHours).toBe(11);
+    // Its lessons start with what is its own.
+    expect(buildBlueprint(store, goal.id, new Date()).focus ?? null).toBeNull(); // strict: matrices waits for vectors, studied in the first goal
   });
 
   it("raises the target of a started goal: proposes additions, then appends them and keeps history (G2)", async () => {

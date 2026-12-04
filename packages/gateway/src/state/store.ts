@@ -1067,7 +1067,10 @@ export class Store {
     const elsewhere = new Set(this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND same_as IS NOT NULL", goalId).map((r) => r.title));
     view.plan.timeFit = timeFit({
       // Optional concepts (beyond a lowered target) aren't part of the required roadmap.
-      studyHours: view.plan.draft.concepts.filter((c) => !optional.has(c.title) && !elsewhere.has(c.title)).reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
+      // (In a draft the concepts aren't made yet: those the planner marked as the same as another goal's count there too.)
+      studyHours: view.plan.draft.concepts
+        .filter((c) => !optional.has(c.title) && !elsewhere.has(c.title) && !(view.status === "draft" && c.sameAs))
+        .reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
       weeklyHours: goal.weeklyHours,
       deadline: goal.deadline,
       profileWeeklyHours: profileMinutes / 60,
@@ -1228,6 +1231,15 @@ export class Store {
         });
         this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, id);
         idOf.set(c.key, id);
+        // Planned as the same as a concept of another goal (D93): studied there, if that concept is still there to be.
+        if (c.sameAs && typeof c.sameAs === "object" && !c.big) {
+          const other = this.db.get<{ id: string; same_as: string | null; goal_id: string; big: number }>("SELECT id, same_as, goal_id, big FROM concepts WHERE id = ?", c.sameAs.conceptId);
+          const target = other?.same_as ?? other?.id;
+          const own = target ? this.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
+          if (target && own && own.goal_id !== goalId && own.big !== 1 && !this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", target)) {
+            this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
+          }
+        }
       }
       for (const c of draft.concepts) for (const p of c.prereqs) this.addPrereq(idOf.get(p)!, idOf.get(c.key)!);
       draft.milestones.forEach((m, i) => {

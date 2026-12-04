@@ -27,6 +27,15 @@ export const ConceptDraftSchema = z.object({
   enrichment: z.boolean().nullish(),
   /** A whole subject in itself: too big for a few sessions, so it gets its own roadmap when reached (H3). */
   big: z.boolean().nullish(),
+  /**
+   * The same concept as one in another of the learner's goals (D93): studied there, not planned again
+   * here. From the model: the code it was given for that concept. Once checked by code (`resolveSameAs`):
+   * which concept that is. Anything else is dropped.
+   */
+  sameAs: z
+    .union([z.string().trim().min(1).max(12), z.object({ conceptId: z.string().min(1).max(80), title: z.string().max(200), goal: z.string().max(400) })])
+    .nullish()
+    .catch(null),
   /** In a research space (RS1): the material's headings that teach this concept. Anything that isn't a list of text is dropped. */
   sections: z.preprocess((v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").map((x: string) => x.trim().slice(0, 300)).slice(0, 12) : typeof v === "string" ? [v.trim().slice(0, 300)] : null), z.array(z.string()).nullable()).optional(),
 });
@@ -51,6 +60,39 @@ export const DraftSchema = z.object({
 });
 
 export type ConceptDraft = z.infer<typeof ConceptDraftSchema>;
+
+/** A concept of another of the learner's goals, as the planner is told of it: a short code to refer to it by. */
+export interface OtherConcept {
+  code: string;
+  conceptId: string;
+  title: string;
+  /** The goal it belongs to. */
+  goal: string;
+  /** Where the learner stands on it, in a few words ("mastered", "in progress, 40%", "not started"). */
+  standing: string;
+}
+
+/**
+ * The model says a concept is the same as one of another goal by its code; code decides whether
+ * that is so: a code that was in the list becomes the concept it names, and anything else (an
+ * invented code, a big topic, two concepts claiming the same one) is dropped, leaving an ordinary concept.
+ */
+export function resolveSameAs(draft: Draft, others: readonly OtherConcept[]): Draft {
+  const byCode = new Map(others.map((o) => [o.code.toLowerCase(), o]));
+  const taken = new Set<string>();
+  return {
+    ...draft,
+    concepts: draft.concepts.map((c) => {
+      const other = typeof c.sameAs === "string" ? byCode.get(c.sameAs.toLowerCase()) : undefined;
+      if (!other || c.big || taken.has(other.conceptId)) return { ...c, sameAs: null };
+      taken.add(other.conceptId);
+      return { ...c, sameAs: { conceptId: other.conceptId, title: other.title, goal: other.goal } };
+    }),
+  };
+}
+
+/** Hours of study a draft asks for in this goal: what is studied in another goal takes its hours there. */
+export const draftStudyHours = (concepts: readonly ConceptDraft[]): number => concepts.reduce((s, c) => s + (c.sameAs ? 0 : c.estHours), 0);
 export type MilestoneDraft = z.infer<typeof MilestoneDraftSchema>;
 export type Draft = z.infer<typeof DraftSchema>;
 

@@ -227,6 +227,8 @@ export interface ConceptDraft {
   enrichment?: boolean | null;
   /** A whole subject in itself: it gets its own roadmap when reached (H3). */
   big?: boolean | null;
+  /** The same concept as one of another goal (D93): studied there, not planned again here. */
+  sameAs?: { conceptId: string; title: string; goal: string } | null;
 }
 
 export interface TimeFit {
