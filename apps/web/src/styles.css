@@ -232,6 +232,9 @@ details.advanced[open] summary { margin-bottom: 10px; }
 /* goal home */
 .meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .stats { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
+/* A goal's headline has a fourth figure (lessons done); two by two where four across would be cramped. */
+.stats.goal-stats { grid-template-columns: 1.4fr 1fr 1fr 1fr; }
+@media (max-width: 1000px) { .stats.goal-stats { grid-template-columns: 1fr 1fr; } }
 .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow); }
 .stat strong { font-size: 26px; font-weight: 680; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .stat span { font-size: 13px; color: var(--muted); }

@@ -208,6 +208,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const usage = estimate?.spent ?? null;
   const mastered = required.filter((c) => c.status === "mastered").length;
   const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
+  // Work that doesn't show in "mastered" yet: lessons finished, and concepts worked on but not there.
+  const lessonsDone = concepts.reduce((n, c) => n + (c.lessons ?? 0), 0);
+  const underway = required.filter((c) => c.status !== "mastered" && !c.subgoal && ((c.lessons ?? 0) > 0 || c.mastery.evidenceCount > 0)).length;
   // This goal's own next concept first; a topic with its own roadmap only when nothing here is open.
   // (Big topics rank like sub-goals: the gateway's sessions teach this goal's ordinary concepts first.)
   const own = required.filter((c) => !c.subgoal && !c.big);
@@ -286,11 +289,19 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
         <PlanBuilder summary={summary} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} {...(goal.space ? { start: <SpaceStart summary={summary} onRead={onRead} /> } : {})} />
 ) : (
         <>
-          <div className="stats">
+          <div className="stats goal-stats">
             <div className="stat">
               <strong>{pct}%</strong>
-              <span>{mastered} of {required.length} concepts mastered{optionalCount ? ` (+${optionalCount} optional)` : ""}</span>
+              <span>
+                {mastered} of {required.length} concepts mastered{optionalCount ? ` (+${optionalCount} optional)` : ""}
+                {/* Mastery is the measure, but work on a concept shows before it gets there. */}
+                {underway > 0 && ` · ${underway} under way`}
+              </span>
               <div className="bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+            </div>
+            <div className="stat">
+              <strong>{lessonsDone}</strong>
+              <span>{lessonsDone === 1 ? "lesson done" : "lessons done"}</span>
             </div>
             <div className="stat">
               <strong>{dueCards}</strong>
