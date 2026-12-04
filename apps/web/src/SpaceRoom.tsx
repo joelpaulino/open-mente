@@ -1,8 +1,10 @@
 import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useState } from "react";
+import { LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { costText } from "./CostEstimate.tsx";
+import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
 import { MaterialForm } from "./Space.tsx";
@@ -13,9 +15,10 @@ import { SpaceGoals } from "./SpaceGoals.tsx";
 const titleOf = (statement: string) => statement.replace(/^Understand "(.*)"$/, "$1");
 
 /**
- * A research space (D66): the document itself, to read, with its contents on the left and the tutor
- * and the notebook beside it. Nothing here is generated: the contents are the copy's own sections,
- * and a model is called only when you ask the tutor something.
+ * A research space (D66): the document itself, to read, with its contents above it and the tutor,
+ * the notebook and its goals beside it. Laid out as a lesson is (D88): the tools are a strip down
+ * the right edge and the open one is a panel docked beside it. Nothing here is generated: the
+ * contents are the copy's own sections, and a model is called only when you ask the tutor something.
  */
 export function SpaceRoom({
   summary,
@@ -48,7 +51,20 @@ export function SpaceRoom({
     setSourceId(id);
     setPlace((p) => ({ block: at.block ?? null, find: at.find ?? null, seq: p.seq + 1 }));
   };
+  /**
+   * The tool that was last open (all three stay mounted), and whether its panel is showing. A space
+   * opens with the tutor beside the document where the window has room for it and the sidebar;
+   * in a narrower one it opens on the document alone, as a lesson does, and a tool is one click away.
+   */
   const [tab, setTab] = useState<"tutor" | "notebook" | "goals">("tutor");
+  const [panelOpen, setPanelOpen] = useState(panelFitsBesideSidebar);
+  const panel = useLessonPanel(panelOpen);
+  /** A tool's button in the strip: opens its panel, or closes it when it is the one showing. */
+  const toggle = (t: typeof tab) => {
+    if (t === "goals") setGoalsSeen(true);
+    setPanelOpen(!(panelOpen && tab === t));
+    setTab(t);
+  };
   /** Counts goals started on this page, so the Goals tab reads them again. */
   const [goalsVersion, setGoalsVersion] = useState(0);
   /** The Goals tab has been opened: it is read then, not before. */
@@ -86,7 +102,21 @@ export function SpaceRoom({
   const current = view?.material.find((m) => m.sourceId === sourceId) ?? null;
 
   return (
-    <section className="space-room">
+    <section className={`space-room workspace ${panelOpen ? "with-tutor" : ""}`}>
+      <nav className="lesson-rail" aria-label="Tools for this document">
+        <button type="button" className={panelOpen && tab === "tutor" ? "active" : ""} aria-pressed={panelOpen && tab === "tutor"} onClick={() => toggle("tutor")}>
+          <LuMessageCircleQuestion aria-hidden="true" />
+          <span>Ask the tutor</span>
+        </button>
+        <button type="button" className={panelOpen && tab === "notebook" ? "active" : ""} aria-pressed={panelOpen && tab === "notebook"} onClick={() => toggle("notebook")}>
+          <LuNotebookPen aria-hidden="true" />
+          <span>Notes</span>
+        </button>
+        <button type="button" className={panelOpen && tab === "goals" ? "active" : ""} aria-pressed={panelOpen && tab === "goals"} onClick={() => toggle("goals")}>
+          <LuTarget aria-hidden="true" />
+          <span>Goals</span>
+        </button>
+      </nav>
       <header className="space-head">
         <div>
           <h1>{titleOf(goal.statement)}</h1>
@@ -162,10 +192,12 @@ export function SpaceRoom({
               askCost={view?.ask?.estimate ? costText(view.ask.estimate) : null}
               onAsk={(text, explain) => {
                 setTab("tutor");
+                setPanelOpen(true);
                 setRequest((r) => ({ sourceId, text, explain, seq: (r?.seq ?? 0) + 1 }));
               }}
               onOpenNote={(id) => {
                 setTab("notebook");
+                setPanelOpen(true);
                 setNotes((n) => ({ ...n, refresh: n.refresh + 1, noteId: id, openSeq: n.openSeq + 1 }));
               }}
               onBack={() => {}}
@@ -176,12 +208,14 @@ export function SpaceRoom({
           )}
         </div>
 
-        <aside className="space-side" aria-label="Tutor and notebook">
-          <div className="segmented" role="tablist" aria-label="Beside the document">
-            <button type="button" role="tab" aria-selected={tab === "tutor"} className={tab === "tutor" ? "active" : ""} onClick={() => setTab("tutor")}>Tutor</button>
-            <button type="button" role="tab" aria-selected={tab === "notebook"} className={tab === "notebook" ? "active" : ""} onClick={() => setTab("notebook")}>Notebook</button>
-            <button type="button" role="tab" aria-selected={tab === "goals"} className={tab === "goals" ? "active" : ""} onClick={() => { setGoalsSeen(true); setTab("goals"); }}>Goals</button>
+        {panelOpen && <PanelResizer {...panel} />}
+        {/* Hidden, not removed, when closed: what is in it stays as it was. */}
+        <aside className="tutor space-side" hidden={!panelOpen} aria-label={tab === "tutor" ? "Ask the tutor" : tab === "notebook" ? "Notes" : "Goals"}>
+          <div className="head-row">
+            <h2>{tab === "tutor" ? "Ask the tutor" : tab === "notebook" ? "Notes" : "Goals"}</h2>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setPanelOpen(false)}>×</button>
           </div>
+          <div className="space-side-body">
           {/* These two stay mounted from the start: a question half typed, or a note half written, survives a look at the other tab. */}
           <div hidden={tab !== "tutor"}>
             <SpaceTutor
@@ -211,6 +245,7 @@ export function SpaceRoom({
               return "That passage isn't in this space's documents: open it from the Notebooks page.";
             }} onChanged={() => setNotes((n) => ({ ...n, marks: n.marks + 1 }))} />}
             <button type="button" className="btn ghost small" onClick={onNotebooks}>Open the full notebook</button>
+          </div>
           </div>
         </aside>
       </div>

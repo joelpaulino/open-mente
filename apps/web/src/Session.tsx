@@ -917,7 +917,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       }}
     >
     {(phoneButton) => (
-    <section className={`page session ${panelOpen ? "with-tutor" : ""}`}>
+    <section className={`page session workspace ${panelOpen ? "with-tutor" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
