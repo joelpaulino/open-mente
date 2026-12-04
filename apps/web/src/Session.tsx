@@ -8,6 +8,7 @@ import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
+import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -541,6 +542,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // so a note being written stays open.
   const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
   const [notebookId, setNotebookId] = useState<number | null>(null);
+  // The open tool is a panel docked beside the lesson (D88): the page makes room for it.
+  const panelOpen = (tutorOpen && !summary) || notes.open || (graph.open && !summary);
+  const panel = useLessonPanel(panelOpen);
   /** The goal's notes: the ones made on this lesson's text are marked in it (NB6). */
   const [saved, setSaved] = useState<api.NoteSummary[]>([]);
   const lessonText = useRef<HTMLDivElement | null>(null);
@@ -911,15 +915,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       }}
     >
     {(phoneButton) => (
-    <section className={`page session ${tutorOpen || notes.open || (graph.open && !summary) ? "with-tutor" : ""}`}>
+    <section className={`page session ${panelOpen ? "with-tutor" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
         </div>
-        {/* The lesson's tools, in a menu down the side: each with its icon and name. */}
-        {active && !summary && (
+        {/* The lesson's tools, in a strip down the side: each with its icon and name. */}
+        {((active && !summary) || notebookId) && (
           <nav className="lesson-rail" aria-label="Lesson tools">
-            <button
+            {active && !summary && <button
               type="button"
               className={tutorOpen ? "active" : ""}
               aria-pressed={tutorOpen}
@@ -931,7 +935,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             >
               <LuMessageCircleQuestion aria-hidden="true" />
               <span>Ask the tutor</span>
-            </button>
+            </button>}
             {notebookId && (
               <button
                 type="button"
@@ -947,7 +951,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
                 <span>Notes</span>
               </button>
             )}
-            <button
+            {active && !summary && <button
               type="button"
               className={graph.open ? "active" : ""}
               aria-pressed={graph.open}
@@ -959,11 +963,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             >
               <LuChartSpline aria-hidden="true" />
               <span>Graph</span>
-            </button>
-            <button type="button" onClick={() => setConfirmNew(true)}>
+            </button>}
+            {active && !summary && <button type="button" className="rail-end" onClick={() => setConfirmNew(true)}>
               <LuFilePlus2 aria-hidden="true" />
               <span>New lesson…</span>
-            </button>
+            </button>}
           </nav>
         )}
         <h1>{bp?.focus ? bp.focus.title : summary ? "Lesson complete" : "Lesson"}</h1>
@@ -1368,11 +1372,12 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           )}
         </div>
       )}
+      {panelOpen && <PanelResizer {...panel} />}
       {session && notebookId && notes.open && (
         <aside className="tutor notes-drawer" aria-label="Notes">
           <div className="head-row">
-            <strong>Notes</strong>
-            <button type="button" className="btn ghost small" onClick={() => setNotes((n) => ({ ...n, open: false }))}>Close</button>
+            <h2>Notes</h2>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setNotes((n) => ({ ...n, open: false }))}>×</button>
           </div>
           <div className="notes-drawer-body">
             <NotebookPane
@@ -1404,8 +1409,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {session && active && !summary && graph.open && (
         <aside className="tutor graph-drawer" aria-label="Graph">
           <div className="head-row">
-            <strong>Graph</strong>
-            <button type="button" className="btn ghost small" onClick={() => setGraph((g) => ({ ...g, open: false }))}>Close</button>
+            <h2>Graph</h2>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setGraph((g) => ({ ...g, open: false }))}>×</button>
           </div>
           <Suspense fallback={<p className="hint">Loading…</p>}>
             <GraphPanel start={graph.start} startSeq={graph.seq} />

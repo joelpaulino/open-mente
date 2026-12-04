@@ -480,11 +480,37 @@ try {
   const suggestedName = await suggestedHere.first().locator("strong").innerText();
   await suggestedHere.first().getByRole("button", { name: "Start goal" }).click();
   await suggestedHere.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
-  await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
   if (await drawer.getByText(/GOAL:/).count()) throw new Error("the tutor's GOAL lines should be buttons, not text");
   await shot(page, "05e-tutor-suggested-goals");
+  // The lesson's workspace (D88): the open tool is a panel docked beside the strip of tools. In a window
+  // this narrow the sidebar steps aside for it, so the lesson keeps a readable column.
+  const lessonWidth = () => page.locator(".page.session").evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  const panelWidth = () => drawer.evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  if (await page.locator(".sidebar").isVisible()) throw new Error("the sidebar should step aside for an open panel in a 1200 px window");
+  if ((await lessonWidth()) < 520) throw new Error(`the lesson is ${await lessonWidth()} px wide beside the panel`);
+  // In a wide window the sidebar, the whole lesson column and the panel sit side by side.
+  await page.setViewportSize({ width: 1734, height: 1000 });
+  await page.locator(".sidebar").waitFor({ state: "visible", timeout: 5_000 });
+  if ((await lessonWidth()) !== 760) throw new Error(`in a wide window the lesson should keep its 760 px column, not ${await lessonWidth()} px`);
+  // Dragging the panel's edge resizes it; a double click puts it back.
+  const edge = page.locator(".panel-resizer");
+  const at = (await edge.boundingBox())!;
+  await page.mouse.move(at.x + 4, 400);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 96, 400, { steps: 5 });
+  await page.mouse.up();
+  if (Math.abs((await panelWidth()) - 520) > 2) throw new Error(`dragging the panel's edge 100 px should make it 520 px wide, not ${await panelWidth()} px`);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "05f-workspace-wide");
+  await page.emulateMedia({ colorScheme: "light" });
+  await edge.dblclick();
+  if ((await panelWidth()) !== 420) throw new Error(`a double click on the panel's edge should reset it to 420 px, not ${await panelWidth()} px`);
+  await page.setViewportSize({ width: 1200, height: 820 });
+  log("workspace: the panel is docked; the sidebar steps aside at 1200 px and stays at 1734 px; the panel's edge resizes it");
   log(`session tutor: suggested goals, "${suggestedName}" started from the reply; the session goes on`);
   await drawer.getByRole("button", { name: "Close" }).click();
+  // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.
+  await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
 
   // Notebooks (NB1): the highlight becomes a quote card in the goal's notebook; write under it in the
   // visual editor (bold from the toolbar, a formula, an @ link to a concept); it saves by itself.
