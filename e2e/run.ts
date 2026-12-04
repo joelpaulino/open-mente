@@ -1199,6 +1199,35 @@ try {
   }
   log("usage page breaks the features out");
   log("usage page lists the run's model calls");
+
+  // Find in the page: the desktop app's ⌘F (its web view has none). A page that looks like the app's
+  // (the shell's scripts are in it) opens the bar; a browser keeps its own find.
+  {
+    const app = await page.context().newPage();
+    await app.addInitScript(() => {
+      (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    });
+    await app.goto(url);
+    await app.getByRole("button", { name: "Usage & cost" }).click();
+    await app.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
+    await app.keyboard.press("ControlOrMeta+f");
+    const bar = app.locator(".find-bar");
+    await bar.locator("input").fill("writing explanations");
+    await bar.getByText(/^1 of \d+$/).waitFor({ timeout: 5_000 });
+    const marks = () => app.evaluate(() => ({ all: (CSS as unknown as { highlights: Map<string, { size: number }> }).highlights.get("find")?.size ?? 0, current: (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has("find-current") }));
+    if (!(await marks()).all || !(await marks()).current) throw new Error("find marked nothing on the page");
+    await shot(app, "14b-find-in-page");
+    await bar.locator("input").fill("no such words on this page zzz");
+    await bar.getByText("Not found").waitFor({ timeout: 5_000 });
+    await app.keyboard.press("Escape");
+    await bar.waitFor({ state: "detached", timeout: 5_000 });
+    if ((await marks()).all) throw new Error("closing find left its marks on the page");
+    // In a browser the key is the browser's own.
+    await page.keyboard.press("ControlOrMeta+f");
+    if (await page.locator(".find-bar").count()) throw new Error("find opened in a browser, where the browser has its own");
+    await app.close();
+    log("find: ⌘F opens the bar in the app, marks the matches and counts them; Esc clears them; a browser keeps its own find");
+  }
   await shot(page, "09-usage", true);
 
   // Budget (C1b): a limit below what this run spent → reached → banner everywhere else.
