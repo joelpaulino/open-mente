@@ -6,7 +6,7 @@ import { ExtensionSchema, mergeExtension, type Extension } from "../planner/exte
 import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
 import { packFor } from "../packs/registry.ts";
-import { computeMastery, conceptStatus, HELD, MASTERED, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
+import { computeMastery, conceptStatus, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 export type SelfEstimate = "new" | "some" | "rusty" | "comfortable";
@@ -782,9 +782,9 @@ export class Store {
   }
 
   /**
-   * A piece of evidence takes a new score: a second opinion on it, or (for a lesson's check question)
-   * the answer given again, which is then the one that counts (D92). It keeps its place in time, so
-   * answering again can't move it ahead of work done since.
+   * A piece of evidence takes a new score: a lesson's check question was answered again, and the
+   * new answer is the one that counts (D92). It keeps its place in time, so answering again can't
+   * move it ahead of work done since.
    */
   rescoreEvidence(conceptId: string, artifactRef: string, score: number): MasteryEstimate {
     return this.db.tx(() => {
@@ -811,10 +811,10 @@ export class Store {
       conceptId,
     );
     const m = computeMastery(evidence, this.#now());
-    // Mastered once, a concept is held as mastered until its estimate falls below half (D92): remembered here.
+    // Mastered once, a concept is held as mastered through a slip, until recent work really falls away (D92): remembered here.
     const was = this.db.get<{ mastered_at: string | null }>("SELECT mastered_at FROM mastery WHERE concept_id = ?", conceptId)?.mastered_at ?? null;
     const reached = m.estimate !== null && m.estimate >= MASTERED.estimate && m.confidence >= MASTERED.confidence;
-    const masteredAt = reached ? (was ?? this.iso()) : was && m.estimate !== null && m.estimate >= HELD ? was : null;
+    const masteredAt = reached ? (was ?? this.iso()) : was && stillHeld(m, evidence) ? was : null;
     this.db.run(
       `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, mastered_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (concept_id) DO UPDATE SET estimate = excluded.estimate, confidence = excluded.confidence,

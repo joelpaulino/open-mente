@@ -682,7 +682,7 @@ export const MIGRATIONS: readonly string[] = [
   );
   `,
   // 37 — a concept that was mastered stays mastered through a slip (D92): when it was, kept until
-  // its estimate falls below half.
+  // recent work falls away (mastery.ts `stillHeld`).
   `
   ALTER TABLE mastery ADD COLUMN mastered_at TEXT;
   `,

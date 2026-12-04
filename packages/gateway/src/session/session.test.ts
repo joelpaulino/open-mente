@@ -175,10 +175,10 @@ describe("a study session", { timeout: 180_000 }, () => {
     const appeal = await (await post(`/api/sessions/${sessionId}/check-appeal`, { index: 0, reason: "I named the inner rate." })).json();
     expect(appeal.result).toMatchObject({ index: 0, appeal: { originalScore: 0.5, reason: "I named the inner rate." } });
     expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 0 })).status).toBe(409);
-    // After seeing the rubric and answering again, only the first answer counts: no second opinion.
+    // Answered again after seeing the rubric: the latest answer is the one that counts (D92), and it gets no second opinion.
     await post(`/api/sessions/${sessionId}/check`, { index: 1, answer: "When functions are nested." });
     const again = await (await post(`/api/sessions/${sessionId}/check`, { index: 1, answer: "A function inside another, like sin(3x)." })).json();
-    expect(again).toMatchObject({ counted: false, result: { resubmitted: true } });
+    expect(again).toMatchObject({ counted: true, result: { resubmitted: true } });
     expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 1 })).status).toBe(409);
 
     const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();

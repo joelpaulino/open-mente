@@ -14,8 +14,8 @@
  * Evidence also fades with age, by a half-life, so a concept mastered months ago with no review
  * loses confidence.
  *
- * Once mastered, a concept stays mastered while its estimate holds at `HELD` or more: one slip
- * doesn't undo it, two in a row do (`conceptStatus`).
+ * Once mastered, a concept stays mastered through one slip, and while its estimate holds at `HELD`
+ * or more (`stillHeld`, which the store applies and remembers).
  */
 export type Grader = "deterministic" | "llm" | "self";
 
@@ -44,8 +44,29 @@ export const FOLLOWED = 0.7;
 const CONFIDENCE_SCALE = 3;
 
 export const MASTERED = { estimate: 0.8, confidence: 0.6 } as const;
-/** A mastered concept stays mastered while its estimate is at least this: one wrong answer leaves it above, two in a row don't. */
-export const HELD = 0.4;
+/** A mastered concept stays mastered while its estimate is at least this; below it, one slip is forgiven and a second isn't. */
+export const HELD = 0.6;
+
+/**
+ * Whether a concept that was mastered still is, by what has been answered since: yes while the
+ * estimate holds at `HELD`, and yes after a single slip whatever that did to the estimate (one
+ * wrong checked problem takes eight perfect answers to about 51%). Two graded answers short of the
+ * mark in a row, with the estimate under `HELD`, and it has lapsed.
+ */
+export function stillHeld(m: MasteryEstimate, evidence: readonly EvidenceInput[]): boolean {
+  if (m.estimate === null) return false;
+  if (m.estimate >= HELD) return true;
+  const graded = evidence.filter((e) => e.grader !== "self").map((e) => ({ score: e.score, at: validTime(e.ts) })).sort((a, b) => b.at - a.at);
+  let slips = 0;
+  while (slips < graded.length && graded[slips]!.score < MASTERED.estimate) slips++;
+  return slips <= 1;
+}
+
+/** When a piece of evidence was recorded; one whose time can't be read counts as the oldest. */
+const validTime = (ts: string | Date): number => {
+  const at = new Date(ts).getTime();
+  return Number.isFinite(at) ? at : 0;
+};
 
 const DAY_MS = 86_400_000;
 
@@ -59,10 +80,10 @@ export function computeMastery(evidence: readonly EvidenceInput[], now: Date = n
   // everything before it, and self-reports, which fade only the self-reports before them.
   let gradedSince = 0;
   let selfSince = 0;
-  const newestFirst = evidence.map((e) => ({ ...e, at: new Date(e.ts).getTime() })).sort((a, b) => b.at - a.at);
+  const newestFirst = evidence.map((e) => ({ ...e, at: validTime(e.ts) })).sort((a, b) => b.at - a.at);
   for (let i = 0; i < newestFirst.length; ) {
     // Everything recorded at one moment is one sitting: it shares a rank, whatever order it was written in.
-    let j = i;
+    let j = i + 1;
     while (j < newestFirst.length && newestFirst[j]!.at === newestFirst[i]!.at) j++;
     const together = newestFirst.slice(i, j);
     for (const e of together) {
@@ -95,8 +116,8 @@ export type ConceptStatus = "mastered" | "in_progress" | "ready" | "locked";
  */
 export function conceptStatus(m: MasteryEstimate | undefined, prereqsMastered: boolean, placed = false): ConceptStatus {
   if (m && m.estimate !== null && m.estimate >= MASTERED.estimate && m.confidence >= MASTERED.confidence) return "mastered";
-  // Mastered before, and recent work hasn't fallen that far since: a slip, or time passing, doesn't undo it.
-  if (m?.held && m.estimate !== null && m.estimate >= HELD) return "mastered";
+  // Mastered before and not lapsed since (the store decides that, with `stillHeld`): a slip, or time passing, doesn't undo it.
+  if (m?.held && m.estimate !== null) return "mastered";
   // Placed out by the starting-point check (M6): mastered, until confident evidence says otherwise.
   if (placed && !(m && m.estimate !== null && m.confidence >= MASTERED.confidence && m.estimate < MASTERED.estimate)) return "mastered";
   if (m && m.evidenceCount > 0) return "in_progress";

@@ -327,14 +327,15 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     // question's place in time: answering again can't move it ahead of the practice done since.
     if (!first && !q.extra) {
       store.rescoreEvidence(bp.focus.conceptId, `check:${s.id}:${body.index}`, grade.score);
-      // A clean answer this time clears the misunderstanding the earlier one showed.
-      if (before.misconception && grade.score >= 0.8 && !grade.misconception) {
+      // What the earlier answer showed is no longer what the counted answer shows: cleared by a clean
+      // answer, replaced by a different misunderstanding (the same one again stays as it is, once).
+      if (before.misconception && before.misconception !== grade.misconception && (grade.misconception || grade.score >= 0.8)) {
         const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", bp.focus.conceptId, before.misconception);
         if (m) store.resolveMisconception(m.id);
       }
     }
     // What the answer that counts shows is what is noted: the first answer's, or the one given again.
-    if (grade.misconception && (first || !q.extra)) store.addMisconception(bp.focus.conceptId, grade.misconception);
+    if (grade.misconception && (first || (!q.extra && grade.misconception !== before?.misconception))) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
     if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
@@ -342,7 +343,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
-    sendJson(res, 200, { result, counted: first && !q.extra, rubric: q.rubric, answer: q.answer ?? null });
+    sendJson(res, 200, { result, counted: !q.extra, rubric: q.rubric, answer: q.answer ?? null });
     return true;
   }
 

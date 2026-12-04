@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderJournal, renderLearner, renderPlan } from "../workspace/render.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { Db } from "./db.ts";
-import { computeMastery, conceptStatus, MASTERED } from "./mastery.ts";
+import { computeMastery, conceptStatus, MASTERED, stillHeld } from "./mastery.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { slugify, Store, type GoalInput } from "./store.ts";
 
@@ -158,15 +158,29 @@ describe("mastery", () => {
     expect(computeMastery(exam([0, 0, 1]), now).estimate).toBeCloseTo(1 / 3, 10);
   });
 
-  it("holds a mastered concept through one slip, not through two (D92)", () => {
-    const solid = { estimate: 0.9, confidence: 0.9, evidenceCount: 8 };
-    expect(conceptStatus(solid, true)).toBe("mastered");
-    // One wrong answer after eight right ones: about 51%.
+  it("holds a mastered concept through one slip, not through a run of them (D92)", () => {
+    const mk = (list: [number, "llm" | "deterministic" | "self"][]) => list.map(([score, grader], i) => ({ score, grader, ts: new Date(now.getTime() - 3_600_000 + i * 1000).toISOString() }));
+    const held = (list: [number, "llm" | "deterministic" | "self"][]) => stillHeld(computeMastery(mk(list), now), mk(list));
+    const perfect: [number, "llm"][] = Array(8).fill([1, "llm"]);
+    // One checked problem wrong takes the estimate to about 51%: forgiven. A second isn't.
+    expect(held([...perfect, [0, "deterministic"]])).toBe(true);
+    expect(held([...perfect, [0, "deterministic"], [0, "deterministic"]])).toBe(false);
+    expect(held([...perfect, [0, "llm"], [0, "llm"]])).toBe(false);
+    // Middling work for a long time isn't mastery; just under the mark is.
+    expect(held([...perfect, ...Array(20).fill([0.5, "llm"])])).toBe(false);
+    expect(held([...perfect, ...Array(20).fill([0.7, "llm"])])).toBe(true);
+    // Flashcards rated Again aren't slips: they can't take it away by themselves.
+    expect(held([...perfect, ...Array(12).fill([0, "self"])])).toBe(true);
+    // The status follows what the store remembered; time passing takes confidence, not mastery.
     expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9, held: true }, true)).toBe("mastered");
     expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9 }, true)).toBe("in_progress");
-    expect(conceptStatus({ estimate: 0.27, confidence: 0.9, evidenceCount: 10, held: true }, true)).toBe("in_progress");
-    // Time passing takes confidence, not mastery.
     expect(conceptStatus({ estimate: 0.9, confidence: 0.3, evidenceCount: 8, held: true }, true)).toBe("mastered");
+  });
+
+  it("doesn't hang or misrank on a time it can't read", () => {
+    const m = computeMastery([{ score: 1, grader: "llm", ts: "garbage" }, { score: 0, grader: "llm", ts: at(0) }], now);
+    // The unreadable one counts as the oldest.
+    expect(m.estimate).toBeLessThan(0.5);
   });
 
   it("remembers that a concept was mastered, and forgets it when recent work falls away", () => {
