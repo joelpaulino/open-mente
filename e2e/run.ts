@@ -1373,7 +1373,7 @@ try {
     await page.locator(".highlight-note").getByRole("button", { name: "Save" }).click();
     await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
     await room.locator(".reader-body p mark").first().waitFor({ timeout: 10_000 });
-    await room.getByRole("tab", { name: "Notebook" }).click();
+    await room.locator(".lesson-rail").getByRole("button", { name: "Notes" }).click();
     await room.locator(".space-notes").getByText(/what nap and sleep-deprivation experiments found, paragraph 1/).first().waitFor({ timeout: 10_000 });
     await shot(page, "15b-space-notebook");
     // Deleting a note asks in the page itself (the desktop app shows no browser dialogs), then removes it and its mark.
@@ -1390,7 +1390,7 @@ try {
 
     // The tutor tab: a conversation about the document. What it says the document says shows the
     // words it rests on; a reply can be kept in the notebook; a quote opens the document at its words.
-    await room.getByRole("tab", { name: "Tutor" }).click();
+    await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
     const tutor = room.locator(".space-tutor");
     const answered = async (n: number) => {
       // The nth reply is in, or the turn failed.
@@ -1455,7 +1455,8 @@ try {
     await offered.first().getByRole("button", { name: "Start goal" }).click();
     await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
     // It is listed with the goals, not under Research, and you're still in the space.
-    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    // The sidebar has stepped aside for the open panel in a window this narrow (D88): the goal is in its list all the same.
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20), includeHidden: true }).first().waitFor({ state: "attached", timeout: 10_000 });
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-goals").last().scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
@@ -1506,7 +1507,7 @@ try {
     await room.locator(".reader-body p", { hasText: "how naps went in my own week, note 1" }).waitFor({ timeout: 10_000 });
     await shot(page, "15c-space-materials");
     // The Goals tab (RN3b): what was started from the space, and goals recommended for the document when asked (the button says what it costs).
-    await room.getByRole("tab", { name: "Goals" }).click();
+    await room.locator(".lesson-rail").getByRole("button", { name: "Goals" }).click();
     const goalsTab = room.locator(".space-goals");
     await goalsTab.getByRole("list", { name: "Goals started from this space" }).locator("li").first().waitFor({ timeout: 10_000 });
     await goalsTab.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
@@ -1525,7 +1526,7 @@ try {
     await goalsTab.scrollIntoViewIfNeeded();
     await shot(page, "15g-space-goals-tab");
     log(`space goals: ${nRec} recommended for the document; "${recName}" started with its sections as its document`);
-    await room.getByRole("tab", { name: "Tutor" }).click();
+    await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
     log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a conversation with the tutor that ended with suggested goals, one started as "${goalName}" (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
 } catch (err) {

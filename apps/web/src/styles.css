@@ -691,7 +691,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .paste-copy { display: grid; gap: 8px; margin-top: 10px; }
 .reader { max-width: 760px; }
 .reader-copy { margin-top: 6px; }
-.reader-body { font-size: 17px; line-height: 1.7; display: grid; gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
+.reader-body { font-size: 17px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
 .reader-body h2 { font-size: 20px; margin-top: 10px; }
 .reader-body blockquote { margin: 0; padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--muted); }
 .reader-body pre { padding: 12px 14px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; font-size: 14px; line-height: 1.5; }
@@ -834,38 +834,32 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-about { display: grid; gap: 2px; justify-items: start; }
 
 /* A research space: the document, its contents, and the tutor and notebook beside it (D66) */
-.main > *:has(.space-room) { max-width: 1480px; }
 .space-room { display: flex; flex-direction: column; gap: 18px; }
 .space-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 20px; }
 .space-head h1 { font-size: 24px; }
 .space-level { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .space-level select { height: 34px; width: auto; }
-.space-cols { display: grid; grid-template-columns: 200px minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
-.space-contents, .space-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+/* Laid out as a lesson is (D88): the document in the page's column, its contents in a row above it, the tools in the strip and the open one docked beside it. */
+.space-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .space-contents { display: grid; gap: 12px; font-size: 13.5px; }
-.space-contents ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 1px; }
-.space-contents li button, .contents-doc > button:first-child { width: 100%; text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.space-contents ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.space-contents li button, .contents-doc > button:first-child { text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
 .space-contents li button:hover, .contents-doc > button:first-child:hover { background: var(--line); color: var(--fg); }
 .contents-doc { display: grid; gap: 2px; }
 .contents-doc > button:first-child { color: var(--fg); font-weight: 600; }
 .contents-doc > button.active { background: var(--surface); box-shadow: var(--shadow); }
 .contents-doc .link { justify-self: start; margin-left: 8px; font-size: 12px; }
 .space-doc .reader { max-width: none; }
-.space-side { display: grid; gap: 12px; }
+/* Each tool fills the panel and scrolls by itself; the tutor's conversation scrolls above its question box, which stays in reach (as in a lesson). */
+.space-side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.space-side-body > div { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.space-side-body > div:not([hidden]):has(> .space-tutor) { display: flex; overflow: visible; padding-right: 0; }
+.workspace .space-tutor { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.workspace .space-tutor .tutor-log { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.workspace .space-tutor .tutor-welcome { overflow-y: auto; }
 .space-notes { display: grid; gap: 12px; }
-.space-notes[hidden], .space-side > [hidden] { display: none; }
+.space-notes[hidden], .space-side-body > [hidden], .workspace .tutor[hidden] { display: none; }
 @media (min-width: 561px) { .depth-cards.levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* The main column is the window less the sidebar, and the document needs room to be read: below this the contents go above it, as a row. */
-@media (max-width: 1600px) {
-  .space-cols { grid-template-columns: minmax(0, 1fr) 360px; }
-  .space-contents { grid-column: 1 / -1; position: static; max-height: none; }
-  .space-contents ul { display: flex; flex-wrap: wrap; gap: 2px 4px; }
-  .space-contents li button { width: auto; }
-}
-@media (max-width: 860px) {
-  .space-cols { grid-template-columns: 1fr; }
-  .space-side { position: static; max-height: none; }
-}
 
 /* A confirmation asked in the page: the desktop app's web view shows no browser dialogs */
 .confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13.5px; }
@@ -936,8 +930,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .lesson-rail button.active { background: var(--surface); box-shadow: var(--shadow); color: inherit; }
 /* What isn't a panel (a new lesson) sits apart, at the foot. */
 .lesson-rail .rail-end { margin-top: auto; }
-.session .tutor { top: 0; bottom: 0; right: var(--rail-w); width: min(var(--lesson-panel-w, 420px), calc(100vw - var(--rail-w))); padding: 18px 20px; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; }
-.session .tutor .head-row h2 { margin: 0; font-size: 16px; }
+.workspace .tutor { top: 0; bottom: 0; right: var(--rail-w); width: min(var(--lesson-panel-w, 420px), calc(100vw - var(--rail-w))); padding: 18px 20px; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+.workspace .tutor .head-row h2 { margin: 0; font-size: 16px; }
 /* The panel's left edge is dragged to resize it. */
 .panel-resizer { position: fixed; top: 0; bottom: 0; right: calc(var(--rail-w) + var(--lesson-panel-w, 420px) - 4px); width: 8px; z-index: 13; cursor: col-resize; touch-action: none; outline: none; }
 .panel-resizer::after { content: ""; position: absolute; inset: 0 3px; transition: background 0.12s; }
@@ -946,18 +940,18 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 /* Room for the strip and an open panel comes from the page's margin, so the lesson keeps its column and is centred in what is left. */
 @media (min-width: 701px) { .main:has(.lesson-rail) { padding-right: calc(var(--rail-w) + 40px); } html:has(.lesson-rail) .phone-link { right: calc(var(--rail-w) + 24px); } }
 @media (min-width: 900px) {
-  .main:has(.session.with-tutor) { padding-right: calc(var(--rail-w) + var(--lesson-panel-w, 420px) + 40px); }
+  .main:has(.workspace.with-tutor) { padding-right: calc(var(--rail-w) + var(--lesson-panel-w, 420px) + 40px); }
   /* Too narrow for the sidebar, the whole lesson column and the panel: the sidebar steps aside while the panel is open (LessonPanel.tsx decides). */
   html[data-lesson-tight] .app { grid-template-columns: minmax(0, 1fr); background: none; }
   html[data-lesson-tight] .sidebar { display: none; }
 }
 /* Narrower still, the panel sits over the lesson. */
-@media (max-width: 899px) { .session .tutor { box-shadow: -12px 0 40px rgb(0 0 0 / 0.18); } .panel-resizer { display: none; } }
+@media (max-width: 899px) { .workspace .tutor { box-shadow: -12px 0 40px rgb(0 0 0 / 0.18); } .panel-resizer { display: none; } }
 @media (max-width: 700px) {
   .lesson-rail { top: auto; left: 0; width: auto; flex-direction: row; justify-content: space-around; padding: 6px 8px; border-left: 0; border-top: 1px solid var(--line); }
   .lesson-rail .rail-end { margin-top: 0; }
-  .page.session { padding-bottom: 96px; }
-  .session .tutor { left: 0; right: 0; bottom: 78px; width: auto; border-left: 0; }
+  .workspace { padding-bottom: 96px; }
+  .workspace .tutor { left: 0; right: 0; bottom: 78px; width: auto; border-left: 0; }
 }
 .step-tools { display: flex; justify-content: flex-end; }
 .phone-button { display: inline-flex; align-items: center; gap: 6px; }

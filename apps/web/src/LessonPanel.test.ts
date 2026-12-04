@@ -24,4 +24,11 @@ describe("the lesson's panel (D88)", () => {
   it("leaves the sidebar alone where the panel sits over the lesson", () => {
     expect(panelLayout(800, 420).hideSidebar).toBe(false);
   });
+
+  it("is within reach of the sizes the app's window can take", () => {
+    // Where the panel would sit over the page, a page doesn't open with it showing (SpaceRoom asks `panelFitsBesideSidebar`).
+    expect(panelLayout(720, 420)).toEqual({ width: 320, hideSidebar: false });
+    expect(panelLayout(899, 420).hideSidebar).toBe(false);
+    expect(panelLayout(900, 420).hideSidebar).toBe(true);
+  });
 });
