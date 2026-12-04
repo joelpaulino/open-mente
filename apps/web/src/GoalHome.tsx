@@ -53,10 +53,20 @@ export const MASTERED_AT = 80;
 export function conceptProgress(c: ConceptView): { text: string; percent: number | null } | null {
   if (c.status === "mastered" || c.subgoal || (!c.lessons && !c.mastery.evidenceCount)) return null;
   const percent = c.mastery.estimate === null ? null : Math.round(c.mastery.estimate * 100);
-  const lessons = c.lessons ? `${c.lessons} lesson${c.lessons === 1 ? "" : "s"} done` : "Started";
-  if (percent === null) return { text: lessons, percent };
-  // At the mark but not yet counted: mastery also wants enough graded work to be sure of it.
-  return { text: `${lessons} · your work so far: ${percent}%${percent >= MASTERED_AT ? "; a little more will confirm it" : ` (${MASTERED_AT}% masters it)`}`, percent };
+  const lessons = c.lessons ? `${c.lessons} lesson${c.lessons === 1 ? "" : "s"} done` : null;
+  if (percent === null) return lessons ? { text: lessons, percent } : null;
+  // Graded work without a lesson: practice, or a question of a check.
+  return { text: `${lessons ? `${lessons} · your work so far` : "Your graded work so far"}: ${standing(c.mastery.estimate!, false)}`, percent };
+}
+
+/**
+ * Where work on a concept stands against what mastery takes, in a few words: "71% (80% masters it)".
+ * At the mark without being mastered means there isn't yet enough graded work to be sure of it.
+ */
+export function standing(estimate: number, mastered: boolean): string {
+  const percent = Math.round(estimate * 100);
+  if (mastered) return `${percent}%, mastered`;
+  return estimate * 100 >= MASTERED_AT ? `${percent}%, on too little graded work to count as mastered yet` : `${percent}% (${MASTERED_AT}% masters it)`;
 }
 
 const KIND: Record<GoalSummary["goal"]["kind"], string> = {
@@ -343,7 +353,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 <h2>Up next: {next.title}</h2>
                 <p className="muted">
                   {next.lessons > 0 && next.mastery.estimate !== null
-                    ? `You've done ${next.lessons} lesson${next.lessons === 1 ? "" : "s"} on this, and your work on it so far is at ${Math.round(next.mastery.estimate * 100)}%. A concept is mastered at ${MASTERED_AT}%, so the next lesson stays on it and goes back over what was shaky; then the roadmap moves on.`
+                    ? `You've done ${next.lessons} lesson${next.lessons === 1 ? "" : "s"} on this, and your work on it so far is at ${standing(next.mastery.estimate, false)}. Until it is mastered the next lesson stays on it, as a new lesson that goes back over what was shaky.`
                     : next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."}{" "}
                   A lesson is a short warm-up, an explanation, a few questions in your own words, and practice.
                 </p>

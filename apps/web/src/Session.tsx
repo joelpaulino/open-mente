@@ -8,6 +8,7 @@ import { MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
+import { standing } from "./GoalHome.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
@@ -27,7 +28,7 @@ import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
 const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
 /** A misunderstanding is recorded as the tutor noted it ("thinks a fragment is…"): on the page it is named as what it is. */
-const mixUp = (noted: string) => noted.replace(/^(thinks|believes|assumes)( that)? /i, "the idea that ");
+const mixUp = (noted: string) => noted.replace(/^(thinks|believes)( that)? (?!of )/i, "the idea that ");
 
 const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Explanation", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
 
@@ -1087,12 +1088,13 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
           </ul>
           {/* What this lesson did for the concept, and so what comes next. */}
-          {summary.standing && summary.concept && (
+          {/* A refresher is on something already mastered: there is no "what comes next" to say about it. */}
+          {summary.standing && summary.concept && !bp?.refresh && (
             <p>
               {summary.standing.mastered
-                ? <>You've mastered <strong>{summary.concept}</strong>: your roadmap moves on to what comes next.</>
+                ? <>You've mastered <strong>{summary.concept}</strong>: your roadmap moves on from it.</>
                 : summary.standing.estimate !== null
-                  ? <>Your work on <strong>{summary.concept}</strong> is now at {Math.round(summary.standing.estimate * 100)}%. A concept is mastered at 80%, so your next lesson stays on it, as a new lesson that goes back over what was shaky.</>
+                  ? <>Your work on <strong>{summary.concept}</strong> is now at {standing(summary.standing.estimate, false)}. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>
                   : null}
             </p>
           )}
@@ -1166,11 +1168,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <div className="panel next stacked">
           <div>
             <h2>Today's lesson · about {bp!.minutes} minutes</h2>
-            {/* Not the first lesson on this concept: say so, and why there is another. */}
-            {session!.prior && session!.prior.lessons > 0 && session!.prior.estimate !== null && (
+            {/* Not the first lesson on this concept: say so, and why there is another. (A refresher is one by nature.) */}
+            {!bp!.refresh && session!.prior && session!.prior.lessons > 0 && session!.prior.estimate !== null && (
               <p className="muted">
-                Lesson {session!.prior.lessons + 1} on this concept. Your work on it so far is at {Math.round(session!.prior.estimate * 100)}%, and 80% masters it, so this lesson is
-                a new one on the same concept: it goes back over what was shaky rather than repeating the last.
+                Lesson {session!.prior.lessons + 1} on this concept. Your work on it so far is at {standing(session!.prior.estimate, false)}, so this is a new lesson on the same
+                concept: it goes back over what was shaky rather than repeating the last.
               </p>
             )}
             <ul className="rubric">

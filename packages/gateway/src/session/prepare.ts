@@ -98,10 +98,13 @@ export class SessionPreparer {
     // A session on a concept the learner picked stays about that concept.
     const prepared = session.blueprint as Blueprint;
     const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now(), prepared.chosen ? prepared.focus?.conceptId : null, prepared.context ?? null);
-    // The estimate may have moved a step either way since: the warm-up's flashcards are evidence for
-    // the very concept the lesson is about, and must not make the lesson they lead into out of date.
-    // (A lesson is written from the concept and what was misunderstood, not from the estimate.)
-    return [0, -1, 1].some((nudge) => inputsHash(this.#deps.store, bp, nudge) === session.inputsHash);
+    // The estimate may have moved since, a little: flashcards rated before the lesson is started
+    // (while it was being written, say) are evidence for the very concept it is about, and must not
+    // make it out of date. Up to two fifths either way, or from no estimate to a first one, is the
+    // same lesson: its text comes from the concept and what was misunderstood, and only how hard
+    // its practice is follows the estimate. A bigger shift, a new misunderstanding or another
+    // concept coming up still replaces it.
+    return ([0, -1, 1, -2, 2, "none"] as const).some((nudge) => inputsHash(this.#deps.store, bp, nudge) === session.inputsHash);
   }
 
   /**
