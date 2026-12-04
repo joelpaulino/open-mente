@@ -627,7 +627,7 @@ export interface CheckResult {
   feedback: string;
   misconception: string | null;
   model?: string | null;
-  /** Answered again after seeing the rubric (only the first answer counts). */
+  /** Answered again after seeing the rubric (for a lesson's own question, the latest answer is the one that counts). */
   resubmitted?: boolean;
   /** A second opinion; it already replaced score and feedback. */
   appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;

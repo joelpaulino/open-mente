@@ -1094,7 +1094,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               {summary.standing.mastered
                 ? <>You've mastered <strong>{summary.concept}</strong>: your roadmap moves on from it.</>
                 : summary.standing.estimate !== null
-                  ? <>Your work on <strong>{summary.concept}</strong> is now at {standing(summary.standing.estimate, false)}. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>
+                  ? <>Your work on <strong>{summary.concept}</strong> is now at {standing(summary.standing.estimate, false)}: that is your recent graded answers on it, the latest counting most. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>
                   : null}
             </p>
           )}

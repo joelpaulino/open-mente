@@ -54,6 +54,8 @@ function reply(ctx: Context): string {
   if (sys.includes("writing the explanation for one lesson")) return "```json\n" + JSON.stringify(LESSON) + "\n```";
   if (sys.includes("You write practice problems")) return "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```";
   if (sys.includes("grade a learner's short written answer")) {
+    // An answer given again, better this time.
+    if (JSON.stringify(ctx.messages).includes("(second try)")) return JSON.stringify({ score: 0.9, feedback: "Yes." });
     return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
   }
   if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"] });
@@ -173,10 +175,10 @@ describe("a study session", { timeout: 180_000 }, () => {
     const appeal = await (await post(`/api/sessions/${sessionId}/check-appeal`, { index: 0, reason: "I named the inner rate." })).json();
     expect(appeal.result).toMatchObject({ index: 0, appeal: { originalScore: 0.5, reason: "I named the inner rate." } });
     expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 0 })).status).toBe(409);
-    // After seeing the rubric and answering again, only the first answer counts: no second opinion.
+    // Answered again after seeing the rubric: the latest answer is the one that counts (D92), and it gets no second opinion.
     await post(`/api/sessions/${sessionId}/check`, { index: 1, answer: "When functions are nested." });
     const again = await (await post(`/api/sessions/${sessionId}/check`, { index: 1, answer: "A function inside another, like sin(3x)." })).json();
-    expect(again).toMatchObject({ counted: false, result: { resubmitted: true } });
+    expect(again).toMatchObject({ counted: true, result: { resubmitted: true } });
     expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 1 })).status).toBe(409);
 
     const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
@@ -341,5 +343,29 @@ describe("studying a concept of your choosing", () => {
     const refused = await post(`/api/goals/${strict.slug}/session/prepare`, { conceptId: b });
     expect(refused.status).toBe(409);
     expect((await post(`/api/goals/${strict.slug}/session/prepare`, { conceptId: "nope" })).status).toBe(404);
+  });
+});
+
+describe("a check question answered again", { timeout: 180_000 }, () => {
+  it("counts by its latest answer, and a clean one clears the misunderstanding the first showed (D92)", async () => {
+    const relaxed = store.createGoal({ kind: "competence", statement: "Answer again", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const concept = store.addConcept(relaxed.id, { title: "The chain rule again", pack: "math", masteryCriteria: "Explains it" });
+    const { session } = sseDone(await (await post(`/api/goals/${relaxed.slug}/session/prepare`)).text());
+    await post(`/api/sessions/${session.id}/start`);
+    const ref = `check:${session.id}:0`;
+    const counted = () => store.db.all<{ score: number }>("SELECT score FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept, ref);
+    await post(`/api/sessions/${session.id}/check`, { index: 0, answer: "Because the inner function scales things." });
+    expect(counted()).toEqual([{ score: 0.5 }]);
+    expect(store.concepts(relaxed.id)[0]!.openMisconceptions).toHaveLength(1);
+    const firstAt = store.db.get<{ ts: string }>("SELECT ts FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept, ref)!.ts;
+    await new Promise((r) => setTimeout(r, 15));
+    const again = await (await post(`/api/sessions/${session.id}/check`, { index: 0, answer: "The rates multiply. (second try)" })).json();
+    expect(again.result).toMatchObject({ score: 0.9, resubmitted: true });
+    // Still one piece of evidence, now with the latest grade, at the time of the first answer (it doesn't jump ahead of work done since); the concept's score follows it.
+    const when = store.db.get<{ ts: string }>("SELECT ts FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept, ref)!.ts;
+    expect(counted()).toEqual([{ score: 0.9 }]);
+    expect(when).toBe(firstAt);
+    expect(store.concepts(relaxed.id)[0]!.mastery.estimate).toBeCloseTo(0.9, 5);
+    expect(store.concepts(relaxed.id)[0]!.openMisconceptions).toHaveLength(0);
   });
 });

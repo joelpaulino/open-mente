@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderJournal, renderLearner, renderPlan } from "../workspace/render.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { Db } from "./db.ts";
-import { computeMastery, conceptStatus, MASTERED } from "./mastery.ts";
+import { computeMastery, conceptStatus, MASTERED, stillHeld } from "./mastery.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { slugify, Store, type GoalInput } from "./store.ts";
 
@@ -119,6 +119,92 @@ describe("mastery", () => {
 
   it("has no estimate without evidence", () => {
     expect(computeMastery([], now)).toEqual({ estimate: null, confidence: 0, evidenceCount: 0 });
+  });
+
+  it("follows recent graded work: early struggles fade as later answers come in (D92)", () => {
+    const answers = (scores: number[], grader: "llm" | "self" = "llm", from = 0) => scores.map((score, i) => ({ score, grader, ts: new Date(now.getTime() - 3_600_000 + (from + i) * 1000).toISOString() }));
+    // Two weak lessons, then a strong one: the strong one carries it (an all-time average would say 66%).
+    const struggled = answers([0.45, 0.7, 0.3, 0.7, 1, 0.15, 0.6, 0.4, 0.7, 0.5]);
+    const then = computeMastery([...struggled, ...answers([0.75, 0.67, 1, 1], "llm", 20)], now);
+    expect(then.estimate).toBeGreaterThan(MASTERED.estimate);
+    expect(then.estimate).toBeLessThan(0.9);
+    // The order is what was answered when, not the order the evidence is handed over in.
+    expect(computeMastery([...answers([0.75, 0.67, 1, 1], "llm", 20), ...struggled], now).estimate).toBeCloseTo(then.estimate!, 10);
+    // It cuts both ways: after mastery, one answer missed outright shows, and a middling one doesn't undo it.
+    const mastered = answers(Array(8).fill(1));
+    expect(computeMastery([...mastered, ...answers([0], "llm", 20)], now).estimate).toBeLessThan(MASTERED.estimate);
+    expect(computeMastery([...mastered, ...answers([0.5], "llm", 20)], now).estimate).toBeGreaterThan(MASTERED.estimate);
+    // How much evidence there is doesn't shrink because the old part counts for less: confidence is as before.
+    expect(then.confidence).toBeCloseTo(1 - Math.exp(-(14 * 0.6 * Math.pow(0.5, 1 / 24 / 45)) / 3), 2);
+  });
+
+  it("lets self-rated flashcards nudge the estimate, not stand in for graded work", () => {
+    const at2 = (i: number) => new Date(now.getTime() - 3_600_000 + i * 1000).toISOString();
+    const llm = (scores: number[]) => scores.map((score, i) => ({ score, grader: "llm" as const, ts: at2(i) }));
+    const cards = (scores: number[]) => scores.map((score, i) => ({ score, grader: "self" as const, ts: at2(100 + i) }));
+    const lesson = llm([0.45, 0.7, 0.3, 0.7, 1]);
+    // One card rated Easy and five Good after a 72% lesson: up a little, and short of mastery. (If ratings
+    // ranked like graded answers, these six would carry it past 80%.)
+    expect(computeMastery([...lesson, ...cards([1, 0.85, 0.85, 0.85, 0.85, 0.85])], now).estimate).toBeCloseTo(0.76, 2);
+    // However many are rated Again, they pull a well-evidenced concept down only so far.
+    const solid = llm(Array(30).fill(1));
+    expect(computeMastery([...solid, ...cards([0])], now).estimate).toBeCloseTo(0.889, 2);
+    expect(computeMastery([...solid, ...cards(Array(12).fill(0))], now).estimate).toBeGreaterThan(0.7);
+  });
+
+  it("ranks what was recorded at one moment together, whatever order it was written in", () => {
+    const exam = (scores: number[]) => scores.map((score) => ({ score, grader: "deterministic" as const, ts: at(0) }));
+    expect(computeMastery(exam([1, 0, 0]), now).estimate).toBeCloseTo(1 / 3, 10);
+    expect(computeMastery(exam([0, 0, 1]), now).estimate).toBeCloseTo(1 / 3, 10);
+  });
+
+  it("holds a mastered concept through one slip, not through a run of them (D92)", () => {
+    const mk = (list: [number, "llm" | "deterministic" | "self"][]) => list.map(([score, grader], i) => ({ score, grader, ts: new Date(now.getTime() - 3_600_000 + i * 1000).toISOString() }));
+    const held = (list: [number, "llm" | "deterministic" | "self"][]) => stillHeld(computeMastery(mk(list), now), mk(list));
+    const perfect: [number, "llm"][] = Array(8).fill([1, "llm"]);
+    // One checked problem wrong takes the estimate to about 51%: forgiven. A second isn't.
+    expect(held([...perfect, [0, "deterministic"]])).toBe(true);
+    expect(held([...perfect, [0, "deterministic"], [0, "deterministic"]])).toBe(false);
+    expect(held([...perfect, [0, "llm"], [0, "llm"]])).toBe(false);
+    // Middling work for a long time isn't mastery; just under the mark is.
+    expect(held([...perfect, ...Array(20).fill([0.5, "llm"])])).toBe(false);
+    expect(held([...perfect, ...Array(20).fill([0.7, "llm"])])).toBe(true);
+    // Flashcards rated Again aren't slips: they can't take it away by themselves.
+    expect(held([...perfect, ...Array(12).fill([0, "self"])])).toBe(true);
+    // The status follows what the store remembered; time passing takes confidence, not mastery.
+    expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9, held: true }, true)).toBe("mastered");
+    expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9 }, true)).toBe("in_progress");
+    expect(conceptStatus({ estimate: 0.9, confidence: 0.3, evidenceCount: 8, held: true }, true)).toBe("mastered");
+  });
+
+  it("doesn't hang or misrank on a time it can't read", () => {
+    const m = computeMastery([{ score: 1, grader: "llm", ts: "garbage" }, { score: 0, grader: "llm", ts: at(0) }], now);
+    // The unreadable one counts as the oldest.
+    expect(m.estimate).toBeLessThan(0.5);
+  });
+
+  it("remembers that a concept was mastered, and forgets it when recent work falls away", () => {
+    const goal = store.createGoal(GOAL);
+    const id = store.addConcept(goal.id, { title: "Held", pack: "general", masteryCriteria: "x" });
+    const status = () => store.concepts(goal.id).find((c) => c.id === id)!.status;
+    // Each answer a minute after the last.
+    const answer = (score: number, grader: "llm" | "deterministic") => {
+      clock = new Date(clock.getTime() + 60_000);
+      store.recordEvidence(id, { kind: "practice", score, grader });
+    };
+    for (let i = 0; i < 8; i++) answer(1, "llm");
+    expect(status()).toBe("mastered");
+    answer(0, "deterministic");
+    expect(store.concepts(goal.id).find((c) => c.id === id)!.mastery.estimate).toBeLessThan(0.6);
+    expect(status()).toBe("mastered");
+    answer(0, "deterministic");
+    expect(status()).toBe("in_progress");
+    // Not held any more: one right answer doesn't restore it; it has to reach the mark again.
+    answer(1, "deterministic");
+    expect(status()).toBe("in_progress");
+    answer(1, "deterministic");
+    answer(1, "deterministic");
+    expect(status()).toBe("mastered");
   });
 
   it("weights verified results over self-reports", () => {

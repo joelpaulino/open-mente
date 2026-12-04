@@ -6,7 +6,7 @@ import { ExtensionSchema, mergeExtension, type Extension } from "../planner/exte
 import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
 import { packFor } from "../packs/registry.ts";
-import { computeMastery, conceptStatus, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
+import { computeMastery, conceptStatus, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 export type SelfEstimate = "new" | "some" | "rusty" | "comfortable";
@@ -574,7 +574,7 @@ export class Store {
       confidence: number | null;
       evidence_count: number | null;
     }>(
-      `SELECT c.*, m.estimate, m.confidence, m.evidence_count FROM concepts c
+      `SELECT c.*, m.estimate, m.confidence, m.evidence_count, m.mastered_at FROM concepts c
        LEFT JOIN mastery m ON m.concept_id = c.id WHERE c.goal_id = ? ORDER BY c.position`,
       goalId,
     );
@@ -598,7 +598,7 @@ export class Store {
     for (const e of edges) prereqsOf.get(e.to_concept)?.push(e.from_concept);
 
     const mastery = new Map<string, MasteryEstimate>(
-      rows.map((r) => [r.id, { estimate: r.estimate, confidence: r.confidence ?? 0, evidenceCount: r.evidence_count ?? 0 }]),
+      rows.map((r) => [r.id, { estimate: r.estimate, confidence: r.confidence ?? 0, evidenceCount: r.evidence_count ?? 0, ...((r as unknown as { mastered_at: string | null }).mastered_at ? { held: true } : {}) }]),
     );
     const statusOf = new Map<string, ConceptStatus>();
     const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
@@ -781,24 +781,52 @@ export class Store {
     }
   }
 
+  /**
+   * A piece of evidence takes a new score: a lesson's check question was answered again, and the
+   * new answer is the one that counts (D92). It keeps its place in time, so answering again can't
+   * move it ahead of work done since.
+   */
+  rescoreEvidence(conceptId: string, artifactRef: string, score: number): MasteryEstimate {
+    return this.db.tx(() => {
+      this.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", score, conceptId, artifactRef);
+      return this.recomputeMastery(conceptId);
+    });
+  }
+
+  /**
+   * Bring every stored estimate up to date with its evidence: at start-up, because estimates fade
+   * with time whether or not anything new is recorded, and because how they are computed can change
+   * between versions of the app (D92).
+   */
+  recomputeAllMastery(): void {
+    this.db.tx(() => {
+      for (const { concept_id } of this.db.all<{ concept_id: string }>("SELECT DISTINCT concept_id FROM evidence")) this.recomputeMastery(concept_id);
+    });
+  }
+
   /** The only writer of the mastery table. */
   recomputeMastery(conceptId: string): MasteryEstimate {
     const evidence = this.db.all<{ score: number; grader: Grader; ts: string }>(
-      "SELECT score, grader, ts FROM evidence WHERE concept_id = ?",
+      "SELECT score, grader, ts FROM evidence WHERE concept_id = ? ORDER BY ts, id",
       conceptId,
     );
     const m = computeMastery(evidence, this.#now());
+    // Mastered once, a concept is held as mastered through a slip, until recent work really falls away (D92): remembered here.
+    const was = this.db.get<{ mastered_at: string | null }>("SELECT mastered_at FROM mastery WHERE concept_id = ?", conceptId)?.mastered_at ?? null;
+    const reached = m.estimate !== null && m.estimate >= MASTERED.estimate && m.confidence >= MASTERED.confidence;
+    const masteredAt = reached ? (was ?? this.iso()) : was && stillHeld(m, evidence) ? was : null;
     this.db.run(
-      `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, mastered_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (concept_id) DO UPDATE SET estimate = excluded.estimate, confidence = excluded.confidence,
-         evidence_count = excluded.evidence_count, updated_at = excluded.updated_at`,
+         evidence_count = excluded.evidence_count, updated_at = excluded.updated_at, mastered_at = excluded.mastered_at`,
       conceptId,
       m.estimate,
       m.confidence,
       m.evidenceCount,
       this.iso(),
+      masteredAt,
     );
-    return m;
+    return masteredAt ? { ...m, held: true } : m;
   }
 
   /** The concept's graded evidence over time, oldest first (the last `limit`): a skill's rubric trend (P3). */
