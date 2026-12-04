@@ -12,6 +12,7 @@ import { levelLabel } from "./RaiseTarget.tsx";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
+import { RowMenu } from "./RowMenu.tsx";
 
 /**
  * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
@@ -483,14 +484,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                       {c.subgoal && (
                         <button type="button" className="btn ghost small" onClick={() => onOpenGoal(c.subgoal!.slug)}>Open roadmap</button>
                       )}
-                      {!c.subgoal && c.status !== "mastered" && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          title={c.big ? "Plan this topic's own roadmap" : "Too big for a few lessons? Give this topic its own roadmap"}
-                          onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}
-                        >
-                          {c.big ? "Plan this topic" : "Break down"}
+                      {/* A big topic's roadmap is its next step, so that stays on the row; breaking an ordinary concept down is in the menu at the end. */}
+                      {!c.subgoal && c.big && c.status !== "mastered" && (
+                        <button type="button" className="btn ghost small" title="Plan this topic's own roadmap" onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}>
+                          Plan this topic
                         </button>
                       )}
                       {!c.subgoal && !c.big && (c.status !== "locked" || goal.mode === "relaxed") && (
@@ -506,6 +503,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                       {!c.subgoal && !c.big && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
+                      <RowMenu
+                        label={`More for ${c.title}`}
+                        items={!c.subgoal && !c.big && c.status !== "mastered" ? [{ label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => setBreaking({ id: c.id, context: "", busy: false, error: null }) }] : []}
+                      />
                     </span>
                     {breaking?.id === c.id && (
                       <div className="break-down">
