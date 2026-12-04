@@ -203,6 +203,52 @@ describe("the same concept in two goals (D93)", () => {
     expect(store.db.get<{ concept_id: string }>("SELECT concept_id FROM cards WHERE id = ?", card)!.concept_id).toBe(again);
   });
 
+  it("gives back what was earned too, and to the right goal, when the roadmap it was studied in is started over", () => {
+    const { a, b, vectors, again, after } = two();
+    const c = store.createGoal({ ...GOAL, statement: "A third goal" });
+    const third = store.addConcept(c.id, { title: "Vectors, briefly", pack: "math", masteryCriteria: "w" });
+    // Mastered, then one slip: held as mastered at about 69%.
+    for (let i = 0; i < 8; i++) {
+      clock = new Date(clock.getTime() + 60_000);
+      store.recordEvidence(vectors, { kind: "explain", score: 1, grader: "llm" });
+    }
+    clock = new Date(clock.getTime() + 60_000);
+    store.recordEvidence(vectors, { kind: "explain", score: 0, grader: "llm" });
+    expect(at(a.id, vectors).status).toBe("mastered");
+    store.linkSameAs(again, vectors);
+    store.linkSameAs(third, vectors);
+    expect(at(b.id, again).status).toBe("mastered");
+    expect(at(b.id, after).status).toBe("ready");
+    // The first goal's roadmap is started over: the first to have shared it takes the work, and the other follows that one.
+    store.redoRoadmap(a.id);
+    const heir = at(b.id, again);
+    expect(heir.sameAs).toBeUndefined();
+    expect(heir.mastery.evidenceCount).toBe(9);
+    // Still held as mastered: what was earned came with the work.
+    expect(heir.status).toBe("mastered");
+    expect(at(b.id, after).status).toBe("ready");
+    expect(at(c.id, third).sameAs?.conceptId).toBe(again);
+    expect(at(c.id, third).status).toBe("mastered");
+  });
+
+  it("carries a placement with the work, and never leaves a follower pointing inside its own goal's family", () => {
+    const { a, b, vectors, again, after } = two();
+    // Placed out of it here, then said to be the other goal's concept: the placement counts there, and so here.
+    store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), again);
+    store.linkSameAs(again, vectors);
+    expect(at(a.id, vectors).placed).toBe(true);
+    expect(at(b.id, again).status).toBe("mastered");
+    // b's topic gets its own roadmap, one of whose concepts is studied as a.vectors; then a.vectors is said to be
+    // b's own "again" (after undoing that link): the topic's concept would point at its own family, so it is its own again.
+    store.unlinkSameAs(again);
+    const sub = store.createSubgoal(after, null);
+    const inner = store.addConcept(sub.id, { title: "Vectors inside the topic", pack: "math", masteryCriteria: "i" });
+    store.linkSameAs(inner, vectors);
+    store.linkSameAs(vectors, again);
+    expect(at(sub.id, inner).sameAs).toBeUndefined();
+    expect(at(a.id, vectors).sameAs?.conceptId).toBe(again);
+  });
+
   it("refuses links that would tangle: within one goal's family, during a lesson on it, onto a concept with its own roadmap", () => {
     const { a, b, vectors, again, after } = two();
     // A goal and the roadmap of one of its topics are one plan.
