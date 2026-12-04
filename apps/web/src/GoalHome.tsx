@@ -289,7 +289,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
         <PlanBuilder summary={summary} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} {...(goal.space ? { start: <SpaceStart summary={summary} onRead={onRead} /> } : {})} />
 ) : (
         <>
-          <div className="stats">
+          <div className="stats goal-stats">
             <div className="stat">
               <strong>{pct}%</strong>
               <span>
