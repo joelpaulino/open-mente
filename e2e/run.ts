@@ -1404,7 +1404,7 @@ try {
     await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
     // It is listed with the goals, not under Research, and you're still in the space.
     // The sidebar has stepped aside for the open panel in a window this narrow (D88): the goal is in its list all the same.
-    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20) }).first().waitFor({ state: "attached", timeout: 10_000 });
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20), includeHidden: true }).first().waitFor({ state: "attached", timeout: 10_000 });
     await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
     await tutor.locator(".tutor-goals").scrollIntoViewIfNeeded();
     await shot(page, "15e-space-goals");
