@@ -142,12 +142,13 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
  * What prepared material depends on. If it changes (focus moves on, a new misconception, mastery
  * shifts noticeably), prepared assets are stale and get rebuilt (DESIGN §8.4 step 6).
  */
-export function inputsHash(store: Store, bp: Blueprint): string {
+export function inputsHash(store: Store, bp: Blueprint, nudge: number | "none" = 0): string {
   const focus = bp.focus ? store.concepts(bp.goalId).find((c) => c.id === bp.focus!.conceptId) : undefined;
   const own = bp.focus ? sourcesFor(store, bp.focus.conceptId) : { sources: [], reading: null };
   const key = {
     focus: bp.focus?.conceptId ?? null,
-    estimate: focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : Math.round(focus.mastery.estimate * 5) / 5,
+    // In fifths. `nudge` asks for the hash a neighbouring estimate would give (so many fifths away), or no estimate at all ("none"): see `isFresh`.
+    estimate: nudge === "none" || focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : (Math.round(focus.mastery.estimate * 5) + nudge) / 5,
     remediation: bp.remediation,
     refresh: bp.refresh ?? false,
     // Left out unless set, so sessions prepared before "Study" keep their hash.

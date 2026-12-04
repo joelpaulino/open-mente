@@ -200,6 +200,10 @@ describe("a study session", { timeout: 180_000 }, () => {
     const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
     expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 50 });
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
+    // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
+    const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;
+    expect(r.summary.standing).toEqual({ estimate: stands.mastery.estimate, mastered: stands.status === "mastered" });
+    expect(stands.lessons).toBe(1);
     const open = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!.openMisconceptions;
     expect(open).toContain("forgets to multiply by the inner derivative");
     expect(open).toContain("thinks the inner function's rate doesn't matter");
@@ -233,6 +237,26 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(b.id).not.toBe(a.id);
     expect(store.session(a.id).status).toBe("discarded");
     expect(b.blueprint.remediation).toContain("mixes up sine and cosine derivatives");
+  });
+
+  it("keeps a prepared lesson when the estimate moves a little, and says it is another lesson on the concept", async () => {
+    const goal = store.getGoal(goalSlug);
+    const { session: a } = sseDone(await (await post(`/api/goals/${goalSlug}/session/prepare`)).text());
+    // One lesson was finished on this concept before (above): this one is the second.
+    expect(a.prior).toMatchObject({ lessons: 1 });
+    const fifth = () => Math.round(store.concepts(goal.id).find((c) => c.id === chain)!.mastery.estimate! * 5);
+    const fresh = async () => (await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session.fresh as boolean;
+    const was = fifth();
+    // Flashcards rated before the lesson is started are evidence for its own concept: here they move its estimate by a fifth, then two.
+    const up = was <= 2;
+    for (let i = 0; i < 40 && fifth() === was; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
+    expect(Math.abs(fifth() - was)).toBe(1);
+    expect(await fresh()).toBe(true);
+    for (let i = 0; i < 40 && Math.abs(fifth() - was) < 2; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
+    expect(await fresh()).toBe(true);
+    // A shift that big is another matter: the lesson's practice would be pitched wrong.
+    for (let i = 0; i < 80 && Math.abs(fifth() - was) < 3; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
+    if (Math.abs(fifth() - was) >= 3 && store.concepts(goal.id).find((c) => c.id === chain)!.status !== "mastered") expect(await fresh()).toBe(false);
   });
 
   it("doesn't hand back a session that went stale while a background preparation was running", async () => {

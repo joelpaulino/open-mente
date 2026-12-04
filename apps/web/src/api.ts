@@ -180,6 +180,8 @@ export interface ConceptView {
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
   status: "mastered" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
+  /** Lessons finished on this concept. */
+  lessons: number;
 }
 
 export interface GoalSummary {
@@ -642,6 +644,8 @@ export interface SessionView {
   status: "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
   fresh: boolean;
   error: string | null;
+  /** Where the learner stands on this lesson's concept: lessons finished on it before this one, and their work on it so far (0–1). */
+  prior?: { lessons: number; estimate: number | null } | null;
   blueprint: {
     focus: { conceptId: string; title: string; pack: string; masteryCriteria: string } | null;
     /** The learner chose this concept ("Study") instead of the roadmap's next one. */
@@ -687,6 +691,8 @@ export interface SessionSummary {
   cardsAdded: number;
   reflection: string | null;
   minutes: number | null;
+  /** Where the lesson's concept stands after it (0–1), and whether that masters it. Absent on lessons finished before this was recorded. */
+  standing?: { estimate: number | null; mastered: boolean } | null;
 }
 
 export interface DueCard {

@@ -110,6 +110,8 @@ export interface ConceptView {
   estHours: number | null;
   prereqs: string[];
   mastery: MasteryEstimate;
+  /** Lessons finished on this concept. */
+  lessons: number;
   status: ConceptStatus;
   openMisconceptions: string[];
   /** Placed out by the starting-point check (M6). */
@@ -586,6 +588,12 @@ export class Store {
       goalId,
     );
 
+    // Lessons finished on each concept: progress the roadmap can show before the concept is mastered.
+    const lessonsOf = new Map(
+      this.db
+        .all<{ concept: string | null; n: number }>("SELECT json_extract(blueprint, '$.focus.conceptId') AS concept, COUNT(*) AS n FROM sessions WHERE goal_id = ? AND status = 'done' GROUP BY concept", goalId)
+        .map((r) => [r.concept, r.n]),
+    );
     const prereqsOf = new Map<string, string[]>(rows.map((r) => [r.id, []]));
     for (const e of edges) prereqsOf.get(e.to_concept)?.push(e.from_concept);
 
@@ -662,6 +670,7 @@ export class Store {
         estHours: r.est_hours,
         prereqs,
         mastery: mastery.get(r.id)!,
+        lessons: lessonsOf.get(r.id) ?? 0,
         status,
         openMisconceptions: misconceptions.filter((m) => m.concept_id === r.id).map((m) => m.description),
         placed: placed.has(r.id),
