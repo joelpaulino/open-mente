@@ -200,6 +200,10 @@ describe("a study session", { timeout: 180_000 }, () => {
     const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
     expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 50 });
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
+    // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
+    const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;
+    expect(r.summary.standing).toEqual({ estimate: stands.mastery.estimate, mastered: stands.status === "mastered" });
+    expect(stands.lessons).toBe(1);
     const open = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!.openMisconceptions;
     expect(open).toContain("forgets to multiply by the inner derivative");
     expect(open).toContain("thinks the inner function's rate doesn't matter");
@@ -233,6 +237,21 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(b.id).not.toBe(a.id);
     expect(store.session(a.id).status).toBe("discarded");
     expect(b.blueprint.remediation).toContain("mixes up sine and cosine derivatives");
+  });
+
+  it("keeps a prepared lesson through its own warm-up, and says it is another lesson on the concept", async () => {
+    const goal = store.getGoal(goalSlug);
+    const { session: a } = sseDone(await (await post(`/api/goals/${goalSlug}/session/prepare`)).text());
+    // One lesson was finished on this concept before (above): this one is the second.
+    expect(a.prior).toMatchObject({ lessons: 1 });
+    // The warm-up's flashcards are evidence for the lesson's own concept, and move its estimate.
+    const before = store.concepts(goal.id).find((c) => c.id === chain)!.mastery.estimate;
+    await post(`/api/goals/${goalSlug}/reviews`, { cardId: store.dueCards(goal.id)[0]!.id, rating: 4 });
+    expect(store.concepts(goal.id).find((c) => c.id === chain)!.mastery.estimate).not.toBe(before);
+    expect((await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session).toMatchObject({ id: a.id, fresh: true });
+    // A step either way in the estimate is the same lesson; the hash still tells them apart.
+    const bp = buildBlueprint(store, goal.id, new Date());
+    expect(inputsHash(store, bp, 1)).not.toBe(inputsHash(store, bp));
   });
 
   it("doesn't hand back a session that went stale while a background preparation was running", async () => {

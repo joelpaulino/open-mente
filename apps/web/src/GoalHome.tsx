@@ -42,6 +42,23 @@ export function conceptLabel(
   return mode === "relaxed" ? { label: "Not yet", badge: "muted", ...(title ? { title } : {}) } : { label: after, badge: "muted", ...(title ? { title } : {}) };
 }
 
+/** A concept counts as mastered when the work on it reaches this (and there is enough of it to be sure). */
+export const MASTERED_AT = 80;
+
+/**
+ * What has been done on a concept that isn't mastered yet, in a line: lessons finished and the
+ * work so far against what mastery takes. Null when there is nothing to show (not started, or
+ * mastered, where the label says it all).
+ */
+export function conceptProgress(c: ConceptView): { text: string; percent: number | null } | null {
+  if (c.status === "mastered" || c.subgoal || (!c.lessons && !c.mastery.evidenceCount)) return null;
+  const percent = c.mastery.estimate === null ? null : Math.round(c.mastery.estimate * 100);
+  const lessons = c.lessons ? `${c.lessons} lesson${c.lessons === 1 ? "" : "s"} done` : "Started";
+  if (percent === null) return { text: lessons, percent };
+  // At the mark but not yet counted: mastery also wants enough graded work to be sure of it.
+  return { text: `${lessons} · your work so far: ${percent}%${percent >= MASTERED_AT ? "; a little more will confirm it" : ` (${MASTERED_AT}% masters it)`}`, percent };
+}
+
 const KIND: Record<GoalSummary["goal"]["kind"], string> = {
   competence: "Competence",
   course: "Course",
@@ -325,8 +342,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div>
                 <h2>Up next: {next.title}</h2>
                 <p className="muted">
-                  {next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."} A lesson is a short
-                  warm-up, an explanation, a few questions in your own words, and practice.
+                  {next.lessons > 0 && next.mastery.estimate !== null
+                    ? `You've done ${next.lessons} lesson${next.lessons === 1 ? "" : "s"} on this, and your work on it so far is at ${Math.round(next.mastery.estimate * 100)}%. A concept is mastered at ${MASTERED_AT}%, so the next lesson stays on it and goes back over what was shaky; then the roadmap moves on.`
+                    : next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."}{" "}
+                  A lesson is a short warm-up, an explanation, a few questions in your own words, and practice.
                 </p>
                 {focusOpen ? (
                   <label className="field focus-box">
@@ -423,7 +442,18 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 {g.items.map((c) => (
                   <li key={c.id} className={c.status}>
                     <span className="idx">{order.get(c.id)}</span>
-                    <span className="title">{c.title}</span>
+                    <span className="title">
+                      {c.title}
+                      {(() => {
+                        const p = conceptProgress(c);
+                        return p && (
+                          <span className="concept-progress">
+                            {p.percent !== null && <span className="mini-bar mastery" role="img" aria-label={`${p.percent}% of the way; ${MASTERED_AT}% masters it`}><span style={{ width: `${Math.min(100, p.percent)}%` }} /></span>}
+                            <span>{p.text}</span>
+                          </span>
+                        );
+                      })()}
+                    </span>
                     <span className="row-end">
                       {(() => {
                         const l = conceptLabel(c, next, byId, goal.mode);

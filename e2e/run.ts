@@ -953,6 +953,8 @@ try {
   log("session complete");
   await shot(page, "08-summary"); // viewport only: a full-page shot right before a click drops the click
   if (!(await page.getByText(/Model use for this lesson: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
+  // The summary says where the concept stands now, and so whether the roadmap moves on or the next lesson stays on it.
+  if (!(await page.getByText(/Your work on .* is now at \d+%|You've mastered /).count())) throw new Error("the lesson's summary doesn't say where the concept stands");
 
   // Visual art (P2b): practice on a visual-art concept, with real museum images served by the gateway.
   if (artGoal) {
@@ -985,6 +987,14 @@ try {
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  // The lesson just finished shows on the roadmap: the concept is mastered, or its row says a lesson is done and how far the work is.
+  if (!artGoal) {
+    const done = page.locator(".concept-progress", { hasText: /1 lesson done/ });
+    if (!(await done.count()) && !(await page.locator(".concept-label", { hasText: /^Mastered$/ }).count())) throw new Error("the finished lesson doesn't show on the roadmap");
+    if (await done.count()) await done.first().scrollIntoViewIfNeeded();
+    await shot(page, "08a0-lesson-on-roadmap");
+    log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept mastered"})`);
+  }
 
   // Relaxed mode: skip around. "Study" on a concept that isn't up next makes a session about it on the spot.
   const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();

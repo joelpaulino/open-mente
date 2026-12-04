@@ -109,6 +109,13 @@ function audienceSafe(store: Store, conceptId: string): Audience {
 }
 
 /** What the browser sees. Check-question rubrics stay hidden until that question is answered. */
+/** The lessons already finished on a lesson's concept (not counting this one), and the work on it so far. */
+function priorOf(store: Store, s: SessionRow): { lessons: number; estimate: number | null } | null {
+  const focus = (s.blueprint as Blueprint).focus;
+  const concept = focus ? store.concepts(s.goalId).find((c) => c.id === focus.conceptId) : undefined;
+  return concept ? { lessons: concept.lessons - (s.status === "done" ? 1 : 0), estimate: concept.mastery.estimate } : null;
+}
+
 function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   const assets = assetsOf(s);
   const checks = checksOf(s);
@@ -127,6 +134,8 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     fresh,
     error: s.error,
     blueprint: s.blueprint as Blueprint,
+    // Where the learner stands on the concept this lesson is about: a second lesson on it says why there is one.
+    prior: priorOf(store, s),
     lesson,
     items: assets.itemIds.flatMap((id) => {
       try {
@@ -703,6 +712,11 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       cardsAdded,
       reflection: reflection ?? null,
       minutes: s.startedAt ? Math.max(1, Math.round((Date.now() - new Date(s.startedAt).getTime()) / 60_000)) : null,
+      // Where the concept stands after this lesson: whether the roadmap moves on, or the next lesson stays on it.
+      standing: (() => {
+        const concept = bp.focus ? store.concepts(goal.id).find((c) => c.id === bp.focus!.conceptId) : undefined;
+        return concept ? { estimate: concept.mastery.estimate, mastered: concept.status === "mastered" } : null;
+      })(),
     };
     store.updateSession(s.id, { status: "done", endedAt: true, summary, progress: { ...s.progress, cardsAdded: true } });
     const taught = teachOf(s).find((a) => a.result?.counted);

@@ -307,6 +307,11 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .solution summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 .row-end { display: inline-flex; align-items: center; gap: 8px; }
 .concepts li { grid-template-columns: 24px 1fr auto; }
+/* What has been done on a concept that isn't mastered yet: a meter with the mastery mark on it, and a line. */
+.concept-progress { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.mini-bar.mastery { position: relative; flex: 0 0 72px; overflow: visible; }
+.mini-bar.mastery > span { border-radius: 3px; }
+.mini-bar.mastery::after { content: ""; position: absolute; left: 80%; top: -2px; bottom: -2px; width: 2px; background: var(--fg); opacity: 0.55; }
 
 /* --- study sessions (M5) --- */
 .session-steps { margin-top: 6px; }
