@@ -28,6 +28,14 @@ export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title
   });
 }
 
+/**
+ * What a tutor that replies in prose is told about pictures (D89): it can't show one, but it can
+ * name the work, and the app looks it up (museums, Wikipedia, Wikimedia Commons) and shows it under
+ * the reply, or a link to find it. The tutor never writes an address.
+ */
+export const SHOW_ARTWORKS_RULE =
+  "You can't show, download or link to images yourself. When the reply is about a particular work of art the learner should look at (a painting, sculpture, print, photograph or building), or they ask to see one, end the reply with one line for each, at most 3, exactly of the form `ARTWORK: <artist> | <the title it is best known by in English>`. The app looks each one up and shows the picture, or a link to find it, under your reply: so say it is shown below, and don't write a web address or say you can't show it. Keep the word ARTWORK as written here, in capitals, whatever language the rest is in. Write no such line otherwise.";
+
 /** What a tutor that replies in prose is told, so its suggestions can be read back out of the reply. */
 export const SUGGEST_GOALS_RULE =
   "If the learner asks what else to learn, what to study next or first, for learning goals, or about something that deserves study of its own, you may end the reply with up to 6 lines, each exactly of the form `GOAL: <what they would learn, 3 to 10 words, starting with a verb such as Learn or Understand> | <one sentence on why>`. The learner gets a button beside each to start it as a goal of its own, so tell them they can, and don't list the same goals again in the text. Keep the word GOAL as written here, in capitals, whatever language the rest is in. Write no such line otherwise.";

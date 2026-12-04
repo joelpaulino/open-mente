@@ -15,7 +15,8 @@ import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
-import { suggestedGoals } from "./suggested.ts";
+import { replyParts } from "./suggested.ts";
+import { TutorArtworks } from "./TutorArtworks.tsx";
 
 // Graphs (GR1) need a math parser and a plotting library: loaded when the panel is first opened.
 const GraphPanel = lazy(() => import("./Graph.tsx").then((m) => ({ default: m.GraphPanel })));
@@ -340,8 +341,8 @@ function TutorDrawer({
     setKept((k) => new Set(k).add(i));
     try {
       const q = asked?.role === "user" ? quoted(asked.text) : { rest: "", quote: null };
-      // What was shown is what is kept: the goal lines became buttons, and aren't part of the note.
-      await onKeep(q.rest, suggestedGoals(reply.text).rest || reply.text, q.quote);
+      // What was shown is what is kept: the goal lines became buttons and the artwork lines pictures, and aren't part of the note.
+      await onKeep(q.rest, replyParts(reply.text).rest || reply.text, q.quote);
     } catch (e) {
       setKept((k) => {
         const next = new Set(k);
@@ -419,12 +420,14 @@ function TutorDrawer({
                 </>
               ) : (
                 <>
-                  <MathText text={m.role === "assistant" ? suggestedGoals(m.text, busy && i === messages.length - 1).rest : m.text} />
+                  <MathText text={m.role === "assistant" ? replyParts(m.text, busy && i === messages.length - 1).rest : m.text} />
+                  {/* Works of art the tutor named are looked up and shown (D89), once the reply has finished: a name half written would be looked up as it is. */}
+                  {m.role === "assistant" && !(busy && i === messages.length - 1) && <TutorArtworks works={replyParts(m.text).works} />}
                   {/* Goals the tutor suggested, once the reply has finished: each can be started as a goal of its own (D67). */}
                   {m.role === "assistant" && !(busy && i === messages.length - 1) && (
                     <SuggestedGoals
                       fromSlug={slug}
-                      goals={suggestedGoals(m.text).goals}
+                      goals={replyParts(m.text).goals}
                       started={started}
                       onStarted={(now) => {
                         setStarted(now);
