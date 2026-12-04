@@ -57,7 +57,8 @@ export interface PreparerDeps {
  * practice pack, that isn't today's focus, practiced longest ago.
  */
 export function interleaveCandidate(store: Store, concepts: ConceptView[], focusId: string): ConceptView | null {
-  const studied = concepts.filter((c) => c.id !== focusId && c.mastery.evidenceCount > 0 && (c.status === "mastered" || c.status === "in_progress") && packFor(c));
+  // (Not one studied in another goal, D93: its practice belongs to that goal's lessons.)
+  const studied = concepts.filter((c) => c.id !== focusId && !c.sameAs && c.mastery.evidenceCount > 0 && (c.status === "mastered" || c.status === "in_progress") && packFor(c));
   if (studied.length === 0) return null;
   const last = new Map(
     store.db
