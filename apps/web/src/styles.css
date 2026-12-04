@@ -326,7 +326,6 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .bubble.assistant { align-self: flex-start; background: var(--surface-2); }
 .tutor-input { display: flex; gap: 8px; align-items: flex-end; }
 .tutor-input textarea { min-height: 44px; }
-@media (min-width: 1200px) { .session.with-tutor { padding-right: 380px; } }
 
 /* --- science pack --- */
 .formula sub { font-size: 0.72em; }
@@ -668,10 +667,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .graph-range { display: flex; align-items: center; gap: 8px; }
 .graph-range input { width: 80px; }
 .graph-plot { width: 100%; height: 380px; border: 1px solid var(--line); border-radius: 10px; }
-/* The graph needs room: it sits over the lesson unless the window is wide enough for both. */
-@media (min-width: 1200px) { .session.with-tutor:has(.graph-drawer) { padding-right: 96px; } }
-@media (min-width: 1500px) { .session.with-tutor:has(.graph-drawer) { padding-right: 616px; } }
-@media (min-width: 1200px) { .session.with-tutor:has(.notes-drawer) { padding-right: 440px; } }
 .toast.note-added { bottom: 84px; }
 
 /* The reader (RD1) */
@@ -916,10 +911,14 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .lesson-rail button svg { width: 20px; height: 20px; color: var(--text, inherit); }
 .lesson-rail button:hover { background: var(--surface-2); color: inherit; }
 .lesson-rail button.active { background: var(--accent-soft); color: inherit; }
-.page.session { padding-right: 96px; }
 .session .tutor { right: 92px; }
-@media (min-width: 1200px) { .session.with-tutor { padding-right: 476px; } .session.with-tutor:has(.notes-drawer) { padding-right: 536px; } }
-@media (max-width: 700px) { .lesson-rail { top: auto; bottom: 12px; transform: none; display: flex; } .page.session { padding-right: 0; padding-bottom: 96px; } .session .tutor { right: 16px; bottom: 96px; } }
+/* Room for the tools and an open drawer comes from the page's margin, so the lesson keeps its column and is centred in what is left. */
+@media (min-width: 701px) { .main:has(.page.session) { padding-right: 108px; } }
+@media (min-width: 1200px) { .main:has(.session.with-tutor) { padding-right: 496px; } .main:has(.session.with-tutor .notes-drawer) { padding-right: 556px; } }
+/* The graph needs room: it sits over the lesson unless the window is wide enough for both. */
+@media (min-width: 1200px) { .main:has(.session.with-tutor .graph-drawer) { padding-right: 108px; } }
+@media (min-width: 1500px) { .main:has(.session.with-tutor .graph-drawer) { padding-right: 636px; } }
+@media (max-width: 700px) { .lesson-rail { top: auto; bottom: 12px; transform: none; display: flex; } .page.session { padding-bottom: 96px; } .session .tutor { right: 16px; bottom: 96px; } }
 .step-tools { display: flex; justify-content: flex-end; }
 .phone-button { display: inline-flex; align-items: center; gap: 6px; }
 .phone-button svg { width: 16px; height: 16px; }
