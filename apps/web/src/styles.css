@@ -207,7 +207,7 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .sidebar { display: flex; flex-direction: column; gap: 20px; padding: 20px 14px; position: sticky; top: 0; height: 100vh; }
 .sidebar .brand { padding: 2px 8px 6px; }
 /* A long list of goals scrolls by itself, so the links under it stay in the window. */
-.sidebar > nav { min-height: 0; overflow-y: auto; }
+.sidebar > nav { min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
 .nav-label { padding: 0 10px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
 .nav { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .nav button { width: 100%; text-align: left; border: 0; background: transparent; color: var(--fg); padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
@@ -923,12 +923,11 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .panel-resizer::after { content: ""; position: absolute; inset: 0 3px; transition: background 0.12s; }
 .panel-resizer:hover::after, .panel-resizer.dragging::after, .panel-resizer:focus-visible::after { background: var(--accent); }
 html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
-html:has(.lesson-rail) .phone-link { right: calc(var(--rail-w) + 24px); }
 /* Room for the strip and an open panel comes from the page's margin, so the lesson keeps its column and is centred in what is left. */
-@media (min-width: 701px) { .main:has(.lesson-rail) { padding-right: calc(var(--rail-w) + 40px); } }
+@media (min-width: 701px) { .main:has(.lesson-rail) { padding-right: calc(var(--rail-w) + 40px); } html:has(.lesson-rail) .phone-link { right: calc(var(--rail-w) + 24px); } }
 @media (min-width: 900px) {
   .main:has(.session.with-tutor) { padding-right: calc(var(--rail-w) + var(--lesson-panel-w, 420px) + 40px); }
-  /* Too narrow for the sidebar, the lesson and the panel: the sidebar steps aside while the panel is open (LessonPanel.tsx decides). */
+  /* Too narrow for the sidebar, the whole lesson column and the panel: the sidebar steps aside while the panel is open (LessonPanel.tsx decides). */
   html[data-lesson-tight] .app { grid-template-columns: minmax(0, 1fr); background: none; }
   html[data-lesson-tight] .sidebar { display: none; }
 }
@@ -938,7 +937,7 @@ html:has(.lesson-rail) .phone-link { right: calc(var(--rail-w) + 24px); }
   .lesson-rail { top: auto; left: 0; width: auto; flex-direction: row; justify-content: space-around; padding: 6px 8px; border-left: 0; border-top: 1px solid var(--line); }
   .lesson-rail .rail-end { margin-top: 0; }
   .page.session { padding-bottom: 96px; }
-  .session .tutor { left: 0; right: 0; bottom: 72px; width: auto; border-left: 0; }
+  .session .tutor { left: 0; right: 0; bottom: 78px; width: auto; border-left: 0; }
 }
 .step-tools { display: flex; justify-content: flex-end; }
 .phone-button { display: inline-flex; align-items: center; gap: 6px; }

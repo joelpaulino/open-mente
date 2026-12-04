@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { panelLayout } from "./LessonPanel.tsx";
 
 describe("the lesson's panel (D88)", () => {
-  it("keeps the sidebar when the lesson has room beside it and the panel", () => {
+  it("keeps the sidebar while the lesson has its whole column beside it and the panel", () => {
     expect(panelLayout(1734, 420)).toEqual({ width: 420, hideSidebar: false });
-    expect(panelLayout(1440, 420)).toEqual({ width: 420, hideSidebar: false });
+    expect(panelLayout(1592, 420)).toEqual({ width: 420, hideSidebar: false });
   });
 
-  it("lets the sidebar give way when the lesson would be cramped", () => {
+  it("lets the sidebar give way when the lesson would lose width to it", () => {
+    // One pixel narrower the lesson is still 760 px wide, now without the sidebar: no step in its width.
+    expect(panelLayout(1591, 420)).toEqual({ width: 420, hideSidebar: true });
     expect(panelLayout(1280, 420)).toEqual({ width: 420, hideSidebar: true });
     // The app's own window: the lesson keeps 516 px beside a 420 px panel.
     expect(panelLayout(1100, 420)).toEqual({ width: 420, hideSidebar: true });

@@ -542,9 +542,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // so a note being written stays open.
   const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
   const [notebookId, setNotebookId] = useState<number | null>(null);
-  // The open tool is a panel docked beside the lesson (D88): the page makes room for it.
-  const panelOpen = (tutorOpen && !summary) || notes.open || (graph.open && !summary);
-  const panel = useLessonPanel(panelOpen);
   /** The goal's notes: the ones made on this lesson's text are marked in it (NB6). */
   const [saved, setSaved] = useState<api.NoteSummary[]>([]);
   const lessonText = useRef<HTMLDivElement | null>(null);
@@ -829,6 +826,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   const bp = session?.blueprint;
   const active = session?.status === "active";
+  // The open tool is a panel docked beside the lesson (D88): the page makes room for the one that is shown.
+  const tools = active && !summary;
+  const notesShown = !!session && !!notebookId && notes.open;
+  const panelOpen = (tools && (tutorOpen || graph.open)) || notesShown;
+  const panel = useLessonPanel(panelOpen);
   /** A note whose passage is to be shown once the explanation is on the page. */
   const [pendingShow, setPendingShow] = useState<number | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
@@ -921,7 +923,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
         </div>
         {/* The lesson's tools, in a strip down the side: each with its icon and name. */}
-        {((active && !summary) || notebookId) && (
+        {session && (tools || notebookId) && (
           <nav className="lesson-rail" aria-label="Lesson tools">
             {active && !summary && <button
               type="button"
