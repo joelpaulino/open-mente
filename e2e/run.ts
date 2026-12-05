@@ -570,6 +570,13 @@ try {
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.
   await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+  // Resting the pointer on a sidebar entry shows its full name, in a label the page draws (the app's window shows no native tooltips).
+  await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().hover();
+  await page.locator(".tip").waitFor({ timeout: 5_000 });
+  if ((await page.locator(".tip").innerText()) !== suggestedName) throw new Error("hovering a sidebar entry doesn't show its full name");
+  await shot(page, "05g-sidebar-hover-name");
+  await page.mouse.move(600, 10);
+  await page.locator(".tip").waitFor({ state: "detached", timeout: 5_000 });
 
   // Notebooks (NB1): the highlight becomes a quote card in the goal's notebook; write under it in the
   // visual editor (bold from the toolbar, a formula, an @ link to a concept); it saves by itself.
