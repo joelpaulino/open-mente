@@ -410,7 +410,8 @@ export function Notebooks({ startSlug = null, onShow }: { startSlug?: string | n
                       setNoteId(null);
                     }}
                   >
-                    <span className="nav-title">{b.kind === "general" ? "General notes" : b.title}</span>
+                    {/* (Cut short to fit: hovering shows all of it.) */}
+                    <span className="nav-title" title={b.kind === "general" ? "General notes" : b.title}>{b.kind === "general" ? "General notes" : b.title}</span>
                     <span className="muted">{b.notes === 1 ? "1 note" : `${b.notes} notes`}</span>
                   </button>
                 </li>
