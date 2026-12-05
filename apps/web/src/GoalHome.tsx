@@ -421,7 +421,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   {next.lessons > 0 && next.mastery.estimate !== null
                     ? `You've done ${next.lessons} lesson${next.lessons === 1 ? "" : "s"} on this, and your work on it so far is at ${standing(next.mastery.estimate, false)}. Until it is mastered the next lesson stays on it, as a new lesson that goes back over what was shaky.`
                     : next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."}{" "}
-                  A lesson is a short warm-up, an explanation, a few questions in your own words, and practice.
+                  {/* What a lesson is, until the first one is done: after that it is known, and only adds to the card. */}
+                  {lessonsDone === 0 && "A lesson is a short warm-up, an explanation, a few questions in your own words, and practice."}
                 </p>
                 {focusOpen ? (
                   <label className="field focus-box">
