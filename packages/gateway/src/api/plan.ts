@@ -23,6 +23,22 @@ import { plannerKnown } from "../standing/next.ts";
  * with a code (not this goal's own family: `sameAsCandidates` leaves it out). Not for a research
  * space, which is read, not planned. A failure here never blocks planning.
  */
+/** Topics of the draft being replaced that a goal of the learner's covers (D96): the planner is asked to keep them by name. */
+function coveredFor(store: Store, goal: Goal): { title: string; goal: string }[] {
+  const plan = store.currentPlan(goal.id);
+  if (plan?.status !== "draft") return [];
+  const out = [];
+  for (const c of plan.plan.draft.concepts) {
+    if (!c.coveredBy) continue;
+    try {
+      out.push({ title: c.title, goal: store.getGoal(c.coveredBy).statement });
+    } catch {
+      // that goal is gone: nothing covers the topic any more
+    }
+  }
+  return out;
+}
+
 function othersFor(store: Store, goal: Goal): OtherConcept[] {
   if (goal.space) return [];
   try {
@@ -193,6 +209,7 @@ export async function handlePlan(
           feedback: body.feedback ?? null,
           known: knownFor(store, goal),
           others: othersFor(store, goal),
+          covered: coveredFor(store, goal),
           parent: parentTopic(store, goal),
           signal,
           onProgress: (p: PlanProgress) => {

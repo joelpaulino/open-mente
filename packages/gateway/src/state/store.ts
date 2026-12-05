@@ -1228,8 +1228,25 @@ export class Store {
       // A new draft in place of a reopened one keeps which goals cover its topics (D96), for the topics it still has by name.
       const before = this.db.get<{ body: string }>("SELECT body FROM plans WHERE goal_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1", goalId);
       const kept = new Map<string, string>();
-      if (before) for (const c of (JSON.parse(before.body) as StoredPlan).draft.concepts) if (c.coveredBy) kept.set(c.title.toLowerCase(), c.coveredBy);
-      if (kept.size) plan = { ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: c.coveredBy ?? kept.get(c.title.toLowerCase()) ?? null })) } };
+      if (before) for (const c of (JSON.parse(before.body) as StoredPlan).draft.concepts) if (c.coveredBy) kept.set(c.title, c.coveredBy);
+      if (kept.size) {
+        // By name; and where the planner renamed the topic, by the new concept whose name is closest to it
+        // (half or more of the two names' words in common), each topic to one concept.
+        const words = (t: string) => new Set(t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !["and", "the", "for", "with", "review", "introduction", "basics"].includes(w)));
+        const close = (a: string, b: string) => {
+          const [x, y] = [words(a), words(b)];
+          const both = [...x].filter((w) => y.has(w)).length;
+          return both ? both / (x.size + y.size - both) : 0;
+        };
+        const to = new Map<string, string>();
+        for (const [title, slug] of kept) {
+          const free = plan.draft.concepts.filter((c) => !c.coveredBy && !c.sameAs && !to.has(c.key));
+          const same = free.find((c) => c.title.toLowerCase() === title.toLowerCase());
+          const best = same ?? free.map((c) => ({ c, n: close(c.title, title) })).sort((a, b) => b.n - a.n).find((x) => x.n >= 0.5)?.c;
+          if (best) to.set(best.key, slug);
+        }
+        plan = { ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: c.coveredBy ?? to.get(c.key) ?? null })) } };
+      }
       // Only the newest draft matters; older unapproved drafts are discarded.
       this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       const id = this.db.run(

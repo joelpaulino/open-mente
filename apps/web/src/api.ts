@@ -237,6 +237,8 @@ export interface ConceptDraft {
   big?: boolean | null;
   /** The same concept as one of another goal (D93): studied there, not planned again here. */
   sameAs?: { conceptId: string; title: string; goal: string } | null;
+  /** A goal of the learner's covers this topic (D96), kept through a rebuild of the roadmap: that goal's slug. */
+  coveredBy?: string | null;
 }
 
 export interface TimeFit {

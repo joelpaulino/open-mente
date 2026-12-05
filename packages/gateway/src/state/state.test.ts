@@ -211,6 +211,19 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
     expect(topic().subgoal).toMatchObject({ slug: la.slug, shared: true });
     expect(store.covers(la.id)).toHaveLength(1);
 
+    // A new draft that renamed the topic: the concept whose name is closest takes the link; an unrelated one never does.
+    store.reopenPlan(quant.id);
+    const renamed = store.saveDraftPlan(quant.id, { draft: { ...draft, concepts: draft.concepts.map((c) => (c.key === "la" ? { ...c, title: "Linear algebra for finance" } : c)) } as never, timeFit: fit, model: "m", attempts: 1 });
+    expect(renamed.plan.draft.concepts.map((c) => c.coveredBy ?? null)).toEqual([la.slug, null, null]);
+    store.approvePlan(quant.id, renamed.id);
+    expect(store.concepts(quant.id).find((c) => c.title === "Linear algebra for finance")!.subgoal).toMatchObject({ slug: la.slug, shared: true });
+    store.reopenPlan(quant.id);
+    const gone = store.saveDraftPlan(quant.id, { draft: { ...draft, concepts: draft.concepts.map((c) => (c.key === "la" ? { ...c, title: "Stochastic calculus" } : c)) } as never, timeFit: fit, model: "m", attempts: 1 });
+    expect(gone.plan.draft.concepts.every((c) => !c.coveredBy)).toBe(true);
+    store.saveDraftPlan(quant.id, { draft: { ...draft, concepts: draft.concepts.map((c) => (c.key === "la" ? { ...c, coveredBy: la.slug } : c)) } as never, timeFit: fit, model: "m", attempts: 1 });
+    store.approvePlan(quant.id, store.currentPlan(quant.id)!.id);
+    expect(topic().subgoal).toMatchObject({ slug: la.slug, shared: true });
+
     // The covering goal gone meanwhile: the topic is simply the roadmap's own.
     store.reopenPlan(quant.id);
     store.deleteGoal(la.id);

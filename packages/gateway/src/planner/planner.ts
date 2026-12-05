@@ -65,6 +65,8 @@ export interface PlanOptions {
   material?: string | null;
   /** What the learner's other goals already contain (D93): a concept the roadmap needs that is one of these is marked as the same, not planned again. */
   others?: readonly OtherConcept[] | null;
+  /** Topics of the roadmap being replaced that a goal of the learner's covers (D96). */
+  covered?: readonly { title: string; goal: string }[] | null;
   /** More that a draft must satisfy (a space: every concept names real sections); problems go back to the model like any other. */
   check?: (draft: Draft) => string[];
   onProgress?: (p: PlanProgress) => void;
