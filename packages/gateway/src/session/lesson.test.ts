@@ -55,6 +55,34 @@ describe("works of art a lesson is about (D89)", () => {
   });
 });
 
+describe("figures of the learner's course document in a lesson (D97)", () => {
+  it("are offered by code and placed by code: only ones that were offered, each once, two a section at most", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      sections: [
+        { heading: "Defining one", body: "Use def, parameters and return, as the figure above shows.", figures: ["F2", "f1", "F9", "F3", "not a code"] },
+        { heading: "Calling one", body: "Call it by name with its arguments.", figures: ["F1", "F3"] },
+        { heading: "In short", body: "Define once, call anywhere." },
+      ],
+    };
+    const offered = [1, 2, 3].map((n) => ({ code: `F${n}`, id: `fig-${n}`, caption: `Figure ${n}: a diagram`, page: 10 + n, width: 400, height: 300 }));
+    const { lesson: made } = await generateLesson(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
+      { statement: "Learn Python", targetLevel: "working", targetNote: null, language: "en" } as Goal,
+      { title: "Functions", pack: "general", masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
+      { minutes: 20, remediation: [], prereqTitles: [], sources: "The learner's course document…\nF1: page 11", figures: offered },
+    );
+    expect(seen).toContain("F1: page 11");
+    expect(made.sections.map((s) => s.figures)).toEqual([
+      [{ id: "fig-2", caption: "Figure 2: a diagram", page: 12 }, { id: "fig-1", caption: "Figure 1: a diagram", page: 11 }],
+      [{ id: "fig-3", caption: "Figure 3: a diagram", page: 13 }],
+      undefined,
+    ]);
+    reply = lesson;
+  });
+});
+
 describe("programming lessons (S2)", () => {
   it("drop examples that loop forever, have broken tests, exit, or have no tests", { timeout: 180_000 }, async () => {
     reply = {

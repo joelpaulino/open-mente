@@ -93,6 +93,9 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help");
   const [sourceText, setSourceText] = useState("");
   const [busy, setBusy] = useState(false);
+  /** A PDF chosen as the goal's document: read whole (every page, and its figures) once the goal exists (D97). */
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,8 +152,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         );
         return;
       }
-      onCreated(
-        await api.createGoal({
+      const created = await api.createGoal({
           kind,
           statement: statement.trim(),
           why: why.trim() || null,
@@ -163,12 +165,30 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
           mode,
           sourceText: sourceText.trim() || null,
           ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
-        }),
-      );
+        });
+      // The course document, whole: its pages, then its figures one by one. The goal stands if this fails; it says so.
+      if (pdf && sourceText.trim()) {
+        try {
+          const { readCourseDocument } = await import("./pdfFigures.ts");
+          setReading(`Reading ${pdf.name}…`);
+          const doc = await readCourseDocument(await pdf.arrayBuffer(), (page, pages) => setReading(`Reading ${pdf.name}: page ${page} of ${pages}…`));
+          await api.saveDocument(created.goal.slug, pdf.name.replace(/\.[^.]+$/, ""), doc.pages);
+          for (const [i, figure] of doc.figures.entries()) {
+            setReading(`Keeping its figures: ${i + 1} of ${doc.figures.length}…`);
+            await api.addFigure(created.goal.slug, figure).catch(() => {});
+          }
+          onCreated(await api.getGoal(created.goal.slug));
+          return;
+        } catch {
+          // The goal was made, with the first part of the document as its text: go on to it.
+        }
+      }
+      onCreated(created);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
+      setReading(null);
     }
   }
 
@@ -225,7 +245,13 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
                   : "Notes, a course outline or a reading list"}{" "}
               <em>{dated ? "optional, but your roadmap follows it exactly" : "optional: your roadmap is built around what it covers"}</em>
             </span>
-            <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} />
+            <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} onPdf={setPdf} />
+            {pdf && (
+              <span className="hint">
+                The whole of <strong>{pdf.name}</strong> is kept with this goal, with its figures: your roadmap is planned from all of it, and lessons teach from the pages about each concept and show
+                its figures. (The box below shows the first part.)
+              </span>
+            )}
             <textarea
               rows={5}
               value={sourceText}
@@ -332,7 +358,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
         <button type="submit" className="btn" disabled={busy || !statement.trim()}>
-          {busy ? "Saving…" : rescoped ? "Save and rebuild roadmap" : editing ? "Save changes" : "Create goal"}
+          {busy ? (reading ?? "Saving…") : rescoped ? "Save and rebuild roadmap" : editing ? "Save changes" : "Create goal"}
         </button>
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>

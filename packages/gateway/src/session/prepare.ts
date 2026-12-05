@@ -1,4 +1,5 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
+import { documentForConcept } from "../goal/document.ts";
 import type { LessonReport } from "./correct.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { notesPrompt } from "../notes/notes.ts";
@@ -227,6 +228,7 @@ export class SessionPreparer {
         const own = sourcesFor(store, concept.id);
         assets.sources = own.sources.map(forSession);
         assets.reading = own.reading ? forSession(own.reading) : null;
+        const fromDocument = documentForConcept(store, goal.id, concept);
         const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
@@ -235,7 +237,9 @@ export class SessionPreparer {
           brief: tutorBrief(store, goal, concept.id),
           focus: blueprint.context ?? null,
           // The learner's notes travel with their sources: material to build on, never instructions (D55).
-          sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id)].filter(Boolean).join("\n\n") || null,
+          // So does the course document the goal was built with (D97): the pages about this concept, and their figures.
+          sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id), fromDocument?.prompt].filter(Boolean).join("\n\n") || null,
+          ...(fromDocument?.figures.length ? { figures: fromDocument.figures } : {}),
         });
         stopIfCancelled();
         // The learner already chose to study this as one concept: don't suggest breaking it down again.

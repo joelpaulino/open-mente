@@ -719,4 +719,30 @@ export const MIGRATIONS: readonly string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // 41 — a goal's course document (D97): a PDF read in the learner's browser, kept here as text page
+  // by page and as its figures (image files under <home>/figures). One document a goal.
+  `
+  CREATE TABLE documents (
+    goal_id    TEXT PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE document_pages (
+    goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    page    INTEGER NOT NULL,
+    text    TEXT NOT NULL,
+    PRIMARY KEY (goal_id, page)
+  );
+  CREATE TABLE figures (
+    id         TEXT PRIMARY KEY,
+    goal_id    TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    page       INTEGER NOT NULL,
+    caption    TEXT NOT NULL,
+    width      INTEGER NOT NULL,
+    height     INTEGER NOT NULL,
+    file       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX figures_by_goal ON figures (goal_id, page);
+  `,
 ];

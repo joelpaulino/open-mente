@@ -20,11 +20,25 @@ const WorkedExampleSchema = z.object({
   tests: z.string().max(4000).nullish(),
 });
 
+/** A figure of the learner's course document placed in a lesson's section (D97). `code` is how the writer named it, until it is resolved. */
+export interface LessonFigure {
+  id: string;
+  caption: string;
+  page: number;
+  code?: string;
+}
+/** The codes a writer put in a section's "figures", read leniently. */
+const figureCodes = (value: unknown): LessonFigure[] =>
+  (Array.isArray(value) ? value : [])
+    .filter((x): x is string => typeof x === "string" && /^\s*F\d{1,3}\s*$/i.test(x))
+    .slice(0, 4)
+    .map((code) => ({ id: "", caption: "", page: 0, code: code.trim() }));
+
 export const LessonSchema = z.object({
   title: text(160, 2),
   intro: text(2000, 10),
   // (A section's artworks are named by the writer and looked up by the app, D89; unusable ones are left out.)
-  sections: atMost(6, z.object({ heading: text(120, 2), body: text(6000, 10), artworks: z.unknown().transform(namedWorksIn).optional() })).refine((a) => a.length >= 1, "at least one section"),
+  sections: atMost(6, z.object({ heading: text(120, 2), body: text(6000, 10), artworks: z.unknown().transform(namedWorksIn).optional(), figures: z.unknown().transform(figureCodes).optional() })).refine((a) => a.length >= 1, "at least one section"),
   // Code and checks can't be shortened: an example that doesn't fit is left out, not the lesson.
   workedExamples: validItems(4, WorkedExampleSchema).default([]),
   keyIdeas: atMost(6, text(400, 3)).refine((a) => a.length >= 1, "at least one key idea"),
@@ -83,7 +97,7 @@ Return ONLY a JSON object in a \`\`\`json code block:
 {
   "title": "...",
   "intro": "Why this matters and how it connects to what the learner already knows (2–4 sentences)",
-  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "artworks": [] } ],
+  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "artworks": [], "figures": [] } ],
   "workedExamples": [ { "problem": "...", "steps": "Markdown, step by step", "answer": "plain math like 2*x*cos(x^2) or 3/4", "check": "SymPy expression that computes the answer, e.g. diff(sin(x**2), x)", "variables": ["x"] } ],
   "keyIdeas": ["the 3–5 things to remember"],
   "commonMistakes": ["mistakes learners make here, and how to avoid them"],
@@ -107,13 +121,14 @@ Rules:
 - A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
 - A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).
 - You can't show, download or link to images yourself. When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else (always, for a concept that isn't about art or architecture).
+- When figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption), use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty when none are listed.
 - Write everything in the learner's language. Keep the whole explanation readable in about the time given.`;
 
 export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
   concept: ConceptView,
-  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null },
+  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null; /** Figures of the learner's course document offered to this lesson (D97), each under the code the prompt gave it. */ figures?: readonly (LessonFigure & { code: string })[] },
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
   const user = [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
@@ -178,7 +193,20 @@ export async function generateLesson(
   }
   const checks = await proveChecks(deps.verifier, concept, value.checkQuestions);
   const checkQuestions = checks.length ? checks : value.checkQuestions.map((q) => ({ ...q, answer: null, check: null, verified: false }));
-  return { lesson: { ...value, workedExamples, checkQuestions }, model };
+  // Figures: only ones that were offered, by their codes, each once; what the page needs to show them.
+  const used = new Set<string>();
+  const sections = value.sections.map((s) => {
+    if (!s.figures) return s;
+    const figures: LessonFigure[] = [];
+    for (const f of s.figures) {
+      const offered = opts.figures?.find((o) => o.code.toLowerCase() === (f.code ?? "").toLowerCase());
+      if (!offered || used.has(offered.id) || figures.length === 2) continue;
+      used.add(offered.id);
+      figures.push({ id: offered.id, caption: offered.caption, page: offered.page });
+    }
+    return { ...s, figures };
+  });
+  return { lesson: { ...value, sections, workedExamples, checkQuestions }, model };
 }
 
 /**

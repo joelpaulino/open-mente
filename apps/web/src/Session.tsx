@@ -139,6 +139,20 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
           <h2>{s.heading}</h2>
           {/* As in a textbook: a figure above the text that discusses it, numbered through the lesson, with a caption. */}
           <TutorArtworks works={s.artworks ?? []} figureFrom={lesson.sections.slice(0, i).reduce((n, x) => n + (x.artworks?.length ?? 0), 1)} />
+          {/* Figures from the learner's own course document (D97): above the text written around them, with caption and page. */}
+          {(s.figures?.length ?? 0) > 0 && (
+            <div className="tutor-artworks lesson-figures doc-figures">
+              {s.figures!.map((f) => (
+                <figure key={f.id} className="artwork tutor-artwork">
+                  <img src={api.figureImage(f.id)} alt={f.caption || `A figure from page ${f.page} of your document`} loading="lazy" />
+                  <figcaption>
+                    {f.caption && <span>{f.caption}</span>}
+                    <span className="hint">From your course document, page {f.page}</span>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          )}
           <MathText text={s.body} />
         </section>
       ))}
