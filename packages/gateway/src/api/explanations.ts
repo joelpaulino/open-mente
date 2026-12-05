@@ -68,7 +68,8 @@ export async function handleExplanations(deps: ExplanationsDeps, req: IncomingMe
         // an unknown time zone: fall back to the UTC date
       }
       const ref = `reexplain:${concept.id}:${day}`;
-      const counted = !store.db.get("SELECT 1 FROM evidence WHERE concept_id = ? AND artifact_ref = ?", concept.id, ref);
+      // (Looked for where the concept's work is recorded: on the other goal's concept, when it is studied there, D93.)
+      const counted = !store.db.get("SELECT 1 FROM evidence WHERE concept_id = ? AND artifact_ref = ?", store.studiedAs(concept.id), ref);
       if (counted) {
         store.recordEvidence(concept.id, { kind: "explain", score: g.score, grader: "llm", note: "re-explained from memory", artifactRef: ref });
         if (g.misconception) store.addMisconception(concept.id, g.misconception);

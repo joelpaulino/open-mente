@@ -735,13 +735,32 @@ export class Store {
       if (!heir) continue;
       this.moveWork(t.id, heir.id);
       this.db.run("UPDATE concepts SET same_as = NULL WHERE id = ?", heir.id);
-      for (const f of followers.slice(1)) this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", f.goal_id === heir.goal_id ? null : heir.id, f.id);
+      // The rest follow the heir, except one in the heir's own family, which is its own again.
+      for (const f of followers.slice(1)) this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", this.family(f.goal_id) === this.family(heir.goal_id) ? null : heir.id, f.id);
       this.recomputeMastery(heir.id);
     }
   }
 
-  /** Everything recorded on one concept becomes another's: graded work, flashcards, misunderstandings (one noted on both, once). */
+  /** A goal's family: the top goal above it (itself, for a top goal). A goal, the goals above it and its topics' roadmaps are one plan. */
+  private family(goalId: string): string {
+    return this.ancestors(goalId)[0]?.id ?? goalId;
+  }
+
+  /**
+   * Everything recorded on one concept becomes another's: graded work, flashcards, misunderstandings
+   * (one noted on both, once), and what was earned by it: a placement out of it, and having been mastered.
+   */
   private moveWork(from: string, to: string): void {
+    this.db.run("UPDATE concepts SET placed_at = COALESCE(placed_at, (SELECT placed_at FROM concepts WHERE id = ?)) WHERE id = ?", from, to);
+    const held = this.db.get<{ mastered_at: string | null }>("SELECT mastered_at FROM mastery WHERE concept_id = ?", from)?.mastered_at;
+    if (held) {
+      // Kept on the receiving concept's row, so the recomputation that follows still sees it was mastered.
+      this.db.run(
+        `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, mastered_at) VALUES (?, NULL, 0, 0, ?, ?)
+         ON CONFLICT (concept_id) DO UPDATE SET mastered_at = COALESCE(mastery.mastered_at, excluded.mastered_at)`,
+        to, this.iso(), held,
+      );
+    }
     this.db.run("UPDATE evidence SET concept_id = ? WHERE concept_id = ?", to, from);
     this.db.run("UPDATE cards SET concept_id = ? WHERE concept_id = ?", to, from);
     this.db.run("DELETE FROM misconceptions WHERE concept_id = ? AND status = 'open' AND description IN (SELECT description FROM misconceptions WHERE concept_id = ? AND status = 'open')", from, to);
@@ -755,11 +774,10 @@ export class Store {
    */
   sameAsCandidates(goalId: string): { goal: { slug: string; statement: string }; concepts: { id: string; title: string; status: ConceptStatus; estimate: number | null }[] }[] {
     const out = [];
-    const family = (id: string) => this.ancestors(id)[0]?.id ?? id;
-    const mine = family(goalId);
+    const mine = this.family(goalId);
     for (const g of this.db.all<{ id: string; slug: string; statement: string }>("SELECT id, slug, statement FROM goals WHERE id != ? ORDER BY created_at DESC", goalId)) {
       // Not the goals above this one or its topics' roadmaps: they are one plan, whose parts already depend on each other.
-      if (family(g.id) === mine) continue;
+      if (this.family(g.id) === mine) continue;
       const concepts = this.concepts(g.id).filter((c) => !c.sameAs && !c.subgoal && !c.big).map((c) => ({ id: c.id, title: c.title, status: c.status, estimate: c.mastery.estimate }));
       if (concepts.length) out.push({ goal: { slug: g.slug, statement: g.statement }, concepts });
     }
@@ -783,15 +801,16 @@ export class Store {
       if (here.big === 1 || other.big === 1) throw new StateError("conflict", "A big topic has its own roadmap: it can't stand for a concept of another goal.");
       if (this.db.get("SELECT 1 FROM goals WHERE parent_concept_id IN (?, ?)", here.id, other.id)) throw new StateError("conflict", "A concept with its own roadmap can't be shared this way.");
       // One goal's family (a goal, the goals above it and its topics' roadmaps) is one plan: its concepts depend on each other already.
-      const family = (goalId: string) => (this.ancestors(goalId)[0]?.id ?? goalId);
-      if (family(here.goal_id) === family(other.goal_id)) throw new StateError("invalid", "Those two concepts are in the same goal's roadmaps: it is for a concept that two separate goals both teach.");
+      if (this.family(here.goal_id) === this.family(other.goal_id)) throw new StateError("invalid", "Those two concepts are in the same goal's roadmaps: it is for a concept that two separate goals both teach.");
       // A lesson under way on it would go on recording here.
       if (this.db.get("SELECT 1 FROM sessions WHERE goal_id = ? AND status = 'active' AND json_extract(blueprint, '$.focus.conceptId') = ?", here.goal_id, here.id)) {
         throw new StateError("conflict", "You have a lesson on this concept under way: finish it first.");
       }
       this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", other.id, here.id);
-      // Concepts that were studied as this one are studied as that one now; one that is in that goal itself is its own again.
-      this.db.run("UPDATE concepts SET same_as = CASE WHEN goal_id = ? THEN NULL ELSE ? END WHERE same_as = ?", other.goal_id, other.id, here.id);
+      // Concepts that were studied as this one are studied as that one now; one in that goal's own family is its own again.
+      for (const f of this.db.all<{ id: string; goal_id: string }>("SELECT id, goal_id FROM concepts WHERE same_as = ?", here.id)) {
+        this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", this.family(f.goal_id) === this.family(other.goal_id) ? null : other.id, f.id);
+      }
       this.moveWork(here.id, other.id);
       this.recomputeMastery(other.id);
       const there = this.db.get<{ statement: string }>("SELECT statement FROM goals WHERE id = ?", other.goal_id)!.statement;
