@@ -151,6 +151,8 @@ export interface GoalInput {
 export interface Goal extends Required<GoalInput> {
   id: string;
   slug: string;
+  /** A topic's own goal (H2): the concept of the goal above that it expands. */
+  parentConceptId?: string | null;
   /** A research space (RS1): the goal owns its material, and its path is planned from it. */
   space?: boolean;
   /** How deeply you chose to understand a space's material. */
@@ -177,7 +179,7 @@ export interface ConceptView {
   /** A whole subject in itself (H3): not taught in this goal's sessions until it has its own roadmap. */
   big?: boolean;
   /** Broken down into its own roadmap (H2): studied there, mastered when that roadmap is. */
-  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
+  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number; /** A goal of its own that covers this topic (D96), not a sub-goal made for it. */ shared?: boolean } | null;
   /** The same concept as one in another goal (D93): studied there; its status, score and lessons here are that concept's. */
   sameAs?: { conceptId: string; title: string; goalSlug: string; goalStatement: string } | null;
   status: "mastered" | "in_progress" | "ready" | "locked";
@@ -199,6 +201,10 @@ export interface GoalSummary {
   canRebuild: boolean;
   /** A sub-goal's place (H2): the goals above it, top goal first. */
   ancestors?: { slug: string; statement: string }[];
+  /** The topics, in other goals, that this goal covers (D96). */
+  covers?: { goalSlug: string; goalStatement: string; conceptTitle: string }[];
+  /** For a topic's own goal with no roadmap yet: goals the learner already has that could cover the topic instead, those that fit first. */
+  fits?: CoverCandidate[];
   /** Additions proposed for a higher target, waiting for review (G2). */
   extension?: ExtensionView | null;
   /** Study times missed in the last two weeks (strict goals get a nudge). */
@@ -376,6 +382,18 @@ export const sameAsCandidates = (conceptId: string) => call<{ candidates: SameAs
 /** This concept is the same as that one of another goal: it is studied there from now on, and what was done on it here goes with it. */
 export const linkSameAs = (conceptId: string, otherId: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, { conceptId: otherId });
 /** Study it in this goal after all. */
+/** A goal that could cover a topic (D96). `fit`: its name says it is about the same thing. */
+export interface CoverCandidate {
+  slug: string;
+  statement: string;
+  mastered: number;
+  total: number;
+  fit: boolean;
+}
+/** Use a goal the learner already has for a topic, instead of a roadmap made for it. Answers with the goal the topic is in. No model is called. */
+export const coverTopic = (conceptId: string, goal: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by`, { goal });
+/** The topic is this roadmap's own again. */
+export const uncoverTopic = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by`, {});
 export const unlinkSameAs = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, {});
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);

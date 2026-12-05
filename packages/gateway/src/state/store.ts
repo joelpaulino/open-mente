@@ -125,7 +125,7 @@ export interface ConceptView {
   /** The learner chose to study a big topic as one concept: lessons don't suggest breaking it down again. */
   oneConcept?: boolean;
   /** Broken down into its own roadmap (H2): studied there, and mastered when that roadmap is. */
-  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number } | null;
+  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number; /** A goal of its own that covers this topic (D96), not a sub-goal made for it. */ shared?: boolean } | null;
   /**
    * The same concept as one in another goal (D93): studied there, not here. Its mastery, lessons
    * and status here are that concept's.
@@ -450,6 +450,95 @@ export class Store {
 
   // ---------- sub-goals (H2) ----------
 
+  /** A topic studied in a roadmap of its own: a sub-goal made for it, or a goal the learner already had that covers it (D96). */
+  hasOwnRoadmap(conceptId: string): boolean {
+    return !!this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ? UNION ALL SELECT 1 FROM concepts WHERE id = ? AND covered_by IS NOT NULL", conceptId, conceptId);
+  }
+
+  /** The goals a goal's progress rests on: its topics' sub-goals and the goals that cover its topics, and theirs in turn. */
+  private restsOn(goalId: string, seen = new Set<string>()): Set<string> {
+    for (const r of this.db.all<{ id: string }>(
+      "SELECT id FROM goals WHERE parent_goal_id = ? UNION SELECT covered_by AS id FROM concepts WHERE goal_id = ? AND covered_by IS NOT NULL",
+      goalId,
+      goalId,
+    )) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      this.restsOn(r.id, seen);
+    }
+    return seen;
+  }
+
+  /**
+   * Goals that could cover a topic (D96): the learner's other goals with a roadmap, outside the
+   * topic's own family, that don't themselves rest on that family (no circles), and aren't research
+   * spaces. `fit` marks those whose name says they are about the same thing: every word of the
+   * shorter of the two names (little words aside) is in the other. A hint for the learner, who decides.
+   */
+  coverCandidates(conceptId: string): { slug: string; statement: string; mastered: number; total: number; fit: boolean }[] {
+    const c = this.db.get<{ goal_id: string; title: string }>("SELECT goal_id, title FROM concepts WHERE id = ?", conceptId);
+    if (!c) throw new StateError("not_found", "Concept not found.");
+    const mine = this.family(c.goal_id);
+    const LITTLE = new Set(["a", "an", "the", "of", "to", "and", "for", "in", "on", "with", "at", "by", "i", "my", "want", "learn", "learning", "understand", "understanding", "become", "be", "get", "study", "basics", "introduction", "intro", "review", "how", "what", "about", "level"]);
+    const words = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LITTLE.has(w)).map((w) => w.replace(/(?:es|s)$/, "")));
+    const topic = words(c.title);
+    const out = [];
+    for (const g of this.db.all<{ id: string; slug: string; statement: string; space: number | null }>("SELECT id, slug, statement, space FROM goals WHERE id != ? ORDER BY created_at DESC", c.goal_id)) {
+      if (g.space || this.family(g.id) === mine) continue;
+      if ([...this.restsOn(g.id)].some((x) => this.family(x) === mine)) continue;
+      const required = this.concepts(g.id).filter((x) => !x.optional);
+      if (!required.length) continue;
+      const theirs = words(g.statement);
+      const [small, big] = topic.size <= theirs.size ? [topic, theirs] : [theirs, topic];
+      out.push({ slug: g.slug, statement: g.statement, mastered: required.filter((x) => x.status === "mastered").length, total: required.length, fit: small.size > 0 && [...small].every((w) => big.has(w)) });
+    }
+    return out.sort((a, b) => Number(b.fit) - Number(a.fit));
+  }
+
+  /**
+   * A topic is covered by a goal the learner already has (D96): it is studied there, in that goal's
+   * roadmap, and counts here when that roadmap is mastered. That goal stays its own (it isn't moved
+   * under this one, and can cover topics of other goals too). A sub-goal that was made for the topic
+   * and has no roadmap yet is removed (returned, for its folder); one with a roadmap is in the way.
+   */
+  coverWith(conceptId: string, goalSlug: string): { goalId: string; removed: Goal | null } {
+    return this.db.tx(() => {
+      const c = this.db.get<{ id: string; goal_id: string; title: string; same_as: string | null; covered_by: string | null }>("SELECT id, goal_id, title, same_as, covered_by FROM concepts WHERE id = ?", conceptId);
+      if (!c) throw new StateError("not_found", "Concept not found.");
+      const target = this.getGoal(goalSlug);
+      if (!this.coverCandidates(conceptId).some((g) => g.slug === target.slug)) {
+        throw new StateError("invalid", "That goal can't cover this topic: it needs a roadmap of its own, outside this goal and the goals it rests on.");
+      }
+      if (c.same_as) throw new StateError("conflict", "This concept is studied in another goal already.");
+      if (this.db.get("SELECT 1 FROM evidence WHERE concept_id = ?", c.id)) throw new StateError("conflict", "You have work recorded on this concept itself, so it stays a concept of this roadmap.");
+      const sub = this.db.get<{ id: string }>("SELECT id FROM goals WHERE parent_concept_id = ?", c.id);
+      let removed: Goal | null = null;
+      if (sub) {
+        if (this.db.get("SELECT 1 FROM concepts WHERE goal_id = ?", sub.id)) throw new StateError("conflict", "This topic already has a roadmap of its own. Start that roadmap over first.");
+        removed = this.deleteGoal(sub.id);
+      }
+      this.db.run("UPDATE concepts SET covered_by = ? WHERE id = ?", target.id, c.id);
+      this.addJournal(c.goal_id, "plan", `"${c.title}" is covered by your goal "${target.statement}": it is studied there, and counts here when that roadmap is mastered.`);
+      this.addJournal(target.id, "plan", `This goal now also covers "${c.title}" in "${this.getGoal(c.goal_id).statement}".`);
+      return { goalId: c.goal_id, removed };
+    });
+  }
+
+  /** The topic is no longer covered by another goal: it is a topic of this roadmap again, to be planned or studied here. */
+  uncover(conceptId: string): { goalId: string } {
+    const c = this.db.get<{ goal_id: string; title: string; covered_by: string | null }>("SELECT goal_id, title, covered_by FROM concepts WHERE id = ?", conceptId);
+    if (!c) throw new StateError("not_found", "Concept not found.");
+    if (!c.covered_by) throw new StateError("conflict", "This topic isn't covered by another goal.");
+    this.db.run("UPDATE concepts SET covered_by = NULL WHERE id = ?", conceptId);
+    this.addJournal(c.goal_id, "plan", `"${c.title}" is a topic of this roadmap again, not covered by another goal.`);
+    return { goalId: c.goal_id };
+  }
+
+  /** The topics, in other goals, that this goal covers (D96). */
+  covers(goalId: string): { goalSlug: string; goalStatement: string; conceptTitle: string }[] {
+    return this.db.all("SELECT g.slug AS goalSlug, g.statement AS goalStatement, c.title AS conceptTitle FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.covered_by = ? ORDER BY g.created_at", goalId);
+  }
+
   /** The goals above this one, top goal first. */
   ancestors(goalId: string): Goal[] {
     const out: Goal[] = [];
@@ -482,7 +571,7 @@ export class Store {
   createSubgoal(conceptId: string, context: string | null): Goal {
     return this.db.tx(() => {
       const { goal: parent, concept } = this.conceptWithGoal(conceptId);
-      if (this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", conceptId)) throw new StateError("conflict", "This concept already has its own roadmap.");
+      if (this.hasOwnRoadmap(conceptId)) throw new StateError("conflict", "This concept already has its own roadmap.");
       this.notShared(conceptId, "get its own roadmap");
       // Its progress would be replaced by an empty roadmap's, and what builds on it would lock again.
       if (concept.status === "mastered") throw new StateError("conflict", "You've mastered this concept: it doesn't need its own roadmap.");
@@ -632,6 +721,14 @@ export class Store {
     )) {
       const required = this.concepts(g.id).filter((c) => !c.optional);
       subOf.set(g.parent_concept_id, { slug: g.slug, statement: g.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length });
+    }
+    // Topics covered by a goal the learner already has (D96): the same, but that goal is its own, and may cover topics elsewhere too.
+    for (const r of this.db.all<{ id: string; goal: string; slug: string; statement: string }>(
+      "SELECT c.id, g.id AS goal, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.covered_by WHERE c.goal_id = ?",
+      goalId,
+    )) {
+      const required = this.concepts(r.goal).filter((c) => !c.optional);
+      subOf.set(r.id, { slug: r.slug, statement: r.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length, shared: true });
     }
     const subMastered = (id: string) => {
       const sub = subOf.get(id)!;
@@ -796,7 +893,7 @@ export class Store {
       if (!here || !other) throw new StateError("not_found", "Concept not found.");
       if (here.goal_id === other.goal_id) throw new StateError("invalid", "Those are two concepts of the same goal.");
       if (here.big === 1 || other.big === 1) throw new StateError("conflict", "A big topic has its own roadmap: it can't stand for a concept of another goal.");
-      if (this.db.get("SELECT 1 FROM goals WHERE parent_concept_id IN (?, ?)", here.id, other.id)) throw new StateError("conflict", "A concept with its own roadmap can't be shared this way.");
+      if (this.hasOwnRoadmap(here.id) || this.hasOwnRoadmap(other.id)) throw new StateError("conflict", "A concept with its own roadmap can't be shared this way.");
       // One goal's family (a goal, the goals above it and its topics' roadmaps) is one plan: its concepts depend on each other already.
       if (this.family(here.goal_id) === this.family(other.goal_id)) throw new StateError("invalid", "Those two concepts are in the same goal's roadmaps: it is for a concept that two separate goals both teach.");
       // A lesson under way on it would go on recording here.
@@ -1151,6 +1248,8 @@ export class Store {
         if (sub?.status === "approved") expanded.set(g.title, sub.plan.timeFit.studyHours);
       }
     }
+    // So do topics covered by a goal of its own (D96): that goal has its own hours and its own date.
+    for (const r of this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND covered_by IS NOT NULL", goalId)) expanded.set(r.title, 0);
     // Concepts studied in another goal (D93) take their hours there.
     const elsewhere = new Set(this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND same_as IS NOT NULL", goalId).map((r) => r.title));
     view.plan.timeFit = timeFit({
@@ -1331,7 +1430,7 @@ export class Store {
           const target = other?.same_as ?? other?.id;
           const own = target ? this.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
           // (As when linking by hand: never within one goal's family, and one concept of this roadmap per concept there.)
-          if (target && own && this.family(own.goal_id) !== this.family(goalId) && !linked.has(target) && own.big !== 1 && !this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", target)) {
+          if (target && own && this.family(own.goal_id) !== this.family(goalId) && !linked.has(target) && own.big !== 1 && !this.hasOwnRoadmap(target)) {
             this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
             linked.add(target);
           }

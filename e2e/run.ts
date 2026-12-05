@@ -1172,6 +1172,33 @@ try {
     // Closed, the page is the roadmap again (and the sidebar is back in a window this narrow).
     await page.locator("aside.tutor").getByRole("button", { name: "Close" }).click();
     await page.locator("aside.tutor").waitFor({ state: "hidden", timeout: 5_000 });
+
+    // D96: a topic given its own roadmap is offered a goal the learner already has instead of a new roadmap;
+    // used, that goal covers the topic (and stays its own goal); the row's menu gives the topic back. No model is called.
+    const spare = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
+    if (await spare.count()) {
+      const spareTitle = (await spare.locator(".title").innerText()).split("\n")[0]!.trim();
+      await spare.scrollIntoViewIfNeeded();
+      await spare.getByRole("button", { name: /^More for / }).click();
+      await spare.getByRole("menuitem", { name: /Break down/ }).click();
+      await spare.getByRole("button", { name: "Give it its own roadmap" }).click();
+      await page.getByRole("heading", { level: 1, name: spareTitle }).waitFor({ timeout: 30_000 });
+      const offer = page.locator(".cover-offer");
+      await offer.waitFor({ timeout: 10_000 });
+      await shot(page, "08a10-cover-offer");
+      await offer.getByRole("button", { name: "Show my other goals…" }).click({ timeout: 2_000 }).catch(() => {});
+      await offer.locator("li", { hasText: GOAL.statement }).getByRole("button", { name: "Use this goal" }).click();
+      await page.getByRole("heading", { level: 1, name: suggestedName }).waitFor({ timeout: 30_000 });
+      const covered = page.locator("ol.concepts > li", { hasText: spareTitle }).first();
+      await covered.getByRole("button", { name: "Open that goal" }).waitFor({ timeout: 15_000 });
+      if (await page.locator("nav ul.nav").first().getByRole("button", { name: spareTitle, includeHidden: true }).count()) throw new Error("the goal made for the topic is still listed after an existing goal was used for it");
+      await covered.scrollIntoViewIfNeeded();
+      await shot(page, "08a11-topic-covered");
+      await covered.getByRole("button", { name: /^More for / }).click();
+      await covered.getByRole("menuitem", { name: /Give it its own roadmap here instead/ }).click();
+      await covered.getByRole("button", { name: "Open that goal" }).waitFor({ state: "detached", timeout: 15_000 });
+      log(`topic "${spareTitle}": offered the first goal in place of a new roadmap, covered by it, then given back`);
+    }
     await page.locator("nav ul.nav").first().getByRole("button", { name: GOAL.statement.slice(0, 20) }).first().click();
     await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 30_000 });
     await page.evaluate(() => window.scrollTo(0, 0));

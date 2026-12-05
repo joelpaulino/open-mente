@@ -706,4 +706,11 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX goal_messages_by_goal ON goal_messages (goal_id, id);
   `,
+  // 40 — a topic covered by a goal the learner already has (D96): the concept points at that goal,
+  // which stays a goal of its own (and can cover a topic in several goals). Deleting it leaves the
+  // topic as it was before: a big topic without a roadmap.
+  `
+  ALTER TABLE concepts ADD COLUMN covered_by TEXT REFERENCES goals(id) ON DELETE SET NULL;
+  CREATE INDEX concepts_by_covered_by ON concepts (covered_by);
+  `,
 ];

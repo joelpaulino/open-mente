@@ -115,6 +115,68 @@ describe("concept graph", () => {
   });
 });
 
+describe("a topic covered by a goal the learner already has (D96)", () => {
+  const setup = () => {
+    const quant = store.createGoal({ ...GOAL, statement: "I want to become a Junior Quantitative Analyst" });
+    const topic = store.addConcept(quant.id, { title: "Linear algebra", pack: "math", masteryCriteria: "t" });
+    const after = store.addConcept(quant.id, { title: "Portfolio optimisation", pack: "math", masteryCriteria: "p" });
+    store.addPrereq(topic, after);
+    const made = store.createSubgoal(topic, null);
+    const la = store.createGoal({ ...GOAL, statement: "Learn linear algebra for machine learning" });
+    const v = store.addConcept(la.id, { title: "Vectors", pack: "math", masteryCriteria: "v" });
+    const m = store.addConcept(la.id, { title: "Matrices", pack: "math", masteryCriteria: "m" });
+    const spanish = store.createGoal({ ...GOAL, statement: "Hold a conversation in Spanish" });
+    store.addConcept(spanish.id, { title: "Present tense", pack: "general", masteryCriteria: "s" });
+    return { quant, topic, after, made, la, v, m, spanish };
+  };
+  const at = (goalId: string, id: string) => store.concepts(goalId).find((c) => c.id === id)!;
+
+  it("offers the goals that could cover it, the ones whose name fits first, and uses one in place of a roadmap made for the topic", () => {
+    const { quant, topic, after, made, la, v, m, spanish } = setup();
+    expect(store.coverCandidates(topic).map((g) => [g.slug, g.fit, g.total])).toEqual([[la.slug, true, 2], [spanish.slug, false, 1]]);
+    const done = store.coverWith(topic, la.slug);
+    // The goal made for the topic had no roadmap: it goes. The covering goal stays its own (not moved under this one).
+    expect(done.removed?.id).toBe(made.id);
+    expect(store.listGoals().map((g) => g.id)).not.toContain(made.id);
+    expect(store.getGoal(la.id).parentGoalId ?? null).toBeNull();
+    expect(at(quant.id, topic).subgoal).toEqual({ slug: la.slug, statement: la.statement, planned: true, mastered: 0, total: 2, shared: true });
+    expect(store.hasOwnRoadmap(topic)).toBe(true);
+    expect(store.covers(la.id)).toEqual([{ goalSlug: quant.slug, goalStatement: quant.statement, conceptTitle: "Linear algebra" }]);
+    // It counts here when that goal's roadmap is mastered.
+    expect(at(quant.id, after).status).toBe("locked");
+    for (const c of [v, m]) store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), c);
+    expect(at(quant.id, topic).status).toBe("mastered");
+    expect(at(quant.id, after).status).toBe("ready");
+  });
+
+  it("lets one goal cover topics in several goals, never in a circle, and undoes cleanly", () => {
+    const { quant, topic, la, v } = setup();
+    store.coverWith(topic, la.slug);
+    const ml = store.createGoal({ ...GOAL, statement: "Become a machine learning engineer" });
+    const theirs = store.addConcept(ml.id, { title: "Linear algebra basics", pack: "math", masteryCriteria: "b" });
+    store.coverWith(theirs, la.slug);
+    expect(store.covers(la.id).map((c) => c.goalSlug).sort()).toEqual([ml.slug, quant.slug].sort());
+    // The covering goal can't in turn rest on a goal it covers.
+    expect(store.coverCandidates(v).map((g) => g.slug)).not.toContain(quant.slug);
+    expect(() => store.coverWith(v, quant.slug)).toThrow(/can't cover this topic/);
+    // Undone: a topic of this roadmap again. Deleting the covering goal does the same for the others.
+    store.uncover(topic);
+    expect(at(quant.id, topic).subgoal).toBeUndefined();
+    expect(() => store.uncover(topic)).toThrow(/isn't covered/);
+    store.deleteGoal(la.id);
+    expect(at(ml.id, theirs).subgoal).toBeUndefined();
+    expect(store.hasOwnRoadmap(theirs)).toBe(false);
+  });
+
+  it("refuses when the topic already has a roadmap of its own, or work recorded on it", () => {
+    const { topic, made, la, after } = setup();
+    store.addConcept(made.id, { title: "Vector spaces", pack: "math", masteryCriteria: "x" });
+    expect(() => store.coverWith(topic, la.slug)).toThrow(/already has a roadmap of its own/);
+    store.recordEvidence(after, { kind: "explain", score: 0.5, grader: "llm" });
+    expect(() => store.coverWith(after, la.slug)).toThrow(/work recorded/);
+  });
+});
+
 describe("the same concept in two goals (D93)", () => {
   const two = () => {
     const a = store.createGoal(GOAL);

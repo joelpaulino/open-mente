@@ -120,6 +120,10 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     plan: store.currentPlan(goal.id) ?? null,
     /** A sub-goal's place (H2): the goals above it, top first, and the concept it expands. */
     ancestors: store.ancestors(goal.id).map((g) => ({ slug: g.slug, statement: g.statement })),
+    /** The topics, in other goals, that this goal covers (D96). */
+    covers: store.covers(goal.id),
+    /** For a topic's own goal that has no roadmap yet: goals the learner already has that could cover the topic instead (D96), those that fit first. */
+    fits: goal.parentConceptId && concepts.length === 0 ? store.coverCandidates(goal.parentConceptId) : [],
     /** Additions proposed for a higher target, waiting for review (G2). */
     extension: store.pendingExtension(goal.id) ?? null,
     /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
@@ -204,6 +208,46 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     } catch (err) {
       if (err instanceof StateError) stateToHttp(err);
       throw new HttpError(500, "reveal_failed", "Couldn't open the folder.");
+    }
+    return true;
+  }
+
+  // /api/concepts/:id/covered-by — a topic covered by a goal the learner already has (D96). GET: the goals
+  // that could cover it, those whose name fits first. POST { goal }: cover it (a sub-goal made for the topic
+  // that has no roadmap yet is removed, its folder to the trash). DELETE: it is a topic of this roadmap again.
+  // No model is called.
+  const cover = /^\/api\/concepts\/([A-Za-z0-9-]+)\/covered-by$/.exec(path);
+  if (cover && (method === "GET" || method === "POST" || method === "DELETE")) {
+    const store = requireStore(deps);
+    try {
+      if (method === "GET") {
+        sendJson(res, 200, { candidates: store.coverCandidates(cover[1]!) });
+        return true;
+      }
+      const body = method === "POST" ? z.strictObject({ goal: z.string().min(1).max(200) }).parse(await readJsonBody(req)) : (await readJsonBody(req), null);
+      let goalId: string;
+      if (body) {
+        // A roadmap being built for the sub-goal that goes has nowhere to land: stop the planner first.
+        const sub = store.db.get<{ id: string }>("SELECT id FROM goals WHERE parent_concept_id = ?", cover[1]!);
+        const builds = planBuildsFor(store);
+        if (sub && builds.cancel(sub.id)) await builds.settled(sub.id);
+        const done = store.coverWith(cover[1]!, body.goal);
+        goalId = done.goalId;
+        if (done.removed) {
+          const dir = goalDir(home, done.removed.slug);
+          if (await stat(dir).catch(() => null)) {
+            const trash = join(home, "trash");
+            await mkdir(trash, { recursive: true, mode: 0o700 });
+            await rename(dir, join(trash, `${done.removed.slug}-${new Date().toISOString().replace(/[:.]/g, "-")}`));
+          }
+        }
+      } else goalId = store.uncover(cover[1]!).goalId;
+      // A lesson prepared for this goal may rest on where the topic stood.
+      store.discardUnstartedSessions(goalId);
+      const workspace = await writeGoalWorkspace(store, home, goalId);
+      sendJson(res, 200, goalSummary(store, goalId, workspace));
+    } catch (err) {
+      stateToHttp(err);
     }
     return true;
   }
