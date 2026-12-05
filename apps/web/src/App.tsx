@@ -105,13 +105,15 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
     for (let at: (Goal & { parentSlug?: string | null }) | undefined = g, n = 0; at && n < 8; at = at.parentSlug ? bySlug.get(at.parentSlug) : undefined, n++) if (at.space) return true;
     return false;
   };
+  /** A space is named for its material: "Understand "X"" reads as X here. */
+  const navName = (g: Goal) => (g.space ? g.statement.replace(/^Understand "(.*)"$/, "$1") : g.statement);
   const list = (rows: { g: Goal & { parentSlug?: string | null }; depth: number }[]) => (
     <ul className="nav">
       {rows.map(({ g, depth }) => (
         <li key={g.id} style={depth ? { paddingLeft: depth * 12 } : undefined}>
-          <button type="button" className={g.slug === activeSlug ? "active" : ""} onClick={() => onOpenGoal(g.slug)}>
-            {/* A space is named for its material: "Understand "X"" reads as X here. */}
-            <span className="nav-title">{g.space ? g.statement.replace(/^Understand "(.*)"$/, "$1") : g.statement}</span>
+          {/* (The name is cut short to fit: hovering shows all of it.) */}
+          <button type="button" className={g.slug === activeSlug ? "active" : ""} title={navName(g)} onClick={() => onOpenGoal(g.slug)}>
+            <span className="nav-title">{navName(g)}</span>
             <span className="mini-bar" aria-hidden="true">
               <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
             </span>
