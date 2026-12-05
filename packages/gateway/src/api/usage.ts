@@ -1,4 +1,5 @@
 import { planningChars } from "../space/space.ts";
+import { lessonDocumentTokens } from "../goal/document.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { chainFor } from "../models/runtime.ts";
@@ -136,12 +137,14 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
       const config = await loadConfig(home);
       const left = remainingHours(store, g);
       const sessions = left ? sessionsFor(left.hours, sessionMinutes(store)) : null;
+      // A goal with a course document (D97): each lesson also reads the pages about its concept, counted by their length.
+      const docTokens = lessonDocumentTokens(store, g.id);
       const roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null =
-        left && sessions ? { ...(await estimateSession(ctx(config), sessions)), sessions, hours: left.hours, planStatus: left.planStatus } : null;
+        left && sessions ? { ...(await estimateSession(ctx(config), sessions, docTokens)), sessions, hours: left.hours, planStatus: left.planStatus } : null;
       sendJson(res, 200, {
         // Planning a research space (again, or deeper) reads its material: the estimate counts it.
         plan: await estimatePlan(ctx(config), g.space ? planningChars(store, g) : 0),
-        session: await estimateSession(ctx(config)),
+        session: await estimateSession(ctx(config), [1, 1], docTokens),
         roadmap,
         spent: usageTotals(store.db, { goalId: g.id }),
       });

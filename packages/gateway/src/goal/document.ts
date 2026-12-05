@@ -126,6 +126,19 @@ export function planningSourcesWithDocument(store: Store, goalId: string): Sourc
   return [...sources, { id: 0, kind: "notes", title, text: doc.text, createdAt: "" } as SourceView];
 }
 
+/**
+ * What a lesson of this goal reads of its course document, in tokens (about four characters each),
+ * for the estimate shown before a lesson starts: the average over the concepts still to be studied
+ * of what `documentForConcept` would give each. Counted from the pages' own length, not guessed.
+ */
+export function lessonDocumentTokens(store: Store, goalId: string): number {
+  if (!documentInfo(store, goalId)) return 0;
+  const ahead = store.concepts(goalId).filter((c) => c.status !== "mastered" && !c.sameAs && !c.subgoal).slice(0, 12);
+  if (!ahead.length) return 0;
+  const chars = ahead.reduce((n, c) => n + (documentForConcept(store, goalId, c)?.prompt.length ?? 0), 0);
+  return Math.ceil(chars / ahead.length / 4);
+}
+
 const LITTLE = new Set("a an the of to and or for in on with at by from as is are it its this that these those be can how what why when which into using use their your you we will not than then also each one two more most such via per about between over under review introduction basics".split(" "));
 const wordsOf = (s: string) => [...new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !LITTLE.has(w)))];
 

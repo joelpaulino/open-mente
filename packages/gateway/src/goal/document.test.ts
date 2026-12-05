@@ -8,7 +8,7 @@ import type { Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
-import { documentForConcept, figuresDir, planningSourcesWithDocument } from "./document.ts";
+import { documentForConcept, figuresDir, lessonDocumentTokens, planningSourcesWithDocument } from "./document.ts";
 
 let home: string;
 let store: Store;
@@ -92,6 +92,15 @@ describe("a goal's course document (D97)", () => {
     expect(forElasticity.prompt).not.toContain("Market structures\nPerfect competition");
     expect(forElasticity.prompt).toContain('F1: page 3, "Figure 2: An elastic and an inelastic demand curve."');
     expect(forElasticity.figures.map((f) => [f.code, f.page])).toContainEqual(["F1", 3]);
+    // The estimate before a lesson counts those pages by their length (about four characters a token), for the concepts still ahead.
+    expect(lessonDocumentTokens(store, goal.id)).toBe(0); // no roadmap yet: nothing ahead
+    const c = store.addConcept(goal.id, { title: "Price elasticity of demand", pack: "general", masteryCriteria: "Compute and interpret elasticity" });
+    expect(lessonDocumentTokens(store, goal.id)).toBe(Math.ceil(forElasticity.prompt.length / 4));
+    // A concept the document says nothing of adds nothing; one studied elsewhere or already mastered isn't counted.
+    store.addConcept(goal.id, { title: "Photosynthesis", pack: "general", masteryCriteria: "Describe the light reactions" });
+    expect(lessonDocumentTokens(store, goal.id)).toBe(Math.ceil(forElasticity.prompt.length / 2 / 4));
+    store.db.run("UPDATE concepts SET placed_at = '2026-12-01T00:00:00.000Z' WHERE id = ?", c);
+    expect(lessonDocumentTokens(store, goal.id)).toBe(0);
     // Nothing in the document about it: nothing is said.
     expect(documentForConcept(store, goal.id, { title: "Photosynthesis", masteryCriteria: "Describe the light reactions" })).toBeNull();
   });
