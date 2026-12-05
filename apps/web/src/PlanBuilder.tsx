@@ -45,17 +45,21 @@ export interface FitActionsProps {
 }
 
 /** Plain-language verdict on whether the roadmap fits, with one-click fixes. */
-export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; approved?: boolean; actions?: FitActionsProps }) {
-  const costs = useActionEstimates();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const tone = tf.fit === "infeasible" ? "error" : tf.fit === "tight" ? "warn" : "ok";
-  const headline = {
+/** A plan's time fit in a line. */
+export const fitHeadline = (tf: TimeFit): string =>
+  ({
     no_deadline: `About ${tf.weeks} weeks at ${tf.weeklyHours} h/week: done around ${formatDate(tf.projectedFinish)}`,
     on_track: `Fits before ${formatDate(tf.deadline!)}`,
     tight: `Tight for ${formatDate(tf.deadline!)}`,
     infeasible: `Doesn't fit before ${formatDate(tf.deadline!)}`,
-  }[tf.fit];
+  })[tf.fit];
+
+export function FitBanner({ tf, approved = false, actions, bare = false }: { tf: TimeFit; approved?: boolean; actions?: FitActionsProps; /** Under a line that already says the headline (the goal page's plan facts): the detail and the actions only. */ bare?: boolean }) {
+  const costs = useActionEstimates();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const tone = tf.fit === "infeasible" ? "error" : tf.fit === "tight" ? "warn" : "ok";
+  const headline = fitHeadline(tf);
 
   const goal = actions?.goal;
   const fixedDate = goal?.kind === "course" || goal?.kind === "exam";
@@ -99,8 +103,8 @@ export function FitBanner({ tf, approved = false, actions }: { tf: TimeFit; appr
   }
 
   return (
-    <div className={`fit ${tone}`} role={tone === "error" ? "alert" : undefined}>
-      <strong>{headline}</strong>
+    <div className={bare ? "fit bare" : `fit ${tone}`} role={tone === "error" && !bare ? "alert" : undefined}>
+      {!bare && <strong>{headline}</strong>}
       <span>
         {tf.totalHours} h total ({tf.studyHours} h of study plus practice and reviews), finishing around {formatDate(tf.projectedFinish)}.
         {tf.fit === "infeasible" &&

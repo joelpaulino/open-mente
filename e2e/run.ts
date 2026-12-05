@@ -980,7 +980,7 @@ try {
   // Visual art (P2b): practice on a visual-art concept, with real museum images served by the gateway.
   if (artGoal) {
     await page.getByRole("button", { name: "Back to goal" }).click();
-    await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+    await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
     const { goals } = (await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] };
     const summary = (await (await fetch(`${url}/api/goals/${encodeURIComponent(goals[0]!.slug)}`)).json()) as { concepts: { title: string; pack: string }[] };
     const art = summary.concepts.find((c) => c.pack === "visual-art");
@@ -1007,7 +1007,7 @@ try {
 
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
-  await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   // The lesson just finished shows on the roadmap: the concept is mastered, or its row says a lesson is done and how far the work is.
   if (!artGoal) {
     const done = page.locator(".concept-progress", { hasText: /1 lesson done/ });
@@ -1032,7 +1032,7 @@ try {
     await shot(page, "08a2-study-any-concept");
     log(`studied a concept out of order: "${title}"`);
     await page.getByRole("button", { name: /^← / }).first().click();
-    await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+    await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   }
 
   // H2: break a concept down into its own roadmap (a sub-goal), plan it there, and see it on the parent.
@@ -1165,7 +1165,7 @@ try {
   await page.locator(".raise-target").scrollIntoViewIfNeeded();
   await shot(page, "08b1b-raise-target");
   await page.getByRole("button", { name: "Add them and raise the target" }).click();
-  await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   const after = ((await (await fetch(`${url}/api/goals/${slugNow}`)).json()) as { concepts: unknown[]; goal: { targetLevel: string } });
   if (after.goal.targetLevel !== "expert" || after.concepts.length <= before) throw new Error(`raising the target didn't add concepts (${before} → ${after.concepts.length})`);
   log(`target raised to expert: ${before} → ${after.concepts.length} concepts`);
@@ -1178,7 +1178,7 @@ try {
   await page.locator(".raise-target").scrollIntoViewIfNeeded();
   await shot(page, "08b1c-lower-target");
   await page.getByRole("button", { name: "Lower the target" }).click();
-  await page.getByText(/Model use for this goal so far/).waitFor({ timeout: 30_000 });
+  await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   const lowered = (await (await fetch(`${url}/api/goals/${slugNow}`)).json()) as { concepts: { optional?: boolean }[]; goal: { targetLevel: string } };
   if (lowered.goal.targetLevel !== "working" || lowered.concepts.length !== after.concepts.length) throw new Error("lowering the target changed the roadmap's concepts");
   log(`target lowered to working: ${lowered.concepts.filter((c) => c.optional).length} concept(s) now optional, none removed`);
