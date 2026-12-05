@@ -26,7 +26,8 @@ export function headroom(base: Draft): { concepts: number; milestones: number } 
 
 export const ExtensionSchema = z.object({
   summary: lenientText(1000, 10),
-  concepts: z.array(ConceptDraftSchema).min(1).max(30),
+  // (An extension isn't told of the learner's other goals: a concept of it is never another goal's, D93.)
+  concepts: z.array(ConceptDraftSchema.transform((c) => ({ ...c, sameAs: null }))).min(1).max(30),
   milestones: z.array(MilestoneDraftSchema).min(1).max(8),
   capstone: DraftSchema.shape.capstone.nullish(),
   assumptions: z.array(z.string().trim().max(400)).max(8).default([]),

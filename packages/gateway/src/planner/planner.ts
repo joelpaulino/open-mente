@@ -1,7 +1,7 @@
 import type { Config } from "../config.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import type { Goal, Profile } from "../state/store.ts";
-import { DraftSchema, extractJson, validateDraft, type Draft } from "./draft.ts";
+import { DraftSchema, draftStudyHours, extractJson, resolveSameAs, validateDraft, type Draft, type OtherConcept } from "./draft.ts";
 import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type ParentTopic, type Source } from "./prompt.ts";
 import { timeFit, type TimeFit } from "./timefit.ts";
 import { z } from "zod";
@@ -63,6 +63,8 @@ export interface PlanOptions {
   parent?: ParentTopic | null;
   /** A research space (RS1): the rules for planning a path through the material given as `sources`. */
   material?: string | null;
+  /** What the learner's other goals already contain (D93): a concept the roadmap needs that is one of these is marked as the same, not planned again. */
+  others?: readonly OtherConcept[] | null;
   /** More that a draft must satisfy (a space: every concept names real sections); problems go back to the model like any other. */
   check?: (draft: Draft) => string[];
   onProgress?: (p: PlanProgress) => void;
@@ -101,13 +103,16 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
     );
 
     progress({ stage: "checking" });
-    const { draft, problems } = parse(result.text, opts.check);
+    const parsed = parse(result.text, opts.check);
+    const problems = parsed.problems;
+    // Which of the learner's other concepts the model pointed at is settled by code, not taken on its word.
+    const draft = parsed.draft ? resolveSameAs(parsed.draft, opts.others ?? []) : undefined;
     if (draft && problems.length === 0) {
       const profileWeeklyHours = (opts.profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
       return {
         draft,
         timeFit: timeFit({
-          studyHours: draft.concepts.reduce((s, c) => s + c.estHours, 0),
+          studyHours: draftStudyHours(draft.concepts),
           weeklyHours: opts.goal.weeklyHours,
           deadline: opts.goal.deadline,
           profileWeeklyHours,
