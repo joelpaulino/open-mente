@@ -433,7 +433,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {concepts.length === 0 && plan?.status !== "draft" && goal.parentConceptId && (summary.fits?.length ?? 0) > 0 && (
         <div className="panel cover-offer">
           <div>
-            <h2>{summary.fits!.some((f) => f.fit) ? "You already have a goal for this" : summary.fitsJudged ? "None of your goals covers this topic" : "Already studying this in another goal?"}</h2>
+            <h2>{summary.fits!.some((f) => (f.tutor ? f.tutor.fit === "yes" : f.fit)) ? "You already have a goal for this" : summary.fits!.some((f) => f.fit) ? "A goal of yours covers part of this" : summary.fitsJudged ? "None of your goals covers this topic" : "Already studying this in another goal?"}</h2>
             <p className="muted">
               Use a goal you already have for this topic instead of building a new roadmap. It is studied there, as its own goal, and counts here when its roadmap is mastered. One goal can
               cover topics in several goals.
@@ -444,7 +444,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <li key={f.slug}>
                 <span>
                   <strong>{f.statement}</strong>
-                  <span className="hint"> {f.mastered} of {f.total} concepts mastered{f.fit ? " · looks like the same subject" : ""}</span>
+                  <span className="hint"> {f.mastered} of {f.total} concepts mastered{f.fit && !f.tutor ? " · looks like the same subject" : ""}</span>
                   {/* Why: what in that goal is about this topic. */}
                   {f.tutor ? (
                     <span className="hint cover-why">
