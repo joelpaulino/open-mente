@@ -1,7 +1,45 @@
 # OpenMente
 
-A self-hosted, bring-your-own-model personal tutor for long-form learning.
-See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and decisions log, and [`PLAN.md`](PLAN.md) for the roadmap and status.
+**A personal tutor that takes you from "I want to learn this" to knowing it, with the evidence to show for it, over weeks or months.**
+It runs on your own computer (macOS for now), with the AI models you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama or LM Studio. What it knows about you stays on your machine, with your goals, plans and progress also written out as plain files you can read.
+
+A chatbot answers questions. OpenMente does what a good human tutor does: it finds out where you are, plans the whole path, teaches each step, tests you, remembers what you got wrong, and brings it back in later lessons.
+
+## What it does
+
+**Plans the whole path**
+- You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
+- A short starting-point check places you past what you already know.
+- Start from a course syllabus, an exam outline, your notes or a document, and the roadmap is built around it.
+- Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
+
+**Teaches, then makes you do the work**
+- Each lesson is a short warm-up on what is due for review, an explanation written for you, questions you answer in your own words, and practice.
+- Math answers are computed independently before you see them, and Python examples are run. Art lessons show the works they discuss when a public-domain picture can be found.
+- Answer by typing, in a math editor, or by photographing handwritten work with your phone (on the same network, with a model that reads images).
+- A tutor sits beside every lesson: select any passage and ask about it, and keep its replies as notes.
+
+**Knows what you actually know**
+- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the subject allows and by a model against a rubric elsewhere; the model never sets the score itself.
+- Mix-ups are recorded and addressed in the next lesson. Flashcards are scheduled with spaced repetition, earlier concepts come back in later practice, and a score fades without review.
+- A Standing page shows where you are across every subject, with exams you can take to back it up.
+
+**Adapts when you ask**
+- Ask the tutor on a goal's page why the plan is ordered as it is, or to change it: add or drop a concept, reorder, mark what you already know, consolidate with another goal. It proposes; nothing changes until you approve.
+- Raise or lower the target, change your hours, or start a roadmap over at any time.
+
+**Reads with you**
+- A research space takes a paper, an article or a document and opens it beside a tutor that answers from the text: what it says the document says carries a quote, checked by code, and its own explanations are marked as its own. It also proposes goals for understanding the material.
+- Highlight and take notes in lessons and in what you read; notebooks collect them per goal.
+
+**Is upfront about cost, and keeps your data with you**
+- Every button that calls a model shows an estimate of what it will cost before you click (tokens, for local models), and a Usage page shows what each goal has cost.
+- Your study data lives on your machine, in a SQLite database with readable Markdown files beside it (your goals, plans, progress and a daily journal). There is no account, no telemetry and no update check.
+- What goes out: your prompts (and a photo of handwritten work, if you use that) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter, a download of its price list. With local models, no prompt leaves your computer.
+
+**Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Builds are unsigned.
+
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap, status and known gaps.
 
 ## Layout
 
