@@ -11,6 +11,7 @@ A chatbot answers questions. OpenMente does what a good human tutor does: it fin
 - You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
 - A short starting-point check places you past what you already know.
 - Start from a course syllabus, an exam outline, your notes or a document, and the roadmap is built around it.
+- Give it a course PDF and it is kept whole, with its figures cut out as images: the roadmap is planned from all of it, and lessons teach from the pages about each concept and show its figures beside the text.
 - Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
 
 **Teaches, then makes you do the work**
