@@ -5,6 +5,7 @@ import type { ConceptView, GoalSummary } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { FitBanner, PlanBuilder } from "./PlanBuilder.tsx";
+import { GoalTutor } from "./GoalTutor.tsx";
 import { Library } from "./Library.tsx";
 import { SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
@@ -507,6 +508,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               }}
             />
           )}
+
+          {/* The tutor, above the roadmap it can be asked to change (D94). */}
+          {plan?.status === "approved" && <GoalTutor slug={goal.slug} onChanged={onChanged} />}
 
           {groups.map((g, gi) => (
             <section key={g.title || gi} className="milestone">

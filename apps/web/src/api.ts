@@ -1611,6 +1611,34 @@ export async function askSpaceTutor(
 export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
   sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);
 export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
+// The tutor on a goal's page (D94): a conversation about the plan; a reply can propose changes to the roadmap, which the learner applies or puts aside.
+export interface RoadmapProposal {
+  /** What each change does. */
+  lines: string[];
+  status: "proposed" | "applied" | "discarded" | "stale";
+  /** Why it could no longer be applied. */
+  problem?: string;
+}
+export interface GoalMessage {
+  id: number;
+  role: "user" | "tutor";
+  text: string;
+  proposal: RoadmapProposal | null;
+  /** A change was asked for, but none that works could be made, and why. */
+  couldNot: string | null;
+  createdAt: string;
+}
+export interface GoalTutorView {
+  messages: GoalMessage[];
+  /** What one question costs, and who answers; null without a model. */
+  ask: { estimate: Estimate | null; model: string } | null;
+}
+const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/tutor`;
+export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slug));
+export const askGoalTutor = (slug: string, question: string) => call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }).then((r) => r.messages);
+/** Apply the changes a reply proposed, or put them aside. No model is called. */
+export const settleRoadmapProposal = (slug: string, messageId: number, what: "apply" | "discard") => call<{ message: GoalMessage }>(`${goalTutorPath(slug)}/${messageId}/${what}`, {}).then((r) => r.message);
+export const clearGoalTutor = (slug: string) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), {}).then((r) => r.messages);
 /** Start a space from a link, or from a document's text. No model is called. */
 export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */

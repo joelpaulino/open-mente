@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState } from "react";
+import * as api from "./api.ts";
+import { ConfirmButton } from "./Confirm.tsx";
+import { CostHint } from "./CostEstimate.tsx";
+import { MathText } from "./MathText.tsx";
+
+/** What a settled proposal says under its changes. */
+const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string> = {
+  applied: "Applied to your roadmap.",
+  discarded: "Put aside: nothing was changed.",
+  stale: "Not applied: the roadmap has changed since this was proposed.",
+};
+
+/**
+ * The tutor on a goal's page (D94): ask about the plan, or say what should change in the roadmap.
+ * A change is proposed first, line by line; nothing changes until "Apply to my roadmap".
+ */
+export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => void }) {
+  const [view, setView] = useState<api.GoalTutorView | null>(null);
+  const [question, setQuestion] = useState("");
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const [settling, setSettling] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const thread = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let current = true;
+    setView(null);
+    api.goalTutor(slug).then((v) => current && setView(v), (e: Error) => current && setError(e.message));
+    return () => {
+      current = false;
+    };
+  }, [slug]);
+  // The newest turn in sight.
+  useEffect(() => {
+    thread.current?.scrollTo({ top: thread.current.scrollHeight });
+  }, [view?.messages.length, waiting]);
+
+  const ask = async () => {
+    const q = question.trim();
+    if (q.length < 2 || waiting) return;
+    setWaiting(q);
+    setQuestion("");
+    setError(null);
+    try {
+      const turn = await api.askGoalTutor(slug, q);
+      setView((v) => (v ? { ...v, messages: [...v.messages, ...turn] } : v));
+    } catch (e) {
+      setError((e as Error).message);
+      setQuestion(q);
+    } finally {
+      setWaiting(null);
+    }
+  };
+  const settle = async (id: number, what: "apply" | "discard") => {
+    setSettling(id);
+    setError(null);
+    try {
+      const message = await api.settleRoadmapProposal(slug, id, what);
+      setView((v) => (v ? { ...v, messages: v.messages.map((m) => (m.id === id ? message : m)) } : v));
+      if (message.proposal?.status === "applied") onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSettling(null);
+    }
+  };
+  const messages = view?.messages ?? [];
+
+  return (
+    <section className="card goal-tutor" aria-label="Your tutor">
+      <div className="head-row">
+        <h2>Ask your tutor</h2>
+        {messages.length > 0 && (
+          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => setView((v) => (v ? { ...v, messages: [] } : v)))}>
+            Start over
+          </ConfirmButton>
+        )}
+      </div>
+      <p className="muted">Ask about this plan, or say what should change: add or drop a concept, reorder, rename, or mark something you already know. Changes are proposed first. Nothing changes until you apply them.</p>
+      {(messages.length > 0 || waiting) && (
+        <div className="goal-tutor-thread" ref={thread}>
+          {messages.map((m) => (
+            <div key={m.id} className={m.role === "user" ? "bubble user" : "bubble assistant"}>
+              <MathText text={m.text} />
+              {m.couldNot && <p className="hint">No change is proposed: {m.couldNot}</p>}
+              {m.proposal && (
+                <div className={`roadmap-proposal ${m.proposal.status}`}>
+                  <strong>{m.proposal.status === "applied" ? "Changes made" : "Proposed changes"}</strong>
+                  <ul>
+                    {m.proposal.lines.map((l, i) => <li key={i}>{l}</li>)}
+                  </ul>
+                  {m.proposal.status === "proposed" ? (
+                    <div className="actions">
+                      {/* Applying calls no model. */}
+                      <button type="button" className="btn small" disabled={settling !== null} onClick={() => void settle(m.id, "apply")}>{settling === m.id ? "Applying…" : "Apply to my roadmap"}</button>
+                      <button type="button" className="btn ghost small" disabled={settling !== null} onClick={() => void settle(m.id, "discard")}>Not now</button>
+                    </div>
+                  ) : (
+                    <p className="hint" role="status">{SETTLED[m.proposal.status]}{m.proposal.problem ? ` ${m.proposal.problem} Ask again for a version that fits.` : ""}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+          {waiting && (
+            <>
+              <div className="bubble user">{waiting}</div>
+              <p className="hint" role="status">The tutor is answering…</p>
+            </>
+          )}
+        </div>
+      )}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <form
+        className="goal-tutor-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask();
+        }}
+      >
+        <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} />
+        <button type="submit" className="btn" disabled={question.trim().length < 2 || !!waiting || !view?.ask}>Ask</button>
+        {view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}
+      </form>
+      {view && !view.ask && <p className="hint">Connect a model in Settings to ask.</p>}
+    </section>
+  );
+}
