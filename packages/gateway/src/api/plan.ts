@@ -7,6 +7,7 @@ import { generatePlan, PlannerError, type PlanProgress } from "../planner/planne
 import { planBuildsFor, type BuildEvent } from "../planner/builds.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources } from "../space/space.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
+import type { OtherConcept } from "../planner/draft.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -16,6 +17,34 @@ import type { LearnerDeps } from "./learner.ts";
 import type { SetupDeps } from "./setup.ts";
 import type { Fields } from "../standing/fields.ts";
 import { plannerKnown } from "../standing/next.ts";
+
+/**
+ * What the learner's other goals already contain, for the planner (D93): their own concepts, each
+ * with a code (not this goal's own family: `sameAsCandidates` leaves it out). Not for a research
+ * space, which is read, not planned. A failure here never blocks planning.
+ */
+function othersFor(store: Store, goal: Goal): OtherConcept[] {
+  if (goal.space) return [];
+  try {
+    const out: OtherConcept[] = [];
+    for (const group of store.sameAsCandidates(goal.id)) {
+      for (const c of group.concepts) {
+        if (out.length >= 150) return out;
+        out.push({
+          code: `S${out.length + 1}`,
+          conceptId: c.id,
+          title: c.title,
+          goal: group.goal.statement,
+          standing: c.status === "mastered" ? "mastered" : c.estimate === null ? "not started" : `in progress, ${Math.round(c.estimate * 100)}%`,
+        });
+      }
+    }
+    return out;
+  } catch (err) {
+    console.error(`planner: other goals' concepts skipped: ${(err as Error).message}`);
+    return [];
+  }
+}
 
 /** What the learner has proven, for the planner; a failure here never blocks planning. */
 function knownFor(store: Store, goal: Goal): string | null {
@@ -163,6 +192,7 @@ export async function handlePlan(
           ...(checkPath(store, goal) ? { check: checkPath(store, goal)! } : {}),
           feedback: body.feedback ?? null,
           known: knownFor(store, goal),
+          others: othersFor(store, goal),
           parent: parentTopic(store, goal),
           signal,
           onProgress: (p: PlanProgress) => {

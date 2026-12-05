@@ -144,7 +144,7 @@ function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsPr
           <div className="milestone-head">
             <span className="badge soft">Milestone {i + 1}</span>
             <h2>{m.title}</h2>
-            <span className="muted">{m.conceptKeys.reduce((s, k) => s + (byKey.get(k)?.estHours ?? 0), 0)} h</span>
+            <span className="muted">{m.conceptKeys.reduce((s, k) => s + (byKey.get(k)?.sameAs ? 0 : (byKey.get(k)?.estHours ?? 0)), 0)} h</span>
           </div>
           <ol className="concepts">
             {m.conceptKeys.map((k) => {
@@ -159,13 +159,16 @@ function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsPr
                       {c.title}
                       {c.enrichment && <span className="badge muted">Extra</span>}
                       {c.big && <span className="badge soft" title="A whole subject in itself: it gets its own roadmap when you reach it">Big topic</span>}
+                      {c.sameAs && <span className="badge soft" title="One concept, studied once: it is taught in your other goal and counts here when it is mastered there">In another goal</span>}
                     </div>
+                    {/* Another goal of yours already teaches this (D93): it isn't planned again here. */}
+                    {c.sameAs && <div className="hint">Studied in "{c.sameAs.goal}", as "{c.sameAs.title}". After you approve, its row's menu has <em>Study it here instead</em>.</div>}
                     <div className="hint">{c.masteryCriteria}</div>
                     {c.anchorRef && <div className="hint">Syllabus: {c.anchorRef}</div>}
                   </div>
                   <div className="concept-meta">
                     <span className="badge muted">{PACK_LABEL[c.pack] ?? c.pack}</span>
-                    <span className="hint">{c.estHours} h</span>
+                    <span className="hint">{c.sameAs ? "no hours here" : `${c.estHours} h`}</span>
                   </div>
                 </li>
               );

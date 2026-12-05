@@ -1079,9 +1079,20 @@ try {
     await page.getByRole("heading", { level: 1, name: suggestedName }).waitFor({ timeout: 30_000 });
     await page.getByRole("button", { name: "Build my roadmap" }).click();
     await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
+    // The planner was told what the first goal contains: a concept it would have repeated is marked in the
+    // draft as the same (which ones, if any, is the model's call; code has checked each mark is real).
+    const planned = await page.locator(".concept-row", { hasText: "In another goal" }).count();
+    await shot(page, "08a5b-draft-knows-other-goals", true);
     await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
-    const twinTitle = (await page.locator("ol.concepts > li").first().locator(".title").innerText()).split("\n")[0]!.trim();
+    // (Start lesson, or Open that goal when what comes first is studied in the other goal.)
+    await page.getByRole("button", { name: "Start lesson" }).or(page.getByRole("button", { name: "Open that goal" })).first().waitFor({ timeout: 30_000 });
+    // (Counted by the row's button: one already mastered in the other goal is labelled "Mastered", not "In another goal".)
+    if ((await page.locator("ol.concepts > li", { has: page.getByRole("button", { name: "Open that goal" }) }).count()) !== planned) throw new Error("the concepts the draft marked as another goal's aren't linked after approving");
+    log(`planner: told of the first goal's concepts, it marked ${planned} of the new roadmap's as the same`);
+    // By hand, on a concept the planner left as this goal's own.
+    const mine = page.locator("ol.concepts > li", { hasNot: page.getByRole("button", { name: "Open that goal" }) }).first();
+    const twinTitle = (await mine.locator(".title").innerText()).split("\n")[0]!.trim();
+    // (Found again by its title: once it is linked it no longer answers to "not in another goal".)
     const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
     await twinRow.getByRole("button", { name: /^More for / }).click();
     await twinRow.getByRole("menuitem", { name: /Same as a concept in another goal/ }).click();
