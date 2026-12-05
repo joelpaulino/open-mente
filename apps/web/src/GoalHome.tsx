@@ -311,7 +311,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <h2>Ask the tutor</h2>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => setTutorOpen(false)}>×</button>
             </div>
-            <GoalTutor slug={goal.slug} onChanged={onChanged} />
+            <GoalTutor slug={goal.slug} open={tutorOpen} onChanged={onChanged} />
           </aside>
         </>
       )}

@@ -15,7 +15,7 @@ const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string
  * The tutor on a goal's page (D94), in the panel docked at the right as every tutor is: ask about the plan, or say what should change in the roadmap.
  * A change is proposed first, line by line; nothing changes until "Apply to my roadmap".
  */
-export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => void }) {
+export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its panel is showing. */ open: boolean; onChanged: () => void }) {
   const [view, setView] = useState<api.GoalTutorView | null>(null);
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
@@ -34,7 +34,8 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
   // The newest turn in sight.
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
-  }, [view?.messages.length, waiting]);
+    // (Again when the panel opens: a hidden thread can't be scrolled, and loses its place when hidden.)
+  }, [view?.messages.length, waiting, open]);
 
   const ask = async () => {
     const q = question.trim();
@@ -72,8 +73,7 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
       {/* The explanation is for a first look: once there is a conversation, the thread takes its place. */}
       {view && messages.length === 0 && !waiting && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
       {/* (Always there, so the question stays at the foot of the panel.) */}
-      {(
-        <div className="goal-tutor-thread tutor-log" ref={thread}>
+      <div className="goal-tutor-thread tutor-log" ref={thread}>
           {messages.map((m) => (
             <div key={m.id} className={m.role === "user" ? "bubble user" : "bubble assistant"}>
               <MathText text={m.text} />
@@ -103,8 +103,7 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
               <p className="hint" role="status">The tutor is answering…</p>
             </>
           )}
-        </div>
-      )}
+      </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       <form
         className="goal-tutor-ask"
