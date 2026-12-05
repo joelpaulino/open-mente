@@ -141,7 +141,7 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
   );
   const proven = evidenceMastery(store, now);
   const above = topicsAbove(store);
-  const expanded = new Set(db.all<{ id: string }>("SELECT parent_concept_id AS id FROM goals WHERE parent_concept_id IS NOT NULL").map((r) => r.id));
+  const expanded = new Set(db.all<{ id: string }>("SELECT parent_concept_id AS id FROM goals WHERE parent_concept_id IS NOT NULL UNION SELECT id FROM concepts WHERE covered_by IS NOT NULL").map((r) => r.id));
   const conceptById = new Map(
     concepts.map((c) => [
       c.id,

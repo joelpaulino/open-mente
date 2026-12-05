@@ -30,7 +30,7 @@ export function conceptLabel(
 ): { label: string; badge: string; title?: string } {
   if (c.subgoal && c.status !== "mastered") {
     return c.subgoal.planned
-      ? { label: `${c.subgoal.mastered} of ${c.subgoal.total} in its roadmap`, badge: "soft", title: "This topic has its own roadmap; it's mastered when that roadmap is" }
+      ? { label: `${c.subgoal.mastered} of ${c.subgoal.total} in ${c.subgoal.shared ? "that goal" : "its roadmap"}`, badge: "soft", title: c.subgoal.shared ? `Covered by your goal "${c.subgoal.statement}"; it's mastered when that goal's roadmap is` : "This topic has its own roadmap; it's mastered when that roadmap is" }
       : { label: "Own roadmap, not planned yet", badge: "soft" };
   }
   if (c.big && c.status !== "mastered") return { label: "Big topic", badge: "soft", title: "A whole subject in itself: it gets its own roadmap when you reach it" };
@@ -202,6 +202,58 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     }
   }
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  // A topic's own goal with no roadmap yet: use a goal the learner already has for the topic instead (D96).
+  const [covering, setCovering] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const [allFits, setAllFits] = useState(false);
+  // What asking the tutor to judge them costs, read when the offer is up.
+  const [fitCheck, setFitCheck] = useState<{ estimate: api.Estimate | null; model: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const offering = concepts.length === 0 && !!goal.parentConceptId && (summary.fits?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!offering || !goal.parentConceptId) return;
+    let current = true;
+    api.topicFitCheck(goal.parentConceptId).then((c) => current && setFitCheck(c), () => {});
+    return () => {
+      current = false;
+    };
+  }, [offering, goal.parentConceptId]);
+  async function askTutorFit() {
+    if (!goal.parentConceptId) return;
+    setChecking(true);
+    setCoverError(null);
+    try {
+      await api.checkTopicFit(goal.parentConceptId);
+      setAllFits(false);
+      onChanged();
+    } catch (e) {
+      setCoverError((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
+  async function cover(slug: string) {
+    if (!goal.parentConceptId) return;
+    setCovering(slug);
+    setCoverError(null);
+    try {
+      // This page's goal was made for the topic and goes: the goal the topic is in is where to be next.
+      const parent = await api.coverTopic(goal.parentConceptId, slug);
+      onOpenGoal(parent.goal.slug);
+    } catch (e) {
+      setCoverError((e as Error).message);
+      setCovering(null);
+    }
+  }
+  async function ownRoadmap(id: string) {
+    setRowError(null);
+    try {
+      await api.uncoverTopic(id);
+      onChanged();
+    } catch (e) {
+      setRowError({ id, message: (e as Error).message });
+    }
+  }
   async function studyHere(id: string) {
     setRowError(null);
     try {
@@ -340,6 +392,17 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             <button type="button" className="btn ghost small" onClick={onEdit}>Edit goal</button>
           </span>
         </div>
+        {/* This goal is also how topics of other goals are studied (D96). */}
+        {(summary.covers?.length ?? 0) > 0 && (
+          <p className="hint covers-line">
+            Also covers{" "}
+            {summary.covers!.map((c, i) => (
+              <span key={`${c.goalSlug}|${c.conceptTitle}`}>
+                {i > 0 && "; "}"{c.conceptTitle}" in <button type="button" className="link" onClick={() => onOpenGoal(c.goalSlug)}>{c.goalStatement}</button>
+              </span>
+            ))}
+          </p>
+        )}
         {summary.ancestors && summary.ancestors.length > 0 && (
           <nav className="breadcrumb" aria-label="Part of">
             {summary.ancestors.map((a) => (
@@ -363,6 +426,54 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             </p>
           </div>
           <button type="button" className="btn secondary" onClick={onEdit}>Review</button>
+        </div>
+      )}
+
+      {/* A goal you already have may be this topic (D96): offered before a new roadmap is built for it. Nothing is spent. */}
+      {concepts.length === 0 && plan?.status !== "draft" && goal.parentConceptId && (summary.fits?.length ?? 0) > 0 && (
+        <div className="panel cover-offer">
+          <div>
+            <h2>{summary.fits!.some((f) => (f.tutor ? f.tutor.fit === "yes" : f.fit)) ? "You already have a goal for this" : summary.fits!.some((f) => f.fit) ? "A goal of yours covers part of this" : summary.fitsJudged ? "None of your goals covers this topic" : "Already studying this in another goal?"}</h2>
+            <p className="muted">
+              Use a goal you already have for this topic instead of building a new roadmap. It is studied there, as its own goal, and counts here when its roadmap is mastered. One goal can
+              cover topics in several goals.
+            </p>
+          </div>
+          <ul className="cover-list">
+            {(summary.fits!.some((f) => f.fit) && !allFits ? summary.fits!.filter((f) => f.fit) : summary.fits!).map((f) => (
+              <li key={f.slug}>
+                <span>
+                  <strong>{f.statement}</strong>
+                  <span className="hint"> {f.mastered} of {f.total} concepts mastered{f.fit && !f.tutor ? " · looks like the same subject" : ""}</span>
+                  {/* Why: what in that goal is about this topic. */}
+                  {f.tutor ? (
+                    <span className="hint cover-why">
+                      <strong>{f.tutor.fit === "yes" ? "Your tutor: a fit." : f.tutor.fit === "partly" ? "Your tutor: fits in part." : "Your tutor: not a fit."}</strong> {f.tutor.why}
+                    </span>
+                  ) : (
+                    f.matches.length > 0 && <span className="hint cover-why">It teaches: {f.matches.join("; ")}</span>
+                  )}
+                </span>
+                <button type="button" className={f.fit ? "btn small" : "btn secondary small"} disabled={covering !== null} onClick={() => void cover(f.slug)}>
+                  {covering === f.slug ? "Linking…" : "Use this goal"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {summary.fits!.some((f) => f.fit) && summary.fits!.some((f) => !f.fit) && !allFits && (
+            <button type="button" className="link" onClick={() => setAllFits(true)}>Show my other goals…</button>
+          )}
+          {/* The tutor's own look: the goals' names first, then the content of those that could match. */}
+          {fitCheck && (
+            <div className="cover-check">
+              <button type="button" className="btn secondary small" disabled={checking || covering !== null} onClick={() => void askTutorFit()}>
+                {checking ? "Your tutor is reading your goals…" : summary.fitsJudged ? "Ask your tutor again" : "Ask your tutor which fits"}
+              </button>
+              {fitCheck.estimate && <CostHint estimate={fitCheck.estimate} />}
+              <span className="hint">{summary.fitsJudged ? "Checked by your tutor." : "So far this goes by the words in their names and concepts."}</span>
+            </div>
+          )}
+          {coverError && <p className="error-text" role="alert">{coverError}</p>}
         </div>
       )}
 
@@ -412,12 +523,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <div>
                 <h2>Up next: {next.title}</h2>
                 <p className="muted">
-                  This topic has its own roadmap{next.subgoal.planned ? ` (${next.subgoal.mastered} of ${next.subgoal.total} concepts mastered)` : ", which isn't planned yet"}. It's
+                  {next.subgoal.shared ? <>This topic is covered by your goal <strong>{next.subgoal.statement}</strong></> : "This topic has its own roadmap"}{next.subgoal.planned ? ` (${next.subgoal.mastered} of ${next.subgoal.total} concepts mastered)` : ", which isn't planned yet"}. It's
                   studied there, and counts here once that roadmap is mastered.
                 </p>
               </div>
               <div className="cta">
-                <button type="button" className="btn" onClick={() => onOpenGoal(next.subgoal!.slug)}>{next.subgoal.planned ? "Open its roadmap" : "Plan its roadmap"}</button>
+                <button type="button" className="btn" onClick={() => onOpenGoal(next.subgoal!.slug)}>{next.subgoal.shared ? "Open that goal" : next.subgoal.planned ? "Open its roadmap" : "Plan its roadmap"}</button>
               </div>
             </div>
           ) : next?.big ? (
@@ -596,7 +707,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
                       })()}
                       {c.subgoal && (
-                        <button type="button" className="btn ghost small" onClick={() => onOpenGoal(c.subgoal!.slug)}>Open roadmap</button>
+                        <button type="button" className="btn ghost small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
                       )}
                       {c.sameAs && (
                         <button type="button" className="btn ghost small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>Open that goal</button>
@@ -623,7 +734,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                       <RowMenu
                         label={`More for ${c.title}`}
                         items={
-                          c.sameAs
+                          c.subgoal?.shared
+                            ? [{ label: "Stop using that goal for this topic", hint: `It is this roadmap's own again, to plan or study here. "${c.subgoal.statement}" and everything in it stay as they are`, onSelect: () => void ownRoadmap(c.id) }]
+                            : c.sameAs
                             ? [{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]
                             : !c.subgoal && !c.big && c.status !== "mastered"
                               ? [
@@ -753,6 +866,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 <li>
                   {redo.info.impact.subgoals.length === 1 ? "A topic's own roadmap is" : `${redo.info.impact.subgoals.length} topics' own roadmaps are`} deleted too (counted
                   above): {redo.info.impact.subgoals.join("; ")}.
+                </li>
+              )}
+              {(redo.info.impact.covered?.length ?? 0) > 0 && (
+                <li>
+                  {redo.info.impact.covered!.length === 1 ? "A topic that another of your goals covers is" : `${redo.info.impact.covered!.length} topics that other goals of yours cover are`} no
+                  longer covered ({redo.info.impact.covered!.join("; ")}). Those goals and everything in them stay.
                 </li>
               )}
               <li>Kept: the goal, its journal, your resources (their links to concepts are lost), and what you've spent.</li>

@@ -170,3 +170,47 @@ describe("the tutor on a goal's page (D94)", () => {
     expect((await (await fetch(`${base}/api/goals/${goal.slug}/tutor`, { method: "DELETE", headers: json })).json()).messages).toEqual([]);
   });
 });
+
+describe("which of the learner's goals fit a topic, by the tutor (D96)", () => {
+  it("reads the goals' names first, then the content of those that could match, and keeps what it said", async () => {
+    const quant = store.createGoal({ kind: "competence", statement: "I want to become a Junior Quantitative Analyst", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en" });
+    const topic = store.addConcept(quant.id, { title: "Matrix methods", pack: "math", masteryCriteria: "Solve systems and decompose matrices" });
+    const made = store.createSubgoal(topic, null);
+    const spanish = store.createGoal({ kind: "competence", statement: "Hold a conversation in Spanish", weeklyHours: 2, targetLevel: "proficient", mode: "relaxed", language: "en" });
+    store.addConcept(spanish.id, { title: "Present tense", pack: "general", masteryCriteria: "s" });
+    const code = (slug: string) => `G${store.coverCandidates(topic).findIndex((g) => g.slug === slug) + 1}`;
+    // By words alone nothing fits: "Matrix methods" and "linear algebra" share none.
+    expect(store.coverCandidates(topic).map((g) => g.fit)).toEqual([false, false]);
+    const view = await (await fetch(`${base}/api/concepts/${topic}/covered-by`)).json();
+    expect(view.check.model).toBe("ollama/test");
+
+    replies.push({ possible: [code(goal.slug), "G9"] }, { goals: [{ code: code(goal.slug), fit: "yes", why: "Its roadmap is vectors, matrices and eigenvalues." }, { code: code(spanish.slug), fit: "yes", why: "made up" }] });
+    const checked = await (await post(`/api/concepts/${topic}/covered-by/check`)).json();
+    expect(prompts).toHaveLength(2);
+    // The first look has the names and nothing of what the goals teach; the second, the content of the possible one only.
+    expect(prompts[0]).toContain('"Hold a conversation in Spanish"');
+    expect(prompts[0]).not.toContain("Eigenvalues");
+    expect(prompts[1]).toContain('  - "Eigenvalues"');
+    expect(prompts[1]).not.toContain("Spanish");
+    expect(checked.candidates.map((g: { slug: string; fit: boolean; tutor: unknown }) => [g.slug, g.fit, g.tutor])).toEqual([
+      [goal.slug, true, { fit: "yes", why: "Its roadmap is vectors, matrices and eigenvalues." }],
+      [spanish.slug, false, { fit: "no", why: "" }], // never read, so the verdict made up for it isn't taken
+    ]);
+    // The topic's own page says the same, and the goal can then be used.
+    const page = await (await fetch(`${base}/api/goals/${made.slug}`)).json();
+    expect(page.fits[0]).toMatchObject({ slug: goal.slug, fit: true, tutor: { fit: "yes" } });
+    expect(page.fitsJudged.model).toBe("ollama/test");
+    expect((await post(`/api/concepts/${topic}/covered-by`, { goal: goal.slug })).status).toBe(200);
+    expect(store.concepts(quant.id).find((c) => c.id === topic)!.subgoal).toMatchObject({ slug: goal.slug, shared: true });
+  });
+
+  it("stops after the names when none could match", async () => {
+    const quant = store.createGoal({ kind: "competence", statement: "Read French novels", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en" });
+    const topic = store.addConcept(quant.id, { title: "The passé simple", pack: "general", masteryCriteria: "Recognise it in print" });
+    store.createSubgoal(topic, null);
+    replies.push({ possible: [] });
+    const checked = await (await post(`/api/concepts/${topic}/covered-by/check`)).json();
+    expect(prompts).toHaveLength(1);
+    expect(checked.candidates.map((g: { fit: boolean; tutor: { fit: string } }) => [g.fit, g.tutor.fit])).toEqual([[false, "no"]]);
+  });
+});

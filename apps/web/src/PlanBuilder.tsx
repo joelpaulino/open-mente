@@ -165,6 +165,7 @@ function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsPr
                       {c.enrichment && <span className="badge muted">Extra</span>}
                       {c.big && <span className="badge soft" title="A whole subject in itself: it gets its own roadmap when you reach it">Big topic</span>}
                       {c.sameAs && <span className="badge soft" title="One concept, studied once: it is taught in your other goal and counts here when it is mastered there">In another goal</span>}
+                      {c.coveredBy && <span className="badge soft" title="A goal you already have covers this topic: it is studied there, and counts here when that goal's roadmap is mastered">Covered by your goal</span>}
                     </div>
                     {/* Another goal of yours already teaches this (D93): it isn't planned again here. */}
                     {c.sameAs && <div className="hint">Studied in "{c.sameAs.goal}", as "{c.sameAs.title}". After you approve, its row's menu has <em>Study it here instead</em>.</div>}

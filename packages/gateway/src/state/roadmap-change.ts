@@ -161,7 +161,7 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
             n("SELECT COUNT(*) AS n FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id = ?") +
             n("SELECT COUNT(*) AS n FROM sessions WHERE started_at IS NOT NULL AND json_extract(blueprint, '$.focus.conceptId') = ?");
           if (work) fail(`${q(title)} has work recorded on it (lessons, answers or flashcards), so it can't be removed here. It can be moved or renamed.`);
-          if (db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", id)) fail(`${q(title)} has a roadmap of its own, so it can't be removed here.`);
+          if (store.hasOwnRoadmap(id)) fail(`${q(title)} has a roadmap of its own, so it can't be removed here.`);
           // (Its work is on the other goal's concept: taking it out of this roadmap is a different decision from studying it once.)
           if (db.get("SELECT 1 FROM concepts WHERE id = ? AND same_as IS NOT NULL", id)) fail(`${q(title)} is studied in another goal, so it can't be removed here. It can be studied here again first.`);
           if (db.get("SELECT 1 FROM concepts WHERE same_as = ?", id)) fail(`Another goal studies ${q(title)} as its own concept, so it can't be removed here.`);
@@ -181,7 +181,7 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
           const row = db.get<{ title: string; placed_at: string | null; same_as: string | null }>("SELECT title, placed_at, same_as FROM concepts WHERE id = ?", id)!;
           if (row.same_as) fail(`${q(row.title)} is studied in another goal: mark it there.`);
           // (One with a roadmap of its own is mastered when that roadmap is: a mark here would change nothing.)
-          if (db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", id)) fail(`${q(row.title)} has a roadmap of its own: it is known when that roadmap is done.`);
+          if (store.hasOwnRoadmap(id)) fail(`${q(row.title)} has a roadmap of its own: it is known when that roadmap is done.`);
           if (row.placed_at) fail(`${q(row.title)} is already marked as known.`);
           db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", now, id);
           lines.push(`Mark ${q(row.title)} as already known: lessons move past it`);
