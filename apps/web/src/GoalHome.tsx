@@ -514,11 +514,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           {next?.sameAs ? (
             <div className="panel next">
               <div>
-                <h2>Up next: {next.title}</h2>
+                {/* Said for what it is here: something this goal's concepts need first (when any does), which another goal of the learner's teaches. */}
+                <h2>{concepts.some((c) => c.prereqs.includes(next.id)) ? "Prerequisite" : "Up next"}: {next.title}</h2>
                 <p className="muted">
-                  You're studying this in <strong>{next.sameAs.goalStatement}</strong>, where it is "{next.sameAs.title}"
-                  {next.mastery.estimate !== null ? ` and your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It is one concept, studied once: it counts here
-                  when it is mastered there.
+                  {concepts.some((c) => c.prereqs.includes(next.id)) ? "A prerequisite for this goal. You're" : "You're"} studying it in <strong>{next.sameAs.goalStatement}</strong>
+                  {next.sameAs.title !== next.title ? `, as "${next.sameAs.title}"` : ""}
+                  {next.mastery.estimate !== null ? ` (${standing(next.mastery.estimate, false)} so far)` : ""}. It counts here once it is mastered there.
                 </p>
               </div>
               <div className="cta">
