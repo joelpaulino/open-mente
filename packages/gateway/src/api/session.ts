@@ -232,6 +232,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         const c = concepts.find((x) => x.id === conceptId);
         if (!c) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
         if (c.subgoal) throw new HttpError(409, "has_roadmap", `"${c.title}" has its own roadmap: study it there.`);
+        if (c.sameAs) throw new HttpError(409, "elsewhere", `"${c.title}" is the same as "${c.sameAs.title}" in another goal: study it there.`);
         if (c.big) throw new HttpError(409, "big_topic", `"${c.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
         if (goal.mode === "strict" && c.status === "locked") {
           throw new HttpError(409, "locked", c.gatedBy ? `Pass the "${c.gatedBy}" checkpoint first (strict mode).` : "Master what it builds on first (strict mode).");
@@ -330,8 +331,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       // What the earlier answer showed is no longer what the counted answer shows: cleared by a clean
       // answer, replaced by a different misunderstanding (the same one again stays as it is, once).
       if (before.misconception && before.misconception !== grade.misconception && (grade.misconception || grade.score >= 0.8)) {
-        const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", bp.focus.conceptId, before.misconception);
-        if (m) store.resolveMisconception(m.id);
+        store.resolveMisconceptionNamed(bp.focus.conceptId, before.misconception);
       }
     }
     // What the answer that counts shows is what is noted: the first answer's, or the one given again.
@@ -516,12 +516,10 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       result: { ...target.result, score: g.score, feedback: g.feedback, gaps: g.gaps, misconception: g.misconception, jargon: g.jargon },
       appeal: { originalScore: target.result.score, model: g.model },
     };
-    store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", g.score, focus.conceptId, `teach:${s.id}`);
-    store.recomputeMastery(focus.conceptId);
+    store.rescoreEvidence(focus.conceptId, `teach:${s.id}`, g.score);
     // As for explain checks: a clean second grade clears the misconception the first one noted; a new one is recorded.
     if (target.result.misconception && g.score >= 0.8 && !g.misconception) {
-      const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", focus.conceptId, target.result.misconception);
-      if (m) store.resolveMisconception(m.id);
+      store.resolveMisconceptionNamed(focus.conceptId, target.result.misconception);
     }
     if (g.misconception && g.misconception !== target.result.misconception) store.addMisconception(focus.conceptId, g.misconception);
     // The kept explanation (F4) carries this attempt's grade when it is this attempt's text: keep it in step.
@@ -556,12 +554,10 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const fresh = checksOf(s).find((c) => c.index === body.index);
     if (!fresh || fresh.appeal || fresh.resubmitted) throw new HttpError(409, "conflict", "This answer changed while it was being re-graded.");
     // The counted evidence (if this check made it) takes the new score.
-    store.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", grade.score, bp.focus.conceptId, `check:${s.id}:${body.index}`);
-    store.recomputeMastery(bp.focus.conceptId);
+    store.rescoreEvidence(bp.focus.conceptId, `check:${s.id}:${body.index}`, grade.score);
     // A clean second grade clears the misconception the first one noted.
     if (prior.misconception && grade.score >= 0.8 && !grade.misconception) {
-      const m = store.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", bp.focus.conceptId, prior.misconception);
-      if (m) store.resolveMisconception(m.id);
+      store.resolveMisconceptionNamed(bp.focus.conceptId, prior.misconception);
     }
     const result: CheckResult = {
       ...fresh,

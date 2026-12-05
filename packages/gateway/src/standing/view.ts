@@ -91,6 +91,7 @@ export function evidenceMastery(store: Store, now: Date): (conceptId: string) =>
     list.push(e);
     evidence.set(e.concept_id, list);
   }
+  const studiedAs = new Map(db.all<{ id: string; same_as: string }>("SELECT id, same_as FROM concepts WHERE same_as IS NOT NULL").map((r) => [r.id, r.same_as]));
   const kids = new Map<string, { id: string; optional: number }[]>();
   for (const r of db.all<{ id: string; optional: number; parent: string }>(
     "SELECT c.id, c.optional, g.parent_concept_id AS parent FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE g.parent_concept_id IS NOT NULL",
@@ -103,7 +104,8 @@ export function evidenceMastery(store: Store, now: Date): (conceptId: string) =>
     const known = memo.get(id);
     if (known !== undefined) return known;
     const required = (kids.get(id) ?? []).filter((k) => !k.optional);
-    const own = conceptStatus(computeMastery(evidence.get(id) ?? [], now), true, false) === "mastered";
+    // A concept studied in another goal (D93) is proven by that goal's concept: the evidence is there.
+    const own = conceptStatus(computeMastery(evidence.get(studiedAs.get(id) ?? id) ?? [], now), true, false) === "mastered";
     const value = required.length > 0 && depth < 6 ? required.every((k) => mastered(k.id, depth + 1)) : own;
     memo.set(id, value);
     return value;

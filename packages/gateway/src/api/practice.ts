@@ -136,6 +136,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       toHttp(err);
     }
     if (ctx.concept.subgoal) throw new HttpError(409, "has_roadmap", `"${ctx.concept.title}" has its own roadmap: practise its concepts there.`);
+    if (ctx.concept.sameAs) throw new HttpError(409, "elsewhere", `"${ctx.concept.title}" is studied in another goal, as "${ctx.concept.sameAs.title}": practise it there.`);
     if (ctx.concept.big) throw new HttpError(409, "big_topic", `"${ctx.concept.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
     const pack = packFor(ctx.concept);
     if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${ctx.concept.pack} concepts isn't available yet.`);

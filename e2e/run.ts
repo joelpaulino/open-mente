@@ -1059,6 +1059,42 @@ try {
     await shot(page, "08a5-parent-with-subgoal");
     await page.evaluate(() => window.scrollTo(0, 0));
     log(`broke "${topic}" down into its own roadmap`);
+
+    // The same concept in two goals (D93): a concept that two separate goals both teach is studied once.
+    // The goal started from the tutor's suggestion gets its roadmap; from a row's menu one of its concepts
+    // is said to be the same as a concept of the first goal; then it shows where that one stands and
+    // isn't taught here, until "Study it here instead". Linking calls no model.
+    await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().click();
+    await page.getByRole("heading", { level: 1, name: suggestedName }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Build my roadmap" }).click();
+    await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
+    await page.getByRole("button", { name: "Approve roadmap" }).first().click();
+    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
+    const twinTitle = (await page.locator("ol.concepts > li").first().locator(".title").innerText()).split("\n")[0]!.trim();
+    const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
+    await twinRow.getByRole("button", { name: /^More for / }).click();
+    await twinRow.getByRole("menuitem", { name: /Same as a concept in another goal/ }).click();
+    const pick = twinRow.locator(".break-down select");
+    await pick.waitFor({ timeout: 10_000 });
+    // Offered: the first goal's own concepts (not this goal's, nor those of its topics' roadmaps).
+    if (!(await pick.locator(`optgroup[label^="${GOAL.statement.slice(0, 30)}"]`).count())) throw new Error("the first goal's concepts aren't offered to link to");
+    const other = await pick.locator("optgroup option").first().getAttribute("value");
+    await pick.selectOption(other!);
+    await twinRow.getByRole("button", { name: "It's the same concept" }).click();
+    await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ timeout: 15_000 });
+    await twinRow.getByText(/Studied in "/).waitFor({ timeout: 5_000 });
+    if (await twinRow.getByRole("button", { name: "Study", exact: true }).count()) throw new Error("a concept studied in another goal still offers a lesson here");
+    // (What is up next depends on the roadmap: another concept of its own if one is open, else this one, in the other goal.)
+    await twinRow.getByRole("button", { name: "Open that goal" }).waitFor({ timeout: 5_000 });
+    await twinRow.scrollIntoViewIfNeeded();
+    await shot(page, "08a6-same-concept");
+    await twinRow.getByRole("button", { name: /^More for / }).click();
+    await twinRow.getByRole("menuitem", { name: /Study it here instead/ }).click();
+    await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ state: "detached", timeout: 15_000 });
+    log(`same concept: "${twinTitle}" linked to a concept of the first goal, shown as studied there, then studied here again`);
+    await page.locator("nav ul.nav").first().getByRole("button", { name: GOAL.statement.slice(0, 20) }).first().click();
+    await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 30_000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
   }
 
   // D44: once started, the goal, target and starting point are fixed; time and mode still change.
