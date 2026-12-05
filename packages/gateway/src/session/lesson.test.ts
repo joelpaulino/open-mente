@@ -3,7 +3,7 @@ import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
-import { generateLesson, moreChecks } from "./lesson.ts";
+import { generateLesson, LessonSchema, moreChecks } from "./lesson.ts";
 
 let verifier: Verifier;
 beforeAll(() => {
@@ -36,6 +36,20 @@ const streamer: Streamer = {
       yield { type: "done", reason: "stop" };
     })(),
 };
+
+describe("works of art a lesson is about (D89)", () => {
+  it("are named per section for the app to look up: at most three, unusable ones left out, none by default", () => {
+    const sections = [
+      { heading: "Light from the left", body: "Look at how the light falls across the wall.", artworks: [{ artist: "Johannes Vermeer", title: "“The Milkmaid”" }, { artist: "Johannes Vermeer", title: "The Milkmaid" }, { title: 7 }, { artist: null, title: "Parthenon" }, { title: "Girl with a Pearl Earring" }, { title: "The Night Watch" }] },
+      { heading: "Why it matters", body: "Light is how a painter models form.", artworks: "none" },
+      { heading: "In short", body: "Light, form and attention." },
+    ];
+    const parsed = LessonSchema.parse({ ...lesson, sections });
+    expect(parsed.sections[0]!.artworks).toEqual([{ artist: "Johannes Vermeer", title: "The Milkmaid" }, { artist: null, title: "Parthenon" }, { artist: null, title: "Girl with a Pearl Earring" }]);
+    expect(parsed.sections[1]!.artworks).toEqual([]);
+    expect(parsed.sections[2]!.artworks).toBeUndefined();
+  });
+});
 
 describe("programming lessons (S2)", () => {
   it("drop examples that loop forever, have broken tests, exit, or have no tests", { timeout: 180_000 }, async () => {

@@ -138,6 +138,7 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         <section key={s.heading} className="lesson-section">
           <h2>{s.heading}</h2>
           <MathText text={s.body} />
+          <TutorArtworks works={s.artworks ?? []} />
         </section>
       ))}
       {lesson.workedExamples.length > 0 && (

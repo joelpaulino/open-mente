@@ -622,7 +622,7 @@ export interface WorkedExample {
 export interface Lesson {
   title: string;
   intro: string;
-  sections: { heading: string; body: string }[];
+  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string }[] }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];
   /** The concept was too broad for one session: what this lesson left out (H3). */
@@ -1539,6 +1539,8 @@ export interface SpaceMessage {
   dropped: number;
   /** For a reply: goals the tutor suggested, each of which can be started as a goal of its own. */
   goals: { title: string; why: string }[];
+  /** For a reply: works of art it is about, looked up and shown under it. */
+  artworks: { artist: string | null; title: string }[];
   /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */

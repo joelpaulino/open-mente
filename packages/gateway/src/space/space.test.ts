@@ -449,6 +449,8 @@ describe("research spaces (RS1)", () => {
         { text: "An encoding here is a way of writing position as numbers.", passage: null, quote: null },
       ],
       goals: [{ title: "Learn how positions are encoded", why: "Section 3 assumes it." }],
+      // Works of art it is about, named for the app to look up (D89): unusable entries are left out.
+      artworks: [{ artist: "Johannes Vermeer", title: "The Milkmaid." }, { title: "" }, "a painting", { artist: null, title: "Parthenon" }],
     };
     // Directly: each kept sentence is handed over while later pieces of the reply are still arriving.
     pieces = 12;
@@ -464,6 +466,7 @@ describe("research spaces (RS1)", () => {
     expect(log.filter((l) => l.startsWith("sentence:"))).toHaveLength(2); // the unbacked one was never shown
     // What was shown is what is saved; the goals at the end of the reply are read too.
     expect(turn.reply).toMatchObject({ dropped: 1, goals: [{ title: "Learn how positions are encoded" }] });
+    expect(turn.reply.artworks).toEqual([{ artist: "Johannes Vermeer", title: "The Milkmaid" }, { artist: null, title: "Parthenon" }]);
     expect(turn.reply.sentences!.map((s) => s.text)).toEqual(["It explains positional encoding at length.", "An encoding here is a way of writing position as numbers."]);
     expect(turn.reply.sentences![0]).toMatchObject({ sourceId, where: "3 Positional Encoding" });
     expect(prompts).toHaveLength(1); // one model call
