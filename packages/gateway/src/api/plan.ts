@@ -113,7 +113,7 @@ export async function handlePlan(
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/approve|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo)$/.exec(path);
+  const m = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/(?:approve|reject)|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo)$/.exec(path);
   if (!m) return false;
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
@@ -453,6 +453,18 @@ export async function handlePlan(
   }
 
   // POST /plan/:id/approve — turn the draft into the goal's concept graph.
+  // POST /plan/:id/reject — put a draft aside. No model is called; the goal is back to "Build my roadmap".
+  if (m[3] && method === "POST" && path.endsWith("/reject")) {
+    try {
+      store.rejectDraft(goal.id, Number(m[3]));
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
+      throw err;
+    }
+    return true;
+  }
+
   if (m[3] && method === "POST") {
     try {
       const plan = store.approvePlan(goal.id, Number(m[3]));

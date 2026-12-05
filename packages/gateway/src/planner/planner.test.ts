@@ -330,6 +330,19 @@ describe("plan API and approval", () => {
     expect(buildBlueprint(store, goal.id, new Date()).focus ?? null).toBeNull(); // strict: matrices waits for vectors, studied in the first goal
   });
 
+  it("rejects a draft: it is put aside and the goal has no roadmap to review; an approved roadmap can't be rejected", () => {
+    const goal = store.createGoal(GOAL);
+    const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    expect(() => store.rejectDraft(goal.id, plan.id + 99)).toThrow(/not found/i);
+    store.rejectDraft(goal.id, plan.id);
+    expect(store.currentPlan(goal.id)).toBeUndefined();
+    expect(store.concepts(goal.id)).toHaveLength(0);
+    expect(() => store.rejectDraft(goal.id, plan.id)).toThrow(/Only a draft/);
+    const next = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+    store.approvePlan(goal.id, next.id);
+    expect(() => store.rejectDraft(goal.id, next.id)).toThrow(/Only a draft/);
+  });
+
   it("raises the target of a started goal: proposes additions, then appends them and keeps history (G2)", async () => {
     const goal = store.createGoal(GOAL);
     const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });

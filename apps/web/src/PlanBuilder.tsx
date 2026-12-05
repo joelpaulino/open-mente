@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ConfirmButton } from "./Confirm.tsx";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -256,6 +257,19 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     }
   }
 
+  async function reject() {
+    if (!plan) return;
+    setError(null);
+    try {
+      await api.rejectPlan(goal.slug, plan.id);
+      setPlan(null);
+      setFeedback("");
+      onChanged();
+    } catch (e) {
+      setError({ message: (e as Error).message });
+    }
+  }
+
   if (building) {
     return (
       <div className="panel next working" aria-live="polite">
@@ -316,7 +330,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               <h2>Review your draft roadmap</h2>
               <p className="muted">
                 {plan.plan.draft.concepts.length} concepts in {plan.plan.draft.milestones.length} milestones, planned by{" "}
-                <code>{plan.plan.model}</code>. Approve it, or ask for changes.
+                <code>{plan.plan.model}</code>. Approve it, ask for changes below, or reject it.
               </p>
               <RoadmapCost estimate={estimate} />
             </div>
@@ -325,6 +339,10 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
               <ActionCost estimate={costs?.sorting} per="afterwards" />
+              {/* Not this one: the draft is put aside and the page is back to "Build my roadmap". Nothing is spent. */}
+              <ConfirmButton className="btn ghost small" ask="Reject this draft? You can build a new one." yes="Reject it" disabled={approving} onConfirm={() => void reject()}>
+                Reject draft
+              </ConfirmButton>
             </div>
           </div>
           <DraftReview
