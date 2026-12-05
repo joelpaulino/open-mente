@@ -43,7 +43,8 @@ export interface Ops {
   transform: number;
   paintImageXObject: number;
   paintInlineImageXObject?: number;
-  paintImageXObjectRepeat?: number;
+  /** A one-colour image (a scanned diagram is often one). */
+  paintImageMaskXObject?: number;
   paintFormXObjectBegin: number;
   paintFormXObjectEnd: number;
 }
@@ -70,7 +71,8 @@ export function imageBoxes(fnArray: ArrayLike<number>, argsArray: ArrayLike<unkn
       const m = asMatrix(args[0]);
       if (m) ctm = mul(ctm, m);
     } else if (fn === ops.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
-    else if (fn === ops.paintImageXObject || fn === ops.paintInlineImageXObject || fn === ops.paintImageXObjectRepeat) {
+    // (Images painted many times over as a pattern carry their places in their own arguments: tiles, not figures.)
+    else if (fn === ops.paintImageXObject || fn === ops.paintInlineImageXObject || fn === ops.paintImageMaskXObject) {
       const xs = [ctm[4], ctm[0] + ctm[4], ctm[2] + ctm[4], ctm[0] + ctm[2] + ctm[4]];
       const ys = [ctm[5], ctm[1] + ctm[5], ctm[3] + ctm[5], ctm[1] + ctm[3] + ctm[5]];
       const x = Math.min(...xs);
@@ -102,7 +104,9 @@ export function textLines(items: readonly { str: string; x: number; y: number; w
 }
 
 /** "Figure 3", "Fig. 2.1", "Table 4", "Example 1.2", in the languages course material is mostly written in. */
-const CAPTION = /^(?:fig(?:ure|ura)?\.?|table|tabla|chart|diagram|example|ejemplo|exhibit|plate|abbildung|abb\.|tableau|schéma)\s*[\dIVX]+/i;
+const CAPTION = /^(?:[Ff]ig(?:ure|ura)?\.?|FIGURE|[Tt]able|TABLE|[Tt]abla|[Cc]hart|[Dd]iagram|[Ee]xample|EXAMPLE|[Ee]jemplo|[Ee]xhibit|[Pp]late|[Aa]bbildung|[Aa]bb\.|[Tt]ableau|[Ss]chéma)\s*(?:\d|[IVX]+\b)/;
+/** A caption proper, not a sentence that begins "Figure 3 shows…": the number is followed by a colon, a full stop or a dash, or ends the line. */
+const LABELLED = /^\S+\s*[\dIVX]+(?:[.\-–]\d+)*\s*(?:[:.–—-]|$)/;
 
 const overlapX = (a: Box, b: Box) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
 const union = (a: Box, b: Box): Box => {
@@ -137,7 +141,13 @@ export function pageFigures(page: { width: number; height: number; images: reado
   const used = new Set<TextLine>();
   // The caption's own line and the one or two that continue it.
   const full = (c: TextLine) => {
-    const rest = page.lines.filter((l) => l.y < c.y && c.y - l.y <= c.h * 3.2 && Math.abs(l.x - c.x) <= 24 && !CAPTION.test(l.text)).slice(0, 2);
+    const rest: TextLine[] = [];
+    for (const l of page.lines.filter((l) => l.y < c.y && Math.abs(l.x - c.x) <= 24)) {
+      // Each the very next line down, set as tight as a caption's lines are; a paragraph after the caption starts further off.
+      const prev = rest.at(-1) ?? c;
+      if (rest.length === 2 || prev.y - l.y > c.h * 1.7 || CAPTION.test(l.text)) break;
+      rest.push(l);
+    }
     return [c, ...rest].map((l) => l.text).join(" ").slice(0, 300);
   };
   const out: FoundFigure[] = pictures.map((box) => {
@@ -153,7 +163,7 @@ export function pageFigures(page: { width: number; height: number; images: reado
   const left = Math.min(...page.lines.map((l) => l.x), page.width * 0.1);
   const right = Math.max(...page.lines.map((l) => l.x + l.w), page.width * 0.9);
   for (const c of captions) {
-    if (used.has(c) || !/^(?:fig|chart|diagram|abb|schéma)/i.test(c.text)) continue;
+    if (used.has(c) || !/^(?:fig|chart|diagram|abb|schéma)/i.test(c.text) || !LABELLED.test(c.text)) continue;
     const bottom = c.y + c.h + 3;
     const body = page.lines.filter((l) => l.y > bottom && l.w >= widest * 0.6 && !CAPTION.test(l.text)).sort((a, b) => a.y - b.y)[0];
     const top = body ? body.y - 4 : page.height - 36;
@@ -167,15 +177,6 @@ export function pageFigures(page: { width: number; height: number; images: reado
   return out;
 }
 
-/** A logo or a rule at the same place on page after page isn't a figure: keys of those to leave out. */
-export function repeated(figures: readonly { page: number; box: Box }[], pages = 3): Set<string> {
-  const key = (b: Box) => [b.x, b.y, b.w, b.h].map((v) => Math.round(v / 4)).join(",");
-  const seen = new Map<string, Set<number>>();
-  for (const f of figures) seen.set(key(f.box), (seen.get(key(f.box)) ?? new Set()).add(f.page));
-  return new Set([...seen.entries()].filter(([, on]) => on.size >= pages).map(([k]) => k));
-}
-export const boxKey = (b: Box) => [b.x, b.y, b.w, b.h].map((v) => Math.round(v / 4)).join(",");
-
 export interface DocumentFigure {
   page: number;
   caption: string;
@@ -188,9 +189,12 @@ export interface DocumentFigure {
 export interface CourseDocument {
   pages: string[];
   figures: DocumentFigure[];
+  /** Pages past the most a document keeps, left out. */
+  cut?: number;
 }
 
 const MAX_PAGES = 800;
+const MAX_PAGE_CHARS = 20_000;
 const MAX_FIGURES = 200;
 
 /**
@@ -205,67 +209,88 @@ export async function readCourseDocument(data: ArrayBuffer, onProgress?: (page: 
   try {
     const doc = await task.promise;
     const pages: string[] = [];
-    const found: { page: number; box: Box; caption: string; width: number; height: number; data: string }[] = [];
+    const repeats = new Map<string, number>();
+    const found: { page: number; caption: string; width: number; height: number; data: string }[] = [];
+    // A logo or a header picture is the same image on page after page: one whose image was seen before isn't a
+    // figure (nor was the first of them), and doesn't take one of the document's places. By the image itself,
+    // not where it sits: slides put different plots in the same spot.
+    const seen = new Set<string>();
     const count = Math.min(doc.numPages, MAX_PAGES);
+    // One canvas for the pages and one for the cuts, reused: a browser gives a page only so much canvas.
+    const canvas = document.createElement("canvas");
+    const cut = document.createElement("canvas");
     for (let n = 1; n <= count; n++) {
       onProgress?.(n, count);
       const page = await doc.getPage(n);
-      const content = await page.getTextContent();
-      // The text, as when a document is read for its text alone.
-      let line = "";
-      const lines: string[] = [];
-      const items: { str: string; x: number; y: number; w: number; h: number }[] = [];
-      for (const item of content.items) {
-        if (!("str" in item)) continue;
-        line += item.str;
-        if (item.hasEOL) {
-          lines.push(line.trimEnd());
-          line = "";
+      try {
+        const content = await page.getTextContent();
+        // The text, as when a document is read for its text alone.
+        let line = "";
+        const lines: string[] = [];
+        const items: { str: string; x: number; y: number; w: number; h: number }[] = [];
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          line += item.str;
+          if (item.hasEOL) {
+            lines.push(line.trimEnd());
+            line = "";
+          }
+          const t = item.transform as number[];
+          items.push({ str: item.str, x: t[4] ?? 0, y: t[5] ?? 0, w: item.width, h: item.height || Math.abs(t[3] ?? 0) });
         }
-        const t = item.transform as number[];
-        items.push({ str: item.str, x: t[4] ?? 0, y: t[5] ?? 0, w: item.width, h: item.height || Math.abs(t[3] ?? 0) });
-      }
-      if (line.trim()) lines.push(line.trimEnd());
-      pages.push(lines.join("\n").replace(/[ \t]+\n/g, "\n").trim());
+        if (line.trim()) lines.push(line.trimEnd());
+        pages.push(lines.join("\n").replace(/[ \t]+\n/g, "\n").trim().slice(0, MAX_PAGE_CHARS));
 
-      if (found.length >= MAX_FIGURES) continue;
-      const list = await page.getOperatorList();
-      const base = page.getViewport({ scale: 1 });
-      const figures = pageFigures({ width: base.width, height: base.height, images: imageBoxes(list.fnArray, list.argsArray, ops), lines: textLines(items) });
-      if (!figures.length) continue;
-      // The page as it is drawn, at about 1400 pixels across; each figure is cut from it.
-      const scale = Math.min(2.5, Math.max(1, 1400 / base.width));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) continue;
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport, canvas } as never).promise;
-      for (const f of figures) {
-        if (found.length >= MAX_FIGURES) break;
-        const [x1, y1] = viewport.convertToViewportPoint(f.box.x, f.box.y) as [number, number];
-        const [x2, y2] = viewport.convertToViewportPoint(f.box.x + f.box.w, f.box.y + f.box.h) as [number, number];
-        const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 6);
-        const y = Math.max(0, Math.floor(Math.min(y1, y2)) - 6);
-        const w = Math.min(canvas.width - x, Math.ceil(Math.abs(x2 - x1)) + 12);
-        const h = Math.min(canvas.height - y, Math.ceil(Math.abs(y2 - y1)) + 12);
-        if (w < 40 || h < 40) continue;
-        const cut = document.createElement("canvas");
-        cut.width = w;
-        cut.height = h;
-        cut.getContext("2d")?.drawImage(canvas, x, y, w, h, 0, 0, w, h);
-        const url = cut.toDataURL("image/jpeg", 0.86);
-        found.push({ page: n, box: f.box, caption: f.caption, width: w, height: h, data: url.slice(url.indexOf(",") + 1) });
+        if (found.length >= MAX_FIGURES) continue;
+        // A page whose figures can't be read still gives its text.
+        try {
+          const list = await page.getOperatorList();
+          // (The page's own size: a rotated page's figures drawn with lines are placed less surely; its pictures are cut right.)
+          const base = page.getViewport({ scale: 1 });
+          const figures = pageFigures({ width: base.width, height: base.height, images: imageBoxes(list.fnArray, list.argsArray, ops), lines: textLines(items) });
+          if (!figures.length) continue;
+          // The page as it is drawn, at about 1400 pixels across; each figure is cut from it.
+          const scale = Math.min(2.5, Math.max(1, 1400 / base.width));
+          const viewport = page.getViewport({ scale });
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) continue;
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport, canvas } as never).promise;
+          for (const f of figures) {
+            if (found.length >= MAX_FIGURES) break;
+            const [x1, y1] = viewport.convertToViewportPoint(f.box.x, f.box.y) as [number, number];
+            const [x2, y2] = viewport.convertToViewportPoint(f.box.x + f.box.w, f.box.y + f.box.h) as [number, number];
+            const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 6);
+            const y = Math.max(0, Math.floor(Math.min(y1, y2)) - 6);
+            const w = Math.min(canvas.width - x, Math.ceil(Math.abs(x2 - x1)) + 12);
+            const h = Math.min(canvas.height - y, Math.ceil(Math.abs(y2 - y1)) + 12);
+            if (w < 40 || h < 40) continue;
+            cut.width = w;
+            cut.height = h;
+            cut.getContext("2d")?.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+            const url = cut.toDataURL("image/jpeg", 0.86);
+            const image = url.slice(url.indexOf(",") + 1);
+            repeats.set(image, (repeats.get(image) ?? 0) + 1);
+            if (seen.has(image)) continue;
+            seen.add(image);
+            found.push({ page: n, caption: f.caption, width: w, height: h, data: image });
+          }
+        } catch {
+          // this page's figures are left out
+        }
+      } finally {
+        page.cleanup();
       }
-      page.cleanup();
     }
-    const again = repeated(found);
+    canvas.width = canvas.height = cut.width = cut.height = 0;
     return {
       pages,
-      figures: found.filter((f) => !again.has(boxKey(f.box))).map(({ page, caption, width, height, data: image }) => ({ page, caption, width, height, contentType: "image/jpeg" as const, data: image })),
+      // (One seen again later wasn't a figure the first time either.)
+      figures: found.filter((f) => repeats.get(f.data) === 1).map((f) => ({ ...f, contentType: "image/jpeg" as const })),
+      ...(doc.numPages > count ? { cut: doc.numPages - count } : {}),
     };
   } finally {
     await task.destroy();

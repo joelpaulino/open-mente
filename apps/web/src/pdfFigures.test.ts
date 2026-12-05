@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxKey, imageBoxes, pageFigures, repeated, textLines, type Ops } from "./pdfFigures.ts";
+import { imageBoxes, pageFigures, textLines, type Ops } from "./pdfFigures.ts";
 
 const OPS: Ops = { save: 1, restore: 2, transform: 3, paintImageXObject: 4, paintFormXObjectBegin: 5, paintFormXObjectEnd: 6 };
 const line = (text: string, x: number, y: number, w: number) => ({ text, x, y, w, h: 10 });
@@ -56,15 +56,24 @@ describe("a course PDF's figures (D97)", () => {
     expect(found).toEqual([{ box: { x: 61.2, y: 493, w: 489.6, h: 189 }, caption: "Figure 4.1: The equilibrium price." }]);
   });
 
-  it("leaves out what sits at the same place on page after page", () => {
-    const logo = { x: 500, y: 740, w: 60, h: 30 };
-    const again = repeated([
-      { page: 1, box: logo },
-      { page: 2, box: logo },
-      { page: 3, box: { ...logo, x: 501 } },
-      { page: 2, box: { x: 100, y: 300, w: 200, h: 200 } },
-    ]);
-    expect(again.has(boxKey(logo))).toBe(true);
-    expect(again.has(boxKey({ x: 100, y: 300, w: 200, h: 200 }))).toBe(false);
+  it("doesn't take a sentence for a caption, or the paragraph after a caption for part of it", () => {
+    const body = (text: string, y: number) => line(text, 72, y, 468);
+    // A paragraph that begins "Figure 3 shows…" under a heading marks no figure.
+    expect(pageFigures({ width: 612, height: 792, images: [], lines: [line("2.1 Results", 72, 700, 80), body("Figure 3 shows that the demand curve shifts to the right when income rises, as expected.", 640), body("More running text follows here across the whole column of the page.", 626)] })).toEqual([]);
+    // Nor do words that merely start like one.
+    expect(pageFigures({ width: 612, height: 792, images: [], lines: [body("Example in which the limit does not exist at the corner of the graph, shown here.", 640), body("Figure it out from the table in the appendix before reading on to the next part.", 600)] })).toEqual([]);
+    // A caption's own second line is kept; the paragraph that starts further down isn't.
+    const [found] = pageFigures({
+      width: 612,
+      height: 792,
+      images: [{ x: 100, y: 400, w: 300, h: 200 }],
+      lines: [line("Figure 5: Marginal cost and", 100, 384, 200), line("average cost curves.", 100, 372, 120), body("The next paragraph begins here and runs across the full width of the column.", 340)],
+    });
+    expect(found!.caption).toBe("Figure 5: Marginal cost and average cost curves.");
+  });
+
+  it("counts a one-colour image (a scanned diagram) as an image, and leaves tiled patterns out", () => {
+    const ops = { ...OPS, paintImageMaskXObject: 7 };
+    expect(imageBoxes([ops.transform, ops.paintImageMaskXObject, 99], [[120, 0, 0, 90, 10, 10], [{}], ["tile", 1, 1, [0, 0, 5, 5]]], ops)).toEqual([{ x: 10, y: 10, w: 120, h: 90 }]);
   });
 });

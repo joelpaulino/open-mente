@@ -109,7 +109,8 @@ export function planningText(store: Store, goalId: string, budget = 60_000): { t
   if (!pages.length) return null;
   const total = pages.reduce((n, p) => n + p.text.length + 12, 0);
   if (total <= budget) return { text: pages.map((p) => `[p. ${p.page}]\n${p.text}`).join("\n\n"), whole: true };
-  const each = Math.max(100, Math.floor(budget / pages.length) - 12);
+  // (Every page gets its share, the last as much as the first.)
+  const each = Math.max(30, Math.floor(budget / pages.length) - 12);
   return { text: pages.map((p) => `[p. ${p.page}] ${p.text.replace(/\s+/g, " ").slice(0, each)}`).join("\n").slice(0, budget), whole: false };
 }
 
@@ -148,8 +149,9 @@ export function documentForConcept(store: Store, goalId: string, concept: { titl
   const scored = pagesOf(store, goalId)
     .map((p) => {
       const text = ` ${p.text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()} `;
-      const hits = (w: string) => Math.min(3, text.split(w).length - 1);
-      return { ...p, score: title.reduce((n, w) => n + 3 * hits(w), 0) + more.reduce((n, w) => n + hits(w), 0), named: title.filter((w) => text.includes(w)).length };
+      // (At the start of a word, so "rate" isn't found in "generate"; plurals and other endings still count.)
+      const hits = (w: string) => Math.min(6, text.split(new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u")).length - 1);
+      return { ...p, score: title.reduce((n, w) => n + 3 * hits(w), 0) + more.reduce((n, w) => n + hits(w), 0), named: title.filter((w) => hits(w) > 0).length };
     })
     // A page counts when it names the concept (most of its title's words) or shares a good deal with it.
     .filter((p) => p.text.length >= 40 && (p.named >= Math.max(1, Math.ceil(title.length / 2)) || p.score >= 6))
