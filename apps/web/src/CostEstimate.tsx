@@ -73,6 +73,13 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
   );
 }
 
+/** What finishing the roadmap would cost, in a few words ("≈ $53–122 to finish"), for a one-line summary. */
+export function roadmapCostShort(estimate: GoalEstimate | null): string | null {
+  const r = estimate?.roadmap;
+  if (!r || r.sessions[1] === 0) return null;
+  return `${priced(r) ? `≈ ${formatUsdRange(r.costUsd)}` : tokenRange(r.tokens)} to finish`;
+}
+
 export type ActionEstimates = Record<"tutor" | "report" | "handwriting" | "moreChecks" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
 
 let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;

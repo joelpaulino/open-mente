@@ -413,9 +413,29 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 
 /* --- roadmap labels & rebuild --- */
 .concept-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 20px; }
-.panel.rebuild { padding: 14px 20px; gap: 10px; }
-.panel.rebuild .head-row { align-items: center; gap: 12px; }
-.panel.rebuild p { margin: 0; }
+.fact.rebuild { gap: 10px; }
+.fact.rebuild .head-row { align-items: center; gap: 12px; }
+.fact.rebuild p { margin: 0; }
+/* The goal page's plan facts: one panel, a line a fact (label, what it is, a flag when it needs attention), the detail under it on request. */
+.panel.plan-facts { padding: 4px 20px; gap: 0; }
+.plan-facts .fact { padding: 12px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.plan-facts .fact:first-child { border-top: 0; }
+.plan-facts summary, .plan-facts .fact-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.plan-facts details.fact { gap: 0; }
+.plan-facts summary { cursor: pointer; list-style: none; }
+.plan-facts summary::-webkit-details-marker { display: none; }
+.plan-facts summary::after { content: "Details"; margin-left: auto; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.plan-facts details[open] > summary::after { content: "Hide"; }
+.plan-facts details[open] > summary { margin-bottom: 10px; }
+.plan-facts .fact-label { flex: 0 0 124px; white-space: nowrap; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.plan-facts .fact-value { flex: 1 1 240px; min-width: 0; }
+.plan-facts .fact-flag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
+.plan-facts .fact-flag.error { background: var(--err-soft); color: var(--err); }
+.plan-facts .fact-cta { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.plan-facts details > :not(summary) { margin-left: 138px; }
+.plan-facts details > p { margin-top: 0; margin-bottom: 6px; }
+.fit.bare { padding: 0; background: none; border: 0; }
+@media (max-width: 760px) { .plan-facts details > :not(summary) { margin-left: 0; } .plan-facts .fact-label { flex-basis: 100%; } }
 
 /* --- history & writing practice --- */
 .chronology { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -846,7 +866,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .goals-group { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .tutor-ask { display: grid; gap: 8px; }
 /* The tutor on a goal's page: a short thread, a proposal as a list with its two buttons, the question below. */
-.goal-tutor { display: flex; flex-direction: column; gap: 10px; }
+.goal-tutor { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px; }
+.goal-tutor > .hint { margin: 0; }
 .goal-tutor h2 { margin: 0; font-size: 16px; }
 .goal-tutor-thread { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; padding: 2px; }
 .goal-tutor-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
