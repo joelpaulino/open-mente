@@ -1150,6 +1150,21 @@ try {
     await page.evaluate(() => window.scrollTo(0, 0));
   }
 
+  // The goal page's plan facts (U10): time and cost each in a line; the detail opens under it.
+  {
+    const facts = page.locator(".plan-facts");
+    await facts.scrollIntoViewIfNeeded();
+    const cost = facts.locator("details", { hasText: "Cost" });
+    if (!/so far/.test(await cost.locator("summary").innerText())) throw new Error("the plan facts don't say in a line what the goal has cost so far");
+    if (await cost.getByText(/Model use for this goal so far/).isVisible()) throw new Error("the cost detail is open before it is asked for");
+    await cost.locator("summary").click();
+    await cost.getByText(/Model use for this goal so far/).waitFor({ timeout: 5_000 });
+    await facts.locator("details", { hasText: "Time" }).locator("summary").waitFor({ timeout: 5_000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, "08b-goal-plan-facts");
+    await cost.locator("summary").click();
+  }
+
   // D44: once started, the goal, target and starting point are fixed; time and mode still change.
   await page.getByRole("button", { name: "Edit goal" }).click();
   await page.getByText("To learn something else, create a new goal.").waitFor({ timeout: 10_000 });

@@ -495,7 +495,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               </details>
             )}
             {assess && !diagnosticDone && testable && (
-              <div className="fact fact-row">
+              <div className="fact fact-row diagnostic">
                 <span className="fact-label">Starting point</span>
                 <span className="fact-value">
                   {openOf("diagnostic") ? "Your starting-point check is waiting to be finished." : "A 10-minute check: concepts you already know are placed out, and lessons start past them."}
