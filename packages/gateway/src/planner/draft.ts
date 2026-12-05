@@ -86,7 +86,7 @@ export function resolveSameAs(draft: Draft, others: readonly OtherConcept[]): Dr
       const other = typeof c.sameAs === "string" ? byCode.get(c.sameAs.toLowerCase()) : undefined;
       if (!other || c.big || taken.has(other.conceptId)) return { ...c, sameAs: null };
       taken.add(other.conceptId);
-      return { ...c, sameAs: { conceptId: other.conceptId, title: other.title, goal: other.goal } };
+      return { ...c, sameAs: { conceptId: other.conceptId, title: other.title.slice(0, 200), goal: other.goal.slice(0, 400) } };
     }),
   };
 }

@@ -209,7 +209,7 @@ describe("generatePlan", () => {
     marked.concepts[2]!.sameAs = "S9"; // matrices: a code that was never given
     const streamer = scripted(["```json\n" + JSON.stringify(marked) + "\n```"]);
     const r = await generatePlan({ streamer, config, goal, profile: null, sources: [], resolve, others });
-    expect(streamer.calls[0]).toContain('S1: "Review: vectors and dot products" — in the goal "Understand sequence transduction"; in progress, 40%');
+    expect(streamer.calls[0]).toContain('In the goal "Understand sequence transduction":\nS1: "Review: vectors and dot products"; in progress, 40%');
     expect(streamer.calls[0]).toContain("A concept is studied once.");
     const by = new Map(r.draft.concepts.map((c) => [c.key, c.sameAs ?? null]));
     expect(by.get("vectors")).toEqual({ conceptId: "c-vectors", title: "Review: vectors and dot products", goal: "Understand sequence transduction" });
@@ -222,6 +222,16 @@ describe("generatePlan", () => {
     const plain = await generatePlan({ streamer: alone, config, goal, profile: null, sources: [], resolve });
     expect(alone.calls[0]).not.toContain("studied once");
     expect(plain.draft.concepts.every((c) => !c.sameAs)).toBe(true);
+    // A mark written out in full by the model (not a code from the list) isn't taken, and one concept there is one here.
+    const forged = structuredClone(DRAFT) as Draft & { concepts: { sameAs?: unknown }[] };
+    forged.concepts[0]!.sameAs = { conceptId: "c-nets", title: "x", goal: "y" };
+    forged.concepts[1]!.sameAs = "S1";
+    forged.concepts[2]!.sameAs = "S1";
+    const again = await generatePlan({ streamer: scripted(["```json\n" + JSON.stringify(forged) + "\n```"]), config, goal, profile: null, sources: [], resolve, others });
+    expect(again.draft.concepts.filter((c) => c.sameAs).map((c) => c.key)).toEqual(["vectors"]);
+    // An extension is never another goal's.
+    const ext = ExtensionSchema.shape.concepts.parse([{ ...forged.concepts[1], sameAs: "S1" }]);
+    expect(ext[0]!.sameAs).toBeNull();
   });
 
   it("feeds problems back to the model and accepts the repaired draft", async () => {

@@ -1301,6 +1301,7 @@ export class Store {
       }
       const draft: Draft = view.plan.draft;
       const idOf = new Map<string, string>();
+      const linked = new Set<string>();
       for (const c of orderedConcepts(draft)) {
         const id = this.addConcept(goalId, {
           title: c.title,
@@ -1316,8 +1317,10 @@ export class Store {
           const other = this.db.get<{ id: string; same_as: string | null; goal_id: string; big: number }>("SELECT id, same_as, goal_id, big FROM concepts WHERE id = ?", c.sameAs.conceptId);
           const target = other?.same_as ?? other?.id;
           const own = target ? this.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
-          if (target && own && own.goal_id !== goalId && own.big !== 1 && !this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", target)) {
+          // (As when linking by hand: never within one goal's family, and one concept of this roadmap per concept there.)
+          if (target && own && this.family(own.goal_id) !== this.family(goalId) && !linked.has(target) && own.big !== 1 && !this.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", target)) {
             this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
+            linked.add(target);
           }
         }
       }
