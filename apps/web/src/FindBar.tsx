@@ -43,7 +43,7 @@ export function findRanges(root: Element, query: string, skip?: Element | null):
       if (!el || !node.nodeValue || skip?.contains(el)) return NodeFilter.FILTER_REJECT;
       // A formula is on the page twice: as what is seen (kept, though it is hidden from screen readers) and as markup for them (not seen).
       const formula = el.closest(".katex-html");
-      if (el.closest("script, style, noscript, textarea, [hidden], annotation, .katex-mathml") || (!formula && el.closest("[aria-hidden='true']"))) return NodeFilter.FILTER_REJECT;
+      if (el.closest("script, style, noscript, textarea, [hidden], annotation, .katex-mathml, .tip") || (!formula && el.closest("[aria-hidden='true']"))) return NodeFilter.FILTER_REJECT;
       // Not on the page at all (a closed panel, a collapsed answer), or there but not to be seen.
       if (!el.getClientRects().length) return NodeFilter.FILTER_REJECT;
       const seen = (el as Element & { checkVisibility?: (o: object) => boolean }).checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true }) ?? true;
