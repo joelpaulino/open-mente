@@ -402,8 +402,10 @@ export function Notebooks({ startSlug = null, onShow }: { startSlug?: string | n
             <ul className="nav notebook-nav">
               {(books ?? []).map((b) => (
                 <li key={b.id}>
+                  {/* (The name is cut short to fit: hovering the row shows all of it.) */}
                   <button
                     type="button"
+                    title={b.kind === "general" ? "General notes" : b.title}
                     className={b.id === openId ? "active" : ""}
                     onClick={() => {
                       setOpenId(b.id);
