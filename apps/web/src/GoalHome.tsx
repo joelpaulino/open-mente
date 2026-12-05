@@ -330,6 +330,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const apart = required.filter((c) => c.subgoal || c.big || c.sameAs);
   const next =
     own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? apart.find((c) => c.status === "in_progress") ?? apart.find((c) => c.status === "ready");
+  // A concept another goal teaches (D93) that comes next here: a prerequisite, when something still to be learned in this goal needs it.
+  const neededHere = !!next?.sameAs && required.some((c) => c.status !== "mastered" && c.prereqs.includes(next.id));
   // What was typed for one big topic isn't sent for the next.
   useEffect(() => {
     setTopicContext("");
@@ -515,11 +517,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             <div className="panel next">
               <div>
                 {/* Said for what it is here: something this goal's concepts need first (when any does), which another goal of the learner's teaches. */}
-                <h2>{concepts.some((c) => c.prereqs.includes(next.id)) ? "Prerequisite" : "Up next"}: {next.title}</h2>
+                <h2>{neededHere ? "Prerequisite" : "Up next"}: {next.title}</h2>
                 <p className="muted">
-                  {concepts.some((c) => c.prereqs.includes(next.id)) ? "A prerequisite for this goal. You're" : "You're"} studying it in <strong>{next.sameAs.goalStatement}</strong>
+                  {neededHere ? "A prerequisite for this goal. You're" : "You're"} studying it in <strong>{next.sameAs.goalStatement}</strong>
                   {next.sameAs.title !== next.title ? `, as "${next.sameAs.title}"` : ""}
-                  {next.mastery.estimate !== null ? ` (${standing(next.mastery.estimate, false)} so far)` : ""}. It counts here once it is mastered there.
+                  {next.mastery.estimate !== null ? `, where your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It counts here once it is mastered there.
                 </p>
               </div>
               <div className="cta">
