@@ -12,7 +12,7 @@ const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string
 };
 
 /**
- * The tutor on a goal's page (D94): ask about the plan, or say what should change in the roadmap.
+ * The tutor on a goal's page (D94), in the panel docked at the right as every tutor is: ask about the plan, or say what should change in the roadmap.
  * A change is proposed first, line by line; nothing changes until "Apply to my roadmap".
  */
 export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => void }) {
@@ -68,19 +68,12 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
   const messages = view?.messages ?? [];
 
   return (
-    <section className="panel goal-tutor" aria-label="Your tutor">
-      <div className="head-row">
-        <h2>Ask your tutor</h2>
-        {messages.length > 0 && (
-          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => setView((v) => (v ? { ...v, messages: [] } : v)), (e: Error) => setError(e.message))}>
-            Start over
-          </ConfirmButton>
-        )}
-      </div>
+    <div className="goal-tutor">
       {/* The explanation is for a first look: once there is a conversation, the thread takes its place. */}
       {view && messages.length === 0 && !waiting && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
-      {(messages.length > 0 || waiting) && (
-        <div className="goal-tutor-thread" ref={thread}>
+      {/* (Always there, so the question stays at the foot of the panel.) */}
+      {(
+        <div className="goal-tutor-thread tutor-log" ref={thread}>
           {messages.map((m) => (
             <div key={m.id} className={m.role === "user" ? "bubble user" : "bubble assistant"}>
               <MathText text={m.text} />
@@ -122,9 +115,17 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
       >
         <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} />
         <button type="submit" className="btn" disabled={question.trim().length < 2 || !!waiting || !view?.ask}>Ask</button>
-        {view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}
       </form>
+      <div className="tutor-ask-row tutor-foot">
+        {/* What a question costs, always in sight. */}
+        <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}</span>
+        {messages.length > 0 && (
+          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => setView((v) => (v ? { ...v, messages: [] } : v)), (e: Error) => setError(e.message))}>
+            Start over
+          </ConfirmButton>
+        )}
+      </div>
       {view && !view.ask && <p className="hint">Connect a model in Settings to ask.</p>}
-    </section>
+    </div>
   );
 }
