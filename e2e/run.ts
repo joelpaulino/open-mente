@@ -1078,8 +1078,10 @@ try {
     if ((await page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: "In another goal" }) }).count()) !== planned) throw new Error("the concepts the draft marked as another goal's aren't linked after approving");
     log(`planner: told of the first goal's concepts, it marked ${planned} of the new roadmap's as the same`);
     // By hand, on a concept the planner left as this goal's own.
-    const twinRow = page.locator("ol.concepts > li", { hasNot: page.locator(".concept-label", { hasText: "In another goal" }) }).first();
-    const twinTitle = (await twinRow.locator(".title").innerText()).split("\n")[0]!.trim();
+    const mine = page.locator("ol.concepts > li", { hasNot: page.locator(".concept-label", { hasText: "In another goal" }) }).first();
+    const twinTitle = (await mine.locator(".title").innerText()).split("\n")[0]!.trim();
+    // (Found again by its title: once it is linked it no longer answers to "not in another goal".)
+    const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
     await twinRow.getByRole("button", { name: /^More for / }).click();
     await twinRow.getByRole("menuitem", { name: /Same as a concept in another goal/ }).click();
     const pick = twinRow.locator(".break-down select");
