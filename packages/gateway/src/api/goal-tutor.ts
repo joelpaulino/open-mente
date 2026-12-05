@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, goalMessages, settleProposal } from "../goal/tutor.ts";
+import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
@@ -55,6 +55,13 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const message = settleProposal(store, goal, Number(settle[2]), settle[3] as "apply" | "discard");
     if (message.proposal?.status === "applied") {
       await writeGoalWorkspace(store, home, goal.id);
+      // The goals a concept is now studied in say so in their files too.
+      const others = new Set<string>();
+      for (const c of message.proposal.changes) {
+        const g = c.op === "sameAs" ? store.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", c.other)?.goal_id : undefined;
+        if (g) others.add(g);
+      }
+      for (const g of others) await writeGoalWorkspace(store, home, g);
       // Sort any new concepts into fields (K1), in the background.
       void deps.fields?.prepare();
     }
@@ -64,8 +71,11 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
   if (one && method === "GET") {
     const config = await loadConfig(home);
     const model = chainFor(config, "tutor")[0] ?? null;
+    // What goes with every question: the roadmap and the other goals' concepts, at about four characters a token, and the instructions.
+    const ids = new Map<string, string>();
+    const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length) / 4);
     // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once more.
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: 1500 }])) : null;
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: promptTokens }])) : null;
     sendJson(res, 200, { messages: goalMessages(store, goal.id), ask: model ? { estimate, model } : null });
     return true;
   }

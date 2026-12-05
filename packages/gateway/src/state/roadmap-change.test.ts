@@ -125,6 +125,13 @@ describe("changing an approved roadmap (D94)", () => {
     const theirs = store.addConcept(other.id, { title: "Matrices, briefly", pack: "math", masteryCriteria: "m" });
     store.linkSameAs(theirs, id("Matrices"));
     expect(refused([{ op: "remove", concept: id("Matrices") }])).toMatch(/Another goal studies "Matrices"/);
+    // Studied once, in another goal: linking doesn't open a way round the work check, and follows no further than proposed.
+    const elsewhere = store.addConcept(other.id, { title: "Vectors, there", pack: "math", masteryCriteria: "v" });
+    expect(refused([{ op: "sameAs", concept: id("Vectors"), other: elsewhere }, { op: "remove", concept: id("Vectors") }])).toMatch(/^1: "Vectors" is studied in another goal, so it can't be removed here/);
+    expect(refused([{ op: "sameAs", concept: id("Eigenvalues"), other: theirs }])).toMatch(/"Matrices, briefly" is itself studied in another goal now/);
+    expect(refused([{ op: "studyHere", concept: id("Eigenvalues") }])).toMatch(/already studied here/);
+    expect(store.changeRoadmap(goal.id, [{ op: "sameAs", concept: id("Vectors"), other: elsewhere }], { dryRun: true })[0]).toMatch(/^Study "Vectors" once, in "Another goal", where it is "Vectors, there"/);
+    expect(store.db.all("SELECT 1 FROM evidence WHERE concept_id = ?", id("Vectors"))).toHaveLength(1); // the dry run moved nothing
   });
 
   it("drops a lesson prepared from the roadmap as it was, and additions proposed for a higher target", () => {
