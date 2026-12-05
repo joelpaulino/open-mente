@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { StateError } from "./errors.ts";
+import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
 import { createEmptyCard, fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { orderedConcepts, type Draft } from "../planner/draft.ts";
 import { StoredPlanSchema, type StoredPlan } from "../planner/planner.ts";
@@ -287,13 +289,8 @@ const toGoal = (r: GoalRow): Goal => ({
   depth: r.depth ? ({ familiar: "gist", working: "conversational", proficient: "working", expert: "expert" } as const)[r.target_level] : null,
 });
 
-export class StateError extends Error {
-  readonly code: "not_found" | "conflict" | "invalid";
-  constructor(code: "not_found" | "conflict" | "invalid", message: string) {
-    super(message);
-    this.code = code;
-  }
-}
+// (In a file of its own so that modules this one loads can raise it.)
+export { StateError };
 
 /** URL- and filesystem-safe slug from a goal statement. */
 export function slugify(text: string): string {
@@ -1283,6 +1280,11 @@ export class Store {
       );
       return this.extensionById(goalId, id)!;
     });
+  }
+
+  /** Change an approved roadmap, all or none (D94); with `dryRun`, only say what would change. See `changeRoadmap`. */
+  changeRoadmap(goalId: string, changes: readonly RoadmapChange[], opts: { dryRun?: boolean } = {}): string[] {
+    return changeRoadmap(this, this.iso(), goalId, changes, opts);
   }
 
   /**

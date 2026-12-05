@@ -1,0 +1,137 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Model } from "@openclaw/ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { DraftSchema } from "../planner/draft.ts";
+import { timeFit } from "../planner/timefit.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store, type Goal } from "../state/store.ts";
+import { UsageLedger } from "../usage/ledger.ts";
+
+const DRAFT = DraftSchema.parse({
+  summary: "Vectors first, then matrices, then eigen-things.",
+  capstone: { description: "Implement PCA from scratch and explain each step.", rubric: ["Correct SVD", "Clear explanation"] },
+  concepts: [
+    { key: "vectors", title: "Vectors", masteryCriteria: "Add, scale, dot product", estHours: 3, pack: "math" },
+    { key: "matrices", title: "Matrices", masteryCriteria: "Multiply and invert", estHours: 5, pack: "math", prereqs: ["vectors"] },
+    { key: "eigen", title: "Eigenvalues", masteryCriteria: "Find eigenpairs of 3x3 matrices", estHours: 6, pack: "math", prereqs: ["matrices"] },
+  ],
+  milestones: [
+    { title: "Foundations", conceptKeys: ["vectors", "matrices"], checkpoint: "Compute with vectors and matrices" },
+    { title: "Spectral", conceptKeys: ["eigen"], checkpoint: "Find and interpret eigenpairs" },
+  ],
+});
+
+let home: string;
+let store: Store;
+let server: Server;
+let base: string;
+let goal: Goal;
+let prompts: string[];
+let replies: unknown[];
+const json = { "content-type": "application/json" };
+const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
+const titles = () => store.milestones(goal.id).map((m) => `${m.title}: ${m.conceptIds.map((c) => store.concepts(goal.id).find((x) => x.id === c)!.title).join(", ")}`);
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "om-goal-tutor-"));
+  await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+  store = new Store(statePath(home));
+  store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
+  goal = store.createGoal({ kind: "competence", statement: "Become competent at linear algebra", weeklyHours: 6, targetLevel: "proficient", mode: "relaxed", language: "en" });
+  const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
+  store.approvePlan(goal.id, plan.id);
+  prompts = [];
+  replies = [];
+  const streamer: Streamer = {
+    streamSimple: (_model: Model, ctx) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const content = ctx.messages[0]!.content;
+        prompts.push(typeof content === "string" ? content : "");
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify(replies.shift() ?? { reply: "Nothing queued." }) + "\n```" };
+        yield { type: "done", reason: "stop" };
+      })(),
+  };
+  server = createGateway({ home, store, streamer, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
+  base = `http://127.0.0.1:${await listen(server, 0)}`;
+});
+afterEach(async () => {
+  await new Promise((r) => server.close(r));
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+describe("the tutor on a goal's page (D94)", () => {
+  it("answers a question without proposing anything, shown the roadmap by code", async () => {
+    replies.push({ reply: "Matrices come second because eigenvalues are defined for them.", changes: [] });
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Why are matrices before eigenvalues?" })).json();
+    expect(messages.map((m: { role: string }) => m.role)).toEqual(["user", "tutor"]);
+    expect(messages[1]).toMatchObject({ text: "Matrices come second because eigenvalues are defined for them.", proposal: null, couldNot: null });
+    expect(prompts[0]).toContain('M1: "Foundations"');
+    expect(prompts[0]).toContain('  C2: "Matrices" — not started; about 5 h; needs C1; mastered when: "Multiply and invert"');
+    expect(prompts).toHaveLength(1);
+    const view = await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json();
+    expect(view.messages).toHaveLength(2);
+    expect(view.ask.model).toBe("ollama/test");
+  });
+
+  it("proposes a change, which changes nothing until it is applied; then the roadmap and the plan file follow", async () => {
+    replies.push({
+      reply: "I'd add a short review of determinants before eigenvalues, and count vectors as known.",
+      changes: [
+        { op: "add", key: "dets", title: "Determinants", masteryCriteria: "Compute 3x3 determinants", estHours: 2, pack: "math", prereqs: ["C2"], milestone: "M1", after: "C2" },
+        { op: "edit", concept: "C3", prereqs: ["C2", "dets"] },
+        { op: "known", concept: "c1" },
+      ],
+    });
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Add determinants before eigenvalues. I already know vectors." })).json();
+    const reply = messages[1];
+    expect(reply.proposal).toMatchObject({ status: "proposed", lines: ['Add "Determinants" to "Foundations" (about 2 h)', '"Eigenvalues" now needs first: "Matrices", "Determinants"', 'Mark "Vectors" as already known: lessons move past it'] });
+    expect(titles()).toEqual(["Foundations: Vectors, Matrices", "Spectral: Eigenvalues"]);
+
+    const applied = (await (await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`)).json()).message;
+    expect(applied.proposal.status).toBe("applied");
+    expect(titles()).toEqual(["Foundations: Vectors, Matrices, Determinants", "Spectral: Eigenvalues"]);
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.status).toBe("mastered");
+    expect(await readFile(join(home, "workspace", "goals", goal.slug, "PLAN.md"), "utf8")).toContain("Determinants");
+    // Settled once.
+    expect((await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`)).status).toBe(409);
+    // The next question sees the roadmap as it is now, and what was proposed before.
+    replies.push({ reply: "Done as you asked." });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Thanks. What is next?" });
+    expect(prompts.at(-1)).toContain('C3: "Determinants"');
+    expect(prompts.at(-1)).toContain("— applied]");
+  });
+
+  it("sends a change the roadmap refuses back once with the reason; one that still can't be made is said so, with no proposal", async () => {
+    store.recordEvidence(store.concepts(goal.id).find((c) => c.title === "Vectors")!.id, { kind: "explain", score: 0.6, grader: "llm" });
+    replies.push({ reply: "I'll remove vectors.", changes: [{ op: "remove", concept: "C1" }] }, { reply: "You've already studied vectors, so I'd count it as known instead.", changes: [{ op: "known", concept: "C1" }] });
+    const first = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Drop vectors." })).json()).messages[1];
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain('C1: "Vectors" — in progress, 60%; studied;');
+    expect(prompts[1]).toContain('refused them: "Vectors" has work recorded on it');
+    expect(first).toMatchObject({ text: "You've already studied vectors, so I'd count it as known instead.", proposal: { status: "proposed" }, couldNot: null });
+    // Put aside: nothing changes.
+    expect((await (await post(`/api/goals/${goal.slug}/tutor/${first.id}/discard`)).json()).message.proposal.status).toBe("discarded");
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.placed).toBeFalsy();
+
+    replies.push({ reply: "Removing it.", changes: [{ op: "remove", concept: "C9" }] }, { reply: "Removing it again.", changes: [{ op: "delete", concept: "C1" }] });
+    const second = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Remove the ninth one." })).json()).messages[1];
+    expect(second.proposal).toBeNull();
+    expect(second.couldNot).toMatch(/Change 1 isn't in one of the forms given/);
+  });
+
+  it("marks a proposal stale when the roadmap changed under it, and clears the conversation on request", async () => {
+    replies.push({ reply: "I'd rename it.", changes: [{ op: "edit", concept: "C2", title: "Matrices and inverses" }] });
+    const reply = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Rename matrices." })).json()).messages[1];
+    store.changeRoadmap(goal.id, [{ op: "edit", concept: store.concepts(goal.id).find((c) => c.title === "Vectors")!.id, title: "Matrices and inverses" }]);
+    const stale = (await (await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`)).json()).message;
+    expect(stale.proposal).toMatchObject({ status: "stale", problem: 'This roadmap already has a concept called "Matrices and inverses".' });
+    expect((await (await fetch(`${base}/api/goals/${goal.slug}/tutor`, { method: "DELETE", headers: json })).json()).messages).toEqual([]);
+  });
+});

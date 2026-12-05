@@ -693,4 +693,17 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE concepts ADD COLUMN same_as TEXT REFERENCES concepts(id) ON DELETE SET NULL;
   CREATE INDEX concepts_by_same_as ON concepts (same_as);
   `,
+  // 39 — the tutor on a goal's page (D94): its conversation, and with a reply the roadmap changes it
+  // proposed (in `data`), which the learner applies or puts aside.
+  `
+  CREATE TABLE goal_messages (
+    id         INTEGER PRIMARY KEY,
+    goal_id    TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL CHECK (role IN ('user','tutor')),
+    text       TEXT NOT NULL,
+    data       TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX goal_messages_by_goal ON goal_messages (goal_id, id);
+  `,
 ];
