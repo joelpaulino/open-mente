@@ -1070,8 +1070,8 @@ try {
     await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
     await page.getByRole("button", { name: "Approve roadmap" }).first().click();
     await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
-    const twinRow = page.locator("ol.concepts > li").first();
-    const twinTitle = (await twinRow.locator(".title").innerText()).split("\n")[0]!.trim();
+    const twinTitle = (await page.locator("ol.concepts > li").first().locator(".title").innerText()).split("\n")[0]!.trim();
+    const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
     await twinRow.getByRole("button", { name: /^More for / }).click();
     await twinRow.getByRole("menuitem", { name: /Same as a concept in another goal/ }).click();
     const pick = twinRow.locator(".break-down select");
@@ -1084,8 +1084,8 @@ try {
     await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ timeout: 15_000 });
     await twinRow.getByText(/Studied in "/).waitFor({ timeout: 5_000 });
     if (await twinRow.getByRole("button", { name: "Study", exact: true }).count()) throw new Error("a concept studied in another goal still offers a lesson here");
-    await page.getByRole("heading", { name: `Up next: ${twinTitle}` }).waitFor({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Open that goal" }).first().waitFor({ timeout: 5_000 });
+    // (What is up next depends on the roadmap: another concept of its own if one is open, else this one, in the other goal.)
+    await twinRow.getByRole("button", { name: "Open that goal" }).waitFor({ timeout: 5_000 });
     await twinRow.scrollIntoViewIfNeeded();
     await shot(page, "08a6-same-concept");
     await twinRow.getByRole("button", { name: /^More for / }).click();
