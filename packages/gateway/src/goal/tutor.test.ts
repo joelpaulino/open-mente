@@ -150,6 +150,11 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(prompts.at(-1)).toContain('C1: "Vectors" — studied in another goal ("Linear algebra for machine learning")');
     await post(`/api/goals/${goal.slug}/tutor/${back.id}/apply`);
     expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.sameAs).toBeUndefined();
+    // A concept of another goal isn't something this roadmap's changes act on.
+    replies.push({ reply: "Removing.", changes: [{ op: "remove", concept: "S2" }] }, { reply: "I can't remove a concept of another goal from here." });
+    const foreign = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Remove gradient descent." })).json()).messages[1];
+    expect(prompts.at(-1)).toContain('\"S2\" is a concept of another goal');
+    expect(foreign.proposal).toBeNull();
     replies.push({ reply: "Linking.", changes: [{ op: "sameAs", concept: "C2", other: theirs }] }, { reply: "Linking again.", changes: [{ op: "sameAs", concept: "C2", other: "S9" }] });
     const made = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Link matrices to something." })).json()).messages[1];
     expect(made.proposal).toBeNull();

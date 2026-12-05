@@ -162,6 +162,8 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
             n("SELECT COUNT(*) AS n FROM sessions WHERE started_at IS NOT NULL AND json_extract(blueprint, '$.focus.conceptId') = ?");
           if (work) fail(`${q(title)} has work recorded on it (lessons, answers or flashcards), so it can't be removed here. It can be moved or renamed.`);
           if (db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", id)) fail(`${q(title)} has a roadmap of its own, so it can't be removed here.`);
+          // (Its work is on the other goal's concept: taking it out of this roadmap is a different decision from studying it once.)
+          if (db.get("SELECT 1 FROM concepts WHERE id = ? AND same_as IS NOT NULL", id)) fail(`${q(title)} is studied in another goal, so it can't be removed here. It can be studied here again first.`);
           if (db.get("SELECT 1 FROM concepts WHERE same_as = ?", id)) fail(`Another goal studies ${q(title)} as its own concept, so it can't be removed here.`);
           // What needed it now needs what it needed.
           const before = db.all<{ from_concept: string }>("SELECT from_concept FROM prereqs WHERE to_concept = ?", id).map((r) => r.from_concept);
@@ -188,8 +190,11 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
         case "sameAs": {
           const id = concept(change.concept);
           const title = titleOf(id);
-          const other = db.get<{ title: string; statement: string }>("SELECT c.title, g.statement FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.id = ?", change.other);
-          if (!other) fail(`The concept ${q(title)} was to be studied as isn't in any goal.`);
+          const other = db.get<{ title: string; statement: string; same_as: string | null }>("SELECT c.title, c.same_as, g.statement FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.id = ?", change.other);
+          if (!other) fail(`The other goal's concept that ${q(title)} was to be studied as is no longer there.`);
+          // (Linking would follow it to a third goal, which isn't what was proposed.)
+          if (other!.same_as) fail(`${q(other!.title)} is itself studied in another goal now, so ${q(title)} can't be studied as it.`);
+          if (db.get("SELECT 1 FROM concepts WHERE id = ? AND same_as = ?", id, change.other)) fail(`${q(title)} is already studied as ${q(other!.title)}.`);
           try {
             // (The same rules as linking by hand: not within one goal's family, not during a lesson on it, not a big topic.)
             // A lesson prepared there rests on where that concept stood before this one's work joined it.
