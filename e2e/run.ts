@@ -1126,7 +1126,10 @@ try {
     log(`same concept: "${twinTitle}" linked to a concept of the first goal, shown as studied there, then studied here again`);
 
     // The tutor on the goal's page (D94): asked for a change to the roadmap, it proposes one; nothing changes until it is applied.
-    const goalTutor = page.locator(".goal-tutor");
+    // It is where every tutor is: a tool in the strip at the right, its conversation in the panel beside it.
+    await page.locator("nav.lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
+    const goalTutor = page.locator("aside.tutor .goal-tutor");
+    await goalTutor.locator("input").waitFor({ timeout: 10_000 });
     const rowsBefore = await page.locator("ol.concepts > li").count();
     await goalTutor.locator("input").fill('Please add one short concept called "Warm-up: reading a graph" at the very start of the first milestone. Change nothing else.');
     await goalTutor.locator(".hint", { hasText: /≈|~/ }).first().waitFor({ timeout: 15_000 }).catch(() => {
@@ -1137,7 +1140,6 @@ try {
     const proposed = goalTutor.locator(".roadmap-proposal.proposed");
     if (!(await proposed.count())) throw new Error(`asked for a change, the goal tutor proposed none: ${await goalTutor.locator(".bubble.assistant").last().innerText()}`);
     if ((await page.locator("ol.concepts > li").count()) !== rowsBefore) throw new Error("the roadmap changed before the proposal was applied");
-    await goalTutor.scrollIntoViewIfNeeded();
     await shot(page, "08a7-goal-tutor-proposal");
     await proposed.getByRole("button", { name: "Apply to my roadmap" }).click();
     await goalTutor.locator(".roadmap-proposal.applied").waitFor({ timeout: 15_000 });
@@ -1145,6 +1147,9 @@ try {
     if ((await page.locator("ol.concepts > li").count()) !== rowsBefore + 1) throw new Error("applying the proposal didn't add exactly one concept to the roadmap");
     await shot(page, "08a8-goal-tutor-applied", true);
     log(`goal tutor: proposed (${(await goalTutor.locator(".roadmap-proposal li").allInnerTexts()).join("; ")}), applied on request`);
+    // Closed, the page is the roadmap again (and the sidebar is back in a window this narrow).
+    await page.locator("aside.tutor").getByRole("button", { name: "Close" }).click();
+    await page.locator("aside.tutor").waitFor({ state: "hidden", timeout: 5_000 });
     await page.locator("nav ul.nav").first().getByRole("button", { name: GOAL.statement.slice(0, 20) }).first().click();
     await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 30_000 });
     await page.evaluate(() => window.scrollTo(0, 0));

@@ -866,12 +866,11 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .goals-group { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .tutor-ask { display: grid; gap: 8px; }
 /* The tutor on a goal's page: a short thread, a proposal as a list with its two buttons, the question below. */
-.goal-tutor { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px; }
+.goal-tutor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .goal-tutor > .hint { margin: 0; }
-.goal-tutor h2 { margin: 0; font-size: 16px; }
-.goal-tutor-thread { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; padding: 2px; }
+.goal-tutor-thread { flex: 1; min-height: 0; }
 .goal-tutor-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.goal-tutor-ask input { flex: 1 1 260px; min-width: 0; }
+.goal-tutor-ask input { flex: 1 1 180px; min-width: 0; }
 .roadmap-proposal { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 6px; }
 .roadmap-proposal ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .roadmap-proposal .actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -6,6 +6,8 @@ import { formatTokens, formatUsd } from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate, roadmapCostShort } from "./CostEstimate.tsx";
 import { FitBanner, fitHeadline, PlanBuilder } from "./PlanBuilder.tsx";
 import { GoalTutor } from "./GoalTutor.tsx";
+import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
+import { LuMessageCircleQuestion } from "react-icons/lu";
 import { Library } from "./Library.tsx";
 import { SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
@@ -248,6 +250,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const optionalCount = concepts.length - required.length;
   const testable = required.some((c) => c.practice && !c.subgoal && !c.big && !c.sameAs && c.status !== "mastered");
   const usage = estimate?.spent ?? null;
+  // The tutor that can be asked about the plan and to change the roadmap (D94): once there is a roadmap, and not in a
+  // research space, which has its own beside its document.
+  const hasTutor = plan?.status === "approved" && !goal.space && concepts.length > 0;
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const tutorPanel = useLessonPanel(hasTutor && tutorOpen);
   // The plan's facts in a line each (the detail opens under it).
   const tf = plan?.status === "approved" ? plan.plan.timeFit : null;
   const fitFlag = !tf ? null : tf.fit === "infeasible" ? "Needs a decision" : tf.fit === "tight" ? "Little slack" : tf.overcommitted ? "Study times fall short" : null;
@@ -287,7 +294,27 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   }
 
   return (
-    <section className="page">
+    <section className={`page ${hasTutor ? `workspace ${tutorOpen ? "with-tutor" : ""}` : ""}`}>
+      {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
+      {hasTutor && (
+        <>
+          <nav className="lesson-rail" aria-label="Tools for this goal">
+            <button type="button" className={tutorOpen ? "active" : ""} aria-pressed={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}>
+              <LuMessageCircleQuestion aria-hidden="true" />
+              <span>Ask the tutor</span>
+            </button>
+          </nav>
+          {tutorOpen && <PanelResizer {...tutorPanel} />}
+          {/* Hidden, not removed, when closed: a question half typed stays as it was. */}
+          <aside className="tutor" hidden={!tutorOpen} aria-label="Ask the tutor">
+            <div className="head-row">
+              <h2>Ask the tutor</h2>
+              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setTutorOpen(false)}>×</button>
+            </div>
+            <GoalTutor slug={goal.slug} open={tutorOpen} onChanged={onChanged} />
+          </aside>
+        </>
+      )}
       <div className="page-head">
         <div className="head-row">
           <div className="meta">
@@ -538,9 +565,6 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               </div>
             )}
           </section>
-
-          {/* The tutor, above the roadmap it can be asked to change (D94). */}
-          {plan?.status === "approved" && !goal.space && <GoalTutor slug={goal.slug} onChanged={onChanged} />}
 
           {groups.map((g, gi) => (
             <section key={g.title || gi} className="milestone">
