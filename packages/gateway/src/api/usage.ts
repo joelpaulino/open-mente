@@ -69,7 +69,8 @@ function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: 
     let all = 0;
     let left = 0;
     // (Not concepts studied in another goal, D93: their lessons, and their cost, are that goal's.)
-    for (const c of store.concepts(goalId).filter((x) => !x.optional && !x.sameAs)) {
+    // (Nor topics covered by a goal of its own, D96: the same.)
+    for (const c of store.concepts(goalId).filter((x) => !x.optional && !x.sameAs && !x.subgoal?.shared)) {
       if (c.subgoal?.planned && depth < 6) {
         const sub = study(store.getGoal(c.subgoal.slug).id, depth + 1);
         all += sub.all;

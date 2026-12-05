@@ -206,6 +206,32 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [covering, setCovering] = useState<string | null>(null);
   const [coverError, setCoverError] = useState<string | null>(null);
   const [allFits, setAllFits] = useState(false);
+  // What asking the tutor to judge them costs, read when the offer is up.
+  const [fitCheck, setFitCheck] = useState<{ estimate: api.Estimate | null; model: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const offering = concepts.length === 0 && !!goal.parentConceptId && (summary.fits?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!offering || !goal.parentConceptId) return;
+    let current = true;
+    api.topicFitCheck(goal.parentConceptId).then((c) => current && setFitCheck(c), () => {});
+    return () => {
+      current = false;
+    };
+  }, [offering, goal.parentConceptId]);
+  async function askTutorFit() {
+    if (!goal.parentConceptId) return;
+    setChecking(true);
+    setCoverError(null);
+    try {
+      await api.checkTopicFit(goal.parentConceptId);
+      setAllFits(false);
+      onChanged();
+    } catch (e) {
+      setCoverError((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
   async function cover(slug: string) {
     if (!goal.parentConceptId) return;
     setCovering(slug);
@@ -407,7 +433,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {concepts.length === 0 && plan?.status !== "draft" && goal.parentConceptId && (summary.fits?.length ?? 0) > 0 && (
         <div className="panel cover-offer">
           <div>
-            <h2>{summary.fits!.some((f) => f.fit) ? "You already have a goal for this" : "Already studying this in another goal?"}</h2>
+            <h2>{summary.fits!.some((f) => f.fit) ? "You already have a goal for this" : summary.fitsJudged ? "None of your goals covers this topic" : "Already studying this in another goal?"}</h2>
             <p className="muted">
               Use a goal you already have for this topic instead of building a new roadmap. It is studied there, as its own goal, and counts here when its roadmap is mastered. One goal can
               cover topics in several goals.
@@ -420,7 +446,13 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   <strong>{f.statement}</strong>
                   <span className="hint"> {f.mastered} of {f.total} concepts mastered{f.fit ? " · looks like the same subject" : ""}</span>
                   {/* Why: what in that goal is about this topic. */}
-                  {f.matches.length > 0 && <span className="hint cover-why">It teaches: {f.matches.join("; ")}</span>}
+                  {f.tutor ? (
+                    <span className="hint cover-why">
+                      <strong>{f.tutor.fit === "yes" ? "Your tutor: a fit." : f.tutor.fit === "partly" ? "Your tutor: fits in part." : "Your tutor: not a fit."}</strong> {f.tutor.why}
+                    </span>
+                  ) : (
+                    f.matches.length > 0 && <span className="hint cover-why">It teaches: {f.matches.join("; ")}</span>
+                  )}
                 </span>
                 <button type="button" className={f.fit ? "btn small" : "btn secondary small"} disabled={covering !== null} onClick={() => void cover(f.slug)}>
                   {covering === f.slug ? "Linking…" : "Use this goal"}
@@ -430,6 +462,16 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           </ul>
           {summary.fits!.some((f) => f.fit) && summary.fits!.some((f) => !f.fit) && !allFits && (
             <button type="button" className="link" onClick={() => setAllFits(true)}>Show my other goals…</button>
+          )}
+          {/* The tutor's own look: the goals' names first, then the content of those that could match. */}
+          {fitCheck && (
+            <div className="cover-check">
+              <button type="button" className="btn secondary small" disabled={checking || covering !== null} onClick={() => void askTutorFit()}>
+                {checking ? "Your tutor is reading your goals…" : summary.fitsJudged ? "Ask your tutor again" : "Ask your tutor which fits"}
+              </button>
+              {fitCheck.estimate && <CostHint estimate={fitCheck.estimate} />}
+              <span className="hint">{summary.fitsJudged ? "Checked by your tutor." : "So far this goes by the words in their names and concepts."}</span>
+            </div>
           )}
           {coverError && <p className="error-text" role="alert">{coverError}</p>}
         </div>
@@ -693,7 +735,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         label={`More for ${c.title}`}
                         items={
                           c.subgoal?.shared
-                            ? [{ label: "Give it its own roadmap here instead", hint: `Stop using "${c.subgoal.statement}" for this topic. That goal and everything in it stay as they are`, onSelect: () => void ownRoadmap(c.id) }]
+                            ? [{ label: "Stop using that goal for this topic", hint: `It is this roadmap's own again, to plan or study here. "${c.subgoal.statement}" and everything in it stay as they are`, onSelect: () => void ownRoadmap(c.id) }]
                             : c.sameAs
                             ? [{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]
                             : !c.subgoal && !c.big && c.status !== "mastered"

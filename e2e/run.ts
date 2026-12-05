@@ -1185,7 +1185,16 @@ try {
       await page.getByRole("heading", { level: 1, name: spareTitle }).waitFor({ timeout: 30_000 });
       const offer = page.locator(".cover-offer");
       await offer.waitFor({ timeout: 10_000 });
+      // The tutor's own look (one click, its cost beside it): the goals' names first, then the content of those that could match.
+      const ask = offer.getByRole("button", { name: "Ask your tutor which fits" });
+      await ask.waitFor({ timeout: 15_000 });
+      if (!(await offer.locator(".cover-check .hint", { hasText: /≈|~/ }).count())) throw new Error("asking the tutor which goals fit shows no estimate");
+      await ask.click();
+      await offer.getByText("Checked by your tutor.").waitFor({ timeout: 180_000 });
+      const verdicts = (await offer.locator(".cover-why").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").slice(0, 120));
+      if (!verdicts.some((t) => /^Your tutor: /.test(t))) throw new Error("the tutor's verdicts on the goals aren't shown");
       await shot(page, "08a10-cover-offer");
+      log(`topic fit, by the tutor: ${verdicts.join(" | ")}`);
       await offer.getByRole("button", { name: "Show my other goals…" }).click({ timeout: 2_000 }).catch(() => {});
       await offer.locator("li", { hasText: GOAL.statement }).getByRole("button", { name: "Use this goal" }).click();
       await page.getByRole("heading", { level: 1, name: suggestedName }).waitFor({ timeout: 30_000 });
@@ -1195,7 +1204,7 @@ try {
       await covered.scrollIntoViewIfNeeded();
       await shot(page, "08a11-topic-covered");
       await covered.getByRole("button", { name: /^More for / }).click();
-      await covered.getByRole("menuitem", { name: /Give it its own roadmap here instead/ }).click();
+      await covered.getByRole("menuitem", { name: /Stop using that goal for this topic/ }).click();
       await covered.getByRole("button", { name: "Open that goal" }).waitFor({ state: "detached", timeout: 15_000 });
       log(`topic "${spareTitle}": offered the first goal in place of a new roadmap, covered by it, then given back`);
     }

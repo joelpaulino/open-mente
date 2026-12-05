@@ -4,7 +4,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { z } from "zod";
 import { loadConfig, openmenteHome, saveConfig } from "../config.ts";
+import { judgeTopicFit, topicCandidates } from "../goal/fit.ts";
+import { chainFor, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { estimateCalls } from "../usage/estimate.ts";
+import { quickEstimate } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
+import { withUsage } from "../usage/scope.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
 import { join } from "node:path";
@@ -17,6 +23,8 @@ export interface LearnerDeps {
   home?: string;
   /** Opens a folder in the OS file manager. Injectable for tests. */
   reveal?: (dir: string) => Promise<void>;
+  /** For the one thing here that asks a model: the tutor's check of which goals fit a topic (D96). */
+  openrouterPrices?: OpenRouterPrices;
 }
 
 /** Open a directory in Finder / Explorer / the Linux file manager. Arguments only, no shell. */
@@ -123,7 +131,9 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     /** The topics, in other goals, that this goal covers (D96). */
     covers: store.covers(goal.id),
     /** For a topic's own goal that has no roadmap yet: goals the learner already has that could cover the topic instead (D96), those that fit first. */
-    fits: goal.parentConceptId && concepts.length === 0 ? store.coverCandidates(goal.parentConceptId) : [],
+    ...(goal.parentConceptId && concepts.length === 0
+      ? (({ candidates, judged }) => ({ fits: candidates, fitsJudged: judged }))(topicCandidates(store, goal.parentConceptId))
+      : { fits: [], fitsJudged: null }),
     /** Additions proposed for a higher target, waiting for review (G2). */
     extension: store.pendingExtension(goal.id) ?? null,
     /** The roadmap can be rebuilt: it's approved and nothing has been studied yet. */
@@ -221,7 +231,16 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
     const store = requireStore(deps);
     try {
       if (method === "GET") {
-        sendJson(res, 200, { candidates: store.coverCandidates(cover[1]!) });
+        // With what asking the tutor to judge them would cost: one call, reading each goal's concepts.
+        const config = await loadConfig(home);
+        const model = chainFor(config, "tutor")[0] ?? null;
+        const found = topicCandidates(store, cover[1]!);
+        const estimate = model && found.candidates.length ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [
+              // The names first (little to read, a short answer), then the content of those that could match: none of it, or at most all.
+              { purpose: "goals", calls: [1, 1], extraInput: 300 + found.candidates.slice(0, 12).length * 40 },
+              { purpose: "goals", calls: [0, 1], extraInput: 300 + found.candidates.slice(0, 12).reduce((n, g) => n + 40 + Math.min(g.total, 40) * 12, 0) },
+            ])) : null;
+        sendJson(res, 200, { ...found, check: model ? { estimate, model } : null });
         return true;
       }
       const body = method === "POST" ? z.strictObject({ goal: z.string().min(1).max(200) }).parse(await readJsonBody(req)) : (await readJsonBody(req), null);
@@ -246,6 +265,26 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
       store.discardUnstartedSessions(goalId);
       const workspace = await writeGoalWorkspace(store, home, goalId);
       sendJson(res, 200, goalSummary(store, goalId, workspace));
+    } catch (err) {
+      stateToHttp(err);
+    }
+    return true;
+  }
+
+  // POST /api/concepts/:id/covered-by/check — ask the tutor which of the learner's goals fit the topic (D96). One tutor call, kept.
+  const fitCheck = /^\/api\/concepts\/([A-Za-z0-9-]+)\/covered-by\/check$/.exec(path);
+  if (fitCheck && method === "POST") {
+    const store = requireStore(deps);
+    await readJsonBody(req);
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    try {
+      const { goal } = store.conceptWithGoal(fitCheck[1]!);
+      // (The gateway's model runtime: every handler is given it, this one's own needs aside.)
+      const streamer = (deps as LearnerDeps & { streamer?: Streamer }).streamer;
+      if (!streamer) throw new HttpError(503, "no_model", "The tutor isn't available.");
+      await withUsage({ goalId: goal.id }, () => judgeTopicFit({ streamer, config }, store, fitCheck[1]!));
+      sendJson(res, 200, topicCandidates(store, fitCheck[1]!));
     } catch (err) {
       stateToHttp(err);
     }

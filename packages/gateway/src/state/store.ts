@@ -487,7 +487,8 @@ export class Store {
     const LITTLE = new Set(
       "a an the of to and or for in on with at by from as is are it its this that i my me you your want learn learning understand understanding become be get study basics basic introduction intro review how what why when about level can able using use them each one two more most well enough simple short first key main idea ideas concept concepts topic topics part know knows explain explains solve solves compute computes apply applies given problem problems question questions words own".split(" "),
     );
-    const words = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !LITTLE.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:es|s)$/, "") : w)));
+    // (Accents aside, and a plural's s: "matrices" and "matrix" still differ, which the tutor's own check is for.)
+    const words = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LITTLE.has(w)).map((w) => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)));
     const called = words(c.title);
     const topic = words(`${c.title} ${c.mastery_criteria} ${context}`);
     const out = [];
@@ -532,7 +533,8 @@ export class Store {
         throw new StateError("invalid", "That goal can't cover this topic: it needs a roadmap of its own, outside this goal and the goals it rests on.");
       }
       if (c.same_as) throw new StateError("conflict", "This concept is studied in another goal already.");
-      if (this.db.get("SELECT 1 FROM evidence WHERE concept_id = ?", c.id)) throw new StateError("conflict", "You have work recorded on this concept itself, so it stays a concept of this roadmap.");
+      // (Work recorded on the topic itself stays with it, as when a topic is given a roadmap of its own.)
+      if (this.concepts(c.goal_id).find((x) => x.id === c.id)?.status === "mastered") throw new StateError("conflict", "You've already mastered this topic here.");
       const sub = this.db.get<{ id: string }>("SELECT id FROM goals WHERE parent_concept_id = ?", c.id);
       let removed: Goal | null = null;
       if (sub) {

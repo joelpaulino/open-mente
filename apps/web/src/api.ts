@@ -205,6 +205,8 @@ export interface GoalSummary {
   covers?: { goalSlug: string; goalStatement: string; conceptTitle: string }[];
   /** For a topic's own goal with no roadmap yet: goals the learner already has that could cover the topic instead, those that fit first. */
   fits?: CoverCandidate[];
+  /** The tutor was asked which of them fit: by which model, and when. */
+  fitsJudged?: { model: string; createdAt: string } | null;
   /** Additions proposed for a higher target, waiting for review (G2). */
   extension?: ExtensionView | null;
   /** Study times missed in the last two weeks (strict goals get a nudge). */
@@ -391,7 +393,14 @@ export interface CoverCandidate {
   fit: boolean;
   /** Its concepts that share words with the topic: why it is offered. */
   matches: string[];
+  /** What the tutor said of it, when asked: whether it fits the topic, and why. (`fit` then says the same.) */
+  tutor?: { fit: "yes" | "partly" | "no"; why: string } | null;
 }
+/** What asking the tutor which goals fit a topic costs, and who would answer; null without a model. */
+export const topicFitCheck = (conceptId: string) =>
+  call<{ check: { estimate: Estimate | null; model: string } | null }>(`/api/concepts/${encodeURIComponent(conceptId)}/covered-by`).then((r) => r.check);
+/** Ask the tutor which of your goals fit a topic: it reads their names, then the content of those that could match. */
+export const checkTopicFit = (conceptId: string) => send<{ candidates: CoverCandidate[] }>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by/check`, {});
 /** Use a goal the learner already has for a topic, instead of a roadmap made for it. Answers with the goal the topic is in. No model is called. */
 export const coverTopic = (conceptId: string, goal: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by`, { goal });
 /** The topic is this roadmap's own again. */

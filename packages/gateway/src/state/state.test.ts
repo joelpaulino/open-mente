@@ -177,12 +177,12 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
     expect(store.hasOwnRoadmap(theirs)).toBe(false);
   });
 
-  it("refuses when the topic already has a roadmap of its own, or work recorded on it", () => {
+  it("refuses when the topic already has a roadmap of its own, or is already mastered here", () => {
     const { topic, made, la, after } = setup();
     store.addConcept(made.id, { title: "Vector spaces", pack: "math", masteryCriteria: "x" });
     expect(() => store.coverWith(topic, la.slug)).toThrow(/already has a roadmap of its own/);
-    store.recordEvidence(after, { kind: "explain", score: 0.5, grader: "llm" });
-    expect(() => store.coverWith(after, la.slug)).toThrow(/work recorded/);
+    store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), after);
+    expect(() => store.coverWith(after, la.slug)).toThrow(/already mastered/);
   });
 });
 
