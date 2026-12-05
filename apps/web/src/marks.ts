@@ -73,7 +73,8 @@ export function textIndex(root: Element): Index {
       return;
     }
     // Not the learner's reading text: controls, and the marker this module draws.
-    if (el.matches("button, select, textarea, input, script, style, .note-mark-tip")) return;
+    // (Nor a lesson's figures: they arrive after the text, and aren't the lesson's to quote or correct.)
+    if (el.matches("button, select, textarea, input, script, style, .note-mark-tip, .tutor-artworks")) return;
     for (const child of Array.from(el.childNodes)) walk(child);
   };
   walk(root);
@@ -141,7 +142,7 @@ function rangeText(range: Range): string {
   for (const el of Array.from(frag.querySelectorAll(".katex"))) {
     el.replaceWith(el.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? el.querySelector(".katex-html")?.textContent ?? "");
   }
-  for (const el of Array.from(frag.querySelectorAll("button, select, textarea, input, script, style"))) el.remove();
+  for (const el of Array.from(frag.querySelectorAll("button, select, textarea, input, script, style, .tutor-artworks"))) el.remove();
   return frag.textContent ?? "";
 }
 

@@ -40,14 +40,18 @@ const streamer: Streamer = {
 describe("works of art a lesson is about (D89)", () => {
   it("are named per section for the app to look up: at most three, unusable ones left out, none by default", () => {
     const sections = [
-      { heading: "Light from the left", body: "Look at how the light falls across the wall.", artworks: [{ artist: "Johannes Vermeer", title: "“The Milkmaid”" }, { artist: "Johannes Vermeer", title: "The Milkmaid" }, { title: 7 }, { artist: null, title: "Parthenon" }, { title: "Girl with a Pearl Earring" }, { title: "The Night Watch" }] },
+      { heading: "Light from the left", body: "Look at how the light falls across the wall.", artworks: [{ artist: "Johannes Vermeer", title: "“The Milkmaid”", caption: " Light from the left\nmodels the figure. " }, { artist: "Johannes Vermeer", title: "The Milkmaid" }, { title: 7 }, { artist: null, title: "Parthenon" }, { title: "Girl with a Pearl Earring" }, { title: "The Night Watch" }] },
       { heading: "Why it matters", body: "Light is how a painter models form.", artworks: "none" },
       { heading: "In short", body: "Light, form and attention." },
     ];
     const parsed = LessonSchema.parse({ ...lesson, sections });
-    expect(parsed.sections[0]!.artworks).toEqual([{ artist: "Johannes Vermeer", title: "The Milkmaid" }, { artist: null, title: "Parthenon" }, { artist: null, title: "Girl with a Pearl Earring" }]);
+    expect(parsed.sections[0]!.artworks).toEqual([{ artist: "Johannes Vermeer", title: "The Milkmaid", caption: "Light from the left models the figure." }, { artist: null, title: "Parthenon" }, { artist: null, title: "Girl with a Pearl Earring" }]);
     expect(parsed.sections[1]!.artworks).toEqual([]);
     expect(parsed.sections[2]!.artworks).toBeUndefined();
+    // Each work once in a lesson, six at most.
+    const many = (n: number) => Array.from({ length: 3 }, (_, k) => ({ title: `Work ${n}-${k}` }));
+    const full = LessonSchema.parse({ ...lesson, sections: [{ ...sections[0]!, artworks: [{ title: "Parthenon" }, { title: "parthenon" }] }, { ...sections[1]!, artworks: [{ title: "Parthenon" }, ...many(1)] }, { ...sections[2]!, artworks: many(2) }, { heading: "More", body: "More works to look at.", artworks: many(3) }] });
+    expect(full.sections.map((s) => s.artworks!.map((w) => w.title))).toEqual([["Parthenon"], ["Work 1-0", "Work 1-1"], ["Work 2-0", "Work 2-1", "Work 2-2"], []]);
   });
 });
 

@@ -40,6 +40,8 @@ export const SHOW_ARTWORKS_RULE =
 export interface NamedWork {
   artist: string | null;
   title: string;
+  /** A lesson's figure caption: what to look at in it, in a sentence. */
+  caption?: string;
 }
 
 /**
@@ -56,7 +58,9 @@ export function namedWorksIn(value: unknown): NamedWork[] {
     const artist = tidy(by) || null;
     if (title.length < 2 || title.length > 160 || (artist?.length ?? 0) > 100) continue;
     if (works.some((x) => x.title.toLowerCase() === title.toLowerCase() && (x.artist ?? "").toLowerCase() === (artist ?? "").toLowerCase())) continue;
-    works.push({ artist, title });
+    const said = (w as { caption?: unknown }).caption;
+    const caption = typeof said === "string" ? said.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+    works.push({ artist, title, ...(caption ? { caption } : {}) });
     if (works.length === 3) break;
   }
   return works;

@@ -477,6 +477,9 @@ try {
     if (named) {
       await page.locator(".lesson-section .tutor-artwork[role=status]").first().waitFor({ state: "detached", timeout: 60_000 });
       const pictures = await page.locator(".lesson-section figure.tutor-artwork img").count();
+      // As in a textbook: the figure is above the section's text, numbered.
+      if (!(await page.locator(".lesson-section h2 + .lesson-figures").count())) throw new Error("a lesson's figures aren't above the text that discusses them");
+      if (!(await page.locator(".lesson-section .tutor-artwork", { hasText: "Figure 1." }).count())) throw new Error("a lesson's figures aren't numbered");
       await shot(page, "05-lesson-artworks", true);
       log(`art lesson: ${named} works named in its sections, ${pictures} shown as pictures`);
     } else log("art lesson: no works named in this lesson's sections");

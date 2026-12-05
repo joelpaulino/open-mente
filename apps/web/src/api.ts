@@ -624,7 +624,7 @@ export interface WorkedExample {
 export interface Lesson {
   title: string;
   intro: string;
-  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string }[] }[];
+  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[] }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];
   /** The concept was too broad for one session: what this lesson left out (H3). */

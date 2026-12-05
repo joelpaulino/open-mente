@@ -134,11 +134,12 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         </p>
       )}
       <MathText text={lesson.intro} className="lede" />
-      {lesson.sections.map((s) => (
+      {lesson.sections.map((s, i) => (
         <section key={s.heading} className="lesson-section">
           <h2>{s.heading}</h2>
+          {/* As in a textbook: a figure above the text that discusses it, numbered through the lesson, with a caption. */}
+          <TutorArtworks works={s.artworks ?? []} figureFrom={lesson.sections.slice(0, i).reduce((n, x) => n + (x.artworks?.length ?? 0), 1)} />
           <MathText text={s.body} />
-          <TutorArtworks works={s.artworks ?? []} />
         </section>
       ))}
       {lesson.workedExamples.length > 0 && (

@@ -34,6 +34,8 @@ export function suggestedGoals(text: string, streaming = false): { rest: string;
 export interface NamedWork {
   artist: string | null;
   title: string;
+  /** A lesson's figure caption: what to look at in it. */
+  caption?: string;
 }
 
 /**
