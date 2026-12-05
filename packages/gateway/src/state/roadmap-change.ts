@@ -12,6 +12,10 @@ export type RoadmapChange =
   | { op: "add"; key: string; title: string; masteryCriteria: string; estHours: number; pack?: (typeof PACKS)[number]; kind?: "knowledge" | "skill"; prereqs?: string[]; milestone: string; /** The concept it comes right after; absent: at the end of its milestone. */ after?: string | null }
   | { op: "remove"; concept: string }
   | { op: "known"; concept: string }
+  /** Studied once (D93): this concept is the same as one of another goal (its id), and is studied there. */
+  | { op: "sameAs"; concept: string; other: string }
+  /** No longer the same as another goal's concept: studied here again. */
+  | { op: "studyHere"; concept: string }
   | { op: "move"; concept: string; milestone?: string; /** null: first in its milestone. */ after?: string | null }
   | { op: "edit"; concept: string; title?: string; masteryCriteria?: string; estHours?: number; prereqs?: string[] }
   | { op: "addMilestone"; key: string; title: string; checkpoint: string; /** The milestone it comes right after; absent: last. */ after?: string | null }
@@ -179,6 +183,30 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
           if (row.placed_at) fail(`${q(row.title)} is already marked as known.`);
           db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", now, id);
           lines.push(`Mark ${q(row.title)} as already known: lessons move past it`);
+          break;
+        }
+        case "sameAs": {
+          const id = concept(change.concept);
+          const title = titleOf(id);
+          const other = db.get<{ title: string; statement: string }>("SELECT c.title, g.statement FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.id = ?", change.other);
+          if (!other) fail(`The concept ${q(title)} was to be studied as isn't in any goal.`);
+          try {
+            // (The same rules as linking by hand: not within one goal's family, not during a lesson on it, not a big topic.)
+            // A lesson prepared there rests on where that concept stood before this one's work joined it.
+            store.discardUnstartedSessions(store.linkSameAs(id, change.other).otherGoalId);
+          } catch (err) {
+            if (!(err instanceof StateError)) throw err;
+            fail(`${q(title)} can't be studied as ${q(other!.title)}: ${err.message}`);
+          }
+          lines.push(`Study ${q(title)} once, in ${q(other!.statement)}, where it is ${q(other!.title)}: work done on it here goes there, and it counts here when it is mastered there`);
+          break;
+        }
+        case "studyHere": {
+          const id = concept(change.concept);
+          const title = titleOf(id);
+          if (!db.get("SELECT 1 FROM concepts WHERE id = ? AND same_as IS NOT NULL", id)) fail(`${q(title)} is already studied here.`);
+          store.unlinkSameAs(id);
+          lines.push(`Study ${q(title)} here again, not in the other goal`);
           break;
         }
         case "move": {

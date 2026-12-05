@@ -55,6 +55,13 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const message = settleProposal(store, goal, Number(settle[2]), settle[3] as "apply" | "discard");
     if (message.proposal?.status === "applied") {
       await writeGoalWorkspace(store, home, goal.id);
+      // The goals a concept is now studied in say so in their files too.
+      const others = new Set<string>();
+      for (const c of message.proposal.changes) {
+        const g = c.op === "sameAs" ? store.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", c.other)?.goal_id : undefined;
+        if (g) others.add(g);
+      }
+      for (const g of others) await writeGoalWorkspace(store, home, g);
       // Sort any new concepts into fields (K1), in the background.
       void deps.fields?.prepare();
     }

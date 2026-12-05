@@ -132,6 +132,30 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(second.couldNot).toMatch(/Change 1 isn't in one of the forms given/);
   });
 
+  it("is shown the learner's other goals, and can propose studying a concept once, in the goal that already teaches it", async () => {
+    const other = store.createGoal({ kind: "competence", statement: "Linear algebra for machine learning", weeklyHours: 4, targetLevel: "proficient", mode: "relaxed", language: "en" });
+    const theirs = store.addConcept(other.id, { title: "Vectors and dot products", pack: "math", masteryCriteria: "Add, scale and take dot products" });
+    store.addConcept(other.id, { title: "Gradient descent", pack: "math", masteryCriteria: "Run it by hand" });
+    store.recordEvidence(theirs, { kind: "explain", score: 0.5, grader: "llm" });
+    replies.push({ reply: "Vectors is taught in your machine learning goal too, so I'd study it once, there.", changes: [{ op: "sameAs", concept: "C1", other: "S1" }] });
+    const reply = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can we consolidate my linear algebra courses?" })).json()).messages[1];
+    expect(prompts[0]).toContain('In the goal "Linear algebra for machine learning":\n  S1: "Vectors and dot products"; in progress, 50%\n  S2: "Gradient descent"; not started');
+    expect(reply.proposal.lines).toEqual(['Study "Vectors" once, in "Linear algebra for machine learning", where it is "Vectors and dot products": work done on it here goes there, and it counts here when it is mastered there']);
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.sameAs).toBeUndefined();
+    await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`);
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.sameAs).toMatchObject({ conceptId: theirs, goalSlug: other.slug });
+    // Undone the same way; and a concept the tutor wasn't shown can't be named, by code or by id.
+    replies.push({ reply: "Back here.", changes: [{ op: "studyHere", concept: "C1" }] });
+    const back = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Actually, study vectors here." })).json()).messages[1];
+    expect(prompts.at(-1)).toContain('C1: "Vectors" — studied in another goal ("Linear algebra for machine learning")');
+    await post(`/api/goals/${goal.slug}/tutor/${back.id}/apply`);
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.sameAs).toBeUndefined();
+    replies.push({ reply: "Linking.", changes: [{ op: "sameAs", concept: "C2", other: theirs }] }, { reply: "Linking again.", changes: [{ op: "sameAs", concept: "C2", other: "S9" }] });
+    const made = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Link matrices to something." })).json()).messages[1];
+    expect(made.proposal).toBeNull();
+    expect(made.couldNot).toMatch(/isn't the code of a concept in another goal/);
+  });
+
   it("marks a proposal stale when the roadmap changed under it, and clears the conversation on request", async () => {
     replies.push({ reply: "I'd rename it.", changes: [{ op: "edit", concept: "C2", title: "Matrices and inverses" }] });
     const reply = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Rename matrices." })).json()).messages[1];
