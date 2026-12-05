@@ -223,6 +223,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}`);
   const costs = useActionEstimates();
   const [feedback, setFeedback] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
   const [hasSource, setHasSource] = useState(summary.sources.length > 0);
@@ -259,6 +260,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
 
   async function reject() {
     if (!plan) return;
+    setRejecting(true);
     setError(null);
     try {
       await api.rejectPlan(goal.slug, plan.id);
@@ -267,6 +269,8 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
       onChanged();
     } catch (e) {
       setError({ message: (e as Error).message });
+    } finally {
+      setRejecting(false);
     }
   }
 
@@ -335,12 +339,12 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               <RoadmapCost estimate={estimate} />
             </div>
             <div className="cta">
-              <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
+              <button type="button" className="btn" disabled={approving || rejecting} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
               <ActionCost estimate={costs?.sorting} per="afterwards" />
               {/* Not this one: the draft is put aside and the page is back to "Build my roadmap". Nothing is spent. */}
-              <ConfirmButton className="btn ghost small" ask="Reject this draft? You can build a new one." yes="Reject it" disabled={approving} onConfirm={() => void reject()}>
+              <ConfirmButton className="btn ghost small" ask="Reject this draft?" yes="Reject it" disabled={approving || rejecting} onConfirm={() => void reject()}>
                 Reject draft
               </ConfirmButton>
             </div>

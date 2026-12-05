@@ -288,6 +288,14 @@ describe("plan API and approval", () => {
     const current = await (await fetch(`${base}/api/goals/${goal.slug}/plan`)).json();
     expect(current.plan.id).toBe(plan.id);
 
+    // Rejected over the wire: put aside, nothing approved, the plan file no longer says a draft is waiting; then built again.
+    expect((await post(`/api/goals/${goal.slug}/plan/${plan.id}/reject`, {})).status).toBe(200);
+    expect((await (await fetch(`${base}/api/goals/${goal.slug}/plan`)).json()).plan ?? null).toBeNull();
+    expect(store.concepts(goal.id)).toHaveLength(0);
+    expect((await post(`/api/goals/${goal.slug}/plan/${plan.id}/reject`, {})).status).toBe(409);
+    expect((await post(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {})).status).toBe(409);
+    store.db.run("UPDATE plans SET status = 'draft' WHERE id = ?", plan.id);
+
     const approved = await post(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {});
     expect(approved.status).toBe(200);
     const concepts = store.concepts(goal.id);

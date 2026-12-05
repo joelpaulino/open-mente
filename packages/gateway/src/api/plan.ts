@@ -457,6 +457,8 @@ export async function handlePlan(
   if (m[3] && method === "POST" && path.endsWith("/reject")) {
     try {
       store.rejectDraft(goal.id, Number(m[3]));
+      // The plan file said a draft was waiting for review.
+      await writeGoalWorkspace(store, home, goal.id);
       sendJson(res, 200, { ok: true });
     } catch (err) {
       if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);

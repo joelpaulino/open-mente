@@ -270,7 +270,7 @@ try {
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
 
-  // R1: rebuild the roadmap before any study → back to the draft → approve again (no model calls).
+  // R1: rebuild the roadmap before any study → back to the draft (no model calls); U11: reject it, build another (one planner call), approve.
   await page.getByRole("button", { name: "Rebuild roadmap…" }).click();
   await page.getByRole("button", { name: "Rebuild roadmap", exact: true }).click();
   await page.getByText("Review your draft roadmap").waitFor({ timeout: 30_000 });
