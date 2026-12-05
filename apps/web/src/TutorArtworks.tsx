@@ -73,7 +73,9 @@ function TutorArtwork({ work, figure }: { work: NamedWork; figure?: number }) {
       <figcaption>
         <span>
           {figure ? <strong>Figure {figure}. </strong> : null}
-          {[found.title, found.artist, found.dateText].filter(Boolean).join(", ")}
+          {/* (A source that doesn't name the artist: the one the work was asked for by.) */}
+          {/* (And a Wikipedia title's note of which work it is, "The Birth of Venus (Cabanel)", isn't part of the title.) */}
+          {[found.artist ? found.title : found.title.replace(/\s*\([^()]*\)$/, ""), found.artist ?? work.artist, found.dateText].filter(Boolean).join(", ")}
         </span>
         {work.caption ? <span>{work.caption}</span> : null}
         <span className="hint">
