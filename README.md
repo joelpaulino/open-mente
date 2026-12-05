@@ -1,7 +1,42 @@
 # OpenMente
 
-A self-hosted, bring-your-own-model personal tutor for long-form learning.
-See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and decisions log, and [`PLAN.md`](PLAN.md) for the roadmap and status.
+**A personal tutor that takes you from "I want to learn this" to provably knowing it, over weeks or months.**
+It runs on your own computer, with the AI models you choose (Claude, OpenAI, OpenRouter, or local models through Ollama), and keeps everything it knows about you in plain files you can read.
+
+A chatbot answers questions. OpenMente does what a good human tutor does: it finds out where you are, plans the whole path, teaches each step, tests you, remembers what you got wrong, and brings it back until it sticks.
+
+## What it does
+
+**Plans the whole path**
+- You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
+- A short starting-point check places you past what you already know.
+- Start from a course syllabus, an exam outline, your notes, or a document, and the roadmap is built around it.
+- Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
+
+**Teaches, then makes you do the work**
+- Each lesson is a short warm-up on what is due for review, an explanation written for you, questions you answer in your own words, and practice.
+- Math answers are computed independently before you see them, and code examples are run. Art lessons show the works they discuss.
+- Answer by typing, in a math editor, or by photographing handwritten work from your phone.
+- A tutor sits beside every lesson: select any passage and ask about it, keep its replies as notes, or have it re-explain.
+
+**Knows what you actually know**
+- Mastery is a score per concept, built from graded work, weighted toward what you did most recently, and computed by code, not by the model's opinion.
+- Mix-ups are recorded and re-taught. Flashcards are scheduled with spaced repetition. Mastered concepts come back for review before they fade.
+- A Standing page shows where you are across every subject, with exams you can take to prove it.
+
+**Adapts when you ask**
+- Ask the tutor on a goal's page why the plan is ordered as it is, or to change it: add or drop a concept, reorder, mark what you already know, consolidate with another goal. It proposes; nothing changes until you approve.
+- Raise or lower the target, change your hours, or start a roadmap over at any time.
+
+**Reads with you**
+- A research space takes a paper, an article or a document and opens it beside a tutor that answers from the text, quoting where each claim comes from, and proposes goals for understanding it.
+- Highlight and take notes anywhere; notebooks collect them per goal.
+
+**Is honest about cost and private by design**
+- Every action that calls a model shows what it will cost before you click, and a Usage page shows what each goal has cost.
+- Everything lives on your machine: a SQLite database and readable Markdown files (your goals, plans, progress and a daily journal). Nothing is sent anywhere except the prompts to the model provider you picked; with local models, nothing leaves at all.
+
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap and status.
 
 ## Layout
 
