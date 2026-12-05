@@ -3,6 +3,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, goalMessages, settleProposal } from "../goal/tutor.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
+import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
@@ -18,6 +19,7 @@ export interface GoalTutorDeps {
   streamer: Streamer;
   openrouterPrices?: OpenRouterPrices;
   fields?: Fields;
+  preparer?: SessionPreparer;
 }
 
 const AskSchema = z.object({ question: z.string().trim().min(2).max(GOAL_TUTOR_CHARS) });
@@ -46,7 +48,10 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
   const goal = store.getGoal((one ?? settle)![1]!);
+  if (goal.space) throw new HttpError(404, "not_found", "A research space has its own tutor, beside its document.");
   if (settle && method === "POST") {
+    // A lesson being written for the roadmap as it is stops first: it would otherwise finish and be served.
+    if (settle[3] === "apply" && deps.preparer?.cancel(goal.id)) await deps.preparer.settled(goal.id);
     const message = settleProposal(store, goal, Number(settle[2]), settle[3] as "apply" | "discard");
     if (message.proposal?.status === "applied") {
       await writeGoalWorkspace(store, home, goal.id);

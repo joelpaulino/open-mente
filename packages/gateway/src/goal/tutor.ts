@@ -61,17 +61,17 @@ function add(store: Store, goalId: string, role: "user" | "tutor", text: string,
 const ref = z.string().trim().min(1).max(48);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const ChangeSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("add"), key: ref, title: text(160), masteryCriteria: text(600), estHours: z.coerce.number(), pack: z.enum(PACKS).optional().catch(undefined), kind: z.enum(["knowledge", "skill"]).optional().catch(undefined), prereqs: z.array(ref).max(12).optional(), milestone: ref, after: ref.nullish() }),
+  z.object({ op: z.literal("add"), key: ref, title: text(120), masteryCriteria: text(500), estHours: z.coerce.number(), pack: z.enum(PACKS).optional().catch(undefined), kind: z.enum(["knowledge", "skill"]).optional().catch(undefined), prereqs: z.array(ref).max(12).optional(), milestone: ref, after: ref.nullish() }),
   z.object({ op: z.literal("remove"), concept: ref }),
   z.object({ op: z.literal("known"), concept: ref }),
   z.object({ op: z.literal("move"), concept: ref, milestone: ref.optional(), after: ref.nullish() }),
-  z.object({ op: z.literal("edit"), concept: ref, title: text(160).optional(), masteryCriteria: text(600).optional(), estHours: z.coerce.number().optional(), prereqs: z.array(ref).max(12).optional() }),
-  z.object({ op: z.literal("addMilestone"), key: ref, title: text(160), checkpoint: text(700), after: ref.nullish() }),
-  z.object({ op: z.literal("editMilestone"), milestone: ref, title: text(160).optional(), checkpoint: text(700).optional() }),
+  z.object({ op: z.literal("edit"), concept: ref, title: text(120).optional(), masteryCriteria: text(500).optional(), estHours: z.coerce.number().optional(), prereqs: z.array(ref).max(12).optional() }),
+  z.object({ op: z.literal("addMilestone"), key: ref, title: text(120), checkpoint: text(600), after: ref.nullish() }),
+  z.object({ op: z.literal("editMilestone"), milestone: ref, title: text(120).optional(), checkpoint: text(600).optional() }),
 ]);
 const ReplySchema = z.object({
   reply: z.string().trim().min(1).max(4000),
-  // A reply whose changes can't be read is still a reply: it is told so and asked once more.
+  // A reply whose changes aren't a list is still a reply, with no changes. (An entry that can't be read is told so and asked for once more.)
   changes: z.array(z.unknown()).max(40).nullish().catch(null),
 });
 
@@ -81,7 +81,7 @@ Reply with one JSON object in a \`\`\`json code block:
 {"reply": "what you say to the learner", "changes": []}
 
 Rules:
-- "reply" is short and plain: 1 to 6 sentences, in the learner's language. No headings or lists.
+- "reply" is short and plain: 1 to 6 sentences, in the learner's language. No headings or lists. The learner doesn't see the codes (C4, M2): in "reply", call concepts and milestones by their names.
 - Only when the learner asks for the roadmap to change (or agrees to a change you suggested) does "changes" hold anything. A question is answered in "reply" alone, with "changes" empty.
 - You can't change the roadmap yourself. "changes" is a proposal: the app shows the learner each change and they apply it or not. So say what you propose and why, not that it is done.
 - Every concept and milestone is referred to by the code in front of it in the roadmap (C4, M2). Something you add gets a "key" of your own (a short lowercase word), which later changes in the same reply can refer to.
@@ -113,6 +113,7 @@ export function roadmapForTutor(store: Store, goal: Goal): { text: string; ids: 
     store.db
       .all<{ id: string }>(
         `SELECT c.id FROM concepts c WHERE c.goal_id = ? AND (EXISTS (SELECT 1 FROM evidence e WHERE e.concept_id = c.id) OR EXISTS (SELECT 1 FROM cards k WHERE k.concept_id = c.id)
+           OR EXISTS (SELECT 1 FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id = c.id)
            OR EXISTS (SELECT 1 FROM sessions s WHERE s.started_at IS NOT NULL AND json_extract(s.blueprint, '$.focus.conceptId') = c.id))`,
         goal.id,
       )
@@ -142,6 +143,8 @@ function resolve(raw: readonly unknown[], ids: Map<string, string>): RoadmapChan
     const parsed = ChangeSchema.safeParse(x);
     if (!parsed.success) throw new RoadmapChangeError(index, `Change ${index + 1} isn't in one of the forms given (${parsed.error.issues[0]?.path.join(".") || "op"}: ${parsed.error.issues[0]?.message}).`);
     const c = parsed.data;
+    // A key that reads as a code would point at the concept or milestone that has that code.
+    if ((c.op === "add" || c.op === "addMilestone") && /^[cm]\d+$/i.test(c.key)) throw new RoadmapChangeError(index, `The key ${JSON.stringify(c.key)} reads as a code of the roadmap: give what you add a word of its own.`);
     switch (c.op) {
       case "add":
         return { op: "add", key: c.key, title: c.title, masteryCriteria: c.masteryCriteria, estHours: c.estHours, ...(c.pack ? { pack: c.pack } : {}), ...(c.kind ? { kind: c.kind } : {}), prereqs: (c.prereqs ?? []).map(of), milestone: of(c.milestone), ...(c.after !== undefined ? { after: c.after === null ? null : of(c.after) } : {}) };
@@ -168,7 +171,8 @@ function resolve(raw: readonly unknown[], ids: Map<string, string>): RoadmapChan
 export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, question: string, now: () => Date = () => new Date()): Promise<{ asked: GoalMessage; reply: GoalMessage }> {
   const asked = question.replace(/\s+/g, " ").trim().slice(0, GOAL_TUTOR_CHARS);
   if (asked.length < 2) throw new StateError("invalid", "Ask a question, or say what should change.");
-  const approved = store.currentPlan(goal.id)?.status === "approved";
+  // (A research space has its own tutor, and its steps are tied to readings: its path isn't changed from here.)
+  const approved = !goal.space && store.currentPlan(goal.id)?.status === "approved";
   const { text: roadmap, ids } = approved ? roadmapForTutor(store, goal) : { text: "", ids: new Map<string, string>() };
   const before = goalMessages(store, goal.id).slice(-HISTORY);
   const flat = (s: string) => s.replace(/[<>]{3,}/g, " ");

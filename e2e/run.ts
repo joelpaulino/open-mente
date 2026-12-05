@@ -1129,7 +1129,9 @@ try {
     const goalTutor = page.locator(".goal-tutor");
     const rowsBefore = await page.locator("ol.concepts > li").count();
     await goalTutor.locator("input").fill('Please add one short concept called "Warm-up: reading a graph" at the very start of the first milestone. Change nothing else.');
-    if (!(await goalTutor.locator(".hint", { hasText: /≈|~/ }).count())) throw new Error("the goal tutor's Ask button shows no estimate");
+    await goalTutor.locator(".hint", { hasText: /≈|~/ }).first().waitFor({ timeout: 15_000 }).catch(() => {
+      throw new Error("the goal tutor's Ask button shows no estimate");
+    });
     await goalTutor.getByRole("button", { name: "Ask", exact: true }).click();
     await goalTutor.locator(".bubble.assistant").last().waitFor({ timeout: 180_000 });
     const proposed = goalTutor.locator(".roadmap-proposal.proposed");

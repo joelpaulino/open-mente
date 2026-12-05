@@ -510,7 +510,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           )}
 
           {/* The tutor, above the roadmap it can be asked to change (D94). */}
-          {plan?.status === "approved" && <GoalTutor slug={goal.slug} onChanged={onChanged} />}
+          {plan?.status === "approved" && !goal.space && <GoalTutor slug={goal.slug} onChanged={onChanged} />}
 
           {groups.map((g, gi) => (
             <section key={g.title || gi} className="milestone">

@@ -68,11 +68,11 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
   const messages = view?.messages ?? [];
 
   return (
-    <section className="card goal-tutor" aria-label="Your tutor">
+    <section className="panel goal-tutor" aria-label="Your tutor">
       <div className="head-row">
         <h2>Ask your tutor</h2>
         {messages.length > 0 && (
-          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => setView((v) => (v ? { ...v, messages: [] } : v)))}>
+          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => setView((v) => (v ? { ...v, messages: [] } : v)), (e: Error) => setError(e.message))}>
             Start over
           </ConfirmButton>
         )}

@@ -85,7 +85,8 @@ describe("changing an approved roadmap (D94)", () => {
     expect(eigen.status).toBe("ready");
     expect(planned().concepts.map((c) => c.key)).toEqual(["vectors", "eigen", "svd"]);
     // A milestone left with nothing in it goes with its last concept.
-    store.changeRoadmap(goal.id, [{ op: "add", key: "n", title: "Norms", masteryCriteria: "Compute vector norms", estHours: 1, milestone: mid("Spectral") }, { op: "move", concept: id("Vectors"), milestone: mid("Spectral"), after: null }]);
+    const lines = store.changeRoadmap(goal.id, [{ op: "add", key: "n", title: "Norms", masteryCriteria: "Compute vector norms", estHours: 1, milestone: mid("Spectral") }, { op: "move", concept: id("Vectors"), milestone: mid("Spectral"), after: null }]);
+    expect(lines.at(-1)).toBe('Remove the milestone "Foundations": nothing is left in it');
     expect(shape()).toEqual(["Spectral: Vectors, Eigenvalues, The SVD, Norms"]);
   });
 
@@ -115,6 +116,10 @@ describe("changing an approved roadmap (D94)", () => {
     expect(refused([{ op: "addMilestone", key: "m", title: "Empty", checkpoint: "Nothing to check" }])).toMatch(/has no concepts/);
     expect(refused([{ op: "remove", concept: id("Matrices") }, { op: "remove", concept: id("The SVD") }])).toMatch(/between 3 and 60 concepts/);
     expect(refused([{ op: "add", key: "x", title: "X", masteryCriteria: "Do the thing", estHours: 2, milestone: mid("Spectral") }])).toMatch(/title must be 2 to 120/);
+    // A concept with a roadmap of its own is known when that roadmap is done, not by a mark here.
+    store.createSubgoal(id("The SVD"), null);
+    expect(refused([{ op: "known", concept: id("The SVD") }])).toMatch(/has a roadmap of its own/);
+    expect(refused([{ op: "remove", concept: id("The SVD") }])).toMatch(/has a roadmap of its own/);
     // One another goal studies as its own stays.
     const other = store.createGoal({ ...GOAL, statement: "Another goal" });
     const theirs = store.addConcept(other.id, { title: "Matrices, briefly", pack: "math", masteryCriteria: "m" });
@@ -122,9 +127,11 @@ describe("changing an approved roadmap (D94)", () => {
     expect(refused([{ op: "remove", concept: id("Matrices") }])).toMatch(/Another goal studies "Matrices"/);
   });
 
-  it("drops a lesson prepared from the roadmap as it was", () => {
+  it("drops a lesson prepared from the roadmap as it was, and additions proposed for a higher target", () => {
+    store.db.run("INSERT INTO plan_extensions (goal_id, status, target_level, body, created_at) VALUES (?, 'draft', 'expert', '{}', ?)", goal.id, clock.toISOString());
     store.db.run("INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, created_at) VALUES ('s1', ?, 'ready', 'h', '{}', ?)", goal.id, clock.toISOString());
     store.changeRoadmap(goal.id, [{ op: "edit", concept: id("Matrices"), estHours: 4 }]);
     expect(store.db.get<{ status: string }>("SELECT status FROM sessions WHERE id = 's1'")!.status).toBe("discarded");
+    expect(store.db.get<{ status: string }>("SELECT status FROM plan_extensions WHERE goal_id = ?", goal.id)!.status).toBe("discarded");
   });
 });

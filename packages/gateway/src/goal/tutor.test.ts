@@ -120,6 +120,12 @@ describe("the tutor on a goal's page (D94)", () => {
     expect((await (await post(`/api/goals/${goal.slug}/tutor/${first.id}/discard`)).json()).message.proposal.status).toBe("discarded");
     expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.placed).toBeFalsy();
 
+    // A key that reads as a code would land on the concept with that code: refused, not applied to it.
+    replies.push({ reply: "Adding norms.", changes: [{ op: "add", key: "c1", title: "Norms", masteryCriteria: "Compute vector norms", estHours: 1, milestone: "M1" }, { op: "edit", concept: "c1", estHours: 7 }] }, { reply: "Nothing to add after all." });
+    const coded = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Add norms." })).json()).messages[1];
+    expect(prompts.at(-1)).toContain('The key \"c1\" reads as a code');
+    expect(coded).toMatchObject({ proposal: null, couldNot: null });
+
     replies.push({ reply: "Removing it.", changes: [{ op: "remove", concept: "C9" }] }, { reply: "Removing it again.", changes: [{ op: "delete", concept: "C1" }] });
     const second = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Remove the ninth one." })).json()).messages[1];
     expect(second.proposal).toBeNull();

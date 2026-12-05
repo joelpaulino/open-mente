@@ -174,6 +174,8 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
           const id = concept(change.concept);
           const row = db.get<{ title: string; placed_at: string | null; same_as: string | null }>("SELECT title, placed_at, same_as FROM concepts WHERE id = ?", id)!;
           if (row.same_as) fail(`${q(row.title)} is studied in another goal: mark it there.`);
+          // (One with a roadmap of its own is mastered when that roadmap is: a mark here would change nothing.)
+          if (db.get("SELECT 1 FROM goals WHERE parent_concept_id = ?", id)) fail(`${q(row.title)} has a roadmap of its own: it is known when that roadmap is done.`);
           if (row.placed_at) fail(`${q(row.title)} is already marked as known.`);
           db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", now, id);
           lines.push(`Mark ${q(row.title)} as already known: lessons move past it`);
@@ -267,6 +269,8 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
     for (const m of [...milestones]) {
       if (order.some((c) => milestoneOf.get(c) === m)) continue;
       if ([...mRefs.values()].includes(m)) whole(`The new milestone ${q(mTitle(m))} has no concepts.`);
+      // (Its checkpoint goes with it; what was graded there stays on the concepts.)
+      lines.push(`Remove the milestone ${q(mTitle(m))}: nothing is left in it`);
       db.run("DELETE FROM milestones WHERE id = ?", m);
       milestones.splice(milestones.indexOf(m), 1);
     }
@@ -322,6 +326,8 @@ export function changeRoadmap(store: Store, now: string, goalId: string, changes
     }
     if (opts.dryRun) throw new DryRun(lines);
     db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify({ ...plan.plan, draft: draft.data }), approved.id);
+    // Additions proposed for a higher target were written for the roadmap as it was: they are asked for again.
+    db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
     // A lesson prepared from the roadmap as it was isn't the next lesson any more.
     store.discardUnstartedSessions(goalId);
     store.addJournal(goalId, "plan", `Roadmap changed: ${lines.join("; ")}.`);
