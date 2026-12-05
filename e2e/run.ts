@@ -1147,6 +1147,19 @@ try {
     if ((await page.locator("ol.concepts > li").count()) !== rowsBefore + 1) throw new Error("applying the proposal didn't add exactly one concept to the roadmap");
     await shot(page, "08a8-goal-tutor-applied", true);
     log(`goal tutor: proposed (${(await goalTutor.locator(".roadmap-proposal li").allInnerTexts()).join("; ")}), applied on request`);
+    // It knows the learner's other goals (H6b): asked what overlaps, it answers from them, and may propose studying a concept once, there.
+    const repliesBefore = await goalTutor.locator(".bubble.assistant").count();
+    await goalTutor.locator("input").fill("Which concepts of this roadmap do my other goals already teach? Name the other goal. If any is really the same concept, propose studying it once there.");
+    await goalTutor.getByRole("button", { name: "Ask", exact: true }).click();
+    await goalTutor.locator(".bubble.assistant").nth(repliesBefore).waitFor({ timeout: 180_000 });
+    const overlap = goalTutor.locator(".bubble.assistant").last();
+    const said = (await overlap.innerText()).replace(/\s+/g, " ");
+    if (/can(?:'|’)?t (?:see|look)|only see this/i.test(said)) throw new Error(`the goal tutor says it can't see the other goals: ${said}`);
+    const once = await overlap.locator(".roadmap-proposal li", { hasText: /^Study .* once, in / }).count();
+    await shot(page, "08a9-goal-tutor-other-goals");
+    if (await overlap.locator(".roadmap-proposal.proposed").count()) await overlap.getByRole("button", { name: "Not now" }).click();
+    log(`goal tutor, asked about overlap with other goals: ${once ? `proposed studying ${once} concept${once === 1 ? "" : "s"} once, in the other goal (put aside)` : "answered without a proposal"}: ${said.slice(0, 220)}`);
+
     // Closed, the page is the roadmap again (and the sidebar is back in a window this narrow).
     await page.locator("aside.tutor").getByRole("button", { name: "Close" }).click();
     await page.locator("aside.tutor").waitFor({ state: "hidden", timeout: 5_000 });
