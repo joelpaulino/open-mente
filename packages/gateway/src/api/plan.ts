@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { planningSourcesWithDocument } from "../goal/document.ts";
 import { linkSpaceSections } from "../space/recommend.ts";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
@@ -203,7 +204,8 @@ export async function handlePlan(
           goal,
           profile: store.getProfile(),
           // A research space is planned from its material, at the depth chosen (RS1).
-          sources: goal.space ? planningSources(store, goal) : store.sources(goal.id),
+          // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
+          sources: goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id),
           material: planningRules(store, goal),
           ...(checkPath(store, goal) ? { check: checkPath(store, goal)! } : {}),
           feedback: body.feedback ?? null,

@@ -101,6 +101,11 @@ export interface Part {
   calls: [number, number];
   /** Input tokens each call carries on top of the job's usual prompt (material it is given to read). */
   extraInput?: number;
+  /**
+   * The same, for material that the learner's own history will come to include (a course document's
+   * pages in every lesson, D97): added only until the estimate goes by that history, so it isn't counted twice.
+   */
+  extraUntilCalibrated?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. */
@@ -152,7 +157,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const ref = role ? chainFor(ctx.config, role)[0] : undefined;
     if (role && ref) models[role] = ref;
     const usual = profileFor(ctx, part.purpose, ref);
-    const profile = { ...usual.profile, input: usual.profile.input + (part.extraInput ?? 0) };
+    const profile = { ...usual.profile, input: usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0)) };
     const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
@@ -198,12 +203,12 @@ export function estimatePlan(ctx: EstimateContext, materialChars = 0): Promise<E
  * Preparing and running study sessions. One session spans its fewest to most calls per job; over
  * many sessions those even out, so a run of sessions uses the expected (middle) count per job.
  */
-export function estimateSession(ctx: EstimateContext, sessions: [number, number] = [1, 1]): Promise<Estimate> {
+export function estimateSession(ctx: EstimateContext, sessions: [number, number] = [1, 1], /** Tokens of the goal's course document that each lesson is given to read (D97). */ documentTokens = 0): Promise<Estimate> {
   const { calls, calibrated } = sessionCalls(ctx);
   const many = sessions[1] > 1;
   const parts = Object.entries(calls).map(([purpose, c]) => {
     const mid = (c![0] + c![1]) / 2;
-    return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number] };
+    return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number], ...(purpose === "lesson" && documentTokens ? { extraUntilCalibrated: documentTokens } : {}) };
   });
   return estimateParts(ctx, parts, sessions, calibrated);
 }

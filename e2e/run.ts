@@ -142,16 +142,24 @@ async function typeMath(page: Page, scope: ReturnType<Page["locator"]>, text: st
   return true;
 }
 
-/** A small, valid one-page PDF with these lines of text (Helvetica), to test reading PDFs in the browser. */
-function makePdf(lines: string[]): Buffer {
+/**
+ * A small, valid one-page PDF with these lines of text (Helvetica), to test reading PDFs in the browser.
+ * With `figure`: a picture (a 48×36 colour gradient, drawn 240×180) with that caption under it (D97).
+ */
+function makePdf(lines: string[], figure?: string): Buffer {
   const esc = (t: string) => t.replace(/[\\()]/g, (c) => `\\${c}`);
-  const stream = `BT /F1 12 Tf 72 720 Td 16 TL ${lines.map((l) => `(${esc(l)}) Tj T*`).join(" ")} ET`;
+  const stream =
+    `BT /F1 12 Tf 72 720 Td 16 TL ${lines.map((l) => `(${esc(l)}) Tj T*`).join(" ")} ET` +
+    (figure ? ` q 240 0 0 180 72 400 cm /Im1 Do Q BT /F1 11 Tf 72 380 Td (${esc(figure)}) Tj ET` : "");
+  let pixels = "";
+  for (let y = 0; y < 36; y++) for (let x = 0; x < 48; x++) pixels += String.fromCharCode(Math.round((x / 47) * 255), Math.round((y / 35) * 255), 140);
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >>${figure ? " /XObject << /Im1 6 0 R >>" : ""} >> >>`,
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...(figure ? [`<< /Type /XObject /Subtype /Image /Width 48 /Height 36 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${pixels.length} >>\nstream\n${pixels}\nendstream`] : []),
   ];
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
@@ -209,7 +217,7 @@ try {
   await page.locator('input[type="number"]').fill("2");
   // Start from a document: a PDF read in the browser fills the field the planner reads.
   if (!(science || programming || history || writing || artGoal || skill)) {
-    const pdf = makePdf(["My reading list", "1. Limits and continuity", "2. The derivative as a rate of change", "3. The chain rule"]);
+    const pdf = makePdf(["My reading list", "1. Limits and continuity", "2. The derivative as a rate of change", "3. The chain rule"], "Figure 1: A secant line through two points of a curve, approaching the tangent as a limit.");
     await page.locator(".file-text input[type=file]").first().setInputFiles({ name: "reading-list.pdf", mimeType: "application/pdf", buffer: pdf });
     await page.getByText(/Read \d+ characters from 1 page of reading-list\.pdf/).waitFor({ timeout: 20_000 });
     const docText = await page.getByPlaceholder("Or paste it here").inputValue();
@@ -223,8 +231,25 @@ try {
   if (await page.locator("#goal-deadline").inputValue()) throw new Error("Clear didn't empty the deadline");
   await shot(page, "01-goal-form");
   await page.getByRole("button", { name: "Create goal" }).click();
-  await page.getByRole("heading", { name: GOAL.statement }).waitFor({ timeout: 15_000 });
+  await page.getByRole("heading", { name: GOAL.statement }).waitFor({ timeout: 60_000 });
   log("goal created");
+  // The PDF is kept whole (D97): its pages, and its figure cut from the page as an image, with its caption.
+  let docFigure: { id: string; caption: string } | null = null;
+  if (!(science || programming || history || writing || artGoal || skill)) {
+    const slug = ((await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] }).goals[0]!.slug;
+    const kept = (await (await fetch(`${url}/api/goals/${slug}/document`)).json()) as { document: { pages: number; figures: number } | null; figures: { id: string; page: number; caption: string; width: number; height: number; image: string }[] };
+    if (kept.document?.pages !== 1) throw new Error(`the PDF's pages weren't kept with the goal: ${JSON.stringify(kept.document)}`);
+    if (kept.figures.length !== 1) throw new Error(`expected the PDF's one figure to be kept, got ${kept.figures.length}`);
+    const f = kept.figures[0]!;
+    if (!/^Figure 1: A secant line/.test(f.caption) || f.page !== 1) throw new Error(`the figure's caption or page is wrong: ${JSON.stringify(f)}`);
+    // Cut from the page as drawn: about the picture's shape (240×180 on the page), not the whole page.
+    if (f.width / f.height < 1.1 || f.width / f.height > 1.6) throw new Error(`the figure isn't the picture's shape: ${f.width}×${f.height}`);
+    const bytes = Buffer.from(await (await fetch(`${url}${f.image}`)).arrayBuffer());
+    if (bytes.length < 500 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error("the kept figure isn't a JPEG image");
+    await page.getByText(/Built from your document/).waitFor({ timeout: 10_000 });
+    docFigure = f;
+    log(`course PDF kept whole: 1 page, 1 figure (${f.width}×${f.height}px, "${f.caption.slice(0, 40)}…")`);
+  }
 
   // Roadmap: build → review → approve. Cost estimates (C1b) show before building and on the draft.
   // Priced models show the cost; the tokens are in the tooltip.
@@ -479,6 +504,17 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+  // A lesson may place figures from the course document above the text written around them (D97): the tutor's call.
+  if (docFigure) {
+    const shown = page.locator(".doc-figures img");
+    if (await shown.count()) {
+      await page.waitForFunction((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0, await shown.first().elementHandle(), { timeout: 30_000 });
+      await shown.first().scrollIntoViewIfNeeded();
+      await shot(page, "05-lesson-document-figure");
+      await page.evaluate(() => window.scrollTo(0, 0));
+      log("lesson shows the course document's figure above the section written around it");
+    } else log("lesson: the course document's figure was offered; the tutor didn't place it in this lesson");
+  }
   // An art lesson shows the works its sections are about (D89): each looked up by the app, or a link to find it.
   if (artGoal) {
     const works = page.locator(".lesson-section .tutor-artwork");

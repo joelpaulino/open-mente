@@ -392,6 +392,13 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             <button type="button" className="btn ghost small" onClick={onEdit}>Edit goal</button>
           </span>
         </div>
+        {/* The course document the goal was built with (D97). */}
+        {summary.document && (
+          <p className="hint covers-line">
+            Built from your document <strong>{summary.document.title}</strong>: {summary.document.pages} {summary.document.pages === 1 ? "page" : "pages"}
+            {summary.document.figures > 0 ? `, ${summary.document.figures} ${summary.document.figures === 1 ? "figure" : "figures"}` : ""}. Lessons teach from its pages{summary.document.figures > 0 ? " and show its figures" : ""}.
+          </p>
+        )}
         {/* This goal is also how topics of other goals are studied (D96). */}
         {(summary.covers?.length ?? 0) > 0 && (
           <p className="hint covers-line">

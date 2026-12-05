@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { z } from "zod";
 import { loadConfig, openmenteHome, saveConfig } from "../config.ts";
+import { documentInfo, removeFigureFiles } from "../goal/document.ts";
 import { judgeTopicFit, topicCandidates } from "../goal/fit.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -128,6 +129,8 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
     plan: store.currentPlan(goal.id) ?? null,
     /** A sub-goal's place (H2): the goals above it, top first, and the concept it expands. */
     ancestors: store.ancestors(goal.id).map((g) => ({ slug: g.slug, statement: g.statement })),
+    /** The course document the goal was built with (D97): its name, pages and figures. */
+    document: documentInfo(store, goal.id),
     /** The topics, in other goals, that this goal covers (D96). */
     covers: store.covers(goal.id),
     /** For a topic's own goal that has no roadmap yet: goals the learner already has that could cover the topic instead (D96), those that fit first. */
@@ -383,7 +386,10 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
       // A roadmap being built for it (or below it) has nowhere to go: stop the planner.
       const builds = planBuildsFor(store);
       for (const g of [doomed, ...below]) if (builds.cancel(g.id)) await builds.settled(g.id);
+      // The figures of its course document (D97) are files: they go with it.
+      const figureFiles = [doomed, ...below].flatMap((g) => store.db.all<{ file: string }>("SELECT file FROM figures WHERE goal_id = ?", g.id).map((r) => r.file));
       const goal = store.deleteGoal(match[1]!);
+      await removeFigureFiles(home, figureFiles);
       let trashedTo: string | null = null;
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       for (const g of [goal, ...below]) {

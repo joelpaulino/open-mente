@@ -55,6 +55,12 @@ describe("estimates", () => {
 
   it("splits a session across roles: local drills are free, unknown prices make the cost unknown", async () => {
     const session = await estimateSession({ db: store.db, config });
+    // A goal with a course document (D97): the pages each lesson reads are counted, once (the lesson call only).
+    const withPages = await estimateSession({ db: store.db, config }, [1, 1], 2000);
+    expect(withPages.tokens[1]).toBeGreaterThan(session.tokens[1]);
+    // (The high end allows for the lesson being asked for twice, and for the spread of a first estimate.)
+    expect(withPages.tokens[1] - session.tokens[1]).toBeLessThanOrEqual(2000 * 3);
+    expect(withPages.tokens[0] - session.tokens[0]).toBeGreaterThan(0);
     expect(session.models).toMatchObject({ tutor: "anthropic/claude-opus-5-5", drill: "ollama/qwen3-vl:8b" });
     expect(session.costUsd![0]).toBeGreaterThan(0);
     const unknown = await estimateSession({ db: store.db, config: cfg({ models: { primary: "openai/gpt-x" } }) });

@@ -93,10 +93,17 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help");
   const [sourceText, setSourceText] = useState("");
   const [busy, setBusy] = useState(false);
+  /** A PDF chosen as the goal's document: read whole (every page, and its figures) once the goal exists (D97). */
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
+  /** The goal was made, but its document (or part of it) wasn't kept: said before going on to the goal. */
+  const [docProblem, setDocProblem] = useState<{ goal: api.GoalSummary; message: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const dated = kind === "course" || kind === "exam";
+  /** The document is material to learn from (kept whole, with its figures, D97), not a syllabus or an exam outline. */
+  const wholePdf = !dated;
   // The goal, target and starting point are what the roadmap was planned from (DESIGN D44).
   const started = !!editing && roadmap === "started";
   const scope = {
@@ -149,8 +156,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
         );
         return;
       }
-      onCreated(
-        await api.createGoal({
+      const created = await api.createGoal({
           kind,
           statement: statement.trim(),
           why: why.trim() || null,
@@ -163,13 +169,54 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
           mode,
           sourceText: sourceText.trim() || null,
           ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
-        }),
-      );
+        });
+      // The course document, whole: its pages, then its figures one by one. The goal stands if this fails; it says so.
+      if (wholePdf && pdf && sourceText.trim()) {
+        try {
+          const { readCourseDocument } = await import("./pdfFigures.ts");
+          setReading(`Reading ${pdf.name}…`);
+          const doc = await readCourseDocument(await pdf.arrayBuffer(), (page, pages) => setReading(`Reading ${pdf.name}: page ${page} of ${pages}…`));
+          await api.saveDocument(created.goal.slug, pdf.name.replace(/\.[^.]+$/, ""), doc.pages);
+          let lost = 0;
+          for (const [i, figure] of doc.figures.entries()) {
+            setReading(`Keeping its figures: ${i + 1} of ${doc.figures.length}…`);
+            await api.addFigure(created.goal.slug, figure).catch(() => lost++);
+          }
+          const goal = await api.getGoal(created.goal.slug);
+          const notes = [
+            lost ? `${lost} of its ${doc.figures.length} figures couldn't be kept` : null,
+            doc.cut ? `its last ${doc.cut} pages are past the ${doc.pages.length} a document keeps` : null,
+          ].filter(Boolean);
+          if (notes.length) setDocProblem({ goal, message: `Your goal is made and ${pdf.name} is kept with it, but ${notes.join(", and ")}.` });
+          else onCreated(goal);
+          return;
+        } catch {
+          // The goal stands, with the first part of the document as its text: say so before going on to it.
+          setDocProblem({ goal: created, message: `Your goal is made, but ${pdf.name} couldn't be kept whole with its figures. The roadmap will be planned from the text in the box (its first part), and lessons won't have its pages or figures.` });
+          return;
+        }
+      }
+      onCreated(created);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
+      setReading(null);
     }
+  }
+
+  if (docProblem) {
+    return (
+      <section className="page">
+        <div className="panel">
+          <h2>About your document</h2>
+          <p role="alert">{docProblem.message}</p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => onCreated(docProblem.goal)}>Go to your goal</button>
+          </div>
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -225,7 +272,15 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
                   : "Notes, a course outline or a reading list"}{" "}
               <em>{dated ? "optional, but your roadmap follows it exactly" : "optional: your roadmap is built around what it covers"}</em>
             </span>
-            <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} />
+            {/* (A syllabus or an exam outline says what a course covers: it isn't what is taught from, so it stays text.) */}
+            <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} {...(wholePdf ? { onPdf: setPdf } : {})} />
+            {wholePdf && pdf && (
+              <span className="hint">
+                The whole of <strong>{pdf.name}</strong> is kept with this goal, with its figures: your roadmap is planned from all of it, and lessons teach from the pages about each concept and show
+                its figures. The box below shows the first part; what is used is the PDF itself, whatever you change there.{" "}
+                <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
+              </span>
+            )}
             <textarea
               rows={5}
               value={sourceText}
@@ -332,7 +387,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
         <button type="submit" className="btn" disabled={busy || !statement.trim()}>
-          {busy ? "Saving…" : rescoped ? "Save and rebuild roadmap" : editing ? "Save changes" : "Create goal"}
+          {busy ? (reading ?? "Saving…") : rescoped ? "Save and rebuild roadmap" : editing ? "Save changes" : "Create goal"}
         </button>
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>

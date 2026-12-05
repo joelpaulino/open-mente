@@ -5,7 +5,7 @@ import { ACCEPT, FileTextError, readFileText } from "./fileText.ts";
  * "Upload a PDF or text file": reads it into text for the field next to it (which stays editable).
  * `onText` gets the text and the file's name without its extension.
  */
-export function FileTextButton({ maxChars, onText, label = "Upload a PDF or text file" }: { maxChars: number; onText: (text: string, name: string, info?: { truncated: number }) => void; label?: string }) {
+export function FileTextButton({ maxChars, onText, onPdf, label = "Upload a PDF or text file" }: { maxChars: number; onText: (text: string, name: string, info?: { truncated: number }) => void; /** Told the file when it is a PDF (and null when another kind replaces it): its pages and figures can be read whole from it (D97). */ onPdf?: (file: File | null) => void; label?: string }) {
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: string | null }>({ busy: false, note: null, error: null });
 
   async function pick(file: File | undefined) {
@@ -14,6 +14,7 @@ export function FileTextButton({ maxChars, onText, label = "Upload a PDF or text
     try {
       const r = await readFileText(file, maxChars);
       onText(r.text, file.name.replace(/\.[^.]+$/, ""), { truncated: r.truncated ?? 0 });
+      onPdf?.(r.pages ? file : null);
       const size = `${r.text.length.toLocaleString()} characters${r.pages ? ` from ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""}`;
       setState({
         busy: false,

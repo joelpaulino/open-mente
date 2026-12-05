@@ -201,6 +201,8 @@ export interface GoalSummary {
   canRebuild: boolean;
   /** A sub-goal's place (H2): the goals above it, top goal first. */
   ancestors?: { slug: string; statement: string }[];
+  /** The course document the goal was built with (D97). */
+  document?: DocumentInfo | null;
   /** The topics, in other goals, that this goal covers (D96). */
   covers?: { goalSlug: string; goalStatement: string; conceptTitle: string }[];
   /** For a topic's own goal with no roadmap yet: goals the learner already has that could cover the topic instead, those that fit first. */
@@ -409,6 +411,23 @@ export const coverTopic = (conceptId: string, goal: string) => send<GoalSummary>
 export const uncoverTopic = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by`, {});
 export const unlinkSameAs = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, {});
 export const createGoal = (g: GoalInput) => send<GoalSummary>("POST", "/api/goals", g);
+// A goal's course document (D97): a PDF read in the browser, kept as text page by page and as its figures. No model is called.
+export interface DocumentInfo {
+  title: string;
+  pages: number;
+  chars: number;
+  figures: number;
+}
+/** A figure of the course document placed in a lesson's section. */
+export interface LessonFigure {
+  id: string;
+  caption: string;
+  page: number;
+}
+export const figureImage = (id: string) => `/api/figures/${encodeURIComponent(id)}/image`;
+export const saveDocument = (slug: string, title: string, pages: string[]) => send<{ document: DocumentInfo }>("POST", `/api/goals/${encodeURIComponent(slug)}/document`, { title, pages });
+export const addFigure = (slug: string, figure: { page: number; caption: string; width: number; height: number; contentType: string; data: string }) =>
+  send<{ figure: { id: string } }>("POST", `/api/goals/${encodeURIComponent(slug)}/figures`, figure);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);
 export const revealGoal = (slug: string) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/reveal`, {});
 
@@ -657,7 +676,7 @@ export interface WorkedExample {
 export interface Lesson {
   title: string;
   intro: string;
-  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[] }[];
+  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];
   /** The concept was too broad for one session: what this lesson left out (H3). */
