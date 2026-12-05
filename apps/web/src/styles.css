@@ -439,6 +439,10 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .tutor-artworks { display: grid; gap: 10px; margin-top: 8px; }
 .tutor-artwork { margin: 0; }
 .tutor-artworks .artwork img { max-height: 320px; }
+/* In a lesson: a textbook figure, above the text that discusses it. */
+.tutor-artworks.lesson-figures { margin: 4px 0 18px; gap: 18px; }
+.tutor-artworks.lesson-figures .artwork img { max-height: 460px; }
+.tutor-artworks.lesson-figures figcaption { max-width: 60ch; margin: 0 auto; }
 .identify-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 .art-uploads > summary { cursor: pointer; font-weight: 600; }
 .art-thumbs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }

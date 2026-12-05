@@ -1,4 +1,5 @@
 import { ConfirmButton } from "./Confirm.tsx";
+import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
@@ -246,6 +247,7 @@ export function SpaceTutor({
                     ))}
                   </ol>
                 )}
+                <TutorArtworks works={m.artworks ?? []} />
                 <SuggestedGoals
                   fromSlug={slug}
                   goals={m.goals}
