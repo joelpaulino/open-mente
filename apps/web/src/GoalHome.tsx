@@ -419,6 +419,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 <span>
                   <strong>{f.statement}</strong>
                   <span className="hint"> {f.mastered} of {f.total} concepts mastered{f.fit ? " · looks like the same subject" : ""}</span>
+                  {/* Why: what in that goal is about this topic. */}
+                  {f.matches.length > 0 && <span className="hint cover-why">It teaches: {f.matches.join("; ")}</span>}
                 </span>
                 <button type="button" className={f.fit ? "btn small" : "btn secondary small"} disabled={covering !== null} onClick={() => void cover(f.slug)}>
                   {covering === f.slug ? "Linking…" : "Use this goal"}

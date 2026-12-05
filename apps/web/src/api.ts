@@ -382,13 +382,15 @@ export const sameAsCandidates = (conceptId: string) => call<{ candidates: SameAs
 /** This concept is the same as that one of another goal: it is studied there from now on, and what was done on it here goes with it. */
 export const linkSameAs = (conceptId: string, otherId: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, { conceptId: otherId });
 /** Study it in this goal after all. */
-/** A goal that could cover a topic (D96). `fit`: its name says it is about the same thing. */
+/** A goal that could cover a topic (D96). `fit`: what is in it looks like the same subject. */
 export interface CoverCandidate {
   slug: string;
   statement: string;
   mastered: number;
   total: number;
   fit: boolean;
+  /** Its concepts that share words with the topic: why it is offered. */
+  matches: string[];
 }
 /** Use a goal the learner already has for a topic, instead of a roadmap made for it. Answers with the goal the topic is in. No model is called. */
 export const coverTopic = (conceptId: string, goal: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by`, { goal });

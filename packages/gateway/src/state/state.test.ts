@@ -134,6 +134,15 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
   it("offers the goals that could cover it, the ones whose name fits first, and uses one in place of a roadmap made for the topic", () => {
     const { quant, topic, after, made, la, v, m, spanish } = setup();
     expect(store.coverCandidates(topic).map((g) => [g.slug, g.fit, g.total])).toEqual([[la.slug, true, 2], [spanish.slug, false, 1]]);
+    // What is in a goal counts, not only what it is called: a goal named otherwise whose concepts are the topic's fits too,
+    // and says which of its concepts are why.
+    const maths = store.createGoal({ ...GOAL, statement: "Maths I need for data science" });
+    for (const t of ["Linear algebra: vectors and matrices", "Eigenvalues", "Probability"]) store.addConcept(maths.id, { title: t, pack: "math", masteryCriteria: "x" });
+    const found = store.coverCandidates(topic);
+    expect(found.map((g) => [g.slug, g.fit])).toEqual([[la.slug, true], [maths.slug, true], [spanish.slug, false]]);
+    expect(found[1]!.matches).toEqual(["Linear algebra: vectors and matrices"]);
+    expect(found[2]!.matches).toEqual([]);
+    store.deleteGoal(maths.id);
     const done = store.coverWith(topic, la.slug);
     // The goal made for the topic had no roadmap: it goes. The covering goal stays its own (not moved under this one).
     expect(done.removed?.id).toBe(made.id);

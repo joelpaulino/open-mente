@@ -472,27 +472,49 @@ export class Store {
   /**
    * Goals that could cover a topic (D96): the learner's other goals with a roadmap, outside the
    * topic's own family, that don't themselves rest on that family (no circles), and aren't research
-   * spaces. `fit` marks those whose name says they are about the same thing: every word of the
-   * shorter of the two names (little words aside) is in the other. A hint for the learner, who decides.
+   * spaces. `fit` marks those that look like the same subject, judged by what is in them, not only
+   * by their names: the topic (its title, what mastering it means, what the learner said it should
+   * cover) is compared with the goal's name and the titles of its concepts. A goal fits when its
+   * name and the topic's say the same thing, when everything the topic is called is in the goal, or
+   * when half or more of the topic's words are. `matches` are the goal's concepts that share words
+   * with the topic: what the learner is shown as the reason. By code, free; a hint for the learner, who decides.
    */
-  coverCandidates(conceptId: string): { slug: string; statement: string; mastered: number; total: number; fit: boolean }[] {
-    const c = this.db.get<{ goal_id: string; title: string }>("SELECT goal_id, title FROM concepts WHERE id = ?", conceptId);
+  coverCandidates(conceptId: string): { slug: string; statement: string; mastered: number; total: number; fit: boolean; matches: string[] }[] {
+    const c = this.db.get<{ goal_id: string; title: string; mastery_criteria: string }>("SELECT goal_id, title, mastery_criteria FROM concepts WHERE id = ?", conceptId);
     if (!c) throw new StateError("not_found", "Concept not found.");
     const mine = this.family(c.goal_id);
-    const LITTLE = new Set(["a", "an", "the", "of", "to", "and", "for", "in", "on", "with", "at", "by", "i", "my", "want", "learn", "learning", "understand", "understanding", "become", "be", "get", "study", "basics", "introduction", "intro", "review", "how", "what", "about", "level"]);
-    const words = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LITTLE.has(w)).map((w) => w.replace(/(?:es|s)$/, "")));
-    const topic = words(c.title);
+    const context = this.db.get<{ context: string | null }>("SELECT context FROM goals WHERE parent_concept_id = ?", conceptId)?.context ?? "";
+    const LITTLE = new Set(
+      "a an the of to and or for in on with at by from as is are it its this that i my me you your want learn learning understand understanding become be get study basics basic introduction intro review how what why when about level can able using use them each one two more most well enough simple short first key main idea ideas concept concepts topic topics part know knows explain explains solve solves compute computes apply applies given problem problems question questions words own".split(" "),
+    );
+    const words = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !LITTLE.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:es|s)$/, "") : w)));
+    const called = words(c.title);
+    const topic = words(`${c.title} ${c.mastery_criteria} ${context}`);
     const out = [];
     for (const g of this.db.all<{ id: string; slug: string; statement: string; space: number | null }>("SELECT id, slug, statement, space FROM goals WHERE id != ? ORDER BY created_at DESC", c.goal_id)) {
       if (g.space || this.family(g.id) === mine) continue;
       if ([...this.restsOn(g.id)].some((x) => this.family(x) === mine)) continue;
-      const required = this.concepts(g.id).filter((x) => !x.optional);
+      const concepts = this.concepts(g.id);
+      const required = concepts.filter((x) => !x.optional);
       if (!required.length) continue;
-      const theirs = words(g.statement);
-      const [small, big] = topic.size <= theirs.size ? [topic, theirs] : [theirs, topic];
-      out.push({ slug: g.slug, statement: g.statement, mastered: required.filter((x) => x.status === "mastered").length, total: required.length, fit: small.size > 0 && [...small].every((w) => big.has(w)) });
+      const name = words(g.statement);
+      const inside = new Set(name);
+      // The goal's concepts that share words with the topic, the ones sharing most first.
+      const shared = [];
+      for (const x of concepts) {
+        const w = words(x.title);
+        for (const v of w) inside.add(v);
+        const n = [...w].filter((v) => topic.has(v)).length;
+        if (n) shared.push({ title: x.title, n: n + [...w].filter((v) => called.has(v)).length });
+      }
+      const [small, big] = called.size <= name.size ? [called, name] : [name, called];
+      const sameName = small.size > 0 && [...small].every((w) => big.has(w));
+      const hit = [...topic].filter((w) => inside.has(w)).length;
+      const overlap = topic.size ? hit / topic.size : 0;
+      const fit = sameName || (called.size > 0 && [...called].every((w) => inside.has(w))) || (hit >= 2 && overlap >= 0.5);
+      out.push({ slug: g.slug, statement: g.statement, mastered: required.filter((x) => x.status === "mastered").length, total: required.length, fit, matches: shared.sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.title), score: (sameName ? 1 : 0) + overlap });
     }
-    return out.sort((a, b) => Number(b.fit) - Number(a.fit));
+    return out.sort((a, b) => Number(b.fit) - Number(a.fit) || b.score - a.score).map(({ score: _score, ...g }) => g);
   }
 
   /**
