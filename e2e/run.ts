@@ -270,11 +270,20 @@ try {
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
 
-  // R1: rebuild the roadmap before any study → back to the draft → approve again (no model calls).
+  // R1: rebuild the roadmap before any study → back to the draft (no model calls); U11: reject it, build another (one planner call), approve.
   await page.getByRole("button", { name: "Rebuild roadmap…" }).click();
   await page.getByRole("button", { name: "Rebuild roadmap", exact: true }).click();
   await page.getByText("Review your draft roadmap").waitFor({ timeout: 30_000 });
   log("roadmap reopened as a draft");
+  // A draft can be rejected from the review widget (asked first): the goal is back to having no roadmap, and a new one is built.
+  await page.getByRole("button", { name: "Reject draft" }).click();
+  await shot(page, "03e-reject-draft");
+  await page.getByRole("button", { name: "Reject it" }).click();
+  await page.getByRole("button", { name: "Build my roadmap" }).waitFor({ timeout: 30_000 });
+  if (await page.getByText("Review your draft roadmap").count()) throw new Error("the rejected draft is still up for review");
+  log("draft rejected: back to Build my roadmap");
+  await page.getByRole("button", { name: "Build my roadmap" }).click();
+  await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
   await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   log("roadmap approved again");

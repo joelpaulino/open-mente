@@ -386,6 +386,8 @@ export const setSource = (slug: string, kind: "syllabus" | "exam_spec", text: st
 
 export const approvePlan = (slug: string, planId: number) =>
   send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/approve`, {});
+/** Reject a draft roadmap: it is put aside, and the goal is back to having none. No model is called. */
+export const rejectPlan = (slug: string, planId: number) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/reject`, {});
 /** What starting the roadmap over would remove, and what building a new one would take. */
 export interface RedoImpact {
   impact: { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[] };

@@ -1091,6 +1091,17 @@ export class Store {
 
   // ---------- plans ----------
 
+  /** Reject a draft roadmap: it is put aside (kept as discarded), and the goal is back to having no roadmap to review. */
+  rejectDraft(goalId: string, planId: number): void {
+    this.db.tx(() => {
+      const row = this.db.get<{ status: string }>("SELECT status FROM plans WHERE id = ? AND goal_id = ?", planId, goalId);
+      if (!row) throw new StateError("not_found", "Plan not found.");
+      if (row.status !== "draft") throw new StateError("conflict", "Only a draft roadmap can be rejected.");
+      this.db.run("UPDATE plans SET status = 'discarded' WHERE id = ?", planId);
+      this.addJournal(goalId, "plan", "Draft roadmap rejected.");
+    });
+  }
+
   saveDraftPlan(goalId: string, plan: StoredPlan): PlanView {
     return this.db.tx(() => {
       // Only the newest draft matters; older unapproved drafts are discarded.
