@@ -419,7 +419,7 @@ export const approvePlan = (slug: string, planId: number) =>
 export const rejectPlan = (slug: string, planId: number) => send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/reject`, {});
 /** What starting the roadmap over would remove, and what building a new one would take. */
 export interface RedoImpact {
-  impact: { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[] };
+  impact: { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[]; /** Topics a goal of yours covers: no longer covered afterwards (those goals stay). */ covered?: string[] };
   estimate: Estimate | null;
 }
 export const getRedoImpact = (slug: string) => call<RedoImpact>(`/api/goals/${encodeURIComponent(slug)}/plan/redo`);

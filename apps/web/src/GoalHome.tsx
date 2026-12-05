@@ -868,6 +868,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                   above): {redo.info.impact.subgoals.join("; ")}.
                 </li>
               )}
+              {(redo.info.impact.covered?.length ?? 0) > 0 && (
+                <li>
+                  {redo.info.impact.covered!.length === 1 ? "A topic that another of your goals covers is" : `${redo.info.impact.covered!.length} topics that other goals of yours cover are`} no
+                  longer covered ({redo.info.impact.covered!.join("; ")}). Those goals and everything in them stay.
+                </li>
+              )}
               <li>Kept: the goal, its journal, your resources (their links to concepts are lost), and what you've spent.</li>
               <li>
                 Building the new roadmap: {redo.info.estimate ? <CostHint estimate={redo.info.estimate} /> : "an estimate isn't available"}. Its lessons and practice

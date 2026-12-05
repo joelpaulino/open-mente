@@ -177,6 +177,48 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
     expect(store.hasOwnRoadmap(theirs)).toBe(false);
   });
 
+  it("stays covered through a rebuild of the roadmap before any study; starting over says the link goes", () => {
+    const quant = store.createGoal({ ...GOAL, statement: "Become a quant" });
+    const draft = {
+      summary: "Linear algebra, then the rest of the mathematics a quant needs.",
+      capstone: { description: "Price an option and explain each step of it.", rubric: ["Correct", "Clear"] },
+      concepts: [
+        { key: "la", title: "Linear algebra", masteryCriteria: "Solve systems and decompose matrices", estHours: 30, pack: "math", big: true },
+        { key: "prob", title: "Probability", masteryCriteria: "Work with distributions", estHours: 10, pack: "math", prereqs: ["la"] },
+        { key: "opt", title: "Optimisation", masteryCriteria: "Solve constrained problems", estHours: 8, pack: "math", prereqs: ["la"] },
+      ],
+      milestones: [{ title: "Mathematics", conceptKeys: ["la", "prob", "opt"], checkpoint: "Solve a mixed problem set" }],
+    };
+    const fit = { studyHours: 48, totalHours: 60, weeklyHours: 5, weeks: 12, projectedFinish: "2027-03-01", deadline: null, weeksAvailable: null, requiredWeeklyHours: null, fit: "no_deadline", overcommitted: false, profileWeeklyHours: 5 } as const;
+    const plan = store.saveDraftPlan(quant.id, { draft: draft as never, timeFit: fit, model: "m", attempts: 1 });
+    store.approvePlan(quant.id, plan.id);
+    const la = store.createGoal({ ...GOAL, statement: "Learn linear algebra" });
+    store.addConcept(la.id, { title: "Vectors", pack: "math", masteryCriteria: "v" });
+    const topic = () => store.concepts(quant.id).find((c) => c.title === "Linear algebra")!;
+    store.coverWith(topic().id, la.slug);
+    expect(store.redoImpact(quant.id).covered).toEqual(["Linear algebra"]);
+
+    // Reopened and approved as it was: covered again.
+    const reopened = store.reopenPlan(quant.id);
+    expect(store.covers(la.id)).toEqual([]);
+    store.approvePlan(quant.id, reopened.id);
+    expect(topic().subgoal).toMatchObject({ slug: la.slug, shared: true });
+
+    // Reopened and replaced by a new draft that still has the topic by name: covered again. One whose topic is gone has nothing to cover.
+    store.reopenPlan(quant.id);
+    const next = store.saveDraftPlan(quant.id, { draft: { ...draft, concepts: draft.concepts.map((c) => (c.key === "prob" ? { ...c, title: "Probability and statistics" } : c)) } as never, timeFit: fit, model: "m", attempts: 1 });
+    store.approvePlan(quant.id, next.id);
+    expect(topic().subgoal).toMatchObject({ slug: la.slug, shared: true });
+    expect(store.covers(la.id)).toHaveLength(1);
+
+    // The covering goal gone meanwhile: the topic is simply the roadmap's own.
+    store.reopenPlan(quant.id);
+    store.deleteGoal(la.id);
+    const last = store.currentPlan(quant.id)!;
+    store.approvePlan(quant.id, last.id);
+    expect(topic().subgoal).toBeUndefined();
+  });
+
   it("refuses when the topic already has a roadmap of its own, or is already mastered here", () => {
     const { topic, made, la, after } = setup();
     store.addConcept(made.id, { title: "Vector spaces", pack: "math", masteryCriteria: "x" });

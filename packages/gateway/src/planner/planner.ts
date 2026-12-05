@@ -106,7 +106,8 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
     const parsed = parse(result.text, opts.check);
     const problems = parsed.problems;
     // Which of the learner's other concepts the model pointed at is settled by code, not taken on its word.
-    const draft = parsed.draft ? resolveSameAs(parsed.draft, opts.others ?? []) : undefined;
+    // (Which goal covers a topic is the learner's doing, D96: nothing the planner writes there is kept.)
+    const draft = parsed.draft ? resolveSameAs({ ...parsed.draft, concepts: parsed.draft.concepts.map((c) => ({ ...c, coveredBy: null })) }, opts.others ?? []) : undefined;
     if (draft && problems.length === 0) {
       const profileWeeklyHours = (opts.profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
       return {

@@ -36,6 +36,11 @@ export const ConceptDraftSchema = z.object({
     .union([z.string().trim().min(1).max(12), z.object({ conceptId: z.string().min(1).max(80), title: z.string().max(200), goal: z.string().max(400) })])
     .nullish()
     .catch(null),
+  /**
+   * A topic that was covered by a goal of the learner's (D96) when its roadmap was reopened: that goal's slug,
+   * so approving the roadmap again covers it again. Written by code only, never taken from the planner.
+   */
+  coveredBy: z.string().trim().min(1).max(200).nullish().catch(null),
   /** In a research space (RS1): the material's headings that teach this concept. Anything that isn't a list of text is dropped. */
   sections: z.preprocess((v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").map((x: string) => x.trim().slice(0, 300)).slice(0, 12) : typeof v === "string" ? [v.trim().slice(0, 300)] : null), z.array(z.string()).nullable()).optional(),
 });

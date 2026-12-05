@@ -1225,6 +1225,11 @@ export class Store {
 
   saveDraftPlan(goalId: string, plan: StoredPlan): PlanView {
     return this.db.tx(() => {
+      // A new draft in place of a reopened one keeps which goals cover its topics (D96), for the topics it still has by name.
+      const before = this.db.get<{ body: string }>("SELECT body FROM plans WHERE goal_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1", goalId);
+      const kept = new Map<string, string>();
+      if (before) for (const c of (JSON.parse(before.body) as StoredPlan).draft.concepts) if (c.coveredBy) kept.set(c.title.toLowerCase(), c.coveredBy);
+      if (kept.size) plan = { ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: c.coveredBy ?? kept.get(c.title.toLowerCase()) ?? null })) } };
       // Only the newest draft matters; older unapproved drafts are discarded.
       this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       const id = this.db.run(
@@ -1448,6 +1453,10 @@ export class Store {
         });
         this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, id);
         idOf.set(c.key, id);
+        // Covered by a goal of the learner's before the roadmap was reopened (D96): again, if that goal can still cover it.
+        if (c.coveredBy && this.coverCandidates(id).some((g) => g.slug === c.coveredBy)) {
+          this.db.run("UPDATE concepts SET covered_by = (SELECT id FROM goals WHERE slug = ?) WHERE id = ?", c.coveredBy, id);
+        }
         // Planned as the same as a concept of another goal (D93): studied there, if that concept is still there to be.
         if (c.sameAs && typeof c.sameAs === "object" && !c.big) {
           const other = this.db.get<{ id: string; same_as: string | null; goal_id: string; big: number }>("SELECT id, same_as, goal_id, big FROM concepts WHERE id = ?", c.sameAs.conceptId);
@@ -1514,6 +1523,12 @@ export class Store {
       // Any newer draft is superseded by the reopened one; additions proposed for the old roadmap go too.
       this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
       this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
+      // Topics covered by a goal of the learner's (D96) are remembered in the plan, so approving it again covers them again.
+      const coveredBy = new Map(this.db.all<{ title: string; slug: string }>("SELECT c.title, g.slug FROM concepts c JOIN goals g ON g.id = c.covered_by WHERE c.goal_id = ?", goalId).map((r) => [r.title, r.slug]));
+      if (coveredBy.size) {
+        const plan = this.plan(approved.id)!.plan;
+        this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify({ ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: coveredBy.get(c.title) ?? null })) } }), approved.id);
+      }
       this.db.run("UPDATE plans SET status = 'draft', approved_at = NULL WHERE id = ?", approved.id);
       this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
       // Assessments of the old roadmap lose their concepts and questions.
@@ -1527,7 +1542,7 @@ export class Store {
   }
 
   /** What starting a roadmap over would remove: shown before the learner confirms. */
-  redoImpact(goalId: string): { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[] } {
+  redoImpact(goalId: string): { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[]; covered: string[] } {
     // This goal and every roadmap below it: their progress goes too.
     const below = this.descendants(goalId);
     const goals = [goalId, ...below.map((g) => g.id)];
@@ -1541,6 +1556,8 @@ export class Store {
       cards: n(`SELECT COUNT(*) AS n FROM cards WHERE concept_id IN (${ids})`),
       sessions: n(`SELECT COUNT(*) AS n FROM sessions WHERE goal_id IN (${marks}) AND started_at IS NOT NULL`),
       subgoals: this.descendants(goalId).map((g) => g.statement),
+      // Topics a goal of the learner's covers (D96): the link goes with the roadmap; those goals stay.
+      covered: this.db.all<{ title: string }>(`SELECT title FROM concepts WHERE goal_id IN (${marks}) AND covered_by IS NOT NULL`, ...goals).map((r) => r.title),
     };
   }
 
