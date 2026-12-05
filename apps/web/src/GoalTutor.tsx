@@ -78,7 +78,7 @@ export function GoalTutor({ slug, onChanged }: { slug: string; onChanged: () => 
         )}
       </div>
       {/* The explanation is for a first look: once there is a conversation, the thread takes its place. */}
-      {messages.length === 0 && !waiting && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
+      {view && messages.length === 0 && !waiting && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
       {(messages.length > 0 || waiting) && (
         <div className="goal-tutor-thread" ref={thread}>
           {messages.map((m) => (

@@ -44,7 +44,6 @@ export interface FitActionsProps {
   onEditStudyTimes: () => void;
 }
 
-/** Plain-language verdict on whether the roadmap fits, with one-click fixes. */
 /** A plan's time fit in a line. */
 export const fitHeadline = (tf: TimeFit): string =>
   ({
@@ -54,6 +53,7 @@ export const fitHeadline = (tf: TimeFit): string =>
     infeasible: `Doesn't fit before ${formatDate(tf.deadline!)}`,
   })[tf.fit];
 
+/** Plain-language verdict on whether the roadmap fits, with one-click fixes. */
 export function FitBanner({ tf, approved = false, actions, bare = false }: { tf: TimeFit; approved?: boolean; actions?: FitActionsProps; /** Under a line that already says the headline (the goal page's plan facts): the detail and the actions only. */ bare?: boolean }) {
   const costs = useActionEstimates();
   const [busy, setBusy] = useState<string | null>(null);

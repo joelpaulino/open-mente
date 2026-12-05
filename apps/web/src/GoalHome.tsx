@@ -250,10 +250,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const usage = estimate?.spent ?? null;
   // The plan's facts in a line each (the detail opens under it).
   const tf = plan?.status === "approved" ? plan.plan.timeFit : null;
-  const fitFlag = !tf ? null : tf.fit === "infeasible" ? "Doesn't fit" : tf.fit === "tight" ? "Tight" : tf.overcommitted ? "Study times fall short" : null;
+  const fitFlag = !tf ? null : tf.fit === "infeasible" ? "Needs a decision" : tf.fit === "tight" ? "Little slack" : tf.overcommitted ? "Study times fall short" : null;
   const costLine =
     [
-      usage && usage.calls > 0 ? (usage.unpricedCalls < usage.calls ? `${formatUsd(usage.costUsd)} so far` : `${formatTokens(usage.tokens)} tokens so far`) : null,
+      usage && usage.calls > 0 ? (usage.costUsd > 0 ? `${formatUsd(usage.costUsd)} so far` : `${formatTokens(usage.tokens)} tokens so far`) : null,
       roadmapCostShort(estimate),
     ]
       .filter(Boolean)
@@ -475,11 +475,15 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                 />
               </details>
             )}
-            {costLine && (
+            {(costLine || estimate) && (
               <details className="fact">
                 <summary>
                   <span className="fact-label">Cost</span>
-                  <span className="fact-value">{costLine}</span>
+                  <span className="fact-value">
+                  {costLine}
+                  {/* What "Study" on any row costs: in sight whatever is up next. */}
+                  {estimate && concepts.length > 0 && <>{costLine ? " · " : ""}<CostHint estimate={estimate.session} per="a lesson" /></>}
+                </span>
                 </summary>
               {usage && usage.calls > 0 && (
                 <p className="hint usage-inline">
