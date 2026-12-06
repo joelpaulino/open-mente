@@ -1545,7 +1545,7 @@ try {
       const sheet = page.locator(".page.worksheet");
       await sheet.waitFor({ timeout: 240_000 });
       // Its PDF (WS2), typeset by the gateway: asked for directly here (the page's button also opens the folder it saves to).
-      const pdfBytes = Buffer.from(await (await page.request.get(`${new URL(opened.url()).pathname}/pdf`)).body());
+      const pdfBytes = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`)).body());
       if (pdfBytes.subarray(0, 5).toString() !== "%PDF-" || pdfBytes.length < 5000) throw new Error("the worksheet's PDF isn't a PDF");
       writeFileSync(join(out, "16c-worksheet.pdf"), pdfBytes);
       if (!(await sheet.getByRole("button", { name: "Download PDF" }).isVisible())) throw new Error("the worksheet page has no Download PDF button");
