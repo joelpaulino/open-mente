@@ -9,7 +9,6 @@ import { packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
 import { StateError, type Store, type WorksheetRow } from "../state/store.ts";
 import { estimateWorksheet, quickEstimate } from "../usage/features.ts";
-import { withUsage } from "../usage/scope.ts";
 import { VerifierError } from "../verify/verifier.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -19,6 +18,8 @@ import { friendlyModelError } from "./setup.ts";
 /** How many problems a worksheet may have, and over how many concepts. */
 export const WORKSHEET_MAX = 20;
 export const WORKSHEET_CONCEPTS_MAX = 6;
+/** How many problems a writer is asked for in one go. */
+const WRITE_AT_ONCE = 8;
 
 const MakeSchema = z.strictObject({
   conceptIds: z.array(z.string().min(1).max(64)).min(1).max(WORKSHEET_CONCEPTS_MAX),
@@ -41,6 +42,8 @@ function view(store: Store, w: WorksheetRow) {
     id: w.id,
     code: w.code,
     title: w.title,
+    /** How many problems were asked for, when the checker let fewer through. */
+    ...(w.asked && w.asked > w.itemIds.length ? { asked: w.asked } : {}),
     createdAt: w.createdAt,
     goal: { slug: goal.slug, statement: goal.statement },
     // The age band the page is laid out for (D101): the goal's grade as it is now.
@@ -93,13 +96,17 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
     toHttp(err);
   }
 
-  // GET …/worksheets/estimate?concepts=N — what making one would take (shown on its button, D56).
+  // GET …/worksheets/estimate?concepts=N&count=M — what making one would take (shown on its button, D56).
   if (ofGoal![2]) {
     if (method !== "GET") return false;
-    const concepts = Math.min(WORKSHEET_CONCEPTS_MAX, Math.max(1, Number(new URL(req.url ?? "", "http://x").searchParams.get("concepts")) || 1));
+    const query = new URL(req.url ?? "", "http://x").searchParams;
+    const concepts = Math.min(WORKSHEET_CONCEPTS_MAX, Math.max(1, Number(query.get("concepts")) || 1));
+    const count = Math.min(WORKSHEET_MAX, Math.max(concepts, Number(query.get("count")) || 10));
+    // How many times a writer is asked: each concept's share, a few at a time.
+    const writes = shareOut(count, concepts).reduce((n, share) => n + Math.ceil(share / WRITE_AT_ONCE), 0);
     const estimate = await quickEstimate(async () => {
       const config = await loadConfig(home);
-      return config.models.primary ? estimateWorksheet({ db: store.db, config, openrouter: deps.openrouterPrices }, concepts) : null;
+      return config.models.primary ? estimateWorksheet({ db: store.db, config, openrouter: deps.openrouterPrices }, writes) : null;
     });
     sendJson(res, 200, { estimate });
     return true;
@@ -117,6 +124,8 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
   const picked = [...new Set(body.conceptIds)].map((id) => all.get(id));
   if (picked.some((c) => !c)) throw new HttpError(404, "not_found", "A concept of this worksheet isn't in this goal.");
   const concepts = picked.map((c) => c!);
+  // Each concept chosen gets at least one problem.
+  if (body.count < concepts.length) throw new HttpError(400, "invalid", `Ask for at least ${concepts.length} problems: one for each concept.`);
   for (const c of concepts) {
     if (c.subgoal || c.sameAs || c.big) throw new HttpError(409, "elsewhere", `"${c.title}" is studied on its own roadmap or in another goal: make its worksheet there.`);
     const pack = packFor(c);
@@ -132,33 +141,39 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
   res.on("close", () => abort.abort());
   try {
     const shares = shareOut(body.count, concepts.length);
-    const made: { id: string; conceptId: string }[] = [];
+    // Kept here until every concept is written: nothing is stored unless the whole worksheet is made, so cancelling,
+    // or a failure part-way, leaves no stray problems behind.
+    const made: { conceptId: string; pack: string; item: BaseItem; model: string | null }[] = [];
     let rejected = 0;
     for (const [i, concept] of concepts.entries()) {
-      if (abort.signal.aborted) break;
-      const want = shares[i]!;
-      if (!want) continue;
       send("progress", { stage: "concept", concept: concept.title, done: i, total: concepts.length });
       const pack = packFor(concept)!;
       const ctx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, concept.id) };
       // New problems, not ones already made for this concept (in practice, a lesson or another worksheet).
-      const existing = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
-      const result = await withUsage({ goalId: goal.id }, () =>
-        generateItems(pack, ctx, { concept, count: want, difficulty: 2, avoid: existing, onProgress: (p) => send("progress", { ...p, concept: concept.title }) }),
-      );
-      rejected += result.rejected.length;
-      for (const item of result.items) made.push({ id: store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model), conceptId: concept.id });
+      const avoid = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
+      // A concept's share is written a few at a time (a writer is asked for half as many again, and a reply holds 20 at most).
+      for (let left = shares[i]!; left > 0 && !abort.signal.aborted; ) {
+        const want = Math.min(WRITE_AT_ONCE, left);
+        const result = await generateItems(pack, ctx, { concept, count: want, difficulty: 2, avoid, onProgress: (p) => send("progress", { ...p, concept: concept.title }) });
+        rejected += result.rejected.length;
+        for (const item of result.items) {
+          made.push({ conceptId: concept.id, pack: pack.id, item, model: result.model });
+          avoid.push(item.prompt);
+        }
+        // The checker let none through this time: more of the same would cost the same and likely end the same.
+        if (result.items.length === 0) break;
+        left -= result.items.length;
+      }
     }
     if (abort.signal.aborted) {
-      // Asked for and then left: nothing is kept half-made.
-      for (const m of made) store.db.run("DELETE FROM items WHERE id = ?", m.id);
+      // Asked for and then left: nothing was stored.
     } else if (made.length === 0) {
       send("error", { message: "No problems could be made for this worksheet just now. Try again." });
     } else {
       const title = body.title?.trim() || (concepts.length === 1 ? concepts[0]!.title : `${concepts[0]!.title} and ${concepts.length - 1} more`);
-      const w = store.createWorksheet(goal.id, title, made.map((m) => m.id));
+      const w = store.db.tx(() => store.createWorksheet(goal.id, title, made.map((m) => store.addItem(m.conceptId, m.pack, m.item.type, m.item, m.item.difficulty, m.model)), body.count));
       await writeGoalWorkspace(store, home, goal.id);
-      // Fewer than asked for is said, not hidden: the checker rejected the rest.
+      // Fewer than asked for is said on the worksheet, not hidden: the checker rejected the rest.
       send("done", { worksheet: view(store, w), asked: body.count, rejected });
     }
   } catch (err) {

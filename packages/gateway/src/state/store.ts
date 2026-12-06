@@ -275,6 +275,8 @@ export interface WorksheetRow {
   /** Short, printed on the sheet. */
   code: string;
   title: string;
+  /** How many problems were asked for. */
+  asked: number | null;
   createdAt: string;
   itemIds: string[];
 }
@@ -1842,7 +1844,7 @@ export class Store {
   // ---------- worksheets (D103) ----------
 
   /** A worksheet from items already made for it, in order. Its code is short enough to print and type. */
-  createWorksheet(goalId: string, title: string, itemIds: readonly string[]): WorksheetRow {
+  createWorksheet(goalId: string, title: string, itemIds: readonly string[], asked: number | null = null): WorksheetRow {
     return this.db.tx(() => {
       const id = randomUUID();
       // Letters and digits that aren't mistaken for each other on paper.
@@ -1850,7 +1852,7 @@ export class Store {
       let code = "";
       do code = Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
       while (this.db.get("SELECT 1 FROM worksheets WHERE code = ?", code));
-      this.db.run("INSERT INTO worksheets (id, goal_id, code, title, created_at) VALUES (?, ?, ?, ?, ?)", id, goalId, code, title, this.iso());
+      this.db.run("INSERT INTO worksheets (id, goal_id, code, title, asked, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, goalId, code, title, asked, this.iso());
       itemIds.forEach((itemId, i) => this.db.run("INSERT INTO worksheet_items (worksheet_id, item_id, position) VALUES (?, ?, ?)", id, itemId, i));
       this.addJournal(goalId, "practice", `Worksheet "${title}" made: ${itemIds.length} problem${itemIds.length === 1 ? "" : "s"}.`);
       return this.worksheet(id);
@@ -1858,14 +1860,16 @@ export class Store {
   }
 
   worksheet(id: string): WorksheetRow {
-    const r = this.db.get<{ id: string; goal_id: string; code: string; title: string; created_at: string }>("SELECT * FROM worksheets WHERE id = ? OR code = ?", id, id.toUpperCase());
+    const r = this.db.get<{ id: string; goal_id: string; code: string; title: string; asked: number | null; created_at: string }>("SELECT * FROM worksheets WHERE id = ? OR code = ?", id, id.toUpperCase());
     if (!r) throw new StateError("not_found", "Worksheet not found.");
     const itemIds = this.db.all<{ item_id: string }>("SELECT item_id FROM worksheet_items WHERE worksheet_id = ? ORDER BY position", r.id).map((x) => x.item_id);
-    return { id: r.id, goalId: r.goal_id, code: r.code, title: r.title, createdAt: r.created_at, itemIds };
+    return { id: r.id, goalId: r.goal_id, code: r.code, title: r.title, asked: r.asked, createdAt: r.created_at, itemIds };
   }
 
   /** A goal's worksheets, newest first, with how far each is done (by first answers, which are the ones that count). */
-  worksheets(goalId: string): (Omit<WorksheetRow, "itemIds"> & { problems: number; answered: number; right: number })[] {
+  worksheets(goalId: string): (Omit<WorksheetRow, "itemIds" | "asked"> & { problems: number; answered: number; right: number })[] {
+    // One whose problems are all gone (their concepts were removed, or the roadmap was rebuilt) is gone with them.
+    this.db.run("DELETE FROM worksheets WHERE goal_id = ? AND NOT EXISTS (SELECT 1 FROM worksheet_items wi WHERE wi.worksheet_id = worksheets.id)", goalId);
     return this.db
       .all<{ id: string; goal_id: string; code: string; title: string; created_at: string; problems: number; answered: number; right: number }>(
         `SELECT w.*, COUNT(wi.item_id) AS problems,

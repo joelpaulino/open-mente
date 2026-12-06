@@ -711,6 +711,8 @@ export interface Worksheet {
   createdAt: string;
   goal: { slug: string; statement: string };
   band: Band | null;
+  /** How many problems were asked for, when the checker let fewer through. */
+  asked?: number;
   concepts: { id: string; title: string }[];
   items: (PracticeItem & { concept: string })[];
   result: { problems: number; answered: number; right: number };
@@ -720,8 +722,8 @@ export const listWorksheets = (slug: string) => call<{ worksheets: WorksheetSumm
 export const getWorksheet = (id: string) => call<{ worksheet: Worksheet }>(`/api/worksheets/${encodeURIComponent(id)}`).then((r) => r.worksheet);
 export const deleteWorksheet = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/worksheets/${encodeURIComponent(id)}`, {});
 /** What making a worksheet over this many concepts would take. */
-export const worksheetEstimate = (slug: string, concepts: number) =>
-  call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/worksheets/estimate?concepts=${concepts}`).then((r) => r.estimate);
+export const worksheetEstimate = (slug: string, concepts: number, count: number) =>
+  call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/worksheets/estimate?concepts=${concepts}&count=${count}`).then((r) => r.estimate);
 export async function makeWorksheet(
   slug: string,
   body: { conceptIds: string[]; count: number; title: string | null },

@@ -42,15 +42,15 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
     return () => abort.current?.abort();
   }, [slug]);
 
-  // What it would take, on the button: it depends on how many concepts are written for.
+  // What it would take, on the button: it depends on how many concepts are written for, and how many problems.
   useEffect(() => {
     if (!making || picked.length === 0) return setEstimate(null);
     let stale = false;
-    api.worksheetEstimate(slug, picked.length).then((e) => !stale && setEstimate(e)).catch(() => {});
+    api.worksheetEstimate(slug, picked.length, Math.max(count, picked.length)).then((e) => !stale && setEstimate(e)).catch(() => {});
     return () => {
       stale = true;
     };
-  }, [slug, making, picked.length]);
+  }, [slug, making, picked.length, count]);
 
   async function make() {
     const ctrl = new AbortController();
@@ -61,7 +61,7 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
     try {
       await api.makeWorksheet(
         slug,
-        { conceptIds: picked, count, title: title.trim() || null },
+        { conceptIds: picked, count: problems, title: title.trim() || null },
         (e) => {
           if (e.type === "progress") setProgress(e.progress);
           else if (e.type === "done") onOpen(e.worksheet.id);
@@ -78,6 +78,8 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
 
   if (concepts.length === 0) return null;
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < CONCEPTS_MAX ? [...p, id] : p));
+  // Each concept chosen gets at least one problem.
+  const problems = Math.max(count, COUNTS.find((n) => n >= picked.length) ?? count);
   return (
     <div className="panel worksheets">
       <div className="head-row">
@@ -104,8 +106,8 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
           <div className="grid-2">
             <label className="field">
               <span>Problems</span>
-              <select value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
-                {COUNTS.map((n) => <option key={n} value={n}>{n}</option>)}
+              <select value={problems} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
+                {COUNTS.map((n) => <option key={n} value={n} disabled={n < picked.length}>{n}</option>)}
               </select>
             </label>
             <label className="field">
@@ -156,7 +158,7 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
   const first = sheet.items.map((i) => i.attempts[0]);
   const answered = first.filter(Boolean).length;
   const right = first.filter((a) => a?.kind === "answer" && a.correct).length;
-  const done = answered === sheet.items.length;
+  const done = sheet.items.length > 0 && answered === sheet.items.length;
   return (
     <section className="page worksheet" {...(sheet.band ? { "data-band": sheet.band } : {})}>
       <div className="page-head">
@@ -169,6 +171,8 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
           {sheet.concepts.map((c) => c.title).join(" · ")}
           <span className="hint"> · worksheet {sheet.code}</span>
         </p>
+        {/* Fewer than asked for is said: each problem is proved before it is shown, and some weren't. */}
+        {sheet.asked && <p className="hint">{sheet.items.length} of the {sheet.asked} problems asked for: the others didn't pass the checker.</p>}
       </div>
 
       {sheet.items.map((item, i) => (

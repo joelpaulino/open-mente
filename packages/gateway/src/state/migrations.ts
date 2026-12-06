@@ -839,6 +839,7 @@ export const MIGRATIONS: readonly string[] = [
     goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
     code        TEXT NOT NULL UNIQUE,
     title       TEXT NOT NULL,
+    asked       INTEGER,          -- how many problems were asked for (the checker may let fewer through)
     created_at  TEXT NOT NULL
   );
   CREATE INDEX worksheets_by_goal ON worksheets (goal_id, created_at);
