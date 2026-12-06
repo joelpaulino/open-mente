@@ -3,6 +3,7 @@ import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
+import { audienceLines } from "../learner/band.ts";
 
 const OpenGradeSchema = z.object({
   score: z.coerce.number().min(0).max(1),
@@ -28,6 +29,7 @@ export async function gradeOpenAnswer(
 ): Promise<OpenGrade & { model: string }> {
   const user = [
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Question: ${q.question}`,
     `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
     // A problem to solve: graded on the working and on reaching the right result.
@@ -63,6 +65,7 @@ Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "
 export async function gradeOriginalWork(deps: LlmDeps, goal: Goal, q: { problem: string; rubric: string[]; reference: string }, work: string): Promise<OpenGrade & { model: string }> {
   const user = [
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Problem set: ${q.problem}`,
     `Rubric:\n${q.rubric.map((r) => `- ${r}`).join("\n")}`,
     `Setter's notes on what a strong submission contains (a guide, not the only acceptable route):\n${q.reference}`,
@@ -90,6 +93,7 @@ export async function diagnoseMistakes(
   if (wrong.length === 0) return [];
   const user = [
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${concept}`,
     known.length ? `Already known: ${known.join("; ")}` : null,
     "Wrong answers:",
@@ -123,6 +127,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     SHOW_ARTWORKS_RULE,
     integrity || null,
     `Reply in the learner's language (${goal.language}).`,
+    ...audienceLines(goal),
   ]
     .filter(Boolean)
     .join("\n");

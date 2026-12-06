@@ -1,5 +1,6 @@
 import { sourcesFor } from "../library/library.ts";
 import { createHash } from "node:crypto";
+import { bandOf } from "../learner/band.ts";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
 
@@ -124,6 +125,10 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   const plan = math
     ? { reviewsMin, learnMin: Math.round(rest * 0.4), checkMin: Math.round(rest * 0.15), practiceMin: rest - Math.round(rest * 0.4) - Math.round(rest * 0.15) }
     : { reviewsMin, learnMin: Math.round(rest * 0.6), checkMin: rest - Math.round(rest * 0.6), practiceMin: 0 };
+  // A lesson written for a grade is no longer than its band's (D100): the plan says so, and the session is that much shorter
+  // (a young learner's study time isn't filled up with more practice instead).
+  const band = bandOf(goal.audienceGrade);
+  if (band && plan.learnMin > band.lessonMinutes) plan.learnMin = band.lessonMinutes;
   return {
     goalId: goal.id,
     focus: focus ? { conceptId: focus.id, title: focus.title, pack: focus.pack, status: focus.status, masteryCriteria: focus.masteryCriteria } : null,
@@ -155,6 +160,8 @@ export function inputsHash(store: Store, bp: Blueprint, nudge: number | "none" =
     // Left out unless set, so sessions prepared before "Study" keep their hash.
     ...(bp.chosen ? { chosen: true } : {}),
     ...(bp.context ? { context: bp.context } : {}),
+    // The grade it was written for (D100): a lesson prepared before the grade was set or changed is made again. Left out when there is none.
+    ...(store.getGoal(bp.goalId).audienceGrade ? { grade: store.getGoal(bp.goalId).audienceGrade } : {}),
     practiceCount: bp.practiceCount,
     mode: bp.mode,
     // The learner's sources for the focus (N1): attaching one, or assigning a reading, makes a prepared

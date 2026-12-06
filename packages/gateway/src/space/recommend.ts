@@ -2,6 +2,7 @@ import { z } from "zod";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { DEPTH_INFO, offeredSections, resolveSections } from "./space.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Goals recommended for understanding a space's document (RN3b, §13e): pressed for, never made
@@ -73,6 +74,7 @@ export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal): P
   const map = all.map((s) => `<<<section ${flat(s.label)} (${s.words} words)\n${flat(s.text).slice(0, opening)}\nsection>>>`);
   const user = [
     `Reply in: ${goal.language}`,
+    ...audienceLines(goal),
     `The level the learner chose: ${depth ? `${depth.label} (able to ${depth.can})` : "not chosen yet: assume a working understanding"}`,
     "",
     "The document's sections:",

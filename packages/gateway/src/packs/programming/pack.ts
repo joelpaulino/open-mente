@@ -6,6 +6,7 @@ import { CodeItemSchema, publicView } from "../math/items.ts";
 import { gradeMathItem, verifyItem } from "../math/pack.ts";
 import type { Pack } from "../types.ts";
 import type { Verifier } from "../../verify/verifier.ts";
+import { audienceLines } from "../../learner/band.ts";
 
 /**
  * Multiple choice (D102). With `code`, the question is what the program prints: the key is its
@@ -53,6 +54,7 @@ export function programmingUserPrompt(opts: { goal: Goal; concept: ConceptView; 
   return [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${concept.title}`,
     `Mastery means: ${concept.masteryCriteria}`,
     concept.openMisconceptions.length ? `Known misconceptions to target: ${concept.openMisconceptions.join("; ")}` : null,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import type { VerifiedLesson } from "./lesson.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * A learner's report of a problem in a lesson (L2, issue #123). They select part of the lesson and
@@ -126,6 +127,7 @@ export async function judgeReport(deps: LlmDeps, goal: Goal, lesson: VerifiedLes
     `Goal: ${goal.statement}`,
     `Lesson: ${lesson.title}`,
     `Reply in: ${goal.language}`,
+    ...audienceLines(goal),
     "",
     "The explanation, in parts:",
     // As written, so that what the tutor copies into "find" is what the lesson holds.

@@ -6,6 +6,7 @@ import { StateError, type Goal, type Store } from "../state/store.ts";
 import { sectionText } from "../space/space.ts";
 import { withUsage } from "../usage/scope.ts";
 import { optionalText, text as clipped } from "../lenient.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * The learner's library (N1, DESIGN §13b): the sources they actually learn from — texts, papers,
@@ -327,6 +328,7 @@ export async function suggestSources(deps: LibraryDeps, goal: Goal): Promise<Lib
     `Goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
     goal.selfEstimate ? `Starting point: ${goal.selfEstimate}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}` : null,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concepts:\n${concepts.map((c, i) => `${i + 1}. ${c.title}`).join("\n")}`,
     have.length ? `Sources the learner already has (don't repeat):\n${have.map((s) => `- ${s.title}`).join("\n")}` : null,
     "Reply with the JSON only.",

@@ -823,4 +823,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE model_calls ADD COLUMN learner_id TEXT;
   UPDATE model_calls SET learner_id = (SELECT id FROM learners LIMIT 1);
   `,
+  // 44 — a goal's own grade (D100, LR2): the grade its lessons are written for, when it isn't its
+  // learner's (a grade-4 student on grade-6 material; an adult who wants a subject as grade 8 meets it).
+  // NULL: the learner's grade.
+  `
+  ALTER TABLE goals ADD COLUMN grade TEXT CHECK (grade IS NULL OR grade IN ('K','1','2','3','4','5','6','7','8','9','10','11','12'));
+  `,
 ];

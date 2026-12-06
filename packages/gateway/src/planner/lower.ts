@@ -7,6 +7,7 @@ import { extractJson } from "./draft.ts";
 import { PlannerError } from "./planner.ts";
 import { TARGET } from "./prompt.ts";
 import { text as lenientText } from "../lenient.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Lowering the target of a goal with a roadmap (G2b, DESIGN D47): the planner suggests which concepts
@@ -42,6 +43,7 @@ export function lowerUserPrompt(goal: Goal, concepts: ConceptView[], target: Goa
     `Target level was: ${TARGET[goal.targetLevel]}${goal.targetNote ? ` — ${goal.targetNote}` : ""}`,
     `New target level: ${TARGET[target]}${targetNote ? ` — ${targetNote}` : ""}`,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     "",
     "The roadmap (number. title — mastery criteria [needs: numbers]):",
     ...concepts.map((c, i) => `${i + 1}. ${c.title} — ${c.masteryCriteria}${c.prereqs.length ? ` [needs: ${c.prereqs.map((p) => index.get(p)).filter(Boolean).join(", ")}]` : ""}`),

@@ -4,6 +4,7 @@ import { gradeOpenAnswer } from "../../session/grading.ts";
 import { jsonCall } from "../../session/llm.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
+import { audienceLines } from "../../learner/band.ts";
 
 const common = {
   /** Which work: an id from the candidates the gateway found ("aic-16568"). */
@@ -175,6 +176,7 @@ export const artPack: Pack<ArtItem> = {
     [
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
       `Learner's language: ${goal.language}`,
+      ...audienceLines(goal),
       `Concept: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
       material ?? null,

@@ -61,6 +61,8 @@ export interface GoalInput {
   language: string;
   /** Whose goal it is (D99). Left out: the learner being shown. */
   learnerId?: string | undefined;
+  /** The grade this goal is taught at, when it isn't its learner's (D100). Null or left out: the learner's. */
+  grade?: SchoolGrade | null | undefined;
 }
 
 /** Fields a learner can change after creating a goal. Kind is fixed: it changes what the goal means. */
@@ -78,6 +80,7 @@ const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
   targetNote: "target_note",
   mode: "mode",
   integrity: "integrity",
+  grade: "grade",
 };
 
 /** What a roadmap is planned from: once one is approved, changing these needs a new roadmap. */
@@ -94,9 +97,14 @@ const PATCH_LABELS: Record<keyof GoalPatch, string> = {
   targetNote: "target note",
   mode: "mode",
   integrity: "graded-work setting",
+  grade: "grade",
 };
 
-export interface Goal extends Required<Omit<GoalInput, "integrity">> {
+export interface Goal extends Required<Omit<GoalInput, "integrity" | "grade">> {
+  /** The goal's own grade, if it has one (D100). */
+  grade?: SchoolGrade | null;
+  /** The grade it is taught at: its own, else its learner's; null when neither has one. Read by everything that writes for the learner. */
+  audienceGrade?: SchoolGrade | null;
   id: string;
   slug: string;
   integrity: "feedback" | "no_outside_help";
@@ -269,9 +277,14 @@ interface LearnerRow {
   current: number;
 }
 
+/** Goals with the grade they are taught at (their own, else their learner's). */
+const GOALS = "SELECT g.*, COALESCE(g.grade, l.grade) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
+
 interface GoalRow {
   id: string;
   learner_id: string;
+  grade: SchoolGrade | null;
+  audience_grade: SchoolGrade | null;
   slug: string;
   kind: GoalKind;
   statement: string;
@@ -298,6 +311,8 @@ interface GoalRow {
 const toGoal = (r: GoalRow): Goal => ({
   id: r.id,
   learnerId: r.learner_id,
+  grade: r.grade,
+  audienceGrade: r.audience_grade,
   slug: r.slug,
   kind: r.kind,
   statement: r.statement,
@@ -490,8 +505,8 @@ export class Store {
       const now = this.iso();
       this.db.run(
         `INSERT INTO goals (id, learner_id, slug, kind, statement, why, deadline, weekly_hours, self_estimate, self_estimate_note,
-           target_level, target_note, mode, integrity, language, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           target_level, target_note, mode, integrity, language, created_at, updated_at, grade)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         // The learner it is for: named (a goal made from another goal is that goal's learner's), else the one being shown.
         input.learnerId ?? this.#firstLearnerId(input.language),
@@ -510,6 +525,7 @@ export class Store {
         input.language,
         now,
         now,
+        input.grade ?? null,
       );
       this.addJournal(id, "goal", `Goal set: ${input.statement}`);
       return this.getGoal(id);
@@ -517,7 +533,7 @@ export class Store {
   }
 
   getGoal(id: string): Goal {
-    const row = this.db.get<GoalRow>("SELECT * FROM goals WHERE id = ? OR slug = ?", id, id);
+    const row = this.db.get<GoalRow>(`${GOALS} WHERE g.id = ? OR g.slug = ?`, id, id);
     if (!row) throw new StateError("not_found", "Goal not found.");
     return toGoal(row);
   }
@@ -547,6 +563,12 @@ export class Store {
       const sets = changed.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
       const values = changed.map((k) => (patch[k] ?? null) as string | number | null);
       this.db.run(`UPDATE goals SET ${sets}, updated_at = ? WHERE id = ?`, ...values, this.iso(), before.id);
+      // The roadmaps made from this goal are taught at its grade (D100): they follow a change, unless one was given a grade of its own since.
+      if (changed.includes("grade")) {
+        for (const g of this.descendants(before.id)) {
+          if ((g.grade ?? null) === (before.grade ?? null)) this.db.run("UPDATE goals SET grade = ?, updated_at = ? WHERE id = ?", patch.grade ?? null, this.iso(), g.id);
+        }
+      }
       const after = this.getGoal(before.id);
       const describe = (k: keyof GoalPatch) => {
         if (k === "weeklyHours") return `hours per week ${before.weeklyHours} → ${after.weeklyHours}`;
@@ -701,7 +723,7 @@ export class Store {
   descendants(goalId: string): Goal[] {
     const out: Goal[] = [];
     const walk = (id: string) => {
-      for (const r of this.db.all<GoalRow>("SELECT * FROM goals WHERE parent_goal_id = ? ORDER BY created_at", id)) {
+      for (const r of this.db.all<GoalRow>(`${GOALS} WHERE g.parent_goal_id = ? ORDER BY g.created_at`, id)) {
         out.push(toGoal(r));
         walk(r.id);
       }
@@ -728,6 +750,7 @@ export class Store {
       const goal = this.createGoal({
         kind: parent.kind === "maintenance" ? "maintenance" : parent.kind === "skill" ? "skill" : "competence",
         learnerId: parent.learnerId,
+        grade: parent.grade ?? null,
         statement: concept.title,
         why: `Part of "${parent.statement}".`,
         deadline: null, // time is the top goal's (D57)
@@ -747,17 +770,17 @@ export class Store {
 
   /** The goals of the learner being shown (none before anyone is set up). */
   listGoals(): Goal[] {
-    return this.db.all<GoalRow>("SELECT * FROM goals WHERE learner_id = (SELECT id FROM learners WHERE current = 1) ORDER BY created_at").map(toGoal);
+    return this.db.all<GoalRow>(`${GOALS} WHERE g.learner_id = (SELECT id FROM learners WHERE current = 1) ORDER BY g.created_at`).map(toGoal);
   }
 
   /** One learner's goals. */
   goalsOf(learnerId: string): Goal[] {
-    return this.db.all<GoalRow>("SELECT * FROM goals WHERE learner_id = ? ORDER BY created_at", learnerId).map(toGoal);
+    return this.db.all<GoalRow>(`${GOALS} WHERE g.learner_id = ? ORDER BY g.created_at`, learnerId).map(toGoal);
   }
 
   /** Every learner's goals: for work that goes on whoever is being shown (preparing lessons, reminders, upkeep). */
   allGoals(): Goal[] {
-    return this.db.all<GoalRow>("SELECT * FROM goals ORDER BY created_at").map(toGoal);
+    return this.db.all<GoalRow>(`${GOALS} ORDER BY g.created_at`).map(toGoal);
   }
 
   // ---------- concepts & prerequisites ----------

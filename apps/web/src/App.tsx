@@ -547,6 +547,7 @@ export function App() {
           <GoalForm
             first={!onboarded}
             weeklyHours={weeklyHours}
+            learnerGrade={profile?.grade ?? null}
             onCreated={(g) => void load(g.goal.slug)}
             {...(onboarded && goal ? { onCancel: () => setView("goal") } : {})}
           />
@@ -557,6 +558,7 @@ export function App() {
             key={goal.goal.id}
             first={false}
             weeklyHours={weeklyHours}
+            learnerGrade={profile?.grade ?? null}
             editing={goal.goal}
             roadmap={goal.concepts.length === 0 ? "none" : goal.canRebuild ? "unstarted" : "started"}
             extension={goal.extension ?? null}
