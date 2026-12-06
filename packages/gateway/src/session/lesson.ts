@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { namedWorksIn } from "./suggested.ts";
+import { DRAW_VECTORS_RULE, namedWorksIn } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
@@ -122,6 +122,7 @@ Rules:
 - A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).
 - You can't show, download or link to images yourself. When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else (always, for a concept that isn't about art or architecture).
 - When figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption), use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty when none are listed.
+- ${DRAW_VECTORS_RULE} In a lesson it goes inside a section's "body" (or a worked example's "steps"), as part of that Markdown.
 - Write everything in the learner's language. Keep the whole explanation readable in about the time given.`;
 
 export async function generateLesson(

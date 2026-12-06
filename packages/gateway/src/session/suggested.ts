@@ -66,6 +66,13 @@ export function namedWorksIn(value: unknown): NamedWork[] {
   return works;
 }
 
+/**
+ * How a tutor or a lesson's writer has vectors drawn (X2): a fenced block the page turns into a
+ * picture, in the plane or in space. Told to anyone who writes Markdown the learner reads.
+ */
+export const DRAW_VECTORS_RULE =
+  "You can draw vectors. Where a picture of vectors would help (adding or subtracting them, components, a projection, a cross product, a basis, a force diagram), write a block like this on its own lines, and the app draws it:\n```vectors\ntitle: Adding two vectors\na = (3, 1)\nb = (1, 2) from (3, 1)\na + b = (4, 3) dashed\n```\nOne vector a line: a short name, \"=\", its components as numbers (two for the plane, three for space, where the picture can be turned), then optionally \"from (…)\" for where its tail sits (the origin otherwise) and \"dashed\" for a result or a helper. \"P = point (2, 1)\" marks a point. The block can also hold, each on its own line: \"L = line through (0, 1) along (2, 1)\" (a whole line); \"plane normal (1, 1, 1) through (0, 0, 2)\" (a plane, in space); \"angle θ: a, b\" (an arc between two vectors of the block, by their names); \"matrix: (2, 1; 0, 1)\" (what a 2×2 matrix does to the grid of the plane, rows separated by a semicolon); \"field: (-y, x)\" (a vector field: a formula in x, y, and z in space, for each component). Numbers only everywhere but in a field's formulas, at most 8 vectors, and the same numbers as your text. Draw only when it shows something the words don't; refer to it in your text (\"in the picture, …\"). The word after the three backticks is exactly: vectors.";
+
 /** What a tutor that replies in prose is told, so its suggestions can be read back out of the reply. */
 export const SUGGEST_GOALS_RULE =
   "If the learner asks what else to learn, what to study next or first, for learning goals, or about something that deserves study of its own, you may end the reply with up to 6 lines, each exactly of the form `GOAL: <what they would learn, 3 to 10 words, starting with a verb such as Learn or Understand> | <one sentence on why>`. The learner gets a button beside each to start it as a goal of its own, so tell them they can, and don't list the same goals again in the text. Keep the word GOAL as written here, in capitals, whatever language the rest is in. Write no such line otherwise.";

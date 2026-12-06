@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
-import { SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
+import { DRAW_VECTORS_RULE, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 
 const OpenGradeSchema = z.object({
   score: z.coerce.number().min(0).max(1),
@@ -121,6 +121,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     "If the learner is stuck on a practice problem, give a hint or ask a guiding question rather than the final answer.",
     SUGGEST_GOALS_RULE,
     SHOW_ARTWORKS_RULE,
+    DRAW_VECTORS_RULE,
     integrity || null,
     `Reply in the learner's language (${goal.language}).`,
   ]
