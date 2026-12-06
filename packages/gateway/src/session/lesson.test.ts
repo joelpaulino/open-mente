@@ -263,7 +263,13 @@ describe("a lesson's named parts (LR3, D101)", () => {
     // Left out altogether, as in lessons written before: the lesson is as it was.
     reply = { ...lesson, workedExamples: [] };
     const plain = (await make()).lesson;
-    expect(plain.explore ?? []).toEqual([]);
-    expect(plain.sections[0]).not.toHaveProperty("rule", expect.any(String));
+    expect(plain).not.toHaveProperty("explore");
+    expect(Object.keys(plain.sections[0]!).sort()).toEqual(["body", "heading"]);
+    // Not a list at all, or far too long: let go, or cut to length, never a failed lesson.
+    reply = { ...lesson, workedExamples: [], explore: "Try a few cases.", sections: [{ heading: "Defining one", body: "Use def, parameters and return.", rule: "r".repeat(900), note: null }] };
+    const odd = (await make()).lesson;
+    expect(odd.explore).toEqual([]);
+    expect(odd.sections[0]!.rule).toHaveLength(400);
+    expect(odd.sections[0]!.note).toBeNull();
   });
 });

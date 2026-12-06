@@ -342,8 +342,8 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .lesson-section > h2 { font-size: 18px; }
 
 /* ---- Lesson blocks (D101): the named parts of a lesson. The writer gives the words; these rules give the look. ---- */
-.lesson .block-banner { align-self: flex-start; font-size: 18px; }
-.lesson .panel > .block-banner { font-size: 16px; margin-bottom: 8px; }
+.lesson { container-type: inline-size; }
+.lesson .explore > .block-banner { font-size: 18px; }
 .lesson .explore { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .lesson .explore-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .lesson .explore-steps li { position: relative; padding-left: 1.5em; }
@@ -353,11 +353,13 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .lesson .margin-note { font-size: 0.9em; line-height: 1.45; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
 .lesson .rule-box { align-self: flex-start; padding: 10px 14px; border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; }
 .lesson .margin-note p, .lesson .rule-box p, .lesson .explore-steps p { margin: 0; }
-@media (max-width: 900px) { .lesson .section-body.has-note { grid-template-columns: minmax(0, 1fr); } }
+/* The note goes under the text when the lesson's own column is narrow (a small window, or a tool docked beside it). */
+@container (max-width: 640px) { .lesson .section-body.has-note { grid-template-columns: minmax(0, 1fr); } }
 
-/* ---- Age bands (D100, D101): one set of values a band. Colours hold in light and dark; a note's paper stays yellow with dark ink. ---- */
-.lesson[data-band], .check-question[data-band] {
-  --band-a: #d9730d; --band-b: #23568f; --band-note: #fff3b8;
+/* ---- Age bands (D100, D101): one set of values a band. Grades 9–12 keep the app's look (only the lesson's length and wording
+   change); K–2, 3–5 and 6–8 get the livelier one. Colours hold in light and dark; a note's paper stays yellow with dark ink. ---- */
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]), .check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) {
+  --band-a: #d9730d; --band-b: #23568f; --band-ink: #fff; --band-note: #fff3b8;
   --band-size: 16.5px; --band-lh: 1.6; --band-measure: 58ch; --band-radius: 12px;
   --band-font: inherit; --band-hand: "Chalkboard SE", "Comic Sans MS", "Segoe Print", inherit;
   font-family: var(--band-font); font-size: var(--band-size); line-height: var(--band-lh);
@@ -372,38 +374,39 @@ details.advanced[open] summary { margin-bottom: 10px; }
   --band-size: 18px; --band-lh: 1.65; --band-measure: 48ch; --band-radius: 16px;
   --band-font: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
 }
-.lesson[data-band="912"], .check-question[data-band="912"] { --band-size: 15px; --band-lh: 1.55; --band-measure: 68ch; --band-radius: 10px; --band-hand: inherit; }
+/* On a dark page the two colours are lighter, and what is written on them is dark. (After the bands' own values: same weight, later wins.) */
 @media (prefers-color-scheme: dark) {
-  .lesson[data-band], .check-question[data-band] { --band-a: #f59a3e; --band-b: #6aa9ee; }
-  /* On the lighter blue and orange of a dark page, ink is dark. */
-  .lesson[data-band] .block-banner, .lesson[data-band] .example .badge.muted { color: #10151c; }
+  .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]), .check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) { --band-a: #f59a3e; --band-b: #6aa9ee; --band-ink: #10151c; }
 }
-.lesson[data-band] { gap: calc(var(--band-size) * 1.6); }
-.lesson[data-band] .lede, .lesson[data-band] .section-body > :first-child, .lesson[data-band] .explore-steps { max-width: var(--band-measure); }
-.lesson[data-band] .lede { font-size: 1.05em; }
-.lesson[data-band] .lesson-section > h2:not(.block-banner) { font-size: 1.35em; line-height: 1.2; color: var(--band-a); }
-/* A term in bold is a new term: in colour, as in a textbook. */
-.lesson[data-band] .section-body strong { color: var(--band-b); }
+/* Text set in its own size elsewhere in the app takes the band's here: the explanation, lists, tables, answer options. */
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) :is(.math-text, .rubric, .md-table), .check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) :is(.math-text, .option-label, textarea) { font-size: inherit; line-height: inherit; font-family: inherit; }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) { gap: calc(var(--band-size) * 1.6); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) :is(.lede, .section-body > .math-text, .explore-steps) { max-width: var(--band-measure); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .lede { font-size: 1.05em; }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .lesson-section > h2:not(.block-banner) { font-size: 1.35em; line-height: 1.2; color: var(--band-a); }
+/* A term in bold is a new term: in colour, as in a textbook. (Not in a margin note, whose paper is yellow.) */
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .section-body > .math-text strong { color: var(--band-b); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .margin-note :is(strong, a) { color: inherit; }
 /* The fixed parts carry a banner. */
-.lesson[data-band] .block-banner { font-size: 0.8em; font-weight: 800; letter-spacing: 0.03em; line-height: 1.2; padding: 0.35em 1em; border-radius: 999px; background: var(--band-b); color: #fff; }
-.lesson[data-band] .explore { border: 2px solid var(--band-a); border-radius: var(--band-radius); background: color-mix(in srgb, var(--band-a) 8%, var(--surface)); }
-.lesson[data-band] .explore-steps li::before { color: var(--band-a); }
-.lesson[data-band] .rule-box { border-radius: var(--band-radius); background: color-mix(in srgb, var(--band-b) 14%, var(--surface)); }
-.lesson[data-band]:not([data-band="912"]) .margin-note { background: var(--band-note); color: #1f1a12; font-family: var(--band-hand); font-weight: 600; border-radius: 4px; box-shadow: 2px 3px 0 rgb(0 0 0 / 0.1); transform: rotate(-1deg); }
-.lesson[data-band] .example { border: 2px solid var(--band-b); border-radius: var(--band-radius); }
-.lesson[data-band] .example .badge.muted { background: var(--band-a); color: #fff; }
-.lesson[data-band] .panel.roundup { border-top: 4px solid var(--band-a); border-radius: var(--band-radius); }
-.lesson[data-band]:not([data-band="912"]) .panel.roundup .rubric { font-family: var(--band-hand); font-weight: 600; }
-.lesson[data-band] .panel.mistakes { border-radius: var(--band-radius); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .block-banner { align-self: flex-start; font-size: 0.8em; font-weight: 800; letter-spacing: 0.03em; line-height: 1.2; padding: 0.35em 1em; margin: 0; border-radius: 999px; background: var(--band-b); color: var(--band-ink); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .panel > .block-banner { align-self: flex-start; margin-bottom: 6px; }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .explore { border: 2px solid var(--band-a); border-radius: var(--band-radius); background: color-mix(in srgb, var(--band-a) 8%, var(--surface)); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .explore-steps li::before { color: var(--band-a); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .rule-box { border-radius: var(--band-radius); background: color-mix(in srgb, var(--band-b) 14%, var(--surface)); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .margin-note { background: var(--band-note); color: #1f1a12; font-family: var(--band-hand); font-weight: 600; border-radius: 4px; box-shadow: 2px 3px 0 rgb(0 0 0 / 0.1); transform: rotate(-1deg); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .example { border: 2px solid var(--band-b); border-radius: var(--band-radius); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .example .badge.muted { background: var(--band-a); color: var(--band-ink); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .panel.roundup { border-top: 4px solid var(--band-a); border-radius: var(--band-radius); }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .panel.roundup .rubric { font-family: var(--band-hand); font-weight: 600; }
+.lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .panel.mistakes { border-radius: var(--band-radius); }
 /* The youngest get a framed page and the largest type. */
 .lesson[data-band="k2"], .lesson[data-band="35"] { padding: 28px 30px; border-radius: calc(var(--band-radius) + 6px); background: var(--surface); }
 .lesson[data-band="k2"] { border: 5px solid var(--band-a); }
 .lesson[data-band="35"] { border: 4px solid var(--band-b); }
 .lesson[data-band="k2"] .lesson-section > h2:not(.block-banner) { font-size: 1.6em; }
 /* Questions are read at the same size as the lesson. */
-.check-question[data-band] { border-radius: var(--band-radius); }
-.check-question[data-band] .option { padding: 0.7em 0.9em; }
-.check-question[data-band] textarea { font: inherit; }
+.check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) { border-radius: var(--band-radius); }
+.check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) .option { padding: 0.7em 0.9em; }
 @media (max-width: 700px) { .lesson[data-band="k2"], .lesson[data-band="35"] { padding: 18px 16px; } }
 .example { gap: 10px; }
 .example details summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 6px; }

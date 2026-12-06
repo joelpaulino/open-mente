@@ -157,7 +157,7 @@ function LessonView({ lesson, sources = [], reading = null, band = null }: { les
       {(lesson.explore?.length ?? 0) > 0 && (
         <section className="lesson-block explore">
           <h2 className="block-banner">{names.explore}</h2>
-          <ul className="explore-steps">{lesson.explore!.map((x) => <li key={x}><MathText text={x} /></li>)}</ul>
+          <ul className="explore-steps">{lesson.explore!.map((x, i) => <li key={i}><MathText text={x} /></li>)}</ul>
         </section>
       )}
       {lesson.sections.map((s, i) => (
