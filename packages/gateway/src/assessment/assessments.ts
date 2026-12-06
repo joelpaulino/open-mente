@@ -5,6 +5,7 @@ import type { Config } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
+import { itemWeight } from "../state/mastery.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -239,7 +240,7 @@ export class Assessments {
       for (const it of items) {
         const first = it.attempts.find((t) => t.kind === "answer");
         if (!first || it.attempts[0] !== first) continue;
-        store.recordEvidence(it.conceptId, { kind: "assessment", score: first.score, grader: first.model ? "llm" : "deterministic", artifactRef: `item:${it.id}` });
+        store.recordEvidence(it.conceptId, { kind: "assessment", score: first.score, grader: first.model ? "llm" : "deterministic", artifactRef: `item:${it.id}`, weight: itemWeight(it.type) });
       }
       const all = items.map((it) => it.attempts.find((t) => t.kind === "answer")?.score ?? 0);
       const score = all.length ? all.reduce((s, x) => s + x, 0) / all.length : 0;

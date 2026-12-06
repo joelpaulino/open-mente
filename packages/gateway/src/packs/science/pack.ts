@@ -1,5 +1,5 @@
 import { gradeOpenAnswer } from "../../session/grading.ts";
-import { gradeChoice, keyCheckChoices, verifyChoice } from "../choice.ts";
+import { gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { isTrivialQuantityCheck, ScienceItemSchema, type ScienceItem } from "./items.ts";
 
@@ -11,7 +11,7 @@ Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each
 { "type": "quantity", "prompt": "A ball is dropped from 20 m. How long until it lands? Use g = 9.8 m/s².", "answer": "2.02 s", "check": "sqrt(2*20*meter/(9.8*meter/second**2))", "tolerance": 0.01, "solution": "...", "hints": ["..."], "difficulty": 2 }
 
 2. Multiple choice (concepts):
-{ "type": "choice", "prompt": "...", "options": ["...", "...", "...", "..."], "correct": 2, "solution": "Why the right option is right and the others are wrong.", "hints": [], "difficulty": 1 }
+{ "type": "choice", "prompt": "...", "options": ["...", "...", "...", "..."], "correct": 2, "mistakes": ["...", "...", null, "..."], "solution": "Why the right option is right and the others are wrong.", "hints": [], "difficulty": 1 }
 
 3. Balance a chemical equation:
 { "type": "equation", "prompt": "Balance the combustion of propane.", "reactants": ["C3H8", "O2"], "products": ["CO2", "H2O"], "solution": "...", "hints": ["..."], "difficulty": 2 }
@@ -23,7 +23,7 @@ Rules:
 - "check" COMPUTES the answer with SymPy and units from the problem's data: meter, second, kilogram, gram, newton, joule, kilojoule, watt, pascal, liter, mole, kelvin, ampere, volt, coulomb, hertz, electronvolt, calorie, molar (mol/L), and molar_mass("H2SO4") for chemistry. Never just write the answer down.
 - "answer" is what a learner would type: a number and a unit, like 2.02 s, 98.1 g/mol, 4.5 kJ, 0.25 M. Temperatures on a scale: 25 °C or 77 °F (in "check", use celsius(25) or fahrenheit(77); kelvin is fine too). A temperature CHANGE (ΔT) is always written in K (e.g. 5 K), never °C or °F.
 - "sigFigs": when the problem gives data to a stated precision (lab-style), the number of significant figures the answer should have; otherwise null.
-- Multiple choice: one clearly correct option, plausible distractors based on real misconceptions, "correct" is the 0-based index.
+- Multiple choice: one clearly correct option, plausible distractors based on real misconceptions, "correct" is the 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner ("This forgets that ..."); null for the correct option. Never "all of the above" or "none of the above": the options are shown in a random order.
 - Equations: give formulas only (no coefficients); the app computes the balanced form. Use plain formulas like Ca(OH)2.
 - Short answers: 2–4 rubric points that a grader can check.
 - Pick the type that fits the concept: calculations → quantity or equation; ideas → choice or short. Vary them. Practice exactly the concept described, at the requested difficulty (1 routine, 2 standard, 3 challenging).
@@ -85,7 +85,7 @@ export const sciencePack: Pack<ScienceItem> = {
       }
       case "choice": {
         const reason = verifyChoice(item);
-        return reason ? { reason } : { item };
+        return reason ? { reason } : { item: shuffleChoice(item) };
       }
       case "short":
         return { item };

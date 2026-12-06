@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { gradeOpenAnswer } from "../../session/grading.ts";
 import { jsonCall } from "../../session/llm.ts";
-import { gradeChoice, keyCheckChoices, verifyChoice } from "../choice.ts";
+import { choiceFields, gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
 
@@ -17,8 +17,7 @@ const common = {
 const ChoiceSchema = z.object({
   type: z.literal("choice"),
   ...common,
-  options: z.array(z.string().trim().min(1).max(500)).min(3).max(6),
-  correct: z.coerce.number().int().min(0),
+  ...choiceFields,
 });
 
 /** Put events in order. Years (negative = BCE) are the key; the learner never sees them before answering. */
@@ -46,7 +45,7 @@ const SYSTEM = `You write practice questions for OpenMente, a personal history t
 Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each item is one of:
 
 1. Multiple choice (facts, causes, significance):
-{ "type": "choice", "prompt": "...", "options": ["...", "...", "...", "..."], "correct": 1, "solution": "Why the right option is right and the others are wrong.", "hints": [], "difficulty": 1 }
+{ "type": "choice", "prompt": "...", "options": ["...", "...", "...", "..."], "correct": 1, "mistakes": ["...", null, "...", "..."], "solution": "Why the right option is right and the others are wrong.", "hints": [], "difficulty": 1 }
 
 2. Chronology (put events in order):
 { "type": "chronology", "prompt": "Put these events in order, earliest first.", "events": [{ "text": "Storming of the Bastille", "year": 1789 }, { "text": "Napoleon crowned emperor", "year": 1804 }, { "text": "Congress of Vienna opens", "year": 1814 }], "solution": "Why this order: the chain of cause and effect.", "hints": ["..."], "difficulty": 2 }
@@ -57,7 +56,7 @@ Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each
 Rules:
 - Only well-established facts and dates that historians agree on. If a date is disputed or approximate, don't use that event in a chronology.
 - Chronology: 3–6 events, each in a different year (negative years for BCE), close enough in time that ordering them takes understanding, not trivia.
-- Multiple choice: one clearly correct option; distractors based on real misconceptions; "correct" is the 0-based index.
+- Multiple choice: one clearly correct option; distractors based on real misconceptions; "correct" is the 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner ("This forgets that ..."); null for the correct option. Never "all of the above" or "none of the above": the options are shown in a random order.
 - Short answers: 2–4 rubric points a grader can check; reward reasoning (cause, consequence, evidence), not memorized phrases. When quoting a source, quote only well-known public-domain text and name it.
 - Practice exactly the concept described, at the requested difficulty (1 routine, 2 standard, 3 challenging). Vary the types.
 - Write everything in the learner's language.`;
@@ -154,7 +153,7 @@ export const historyPack: Pack<HistoryItem> = {
   async verify(item) {
     if (item.type === "choice") {
       const reason = verifyChoice(item);
-      return reason ? { reason } : { item };
+      return reason ? { reason } : { item: shuffleChoice(item) };
     }
     if (item.type === "chronology") {
       const years = item.events.map((e) => e.year);

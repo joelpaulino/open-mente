@@ -6,6 +6,7 @@ import type { Config } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor, practicePack } from "../packs/registry.ts";
+import { itemWeight } from "../state/mastery.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -278,7 +279,8 @@ export class StandingExams {
           generateItems(
             pack,
             { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
-            { concept, count: 1, difficulty: 3, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
+            // One challenging question a concept: never multiple choice, which a guess can get right (D102).
+            { concept, count: 1, difficulty: 3, types: pack.types.filter((t) => t !== "choice"), avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
           ),
         );
         for (const item of r.items) {
@@ -419,7 +421,7 @@ export class StandingExams {
       // On-time answers become evidence now (they were held back while the exam was open).
       // Original work proves the rung, not the one concept it hangs on: no evidence either way.
       for (const { it, score: sc } of exam.kind === "original_work" ? [] : scores) {
-        if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}` });
+        if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}`, weight: itemWeight(it.type) });
       }
       if (passed) {
         store.db.run(

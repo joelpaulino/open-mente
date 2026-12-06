@@ -14,7 +14,11 @@ Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each
 3. Python function (for computational concepts):
 { "type": "code", "prompt": "...", "starter": "def det2(m):\\n    # m is a 2x2 list of lists\\n    pass", "reference": "def det2(m):\\n    return m[0][0]*m[1][1] - m[0][1]*m[1][0]", "tests": "assert det2([[1,2],[3,4]]) == -2\\nassert det2([[2,0],[0,3]]) == 6", "solution": "...", "hints": ["..."], "difficulty": 2 }
 
+4. Multiple choice (use it when telling the right result from the results of common mistakes is the point; at most one problem in four):
+{ "type": "choice", "prompt": "...", "options": ["$3/4$", "$4/3$", "$1/4$", "$3/8$"], "values": ["3/4", "4/3", "1/4", "3/8"], "correct": 0, "mistakes": [null, "This turns the fraction upside down.", "...", "..."], "check": "Rational(6, 8)", "variables": [], "solution": "...", "hints": [], "difficulty": 1 }
+
 Rules:
+- Multiple choice has four options, one correct; "correct" is its 0-based index. Each wrong option is what a specific, common mistake produces. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner ("This forgets that ..."); null for the correct option. Never "all of the above" or "none of the above": the options are shown in a random order. When the options are numbers or formulas, "values" gives each one as plain math (like "answer"), in the same order, and "check" computes the correct one; list the symbols used in "variables". When the options are statements, set "values" and "check" to null.
 - "check" is a SymPy expression that COMPUTES the answer independently from the problem's data (integrate, diff, solve, limit, Matrix(...).det(), .eigenvals(), binomial, Rational, summation, ...). Never just restate the answer as a number. Use Rational(1, 3) for exact fractions.
 - "answer" is what a learner would type: plain math like 3/4, 2*sqrt(2), x^2 + 1, or [[1,2],[3,4]] for a matrix. A set of values (e.g. all eigenvalues) may be written as a list: [2, 3].
 - Numeric answers should be exact when the math is exact. Use "tolerance" (relative, e.g. 0.001) only for answers that are genuinely decimal.

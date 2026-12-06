@@ -745,4 +745,9 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX figures_by_goal ON figures (goal_id, page);
   `,
+  // 42 — how much a piece of evidence counts beside its grader's weight (D102): a multiple-choice
+  // answer counts half. Evidence recorded before this counts as it did.
+  `
+  ALTER TABLE evidence ADD COLUMN weight REAL NOT NULL DEFAULT 1;
+  `,
 ];

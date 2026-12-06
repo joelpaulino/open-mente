@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { atMost, text as lenientText } from "../../lenient.ts";
+import { choiceFields } from "../choice.ts";
 
 const common = {
   prompt: z.string().trim().min(5).max(4000),
@@ -24,8 +25,7 @@ export const QuantityItemSchema = z.object({
 export const ChoiceItemSchema = z.object({
   type: z.literal("choice"),
   ...common,
-  options: z.array(z.string().trim().min(1).max(500)).min(3).max(6),
-  correct: z.coerce.number().int().min(0),
+  ...choiceFields,
 });
 
 /** Balance a chemical equation. The answer is computed by code, never taken from the model. */
