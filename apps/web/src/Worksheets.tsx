@@ -148,6 +148,18 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
 export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }) {
   const [sheet, setSheet] = useState<Worksheet | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<{ busy: boolean; saved?: { file: string; folder: string; shown: boolean; plainMath: boolean } }>({ busy: false });
+
+  async function downloadPdf() {
+    setPdf({ busy: true });
+    setError(null);
+    try {
+      setPdf({ busy: false, saved: await api.saveWorksheetPdf(id) });
+    } catch (e) {
+      setPdf({ busy: false });
+      setError((e as Error).message);
+    }
+  }
 
   useEffect(() => {
     api.getWorksheet(id).then(setSheet).catch((e: Error) => setError(e.message));
@@ -171,6 +183,18 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
           {sheet.concepts.map((c) => c.title).join(" · ")}
           <span className="hint"> · worksheet {sheet.code}</span>
         </p>
+        {/* On paper (WS2): the same problems with room to answer and the answer key on a page of its own. Made by the app; no model is called, so there is no cost to show. */}
+        <div className="actions">
+          <button type="button" className="btn secondary small" disabled={pdf.busy} onClick={() => void downloadPdf()}>{pdf.busy ? "Making the PDF…" : "Download PDF"}</button>
+          {pdf.saved ? (
+            <span className="hint" role="status">
+              Saved as <code>{pdf.saved.file}</code> in <code>{pdf.saved.folder}</code>{pdf.saved.shown ? ", now open in your file manager" : ""}.
+              {pdf.saved.plainMath ? " Its formulas are shown as typed: one of them couldn't be typeset." : ""}
+            </span>
+          ) : (
+            <span className="hint">For paper: the problems with room to answer, and the answer key on its own page.</span>
+          )}
+        </div>
         {/* Fewer than asked for is said: each problem is proved before it is shown, and some weren't. */}
         {sheet.asked && <p className="hint">{sheet.items.length} of the {sheet.asked} problems asked for: the others didn't pass the checker.</p>}
       </div>

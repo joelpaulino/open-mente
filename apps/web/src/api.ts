@@ -721,6 +721,8 @@ export type WorksheetProgress = (PracticeProgress | { stage: "concept"; done: nu
 export const listWorksheets = (slug: string) => call<{ worksheets: WorksheetSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/worksheets`).then((r) => r.worksheets);
 export const getWorksheet = (id: string) => call<{ worksheet: Worksheet }>(`/api/worksheets/${encodeURIComponent(id)}`).then((r) => r.worksheet);
 export const deleteWorksheet = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/worksheets/${encodeURIComponent(id)}`, {});
+/** The worksheet as a PDF (WS2): typeset, saved in the goal's folder, and that folder shown. No model is called. */
+export const saveWorksheetPdf = (id: string) => send<{ file: string; folder: string; shown: boolean; plainMath: boolean }>("POST", `/api/worksheets/${encodeURIComponent(id)}/pdf`, {});
 /** What making a worksheet over this many concepts would take. */
 export const worksheetEstimate = (slug: string, concepts: number, count: number) =>
   call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/worksheets/estimate?concepts=${concepts}&count=${count}`).then((r) => r.estimate);

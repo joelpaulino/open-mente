@@ -1538,9 +1538,17 @@ try {
       await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");
-      await panel.getByRole("button", { name: "Make worksheet" }).click();
+      const [opened] = await Promise.all([
+        page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 240_000 }),
+        panel.getByRole("button", { name: "Make worksheet" }).click(),
+      ]);
       const sheet = page.locator(".page.worksheet");
       await sheet.waitFor({ timeout: 240_000 });
+      // Its PDF (WS2), typeset by the gateway: asked for directly here (the page's button also opens the folder it saves to).
+      const pdfBytes = Buffer.from(await (await page.request.get(`${new URL(opened.url()).pathname}/pdf`)).body());
+      if (pdfBytes.subarray(0, 5).toString() !== "%PDF-" || pdfBytes.length < 5000) throw new Error("the worksheet's PDF isn't a PDF");
+      writeFileSync(join(out, "16c-worksheet.pdf"), pdfBytes);
+      if (!(await sheet.getByRole("button", { name: "Download PDF" }).isVisible())) throw new Error("the worksheet page has no Download PDF button");
       const problems = await sheet.locator(".item").count();
       if (problems < 1) throw new Error("a worksheet opened with no problems");
       await shot(page, "16b-worksheet");
@@ -1549,7 +1557,7 @@ try {
       await sheet.getByText(/1 of \d+ answered|0 of 1 right/).first().waitFor({ timeout: 30_000 });
       await sheet.getByRole("button", { name: /←/ }).click();
       await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
-      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done`);
+      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done; its PDF was typeset (${Math.round(pdfBytes.length / 1024)} KB)`);
     } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
   }
 

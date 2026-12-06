@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,6 +35,8 @@ let slug: string;
 let adding: string;
 let taking: string;
 let topic: string;
+/** Folders the gateway asked the file manager to show. */
+const revealed: string[] = [];
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-sheet-"));
@@ -47,7 +49,7 @@ beforeAll(async () => {
   taking = store.addConcept(goal.id, { title: "Taking away", pack: "math", masteryCriteria: "Subtract two numbers" });
   topic = store.addConcept(goal.id, { title: "Speaking up", pack: "general", masteryCriteria: "Say it aloud" });
   verifier = new Verifier();
-  server = createGateway({ home, store, streamer, verifier });
+  server = createGateway({ home, store, streamer, verifier, reveal: async (dir) => void revealed.push(dir) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 }, 180_000);
 afterAll(async () => {
@@ -168,6 +170,22 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     store.db.run("DELETE FROM concepts WHERE id = ?", gone);
     expect((await (await send("GET", `/api/goals/${slug}/worksheets`)).json()).worksheets.some((x: { id: string }) => x.id === w.id)).toBe(false);
     expect((await send("GET", `/api/worksheets/${w.id}`)).status).toBe(404);
+  });
+
+  it("as a PDF: the file itself, or saved in the goal's folder and shown there; no model is called", async () => {
+    const [w] = (await (await send("GET", `/api/goals/${slug}/worksheets`)).json()).worksheets;
+    const before = call;
+    const file = await send("GET", `/api/worksheets/${w.id}/pdf`);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-type")).toBe("application/pdf");
+    expect(file.headers.get("content-disposition")).toMatch(new RegExp(`filename=".+-${w.code}\\.pdf"`));
+    expect(Buffer.from(await file.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    const saved = await (await send("POST", `/api/worksheets/${w.id}/pdf`, {})).json();
+    expect(saved).toMatchObject({ file: expect.stringMatching(new RegExp(`-${w.code}\\.pdf$`)), shown: true, plainMath: false });
+    expect(revealed.at(-1)).toBe(join(home, "workspace", "goals", slug, "worksheets"));
+    expect((await readFile(join(revealed.at(-1)!, saved.file))).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(call).toBe(before);
+    expect((await send("GET", "/api/worksheets/nope/pdf")).status).toBe(404);
   });
 
   it("says what making one would take: more for more concepts, and for more problems", async () => {

@@ -1,11 +1,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { bandOf } from "../learner/band.ts";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { bandOf, gradeLabel } from "../learner/band.ts";
+import { worksheetPdf } from "../worksheet/pdf.ts";
+import type { Sheet } from "../worksheet/typst.ts";
+import { goalDir } from "../workspace/write.ts";
+import { displayPath, revealInFileManager } from "./learner.ts";
+import { slugify } from "../state/store.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import { ModelCallError } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
-import { packFor } from "../packs/registry.ts";
+import { packFor, practicePack } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
 import { StateError, type Store, type WorksheetRow } from "../state/store.ts";
 import { estimateWorksheet, quickEstimate } from "../usage/features.ts";
@@ -55,6 +62,35 @@ function view(store: Store, w: WorksheetRow) {
   };
 }
 
+/** The worksheet as it goes on paper: each problem as the learner is shown it (never its answer), and the answers for the key. */
+function sheetOf(store: Store, w: WorksheetRow): Sheet {
+  const goal = store.getGoal(w.goalId);
+  const items = w.itemIds.map((id) => {
+    const row = store.item(id);
+    const pack = practicePack(row.pack);
+    if (!pack) return { type: row.type, prompt: String((row.body as BaseItem).prompt ?? ""), key: "" };
+    const item = pack.schema.parse(row.body);
+    const shown = pack.publicView(item) as { type: string; prompt: string; options?: string[]; events?: string[]; starter?: string; passage?: string; reactants?: string[]; products?: string[]; minWords?: number; maxWords?: number };
+    const reveal = pack.revealView(item) as { correctIndex?: number };
+    // A question about a picture: the picture is in the app (the PDF has text and math only).
+    const about = row.type === "identify" || row.type === "analysis" ? "\n\n*The picture for this question is on the worksheet's page in the app.*" : "";
+    return {
+      type: shown.type,
+      prompt: `${shown.prompt}${about}`,
+      options: shown.options,
+      events: shown.events,
+      starter: shown.starter,
+      passage: shown.passage,
+      reactants: shown.reactants,
+      products: shown.products,
+      minWords: shown.minWords,
+      maxWords: shown.maxWords,
+      key: shown.type === "choice" && typeof reveal.correctIndex === "number" ? String(reveal.correctIndex) : pack.expectedText(item),
+    };
+  });
+  return { title: w.title, code: w.code, gradeLabel: goal.audienceGrade ? gradeLabel(goal.audienceGrade) : null, band: bandOf(goal.audienceGrade)?.id ?? null, language: goal.language, items };
+}
+
 /** `count` problems over the concepts, as evenly as they go: the first concepts get the extra ones. */
 export function shareOut(count: number, concepts: number): number[] {
   return Array.from({ length: concepts }, (_, i) => Math.floor(count / concepts) + (i < count % concepts ? 1 : 0));
@@ -64,11 +100,47 @@ export function shareOut(count: number, concepts: number): number[] {
 export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const ofGoal = /^\/api\/goals\/([A-Za-z0-9-]+)\/worksheets(\/estimate)?$/.exec(path);
   const one = /^\/api\/worksheets\/([A-Za-z0-9-]+)$/.exec(path);
-  if (!ofGoal && !one) return false;
+  const pdf = /^\/api\/worksheets\/([A-Za-z0-9-]+)\/pdf$/.exec(path);
+  if (!ofGoal && !one && !pdf) return false;
   const store: Store | undefined = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+
+  // The worksheet as a PDF (WS2): typeset by the gateway, never printed from the window. GET: the file itself.
+  // POST: saved in the goal's folder, under worksheets/, and that folder shown in the file manager (a download
+  // from the app's own window has nowhere to go). No model is called.
+  if (pdf) {
+    if (method !== "GET" && method !== "POST") return false;
+    let w: WorksheetRow;
+    try {
+      w = store.worksheet(pdf[1]!);
+    } catch (err) {
+      toHttp(err);
+    }
+    const goal = store.getGoal(w.goalId);
+    let made: ReturnType<typeof worksheetPdf>;
+    try {
+      made = worksheetPdf(sheetOf(store, w));
+    } catch (err) {
+      console.error("[gateway] worksheet PDF failed", err);
+      throw new HttpError(500, "pdf_failed", "The PDF couldn't be made.");
+    }
+    const name = `${slugify(w.title).slice(0, 60) || "worksheet"}-${w.code}.pdf`;
+    if (method === "GET") {
+      res.writeHead(200, { "content-type": "application/pdf", "content-length": made.pdf.length, "content-disposition": `inline; filename="${name}"`, "cache-control": "no-store" });
+      res.end(made.pdf);
+      return true;
+    }
+    await readJsonBody(req);
+    const dir = join(goalDir(home, goal.slug), "worksheets");
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(join(dir, name), made.pdf, { mode: 0o600 });
+    // Best effort: the file is saved whether or not the folder could be shown.
+    const shown = await (deps.reveal ?? revealInFileManager)(dir).then(() => true, () => false);
+    sendJson(res, 200, { file: name, folder: displayPath(dir), shown, plainMath: made.plainMath });
+    return true;
+  }
 
   if (one) {
     try {
