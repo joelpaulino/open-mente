@@ -1522,6 +1522,37 @@ try {
   await shot(page, "11-model-costs", true);
 
   // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
+  // Worksheets (WS1, D103), while the first goal still has its roadmap: from its page, a worksheet of five problems on one concept is made (its cost
+  // by the button), opens, and a problem answered there shows in its result. Skipped where the goal's concepts have no
+  // practice of their own (the panel isn't shown then).
+  {
+    await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
+    const panel = page.locator(".panel.worksheets");
+    const shown = await panel.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    // A math goal's concepts have practice of their own: there the panel must be there.
+    if (!shown && !science && !history && !writing && !programming && !artGoal && !skill) throw new Error("the goal's page has no Worksheets panel");
+    if (shown) {
+      await panel.scrollIntoViewIfNeeded();
+      await panel.getByRole("button", { name: "Make a worksheet" }).click();
+      await panel.locator(".worksheet-concepts input").first().check();
+      await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
+      await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+      await shot(page, "16-worksheet-maker");
+      await panel.getByRole("button", { name: "Make worksheet" }).click();
+      const sheet = page.locator(".page.worksheet");
+      await sheet.waitFor({ timeout: 240_000 });
+      const problems = await sheet.locator(".item").count();
+      if (problems < 1) throw new Error("a worksheet opened with no problems");
+      await shot(page, "16b-worksheet");
+      // Looking at a solution counts as an answer (not right): the result says one is done.
+      await sheet.locator(".item").first().getByRole("button", { name: "Show solution" }).click();
+      await sheet.getByText(/1 of \d+ answered|0 of 1 right/).first().waitFor({ timeout: 30_000 });
+      await sheet.getByRole("button", { name: /←/ }).click();
+      await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
+      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done`);
+    } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
+  }
+
   await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
   await page.getByRole("button", { name: "Start the roadmap over…" }).click(); // the refresh icon by "Edit goal"
   const redoPanel = page.getByRole("dialog", { name: "Start the roadmap over?" });

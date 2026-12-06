@@ -16,6 +16,7 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
 import { RowMenu } from "./RowMenu.tsx";
+import { WorksheetsPanel } from "./Worksheets.tsx";
 
 /**
  * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
@@ -97,6 +98,8 @@ interface Props {
   onEdit: () => void;
   onEditStudyTimes: () => void;
   onPractice: (conceptId: string) => void;
+  /** Open a worksheet. */
+  onWorksheet: (id: string) => void;
   /** Open another goal (a sub-goal, or one above this). */
   onOpenGoal: (slug: string) => void;
   /** Start a session about this concept: a lesson, a check and practice, on the spot. */
@@ -109,7 +112,7 @@ interface Props {
   onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -907,6 +910,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {goal.space && plan?.status === "approved" && <SpaceAssumes summary={summary} onOpenGoal={onOpenGoal} />}
       {goal.space && plan?.status === "approved" && <SpaceSummary slug={goal.slug} version={summary.concepts.map((c) => c.status).join()} onNotebooks={onNotebooks} />}
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
+
+      {/* Worksheets (D103): for concepts with practice of their own, once the roadmap is approved. */}
+      {plan?.status === "approved" && !goal.space && (
+        <WorksheetsPanel slug={goal.slug} concepts={concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title }))} onOpen={onWorksheet} />
+      )}
 
       <div className="panel">
         <div>

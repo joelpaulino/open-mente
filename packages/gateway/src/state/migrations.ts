@@ -829,4 +829,25 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE goals ADD COLUMN grade TEXT CHECK (grade IS NULL OR grade IN ('K','1','2','3','4','5','6','7','8','9','10','11','12'));
   `,
+  // 45 — worksheets (D103, WS1): a named, ordered set of practice items of one goal, made together to
+  // be done together (on screen now; as a PDF and from paper later). Its items are ordinary proven
+  // items of their concepts; while they belong to a worksheet they are answered there, not in practice.
+  // `code` is short and printed on the sheet, to find it again.
+  `
+  CREATE TABLE worksheets (
+    id          TEXT PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    code        TEXT NOT NULL UNIQUE,
+    title       TEXT NOT NULL,
+    asked       INTEGER,          -- how many problems were asked for (the checker may let fewer through)
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX worksheets_by_goal ON worksheets (goal_id, created_at);
+  CREATE TABLE worksheet_items (
+    worksheet_id TEXT NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE,
+    item_id      TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL,
+    PRIMARY KEY (worksheet_id, item_id)
+  );
+  `,
 ];
