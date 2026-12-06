@@ -24,7 +24,7 @@ export const choiceFields = {
 /** Options are shuffled by code, so "all of the above" can't be an option. */
 const POSITIONAL = /^\W*(all|none|both|neither|any|some)\s+of\s+(the\s+)?(above|these|them|those|options|answers|choices)\b/i;
 /** "Both A and B", "A and C only": letters the learner never sees. */
-const BY_LETTER = /^\W*(both\s+|only\s+)?\(?[A-F]\)?(\s*(,|and|or|&)\s*\(?[A-F]\)?)+(\s+only)?\W*$/;
+const BY_LETTER = /^\W*([Bb]oth\s+|[Oo]nly\s+)?\(?[A-F]\)?(\s*(,|and|or|&)\s*\(?[A-F]\)?)+(\s+only)?\W*$/;
 
 export function verifyChoice(item: ChoiceItem): string | null {
   const opts = item.options.map((o) => o.toLowerCase().trim());
