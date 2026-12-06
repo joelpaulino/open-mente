@@ -71,8 +71,13 @@ function math(tex: string, display: boolean, opts: TypstOptions): string {
   const converted = opts.mathAsText || opts.badMath?.has(source) ? null : safeMath(source);
   if (converted === null) return `#raw(${typstString(source)})`;
   opts.seenMath?.add(source);
-  return display ? `$ ${converted} $` : `$${converted}$`;
+  return display ? `$ ${roomy(converted)} $` : `$${FULL_SIZE.test(source) ? `display(${roomy(converted)})` : converted}$`;
 }
+
+/** Formulas that are hard to read squeezed into a line of text: on paper they are set at full size where they stand. */
+const FULL_SIZE = /\\(d?frac|begin|sum|int|lim|binom|prod)\b/;
+/** A piecewise function's conditions stand clear of its expressions (the converter puts them side by side). */
+const roomy = (converted: string): string => (/\bcases\(/.test(converted) && !converted.includes('"') ? converted.replace(/\s*&\s*/g, " & quad ") : converted);
 
 /** One line of Markdown: **bold**, *italic*, `code`, $math$; everything else is plain text. */
 function inline(text: string, opts: TypstOptions): string {
