@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadMath } from "./math.ts";
+import { drawAll, type DrawMath, type DrawnMath, type MathRequest } from "./math.ts";
 import { sheetToTypst, type Sheet } from "./typst.ts";
 
 type Compiler = { pdf(doc: { mainFileContent: string }): Buffer; evictCache(maxAge: number): void };
@@ -28,16 +28,29 @@ export async function compileTypst(source: string): Promise<Buffer> {
   }
 }
 
+const keyOf = (tex: string, display: boolean): string => `${display ? "D" : "I"}${tex}`;
+
 /**
  * A worksheet's PDF (D103): typeset by the Typst compiler from the sheet's problems, with each
- * formula drawn first and placed as a picture. If the sheet doesn't compile with the drawings (one
- * the compiler can't read), it is made again with every formula shown as it was typed, so a
- * worksheet always comes out. `plainMath` says that happened.
+ * formula drawn first (in a worker with a time limit, `math.ts`) and placed as a picture. A formula
+ * that couldn't be drawn, or wasn't reached in time, is shown as it was typed. If the sheet doesn't
+ * compile with its drawings, it is made again with every formula as typed, so a worksheet always
+ * comes out. `plainMath` says that happened.
  */
-export async function worksheetPdf(sheet: Sheet): Promise<{ pdf: Buffer; plainMath: boolean }> {
-  const draw = await loadMath();
+export async function worksheetPdf(sheet: Sheet, draw: (requests: readonly MathRequest[]) => Promise<(DrawnMath | null)[]> = drawAll): Promise<{ pdf: Buffer; plainMath: boolean }> {
+  // Once through to see which formulas the sheet holds, then they are drawn together, then the sheet is written with them.
+  const asked: MathRequest[] = [];
+  const index = new Map<string, number>();
+  const collect: DrawMath = (tex, display) => {
+    const key = keyOf(tex, display);
+    if (!index.has(key)) index.set(key, asked.push({ tex, display }) - 1);
+    return null;
+  };
+  sheetToTypst(sheet, { draw: collect });
+  const drawn = await draw(asked);
+  const lookup: DrawMath = (tex, display) => drawn[index.get(keyOf(tex, display)) ?? -1] ?? null;
   try {
-    return { pdf: await compileTypst(sheetToTypst(sheet, { draw })), plainMath: false };
+    return { pdf: await compileTypst(sheetToTypst(sheet, { draw: lookup })), plainMath: false };
   } catch {
     return { pdf: await compileTypst(sheetToTypst(sheet)), plainMath: true };
   }

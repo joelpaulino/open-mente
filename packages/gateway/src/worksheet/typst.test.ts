@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { loadMath, type DrawMath } from "./math.ts";
+import { cleanSvg, drawAll, loadMath, SHEET_FORMULAS, type DrawMath } from "./math.ts";
 import { compileTypst, worksheetPdf } from "./pdf.ts";
 import { markdownToTypst, sheetToTypst, typstString, type Sheet } from "./typst.ts";
 
@@ -207,4 +207,107 @@ describe("the worksheet's PDF", () => {
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(plainMath).toBe(false);
   });
+});
+
+describe("the renderer itself is given untrusted formulas (third review of #181)", () => {
+  /** Every element and attribute name in a drawing. */
+  const names = (svg: string) => ({
+    elements: [...new Set([...svg.matchAll(/<([A-Za-z:][\w:.-]*)/g)].map((m) => m[1]!))].sort(),
+    attributes: [...new Set([...svg.matchAll(/\s([A-Za-z:][\w:.-]*)="/g)].map((m) => m[1]!))].sort(),
+  });
+  const ALLOWED_ELEMENTS = ["ellipse", "g", "line", "path", "rect", "svg", "text"];
+
+  it("refuses the constructs that misbehaved, at once: markup of the formula's own, lasting definitions, unbounded loops", () => {
+    const t = Date.now();
+    for (const tex of [
+      // Writes attributes of its choosing into the drawing (an extra shape, a style sheet, a filter).
+      "\\mmlToken{mi}[style='a:b\"></g><rect x=\"0\" y=\"-442\" width=\"572\" height=\"453\" fill=\"red\"/><g id=\"b']{x}",
+      "\\mmlToken{mi}[fontfamily='x\"><rect/><g a=\"']{x}",
+      "\\mmlToken{mi}[id=\"<\"]{x}",
+      // Changes how every later formula draws, until the gateway restarts.
+      "\\DeclareMathOperator{\\frac}{PWNED}\\DeclareMathOperator{\\sin}{EVIL}x",
+      "x = 1 \\label{a}",
+      "x = 1 \\tag{1}",
+      // Time that quadruples with every two levels.
+      "\\xrightarrow{".repeat(20) + "x" + "}".repeat(20),
+      "\\xleftarrow{\\xrightarrow{x}}",
+      // Loops as many times as the number it is given.
+      "\\begin{alignat}{99999999}x\\end{alignat}",
+      "\\begin{alignedat}{3000000}x\\end{alignedat}",
+      "\\begin{array}{*{99999999}{c}} x \\end{array}",
+    ]) {
+      expect(draw(tex, false), tex.slice(0, 40)).toBeNull();
+    }
+    expect(Date.now() - t).toBeLessThan(500);
+    // And nothing of them is left behind: the formulas they tried to redefine draw as they always did.
+    const frac = draw("\\frac{1}{2} + \\sin x", false)!;
+    expect(frac).not.toBeNull();
+    expect(names(frac.svg).elements.every((e) => ALLOWED_ELEMENTS.includes(e))).toBe(true);
+    expect(frac.svg).not.toContain("<text");
+  });
+
+  it("writes the drawing out itself: only a drawing's elements and attributes, every value escaped", () => {
+    for (const tex of ["\\frac{3}{5}", "\\begin{array}{r} 12 \\\\ +\\,7 \\\\ \\hline 19 \\end{array}", "\\boxed{42}", "\\enclose{longdiv}{12}", "\\cancel{x}", "\\sqrt[3]{x}", "\\text{日本語 \\& <b> \"q\" 'a'}", "\\overline{AB}", "f(x) = \\begin{cases} 1 & x < 1 \\\\ 0 & x \\ge 1 \\end{cases}"]) {
+      const drawn = draw(tex, false);
+      expect(drawn, tex).not.toBeNull();
+      const { svg } = drawn!;
+      const found = names(svg);
+      expect(found.elements.filter((e) => !ALLOWED_ELEMENTS.includes(e)), tex).toEqual([]);
+      // No style, class, id, link, filter, event or data attribute survives.
+      expect(found.attributes.filter((a) => /^(style|class|id|href|xlink:href|filter|mask|clip-path|font-family|on\w+|data-.*)$/.test(a)), tex).toEqual([]);
+      expect(svg, tex).not.toMatch(/url\(|<!|<\?|&(?!(amp|lt|gt|quot|apos);)/);
+    }
+    // Text that isn't a formula's own shapes is escaped, and only a little of it is taken.
+    expect(draw("\\text{日<b> \\& \"q\"}", false)!.svg).not.toMatch(/<b>|& |"q"/);
+    expect(draw(`\\text{${"字".repeat(200)}}`, false)).toBeNull();
+    expect(draw(`\\text{${"字".repeat(20)}}`, false)).not.toBeNull();
+  });
+
+  it("a tree that carries what it shouldn't comes out without it", () => {
+    type N = { kind: string; attributes?: Record<string, string>; children?: N[]; value?: string };
+    const tree = {
+      kind: (n: unknown) => (n as N).kind,
+      childNodes: (n: unknown) => (n as N).children ?? [],
+      allAttributes: (n: unknown) => Object.entries((n as N).attributes ?? {}).map(([name, value]) => ({ name, value })),
+      value: (n: unknown) => (n as N).value ?? "",
+    };
+    const el = (kind: string, attributes: Record<string, string> = {}, children: N[] = []): N => ({ kind, attributes, children });
+    const root = el("mjx-container", {}, [
+      el("svg", { xmlns: "http://www.w3.org/2000/svg", width: "2ex", height: "3ex", viewBox: "0 -800 900 1200", style: "vertical-align: -0.5ex; background: url(file:///etc/hosts)", onload: "x()" }, [
+        el("g", { stroke: "currentColor", fill: "url(#f)", transform: "scale(1,-1)", filter: "url(#f)", id: "a" }, [
+          el("path", { d: "M0 0L10 10Z", style: 'a:b"><rect/>' }),
+          el("path", { d: 'M0 0"/><image href="file:///etc/hosts"/>' }),
+          el("filter", { id: "f" }, [el("feTurbulence")]),
+          el("svg:style", {}, [{ kind: "#text", value: "path{fill:red}" }]),
+          el("image", { href: "file:///etc/hosts" }),
+          el("a", { href: "https://example.com" }, [el("rect", { x: "0", y: "0", width: "10", height: "10" })]),
+          el("text", { "font-family": 'x"><rect/>', "font-size": "884px" }, [{ kind: "#text", value: '</text><image href="x"/> & "' }]),
+        ]),
+      ]),
+    ]);
+    const clean = cleanSvg(tree, root)!;
+    expect(clean).toMatchObject({ height: 3, below: -0.5 });
+    expect(clean.svg).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="2ex" height="3ex" viewBox="0 -800 900 1200"><g stroke="currentColor" transform="scale(1,-1)"><path d="M0 0L10 10Z"></path><path></path><text font-size="884px">&lt;/text&gt;&lt;image href=&quot;x&quot;/&gt; &amp; &quot;</text></g></svg>',
+    );
+    // An error box where the formula should be: no drawing.
+    expect(cleanSvg(tree, el("mjx-container", {}, [el("svg", { xmlns: "http://www.w3.org/2000/svg", height: "3ex", viewBox: "0 0 1 1" }, [el("g", { "data-mml-node": "merror" })])]))).toBeNull();
+    expect(cleanSvg(tree, el("mjx-container", {}, []))).toBeNull();
+  });
+
+  it("draws a sheet's formulas in a worker that is stopped when its time is up, and made anew each time", async () => {
+    const drawn = await drawAll([{ tex: "\\frac{1}{2}", display: false }, { tex: "\\frac{1}{", display: false }, { tex: "x^2", display: true }, { tex: "\\frac{1}{2}", display: false }]);
+    expect(drawn.map((d) => !!d)).toEqual([true, false, true, true]);
+    expect(drawn[0]!.svg.startsWith("<svg")).toBe(true);
+    // Out of time before anything was drawn: the sheet still comes out, with its formulas as typed.
+    const t = Date.now();
+    const none = await drawAll([{ tex: "\\frac{1}{2}", display: false }], 1);
+    expect(none).toEqual([null]);
+    expect(Date.now() - t).toBeLessThan(3000);
+    const { pdf, plainMath } = await worksheetPdf(SHEET, (asked) => drawAll(asked, 1));
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(plainMath).toBe(false);
+    // No more than a sheet's worth is drawn.
+    expect((await drawAll(Array.from({ length: SHEET_FORMULAS + 5 }, (_, i) => ({ tex: `x_{${i}}`, display: false })))).filter(Boolean)).toHaveLength(SHEET_FORMULAS);
+  }, 120_000);
 });
