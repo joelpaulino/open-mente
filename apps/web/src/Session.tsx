@@ -108,10 +108,21 @@ function SourceLine({ s }: { s: NonNullable<SessionView["sources"]>[number] }) {
   );
 }
 
-function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"] }) {
+/** What a lesson's fixed parts are called (D101): by age band, and as they always were where there is none. */
+const BLOCK_NAMES: Record<api.Band | "none", { explore: string; examples: string; roundup: string; mistakes: string }> = {
+  k2: { explore: "Try it", examples: "Look", roundup: "Remember", mistakes: "Watch out" },
+  "35": { explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Watch out" },
+  "68": { explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Common mistakes" },
+  "912": { explore: "Explore", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
+  none: { explore: "Try it first", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
+};
+
+function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
   const others = sources.filter((s) => s.id !== reading?.id);
+  const names = BLOCK_NAMES[band ?? "none"];
   return (
-    <div className="page lesson">
+    // The band chooses how the parts look (styles.css); the lesson's words are the same in every band.
+    <div className="page lesson" {...(band ? { "data-band": band } : {})}>
       {reading && (
         <div className="panel reading">
           <h3>Read first</h3>
@@ -142,6 +153,13 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
           {lesson.reading.rewritten ? " (after being asked for again, simpler)" : ""}; the subject's own terms can raise that.
         </p>
       )}
+      {/* Something to do before reading on: the explanation then answers what was just met. */}
+      {(lesson.explore?.length ?? 0) > 0 && (
+        <section className="lesson-block explore">
+          <h2 className="block-banner">{names.explore}</h2>
+          <ul className="explore-steps">{lesson.explore!.map((x, i) => <li key={i}><MathText text={x} /></li>)}</ul>
+        </section>
+      )}
       {lesson.sections.map((s, i) => (
         <section key={s.heading} className="lesson-section">
           <h2>{s.heading}</h2>
@@ -161,12 +179,18 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
               ))}
             </div>
           )}
-          <MathText text={s.body} />
+          {/* The text, with its margin note beside it where there is room. */}
+          <div className={`section-body${s.note ? " has-note" : ""}`}>
+            <MathText text={s.body} />
+            {s.note && <aside className="margin-note"><MathText text={s.note} /></aside>}
+          </div>
+          {/* The rule the section arrives at, apart from the reasoning that led to it. */}
+          {s.rule && <div className="rule-box"><MathText text={s.rule} /></div>}
         </section>
       ))}
       {lesson.workedExamples.length > 0 && (
-        <section className="lesson-section">
-          <h2>Worked examples</h2>
+        <section className="lesson-section examples">
+          <h2 className="block-banner">{names.examples}</h2>
           {lesson.workedExamples.map((ex, i) => (
             <div key={i} className="panel example">
               <div className="head-row">
@@ -184,13 +208,13 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         </section>
       )}
       <div className="grid-2">
-        <div className="panel">
-          <h2>Key ideas</h2>
+        <div className="panel roundup">
+          <h2 className="block-banner">{names.roundup}</h2>
           <ul className="rubric">{lesson.keyIdeas.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
         </div>
         {lesson.commonMistakes.length > 0 && (
-          <div className="panel">
-            <h2>Common mistakes</h2>
+          <div className="panel mistakes">
+            <h2 className="block-banner">{names.mistakes}</h2>
             <ul className="rubric">{lesson.commonMistakes.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
           </div>
         )}
@@ -201,7 +225,7 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
 
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial }: { sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null }: { /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
@@ -253,7 +277,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
   }
 
   return (
-    <div className={`panel check-question ${problem ? "problem" : ""}`}>
+    <div className={`panel check-question ${problem ? "problem" : ""}`} {...(band ? { "data-band": band } : {})}>
       {problem && <span className="badge soft">Problem</span>}
       <MathText text={question} />
       {options ? (
@@ -1260,7 +1284,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "learn" && session!.lesson ? (
         <>
           <div ref={lessonText}>
-            <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
+            <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} band={session!.band ?? null} />
           </div>
           {marks.missing.length > 0 && (
             <p className="hint">
@@ -1291,7 +1315,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (
