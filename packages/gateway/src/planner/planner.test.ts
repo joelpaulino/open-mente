@@ -148,7 +148,7 @@ describe("time fit", () => {
 
 describe("planner prompt", () => {
   it("includes sources as authoritative anchors and learner feedback", () => {
-    const goal = { ...GOAL, id: "g", slug: "g", kind: "course" as const, why: null, deadline: "2027-05-14", selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "" };
+    const goal = { ...GOAL, id: "g", learnerId: "l", slug: "g", kind: "course" as const, why: null, deadline: "2027-05-14", selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "" };
     const p = plannerUserPrompt({ goal, profile: null, sources: [{ kind: "syllabus", title: "Course syllabus", text: "Unit 1: Renaissance" }], feedback: "fewer concepts" });
     expect(p).toContain("If a syllabus is given it is authoritative");
     expect(p).toContain("Unit 1: Renaissance");
@@ -178,7 +178,7 @@ function scripted(replies: string[]): Streamer & { calls: string[] } {
 const resolve = async (): Promise<ModelTarget> => ({ provider: resolveProvider("ollama")!, modelId: "test", apiKey: "local" });
 
 describe("generatePlan", () => {
-  const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "" };
+  const goal = { ...GOAL, id: "g", learnerId: "l", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "" };
   const config = ConfigSchema.parse({ models: { primary: "ollama/test" } });
 
   it("returns a validated draft with time fit", async () => {
@@ -565,7 +565,7 @@ describe("plan API and approval", () => {
   });
 
   it("tells a sub-goal's planner where it sits and what the learner asked for (H2)", () => {
-    const goal = { ...GOAL, id: "g", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "", context: "Lean on NumPy" };
+    const goal = { ...GOAL, id: "g", learnerId: "l", slug: "g", why: null, deadline: null, selfEstimate: null, selfEstimateNote: null, targetNote: null, integrity: "feedback" as const, status: "active" as const, createdAt: "", updatedAt: "", context: "Lean on NumPy" };
     const p = plannerUserPrompt({ goal, profile: null, sources: [], parent: { path: ["Become a quant"], title: "Calculus for quants", criteria: "Optimize in several variables", earlier: ["Probability"], later: ["Python"] } });
     expect(p).toContain("one topic of a larger goal: Become a quant");
     expect(p).toContain('the item "Calculus for quants", mastered when: Optimize in several variables');

@@ -21,7 +21,7 @@ import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
+type View = "loading" | "welcome" | "connect" | "profile" | "learner-new" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -66,6 +66,10 @@ function Onboarding({ step, children }: { step?: number; children: ReactNode }) 
 }
 
 interface ShellProps {
+  /** Everyone who learns here (D99); the one marked current is who the page shows. */
+  learners: api.LearnerRef[];
+  onShowLearner: (id: string) => void;
+  onAddLearner: () => void;
   goals: Goal[];
   progress: Record<string, number>;
   activeSlug: string | null;
@@ -98,7 +102,7 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
   return out;
 }
 
-function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, children }: ShellProps) {
+function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, children }: ShellProps) {
   // A research space, or a topic broken down from one (it belongs with its space).
   const bySlug = new Map(goals.map((g) => [g.slug, g as Goal & { parentSlug?: string | null }]));
   const inSpace = (g: Goal & { parentSlug?: string | null }): boolean => {
@@ -126,6 +130,22 @@ function AppShell({ goals, progress, activeSlug, primary, onOpenGoal, onNewGoal,
     <div className="app">
       <aside className="sidebar">
         <Brand />
+        {/* Whose goals, standing, notebooks and study times the page shows; adding a learner starts here. */}
+        <label className="learner-switch">
+          <span>Learner</span>
+          <select
+            value={learners.find((l) => l.current)?.id ?? ""}
+            onChange={(e) => (e.target.value === "+" ? onAddLearner() : onShowLearner(e.target.value))}
+          >
+            {learners.map((l) => (
+              <option key={l.id} value={l.id}>
+                {api.learnerName(l)}
+                {l.grade ? ` · ${l.grade === "K" ? "kindergarten" : `grade ${l.grade}`}` : ""}
+              </option>
+            ))}
+            <option value="+">Add a learner…</option>
+          </select>
+        </label>
         <nav>
           {/* Each section's "add" sits beside its heading, where it stays put however long the list is. */}
           <div className="nav-head">
@@ -191,6 +211,7 @@ const rememberedSessionJob = () => remembered<AskedSession>(ASKED_SESSION);
 export function App() {
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [learners, setLearners] = useState<api.LearnerRef[]>([]);
   const [goals, setGoals] = useState<(Goal & { parentSlug?: string | null })[]>([]);
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [goal, setGoal] = useState<GoalSummary | null>(null);
@@ -403,15 +424,20 @@ export function App() {
 
   /** Resume wherever the person left off. */
   async function load(preferSlug?: string) {
-    const [s, p, list] = await Promise.all([api.getState(), api.getProfile(), api.listGoals()]);
+    const [s, p, list, who] = await Promise.all([api.getState(), api.getProfile(), api.listGoals(), api.listLearners()]);
     setSetup(s);
     setProfile(p);
     setGoals(list);
+    setLearners(who);
     api.getBudget().then(setBudget).catch(() => setBudget(null));
     if (!s.configured) return setView("welcome");
     if (!p) return setView("profile");
     const target = list.find((g) => g.slug === preferSlug) ?? list.find((g) => g.status === "active") ?? list[0];
-    if (!target) return setView("goal-new");
+    if (!target) {
+      // (A learner with no goal yet: nothing of another learner's stays on the page.)
+      setGoal(null);
+      return setView("goal-new");
+    }
     await openGoal(target.slug);
     // A session the learner asked for before a reload: pick its toast (and Cancel) up again. Once, at start.
     // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
@@ -443,7 +469,8 @@ export function App() {
   }, [view, goal?.goal.id]);
 
   const weeklyHours = (profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
-  const onboarded = !!setup?.configured && !!profile && goals.length > 0;
+  // (A learner added later has no goal yet, and still gets the whole app: the way back to the others is in its sidebar.)
+  const onboarded = !!setup?.configured && !!profile && (goals.length > 0 || learners.length > 1);
 
   const errors = (
     <>
@@ -511,6 +538,8 @@ export function App() {
             {...(onboarded ? { onCancel: () => setView("goal") } : {})}
           />
         );
+      case "learner-new":
+        return <ProfileForm key="learner-new" adding initial={null} onSaved={() => void load()} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
       case "space-new":
         return <SpaceNew onCreated={(slug) => void load(slug)} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
       case "goal-new":
@@ -662,6 +691,9 @@ export function App() {
     return (
       <JobsContext.Provider value={{ job, buildPlan }}>
       <AppShell
+        learners={learners}
+        onShowLearner={(id) => void api.showLearner(id).then(() => load()).catch(() => setLoadError(true))}
+        onAddLearner={() => setView("learner-new")}
         goals={goals}
         progress={progress}
         activeSlug={view === "goal" ? (goal?.goal.slug ?? null) : null}

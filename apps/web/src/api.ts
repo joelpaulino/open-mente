@@ -101,12 +101,28 @@ export interface Slot {
   minutes: number;
 }
 
+/** School grades, kindergarten to 12 (D100). */
+export const GRADES = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
+export type SchoolGrade = (typeof GRADES)[number];
+
 export interface Profile {
   name: string | null;
   language: string;
   timezone: string;
   slots: Slot[];
+  /** A school grade, or none. */
+  grade?: SchoolGrade | null;
 }
+
+/** One of the people who learn with this app (D99); `current` is the one it is showing. */
+export interface LearnerRef {
+  id: string;
+  name: string | null;
+  grade: SchoolGrade | null;
+  current: boolean;
+}
+/** How a learner is named on the page: the one who hasn't given a name is "You". */
+export const learnerName = (l: { name: string | null }) => l.name?.trim() || "You";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 
@@ -372,6 +388,11 @@ export interface ReminderSettings {
 export const getReminders = () => call<{ reminders: ReminderSettings }>("/api/settings/reminders").then((r) => r.reminders);
 export const saveReminders = (r: Partial<ReminderSettings>) => send<{ reminders: ReminderSettings }>("PUT", "/api/settings/reminders", r).then((x) => x.reminders);
 export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);
+export const listLearners = () => call<{ learners: LearnerRef[] }>("/api/learners").then((r) => r.learners);
+/** Add a learner; the app then shows them. */
+export const addLearner = (p: Profile) => send<{ learners: LearnerRef[] }>("POST", "/api/learners", p).then((r) => r.learners);
+/** Show another learner: the goals, standing, notebooks and study times on the page become theirs. */
+export const showLearner = (id: string) => send<{ learners: LearnerRef[] }>("POST", `/api/learners/${id}/show`, {}).then((r) => r.learners);
 export const listGoals = () => call<{ goals: (Goal & { parentSlug?: string | null })[] }>("/api/goals").then((r) => r.goals);
 /** Whether a concept is a big topic (H3); off, it's studied in ordinary sessions. */
 export const setConceptSize = (conceptId: string, big: boolean) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/size`, { big });
@@ -943,6 +964,7 @@ export interface UsageReport {
   byFeature: UsageGroup[];
   byModel: UsageGroup[];
   byGoal: UsageGroup[];
+  byLearner: UsageGroup[];
   recent: ModelCall[];
 }
 

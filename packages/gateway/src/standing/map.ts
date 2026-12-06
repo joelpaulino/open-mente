@@ -1,5 +1,6 @@
 import { evidenceMastery } from "./view.ts";
 import type { Store } from "../state/store.ts";
+import { SHOWN_CONCEPTS, SHOWN_LEARNER } from "../state/store.ts";
 import { LINK_PROVEN } from "./connections.ts";
 import { standingView } from "./view.ts";
 
@@ -78,16 +79,16 @@ export function learningMap(store: Store, now: Date = new Date()): LearningMap {
   }
   const concepts = db
     .all<{ id: string; title: string; slug: string; statement: string }>(
-      "SELECT c.id, c.title, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.goal_id ORDER BY g.created_at, g.id, c.position",
+      `SELECT c.id, c.title, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE g.learner_id = ${SHOWN_LEARNER} ORDER BY g.created_at, g.id, c.position`,
     )
     .map((c) => ({ id: c.id, title: c.title, goalSlug: c.slug, goalStatement: c.statement, mastered: isMastered(c.id) }));
   const known = new Set(concepts.map((c) => c.id));
   const sources = db.all<{ id: number; title: string; kind: string; slug: string; statement: string }>(
-    "SELECT s.id, s.title, s.kind, g.slug, g.statement FROM library_sources s JOIN goals g ON g.id = s.goal_id WHERE s.status = 'active' ORDER BY g.created_at, g.id, s.created_at, s.id",
+    `SELECT s.id, s.title, s.kind, g.slug, g.statement FROM library_sources s JOIN goals g ON g.id = s.goal_id WHERE s.status = 'active' AND g.learner_id = ${SHOWN_LEARNER} ORDER BY g.created_at, g.id, s.created_at, s.id`,
   );
   const sourceConcept = db
     .all<{ source_id: number; concept_id: string }>(
-      "SELECT sc.source_id, sc.concept_id FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id JOIN concepts c ON c.id = sc.concept_id WHERE s.status = 'active' ORDER BY sc.source_id, c.position",
+      `SELECT sc.source_id, sc.concept_id FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id JOIN concepts c ON c.id = sc.concept_id WHERE s.status = 'active' AND sc.concept_id IN ${SHOWN_CONCEPTS} ORDER BY sc.source_id, c.position`,
     )
     .map((r) => [r.source_id, r.concept_id] as [number, string]);
   // One link per pair: its best proven score.

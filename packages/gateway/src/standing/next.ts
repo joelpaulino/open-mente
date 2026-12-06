@@ -85,7 +85,7 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
  * the syllabus entries already proven, so a roadmap starts from them. Null when there's nothing yet.
  */
 export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date()): string | null {
-  const view = standingView(store, now);
+  const view = standingView(store, now, forGoal?.learnerId);
   const lines: string[] = [];
   for (const f of view) {
     // Proven through other goals: rebuilding a roadmap mustn't be told to skip what that same goal taught.
@@ -118,7 +118,21 @@ export function placeProven(store: Store, subfieldId: string, conceptIds: readon
   const db = store.db;
   const placed = new Map<string, string[]>();
   if (!conceptIds.length) return placed;
-  const s = standingView(store, now).flatMap((f) => f.subfields).find((x) => x.id === subfieldId);
+  // Each learner's concepts are placed by that learner's own proven work (D99): one learner at a time.
+  const byLearner = new Map<string, string[]>();
+  for (const id of conceptIds) {
+    // (A concept deleted while it was being matched has nobody to be placed for.)
+    if (!db.get("SELECT 1 FROM concepts WHERE id = ?", id)) continue;
+    const learner = store.learnerOfConcept(id);
+    byLearner.set(learner, [...(byLearner.get(learner) ?? []), id]);
+  }
+  if (byLearner.size > 1) {
+    for (const ids of byLearner.values()) for (const [goalId, titles] of placeProven(store, subfieldId, ids, now)) placed.set(goalId, titles);
+    return placed;
+  }
+  const [learnerId] = byLearner.keys();
+  if (!learnerId) return placed;
+  const s = standingView(store, now, learnerId).flatMap((f) => f.subfields).find((x) => x.id === subfieldId);
   if (!s?.rungs) return placed;
   const entries = s.rungs.flatMap((r) => r.entries);
   const candidates = db

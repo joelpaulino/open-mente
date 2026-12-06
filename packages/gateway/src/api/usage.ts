@@ -166,7 +166,7 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
 
     case "GET /api/usage/budget": {
       const config = await loadConfig(home);
-      sendJson(res, 200, budgetStatus(store.db, config, store.getProfile()?.timezone ?? "UTC", deps.now?.() ?? new Date()));
+      sendJson(res, 200, budgetStatus(store.db, config, store.budgetTimezone(), deps.now?.() ?? new Date()));
       return true;
     }
 
@@ -178,7 +178,7 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
       else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
       if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
       await saveConfig({ ...config, usage }, home);
-      sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.getProfile()?.timezone ?? "UTC", deps.now?.() ?? new Date()));
+      sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.budgetTimezone(), deps.now?.() ?? new Date()));
       return true;
     }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { StateError, type Goal, type Store } from "../state/store.ts";
+import { SHOWN_LEARNER } from "../state/store.ts";
 
 /**
  * Notebooks (NB1, DESIGN D53/D55): the learner's own notes, kept in the app. One notebook per goal
@@ -127,22 +128,25 @@ const toNotebook = (r: NotebookRow): Notebook => ({
   updatedAt: r.updated_at,
 });
 
-/** The general notebook and one per goal exist as soon as they're asked for. */
+/** Each learner's general notebook and one per goal exist as soon as they're asked for (D99: every notebook has a learner). */
 function ensure(store: Store): void {
   store.db.tx(() => {
-    if (!store.db.get("SELECT 1 FROM notebooks WHERE general = 1")) store.db.run("INSERT INTO notebooks (general, goal_id, title, created_at) VALUES (1, NULL, 'General', ?)", now());
     store.db.run(
-      "INSERT INTO notebooks (general, goal_id, title, created_at) SELECT 0, g.id, g.statement, ? FROM goals g WHERE NOT EXISTS (SELECT 1 FROM notebooks b WHERE b.goal_id = g.id)",
+      "INSERT INTO notebooks (learner_id, general, goal_id, title, created_at) SELECT l.id, 1, NULL, 'General', ? FROM learners l WHERE NOT EXISTS (SELECT 1 FROM notebooks b WHERE b.general = 1 AND b.learner_id = l.id)",
+      now(),
+    );
+    store.db.run(
+      "INSERT INTO notebooks (learner_id, general, goal_id, title, created_at) SELECT g.learner_id, 0, g.id, g.statement, ? FROM goals g WHERE NOT EXISTS (SELECT 1 FROM notebooks b WHERE b.goal_id = g.id)",
       now(),
     );
   });
 }
 
-/** General first, then goals' notebooks, then the ones kept from deleted goals (while they hold notes). */
+/** The notebooks of the learner being shown: general first, then goals' notebooks, then the ones kept from deleted goals (while they hold notes). */
 export function listNotebooks(store: Store): Notebook[] {
   ensure(store);
   return store.db
-    .all<NotebookRow>(`${NOTEBOOK_SQL} ORDER BY b.general DESC, (b.goal_id IS NULL), b.id`)
+    .all<NotebookRow>(`${NOTEBOOK_SQL} WHERE b.learner_id = ${SHOWN_LEARNER} ORDER BY b.general DESC, (b.goal_id IS NULL), b.id`)
     .map(toNotebook)
     .filter((b) => b.kind !== "kept" || b.notes > 0);
 }
@@ -224,7 +228,12 @@ export function addNote(store: Store, notebookId: number, input: NoteInput, kind
 /** Only what's given changes. The passage of a quote card and where it's from never do. */
 export function updateNote(store: Store, id: number, input: NoteInput): Note {
   const cur = getNote(store, id);
-  if (input.notebookId !== undefined) getNotebook(store, input.notebookId);
+  if (input.notebookId !== undefined) {
+    getNotebook(store, input.notebookId);
+    // A note moves between one learner's notebooks, never to another learner's.
+    const same = store.db.get("SELECT 1 FROM notebooks a, notebooks b WHERE a.id = ? AND b.id = ? AND a.learner_id IS b.learner_id", cur.notebookId, input.notebookId);
+    if (!same) throw new StateError("not_found", "That notebook doesn't exist.");
+  }
   const doc = input.doc ?? cur.doc;
   // An explanation stays one (it came from graded work); a note and a question can become each other.
   const kind = cur.kind === "explanation" ? cur.kind : (input.kind ?? cur.kind);
@@ -267,7 +276,7 @@ export function searchNotes(store: Store, query: string, limit = 30): NoteHit[] 
   if (!words.length) return [];
   const all = store.db.all<Omit<NoteRow, "doc"> & { general: number; b_title: string; statement: string | null }>(
     `SELECT n.id, n.notebook_id, n.title, n.text, n.quote, n.updated_at, b.general, b.title AS b_title, g.statement
-     FROM notes n JOIN notebooks b ON b.id = n.notebook_id LEFT JOIN goals g ON g.id = b.goal_id ORDER BY n.updated_at DESC, n.id DESC`,
+     FROM notes n JOIN notebooks b ON b.id = n.notebook_id LEFT JOIN goals g ON g.id = b.goal_id WHERE b.learner_id = ${SHOWN_LEARNER} ORDER BY n.updated_at DESC, n.id DESC`,
   );
   const rows = all.filter((r) => {
     const hay = fold(`${r.title}\n${r.text}\n${r.quote ?? ""}`);
@@ -303,11 +312,12 @@ const QUESTION_CHARS = 300;
 export function notesPrompt(store: Store, goal: Goal, conceptId: string | null): string | null {
   // An extra: a lesson or reply goes ahead without it.
   try {
-    const where = "(b.goal_id = ? OR b.general = 1) AND b.tutor_reads = 1 AND n.tutor_reads = 1";
+    // This goal's notebook and its learner's general one.
+    const where = "(b.goal_id = ? OR (b.general = 1 AND b.learner_id = (SELECT learner_id FROM goals WHERE id = ?))) AND b.tutor_reads = 1 AND n.tutor_reads = 1";
     const select = `SELECT n.*, b.general FROM notes n JOIN notebooks b ON b.id = n.notebook_id WHERE ${where}`;
     // What the learner still wants answered is read whatever its age: a question from weeks ago is still open.
-    const asking = store.db.all<NoteRow & { general: number }>(`${select} AND n.kind = 'question' AND n.answered = 0 AND (n.title <> '' OR n.text <> '' OR n.quote IS NOT NULL) ORDER BY b.general, n.updated_at DESC, n.id DESC LIMIT ?`, goal.id, OPEN_QUESTIONS);
-    const rest = store.db.all<NoteRow & { general: number }>(`${select} AND NOT (n.kind = 'question' AND n.answered = 0) ORDER BY n.updated_at DESC, n.id DESC LIMIT 60`, goal.id);
+    const asking = store.db.all<NoteRow & { general: number }>(`${select} AND n.kind = 'question' AND n.answered = 0 AND (n.title <> '' OR n.text <> '' OR n.quote IS NOT NULL) ORDER BY b.general, n.updated_at DESC, n.id DESC LIMIT ?`, goal.id, goal.id, OPEN_QUESTIONS);
+    const rest = store.db.all<NoteRow & { general: number }>(`${select} AND NOT (n.kind = 'question' AND n.answered = 0) ORDER BY n.updated_at DESC, n.id DESC LIMIT 60`, goal.id, goal.id);
     const originOf = (r: NoteRow) => (r.origin ? (JSON.parse(r.origin) as NoteOrigin) : null);
     const about = (r: NoteRow) => !!conceptId && originOf(r)?.conceptId === conceptId;
     // This goal's notes before general ones; within each, today's concept first (the sort is stable, so newest stays first).

@@ -60,7 +60,7 @@ export async function handleExplanations(deps: ExplanationsDeps, req: IncomingMe
       );
       // A review counts once a day per concept: explaining it five times in a row isn't five proofs.
       // "A day" is the learner's day, not UTC's.
-      const tz = store.getProfile()?.timezone ?? "UTC";
+      const tz = store.learnerOf(goal.id).timezone;
       let day = now.toISOString().slice(0, 10);
       try {
         day = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);

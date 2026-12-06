@@ -1761,6 +1761,28 @@ try {
     await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
     log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a conversation with the tutor that ended with suggested goals, one started as "${goalName}" (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
+  // Learners (LR1, D99): another learner is added from the sidebar; the page becomes theirs (no goals yet,
+  // their own notebooks), and switching back brings the first learner's goals back.
+  {
+    const learner = page.locator(".learner-switch select");
+    const mine = await page.locator(".sidebar .nav-title").count();
+    if (mine === 0) throw new Error("the first learner has no goals in the sidebar before another is added");
+    await learner.selectOption("+");
+    await page.getByRole("heading", { name: "Add a learner" }).waitFor({ timeout: 10_000 });
+    await page.getByLabel("Their name").fill("Maya");
+    await page.getByLabel(/School grade/).selectOption("4");
+    await shot(page, "12-add-learner");
+    await page.getByRole("button", { name: "Add learner" }).click();
+    await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });
+    if ((await page.locator(".sidebar .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
+    if (!/Maya · grade 4/.test(await learner.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent ?? ""))) throw new Error("the learner just added isn't the one shown");
+    await shot(page, "12b-new-learner");
+    const first = (await learner.locator("option").first().getAttribute("value"))!;
+    await learner.selectOption(first);
+    await page.waitForFunction((n) => document.querySelectorAll(".sidebar .nav-title").length === n, mine, { timeout: 15_000 });
+    log(`learners: "Maya, grade 4" added and shown with no goals of her own yet; back to the first learner, whose ${mine} goal(s) return`);
+  }
+
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);

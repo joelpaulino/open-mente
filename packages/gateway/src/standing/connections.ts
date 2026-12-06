@@ -5,6 +5,7 @@ import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
 import { jsonCall } from "../session/llm.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { standingView, topicsAbove } from "./view.ts";
 import { atMost, text } from "../lenient.ts";
@@ -129,7 +130,7 @@ export class Connections {
     const state = new Map<string, "blocked" | "retry">();
     /** How often each concept has already been asked about: the next question prefers fresh ones. */
     const asked = new Map<string, number>();
-    for (const r of db.all<{ concept_a: string; concept_b: string; status: string; score: number | null }>("SELECT concept_a, concept_b, status, score FROM connections ORDER BY id")) {
+    for (const r of db.all<{ concept_a: string; concept_b: string; status: string; score: number | null }>(`SELECT concept_a, concept_b, status, score FROM connections WHERE concept_a IN ${SHOWN_CONCEPTS} ORDER BY id`)) {
       const key = [r.concept_a, r.concept_b].sort().join("|");
       if (r.status !== "none") for (const c of [r.concept_a, r.concept_b]) asked.set(c, (asked.get(c) ?? 0) + 1);
       const blocked = r.status !== "answered" || (r.score ?? 0) >= LINK_PROVEN;
@@ -198,7 +199,7 @@ export class Connections {
 
   /** The open question (if any), every answered one (newest first), and how many pairs could be asked. */
   list(): { open: Connection | null; answered: Connection[]; available: number } {
-    const rows = this.#d.store.db.all<Row>("SELECT * FROM connections WHERE status != 'none' ORDER BY id DESC");
+    const rows = this.#d.store.db.all<Row>(`SELECT * FROM connections WHERE status != 'none' AND concept_a IN ${SHOWN_CONCEPTS} ORDER BY id DESC`);
     const open = rows.find((r) => r.status === "open");
     return { open: open ? this.#view(open) : null, answered: rows.filter((r) => r.status === "answered").map((r) => this.#view(r)), available: this.candidates().length };
   }
@@ -213,7 +214,8 @@ export class Connections {
   /** Write the next question. One open question at a time; pairs with no real connection are set aside. */
   async next(): Promise<Connection> {
     const { store } = this.#d;
-    const existing = store.db.get<Row>("SELECT * FROM connections WHERE status = 'open' ORDER BY id DESC LIMIT 1");
+    // One open question a learner (D99).
+    const existing = store.db.get<Row>(`SELECT * FROM connections WHERE status = 'open' AND concept_a IN ${SHOWN_CONCEPTS} ORDER BY id DESC LIMIT 1`);
     if (existing) return this.#view(existing);
     const config = await this.#d.config();
     // A few tries: the model may say a pair has no genuine connection.
@@ -240,7 +242,7 @@ export class Connections {
         continue;
       }
       // Someone else may have opened one while the model was writing.
-      const raced = store.db.get<Row>("SELECT * FROM connections WHERE status = 'open' ORDER BY id DESC LIMIT 1");
+      const raced = store.db.get<Row>(`SELECT * FROM connections WHERE status = 'open' AND concept_a IN ${SHOWN_CONCEPTS} ORDER BY id DESC LIMIT 1`);
       if (raced) return this.#view(raced);
       const id = Number(
         store.db.run(
