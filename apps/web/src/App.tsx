@@ -20,8 +20,9 @@ import { SpaceRoom } from "./SpaceRoom.tsx";
 import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
+import { WorksheetPage } from "./Worksheets.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "learner-new" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
+type View = "loading" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -223,6 +224,7 @@ export function App() {
   viewRef.current = view;
   const [loadError, setLoadError] = useState(false);
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
+  const [worksheetId, setWorksheetId] = useState<string | null>(null);
   // The resource open in the reader (RD1).
   const [reading, setReading] = useState<number | null>(null);
   // A passage to show in the reader (a note's), and where Back returns to.
@@ -584,6 +586,8 @@ export function App() {
             onOpenGoal={(slug) => void load(slug)}
           />
         ) : null;
+      case "worksheet":
+        return worksheetId ? <WorksheetPage key={worksheetId} id={worksheetId} onBack={() => void load(goal?.goal.slug)} /> : null;
       case "practice":
         return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
       case "assessment":
@@ -666,6 +670,10 @@ export function App() {
             onPractice={(id) => {
               setPracticeConcept(id);
               setView("practice");
+            }}
+            onWorksheet={(id) => {
+              setWorksheetId(id);
+              setView("worksheet");
             }}
             onOpenGoal={(slug) => void load(slug)}
             onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}

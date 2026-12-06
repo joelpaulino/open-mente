@@ -268,6 +268,17 @@ export interface JournalEntry {
   text: string;
 }
 
+/** A worksheet (D103): a named, ordered set of practice items of one goal. */
+export interface WorksheetRow {
+  id: string;
+  goalId: string;
+  /** Short, printed on the sheet. */
+  code: string;
+  title: string;
+  createdAt: string;
+  itemIds: string[];
+}
+
 interface LearnerRow {
   id: string;
   name: string | null;
@@ -1826,6 +1837,56 @@ export class Store {
     );
     if (!r) throw new StateError("not_found", "Problem not found.");
     return this.toItem(r);
+  }
+
+  // ---------- worksheets (D103) ----------
+
+  /** A worksheet from items already made for it, in order. Its code is short enough to print and type. */
+  createWorksheet(goalId: string, title: string, itemIds: readonly string[]): WorksheetRow {
+    return this.db.tx(() => {
+      const id = randomUUID();
+      // Letters and digits that aren't mistaken for each other on paper.
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      let code = "";
+      do code = Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+      while (this.db.get("SELECT 1 FROM worksheets WHERE code = ?", code));
+      this.db.run("INSERT INTO worksheets (id, goal_id, code, title, created_at) VALUES (?, ?, ?, ?, ?)", id, goalId, code, title, this.iso());
+      itemIds.forEach((itemId, i) => this.db.run("INSERT INTO worksheet_items (worksheet_id, item_id, position) VALUES (?, ?, ?)", id, itemId, i));
+      this.addJournal(goalId, "practice", `Worksheet "${title}" made: ${itemIds.length} problem${itemIds.length === 1 ? "" : "s"}.`);
+      return this.worksheet(id);
+    });
+  }
+
+  worksheet(id: string): WorksheetRow {
+    const r = this.db.get<{ id: string; goal_id: string; code: string; title: string; created_at: string }>("SELECT * FROM worksheets WHERE id = ? OR code = ?", id, id.toUpperCase());
+    if (!r) throw new StateError("not_found", "Worksheet not found.");
+    const itemIds = this.db.all<{ item_id: string }>("SELECT item_id FROM worksheet_items WHERE worksheet_id = ? ORDER BY position", r.id).map((x) => x.item_id);
+    return { id: r.id, goalId: r.goal_id, code: r.code, title: r.title, createdAt: r.created_at, itemIds };
+  }
+
+  /** A goal's worksheets, newest first, with how far each is done (by first answers, which are the ones that count). */
+  worksheets(goalId: string): (Omit<WorksheetRow, "itemIds"> & { problems: number; answered: number; right: number })[] {
+    return this.db
+      .all<{ id: string; goal_id: string; code: string; title: string; created_at: string; problems: number; answered: number; right: number }>(
+        `SELECT w.*, COUNT(wi.item_id) AS problems,
+           COALESCE(SUM((SELECT 1 FROM attempts a WHERE a.item_id = wi.item_id LIMIT 1)), 0) AS answered,
+           COALESCE(SUM((SELECT a.correct FROM attempts a WHERE a.item_id = wi.item_id ORDER BY a.ts, a.id LIMIT 1)), 0) AS right
+         FROM worksheets w LEFT JOIN worksheet_items wi ON wi.worksheet_id = w.id WHERE w.goal_id = ? GROUP BY w.id ORDER BY w.created_at DESC, w.rowid DESC`,
+        goalId,
+      )
+      .map((r) => ({ id: r.id, goalId: r.goal_id, code: r.code, title: r.title, createdAt: r.created_at, problems: r.problems, answered: r.answered, right: r.right }));
+  }
+
+  /** Remove a worksheet. Its problems stay with their concepts, as practice problems (answers given count as they did). */
+  deleteWorksheet(id: string): void {
+    const w = this.worksheet(id);
+    this.db.run("DELETE FROM worksheets WHERE id = ?", w.id);
+    this.addJournal(w.goalId, "practice", `Worksheet "${w.title}" removed; its problems stay as practice.`);
+  }
+
+  /** The ids of a concept's items that belong to a worksheet: they are answered there, not on the practice page. */
+  worksheetItemIds(conceptId: string): Set<string> {
+    return new Set(this.db.all<{ id: string }>("SELECT i.id FROM items i JOIN worksheet_items w ON w.item_id = i.id WHERE i.concept_id = ?", conceptId).map((r) => r.id));
   }
 
   items(conceptId: string): ItemRow[] {

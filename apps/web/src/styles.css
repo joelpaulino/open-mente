@@ -341,6 +341,19 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .lesson-section { display: flex; flex-direction: column; gap: 10px; }
 .lesson-section > h2 { font-size: 18px; }
 
+/* ---- Worksheets (D103) ---- */
+.worksheets { display: grid; gap: 14px; }
+.worksheet-maker { display: grid; gap: 14px; padding-top: 4px; }
+.worksheet-concepts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; max-height: 240px; overflow: auto; padding: 2px; }
+.worksheet-concepts .check { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.worksheet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.worksheet-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+/* A worksheet for a grade is read at the band's size, like its lessons. */
+.worksheet:is([data-band="k2"], [data-band="35"], [data-band="68"]) .item :is(.math-text, .option-label) { font-size: var(--sheet-size); line-height: 1.6; }
+.worksheet[data-band="k2"] { --sheet-size: 21px; }
+.worksheet[data-band="35"] { --sheet-size: 18px; }
+.worksheet[data-band="68"] { --sheet-size: 16.5px; }
+
 /* ---- Lesson blocks (D101): the named parts of a lesson. The writer gives the words; these rules give the look. ---- */
 .lesson { container-type: inline-size; }
 .lesson .explore > .block-banner { font-size: 18px; }

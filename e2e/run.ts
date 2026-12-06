@@ -1788,6 +1788,34 @@ try {
     log(`learners: "Maya, grade 4" added and shown with no goals of her own yet; back to the first learner, whose ${mine} goal(s) return`);
   }
 
+  // Worksheets (WS1, D103): from the first goal's page, a worksheet of five problems on one concept is made (its cost
+  // by the button), opens, and a problem answered there shows in its result. Skipped where the goal's concepts have no
+  // practice of their own (the panel isn't shown then).
+  {
+    await page.locator(".sidebar .nav button").first().click();
+    const panel = page.locator(".panel.worksheets");
+    if (await panel.waitFor({ timeout: 15_000 }).then(() => true, () => false)) {
+      await panel.scrollIntoViewIfNeeded();
+      await panel.getByRole("button", { name: "Make a worksheet" }).click();
+      await panel.locator(".worksheet-concepts input").first().check();
+      await panel.getByLabel("Problems").selectOption("5");
+      await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+      await shot(page, "16-worksheet-maker");
+      await panel.getByRole("button", { name: "Make worksheet" }).click();
+      const sheet = page.locator(".page.worksheet");
+      await sheet.waitFor({ timeout: 240_000 });
+      const problems = await sheet.locator(".item").count();
+      if (problems < 1) throw new Error("a worksheet opened with no problems");
+      await shot(page, "16b-worksheet");
+      // Looking at a solution counts as an answer (not right): the result says one is done.
+      await sheet.locator(".item").first().getByRole("button", { name: "Show solution" }).click();
+      await sheet.getByText(/1 of \d+ answered/).first().waitFor({ timeout: 30_000 });
+      await sheet.getByRole("button", { name: /←/ }).click();
+      await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
+      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done`);
+    } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
+  }
+
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);
