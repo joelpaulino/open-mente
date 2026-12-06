@@ -190,19 +190,25 @@ export async function generateLesson(
     reading = first ? { grade: first.grade, sentenceWords: first.sentenceWords, for: goal.audienceGrade, rewritten: false } : undefined;
     if (first && tooHard(first, band)) {
       const measured = first.grade !== null ? `at about grade ${Math.round(first.grade)}` : `with sentences of about ${Math.round(first.sentenceWords)} words`;
-      const again = await jsonCall(
-        deps,
-        "tutor",
-        "lesson",
-        SYSTEM,
-        `${user}\n\nA first version of this lesson read ${measured}: too hard for ${gradeLabel(goal.audienceGrade)}. Write it again from the start, the same content in order, with shorter sentences (about ${band.sentenceWords} words at most) and plainer words; say each needed term in everyday words when it first appears. JSON only.`,
-        LessonSchema,
-        { maxTokens: 24_000 },
-      );
-      value = again.value;
-      model = again.model;
-      const second = readingLevel(lessonProse(value), goal.language) ?? first;
-      reading = { grade: second.grade, sentenceWords: second.sentenceWords, for: goal.audienceGrade, rewritten: true };
+      try {
+        const again = await jsonCall(
+          deps,
+          "tutor",
+          "lesson",
+          SYSTEM,
+          `${user}\n\nA first version of this lesson read ${measured}: too hard for ${gradeLabel(goal.audienceGrade)}. Write the lesson with shorter sentences (about ${band.sentenceWords} words at most) and plainer words; say each needed term in everyday words when it first appears. JSON only.`,
+          LessonSchema,
+          { maxTokens: 24_000 },
+        );
+        value = again.value;
+        model = again.model;
+        // (One too short to measure says nothing about how it reads, rather than the first one's number.)
+        const second = readingLevel(lessonProse(value), goal.language);
+        reading = second ? { grade: second.grade, sentenceWords: second.sentenceWords, for: goal.audienceGrade, rewritten: true } : undefined;
+      } catch (err) {
+        // The simpler one couldn't be written: the first is a lesson all the same, and is kept (its measure says how it reads).
+        if (deps.signal?.aborted) throw err;
+      }
     }
   }
 

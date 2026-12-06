@@ -123,6 +123,8 @@ function prose(text: string): string {
 
 /** Syllables of an English word, near enough for a reading formula. */
 function syllables(word: string): number {
+  // A numeral is read as a short word ("7", "12"): one syllable, not none.
+  if (/^[\p{N}]/u.test(word)) return 1;
   const w = word.toLowerCase().replace(/[^a-z]/g, "");
   if (w.length <= 3) return w ? 1 : 0;
   const groups = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, "").replace(/^y/, "").match(/[aeiouy]{1,2}/g);
@@ -134,9 +136,11 @@ function syllables(word: string): number {
  * Flesch–Kincaid grade. Null when there is too little prose to measure.
  */
 export function readingLevel(text: string, language: string): ReadingLevel | null {
+  // Written without spaces between words (Chinese, Japanese, Thai, …): words can't be counted this way, so nothing is measured.
+  if (/^(zh|ja|th|lo|km|my)\b/i.test(language)) return null;
   const clean = prose(text);
-  // A line break ends a sentence too: steps and list items are read one at a time.
-  const sentences = clean.split(/[.!?。！？]+\s+|\n+/).map((s) => s.trim()).filter((s) => /\p{L}/u.test(s));
+  // A line break ends a sentence too: steps and list items are read one at a time. (A closing quote or bracket may follow the full stop.)
+  const sentences = clean.split(/[.!?。！？]+["'”’)\]]*\s+|\n+/).map((s) => s.trim()).filter((s) => /\p{L}/u.test(s));
   const words = clean.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [];
   if (sentences.length < 3 || words.length < 30) return null;
   const sentenceWords = words.length / sentences.length;

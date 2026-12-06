@@ -49,6 +49,14 @@ describe("age bands (D100)", () => {
     expect(spanish.grade).toBeNull();
     expect(tooHard(spanish, BANDS.k2)).toBe(false);
     expect(tooHard({ grade: null, sentenceWords: 30, words: 300 }, BANDS["35"])).toBe(true);
+    // Numerals are short words, not free ones: a text full of them isn't measured as easier than it reads.
+    const counting = "Count three cats and four dogs. Three and four make seven. Now take two away from seven. Five are left to play. Seven is more than five. Two is less than four.";
+    const digits = counting.replace(/three/gi, "3").replace(/four/gi, "4").replace(/seven/gi, "7").replace(/two/gi, "2").replace(/five/gi, "5");
+    expect(Math.abs(readingLevel(digits, "en")!.grade! - readingLevel(counting, "en")!.grade!)).toBeLessThan(1.5);
+    // A full stop inside a closing quote ends a sentence.
+    expect(readingLevel('She said "stop." Then he said "go." We all ran home fast. The dog ran too. It was a fun day for us. We ate a big lunch after. Then we took a long nap.', "en")!.sentenceWords).toBeLessThan(7);
+    // Written without spaces between words: not measured, rather than measured wrongly.
+    expect(readingLevel("我们有一个比萨。我们把它切成两半。每一半是二分之一。两个一半合成一个整体。现在把每一半再切成两半。我们得到四块。每一块是四分之一。", "zh")).toBeNull();
     // Too little to measure.
     expect(readingLevel("Two halves make a whole.", "en")).toBeNull();
   });
@@ -79,6 +87,14 @@ describe("a goal's grade", () => {
     store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: "5" });
     expect(store.getGoal(hers.id).audienceGrade).toBe("5");
     expect(store.listGoals().map((g) => g.audienceGrade)).toEqual(["5", "6", "6"]);
+    // A change to a goal's grade reaches the roadmaps made from it, unless one has a grade of its own.
+    const sub = store.listGoals().find((g) => g.statement === "Unit rates")!;
+    expect(store.updateGoal(ahead.id, { grade: "7" }).audienceGrade).toBe("7");
+    expect(store.getGoal(sub.id).audienceGrade).toBe("7");
+    store.updateGoal(sub.id, { grade: "8" });
+    store.updateGoal(ahead.id, { grade: "6" });
+    expect(store.getGoal(sub.id).audienceGrade).toBe("8");
+    store.updateGoal(sub.id, { grade: "6" });
     // It can be set and cleared on the goal.
     expect(store.updateGoal(hers.id, { grade: "3" }).audienceGrade).toBe("3");
     expect(store.updateGoal(hers.id, { grade: null }).audienceGrade).toBe("5");
@@ -150,6 +166,14 @@ describe("a lesson written for a grade", () => {
     expect(prompts).toHaveLength(2);
     expect(again.lesson.reading).toMatchObject({ rewritten: true });
     expect(again.lesson.reading!.grade).toBeGreaterThan(14);
+  });
+
+  it("keeps the first lesson when the simpler one can't be written", async () => {
+    replies = [lessonWith(HARD), "not a lesson", "still not a lesson"];
+    const { lesson } = await make(goal("4"));
+    expect(lesson.intro).toBe(HARD);
+    expect(lesson.reading).toMatchObject({ rewritten: false });
+    expect(lesson.reading!.grade).toBeGreaterThan(14);
   });
 
   it("without a grade is written as before: no audience line, the study time's length, nothing measured", async () => {

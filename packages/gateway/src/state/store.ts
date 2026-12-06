@@ -563,6 +563,12 @@ export class Store {
       const sets = changed.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
       const values = changed.map((k) => (patch[k] ?? null) as string | number | null);
       this.db.run(`UPDATE goals SET ${sets}, updated_at = ? WHERE id = ?`, ...values, this.iso(), before.id);
+      // The roadmaps made from this goal are taught at its grade (D100): they follow a change, unless one was given a grade of its own since.
+      if (changed.includes("grade")) {
+        for (const g of this.descendants(before.id)) {
+          if ((g.grade ?? null) === (before.grade ?? null)) this.db.run("UPDATE goals SET grade = ?, updated_at = ? WHERE id = ?", patch.grade ?? null, this.iso(), g.id);
+        }
+      }
       const after = this.getGoal(before.id);
       const describe = (k: keyof GoalPatch) => {
         if (k === "weeklyHours") return `hours per week ${before.weeklyHours} → ${after.weeklyHours}`;
