@@ -226,19 +226,33 @@ describe("the renderer itself is given untrusted formulas (third review of #181)
       "\\mmlToken{mi}[id=\"<\"]{x}",
       // Changes how every later formula draws, until the gateway restarts.
       "\\DeclareMathOperator{\\frac}{PWNED}\\DeclareMathOperator{\\sin}{EVIL}x",
-      "x = 1 \\label{a}",
-      "x = 1 \\tag{1}",
+      "\\DeclareMathOperator*{\\frac}{PWNED}x",
+      // (A command's name ends where its letters do: these are \label, \tag and \ref with one character after them.)
+      "x = 1 \\label1",
+      "x + y = 5 \\tag1",
+      "x \\ref1",
       // Time that quadruples with every two levels.
       "\\xrightarrow{".repeat(20) + "x" + "}".repeat(20),
-      "\\xleftarrow{\\xrightarrow{x}}",
+      // Draws its argument twice: nested, the work doubles at each level (and the memory with it).
+      "\\pmb{".repeat(30) + "x" + "}".repeat(30),
+      "\\pmb{x}",
       // Loops as many times as the number it is given.
       "\\begin{alignat}{99999999}x\\end{alignat}",
       "\\begin{alignedat}{3000000}x\\end{alignedat}",
-      "\\begin{array}{*{99999999}{c}} x \\end{array}",
     ]) {
       expect(draw(tex, false), tex.slice(0, 40)).toBeNull();
     }
     expect(Date.now() - t).toBeLessThan(500);
+    // What a worksheet has no use for is left out and the formula drawn: equation numbers and labels.
+    const plainSvg = draw("x + y = 5", true)!.svg;
+    expect(draw("x + y = 5 \\tag{1}", true)?.svg).toBe(plainSvg);
+    expect(draw("x + y = 5 \\label{eq:a} \\nonumber", true)?.svg).toBe(plainSvg);
+    // An arrow with words over it is drawn (a reaction, a function), a few to a formula.
+    expect(draw("\\mathrm{CaCO_3} \\xrightarrow{\\Delta} \\mathrm{CaO} + \\mathrm{CO_2}", false)).not.toBeNull();
+    expect(draw("x \\xrightarrow{f} y \\xrightarrow{g} z", false)).not.toBeNull();
+    expect(draw("a \\xrightarrow{1} b \\xrightarrow{2} c \\xrightarrow{3} d \\xrightarrow{4} e", false)).toBeNull();
+    // Ordinary numbers in braces are no reason to refuse a formula.
+    for (const tex of ["2 * {125} = 250", "\\begin{cases} {100} - x & x < 1 \\\\ 0 & x \\ge 1 \\end{cases}", "\\begin{matrix}{120} & 3 \\end{matrix}"]) expect(draw(tex, false), tex).not.toBeNull();
     // And nothing of them is left behind: the formulas they tried to redefine draw as they always did.
     const frac = draw("\\frac{1}{2} + \\sin x", false)!;
     expect(frac).not.toBeNull();
@@ -293,6 +307,25 @@ describe("the renderer itself is given untrusted formulas (third review of #181)
     // An error box where the formula should be: no drawing.
     expect(cleanSvg(tree, el("mjx-container", {}, [el("svg", { xmlns: "http://www.w3.org/2000/svg", height: "3ex", viewBox: "0 0 1 1" }, [el("g", { "data-mml-node": "merror" })])]))).toBeNull();
     expect(cleanSvg(tree, el("mjx-container", {}, []))).toBeNull();
+    // Its size must be on the drawing itself, not on one nested inside it.
+    expect(cleanSvg(tree, el("mjx-container", {}, [el("svg", { xmlns: "http://www.w3.org/2000/svg", height: "3ex" }, [el("svg", { viewBox: "0 0 1 1" })])]))).toBeNull();
+    // Nested deeper than a formula's drawing ever is: refused (the compiler's reader fails hard on very deep ones).
+    let deep: N = el("path", { d: "M0 0" });
+    for (let i = 0; i < 400; i++) deep = el("g", {}, [deep]);
+    expect(cleanSvg(tree, el("mjx-container", {}, [el("svg", { xmlns: "http://www.w3.org/2000/svg", height: "3ex", viewBox: "0 0 1 1" }, [deep])]))).toBeNull();
+    // The only things taken from a style or a data attribute: a stroke's thickness, and that a table's frame is an outline.
+    const styled = cleanSvg(tree, el("mjx-container", {}, [el("svg", { xmlns: "http://www.w3.org/2000/svg", height: "3ex", viewBox: "0 0 1 1" }, [el("path", { d: "M0 0L1 1", style: "stroke-width: 67; fill: url(#x)" }), el("rect", { "data-frame": "true", x: "0", y: "0", width: "9", height: "9", class: "mjx-solid" }), { kind: "#text", value: "a￾b￿\uD800c" }])]))!;
+    expect(styled.svg).toBe('<svg xmlns="http://www.w3.org/2000/svg" height="3ex" viewBox="0 0 1 1"><path d="M0 0L1 1" stroke-width="67"></path><rect fill="none" x="0" y="0" width="9" height="9" stroke-width="70"></rect>abc</svg>');
+  });
+
+  it("keeps what a school drawing needs: the long-division sign, a framed table as an outline, text the compiler can read", async () => {
+    expect(draw("5\\enclose{longdiv}{125}", false)!.svg).toMatch(/<path[^>]*stroke-width="\d+/);
+    const table = draw("\\begin{array}{|c|c|} \\hline 1 & 2 \\\\ \\hline 3 & 4 \\\\ \\hline \\end{array}", false)!.svg;
+    expect(table).toMatch(/<rect[^>]*fill="none"/);
+    // Characters a document can't hold are left out of a formula's text, so the sheet is still typeset with its formulas drawn.
+    const { pdf, plainMath } = await worksheetPdf({ ...SHEET, items: [{ type: "numeric", prompt: "Odd: $\\text{a￾b￿}$ and fine: $\\frac{1}{2}$.", key: "1" }] });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(plainMath).toBe(false);
   });
 
   it("draws a sheet's formulas in a worker that is stopped when its time is up, and made anew each time", async () => {
@@ -307,6 +340,11 @@ describe("the renderer itself is given untrusted formulas (third review of #181)
     const { pdf, plainMath } = await worksheetPdf(SHEET, (asked) => drawAll(asked, 1));
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(plainMath).toBe(false);
+    // The gateway watches its own memory while the worker draws: past the growth it allows, the drawing is stopped.
+    // (Loading the renderer alone grows it by more than a megabyte, so this limit stops it before anything is drawn.)
+    const many = Array.from({ length: 200 }, (_, i) => ({ tex: `\\frac{${i}}{${i + 1}} + \\sqrt{x_{${i}}}`, display: false }));
+    const stopped = await drawAll(many, 60_000, 1024 * 1024);
+    expect(stopped.filter(Boolean).length).toBeLessThan(many.length);
     // No more than a sheet's worth is drawn.
     expect((await drawAll(Array.from({ length: SHEET_FORMULAS + 5 }, (_, i) => ({ tex: `x_{${i}}`, display: false })))).filter(Boolean)).toHaveLength(SHEET_FORMULAS);
   }, 120_000);
