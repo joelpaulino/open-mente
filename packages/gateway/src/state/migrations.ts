@@ -773,6 +773,10 @@ export const MIGRATIONS: readonly string[] = [
   CREATE UNIQUE INDEX one_current_learner ON learners (current) WHERE current = 1;
   INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at)
     SELECT lower(hex(randomblob(16))), name, language, timezone, 1, updated_at, updated_at FROM profile WHERE id = 1;
+  -- Goals made with no profile (through the store or a script, never the app): they still get a learner.
+  INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at)
+    SELECT lower(hex(randomblob(16))), NULL, g.language, 'UTC', 1, g.created_at, g.created_at FROM goals g
+    WHERE NOT EXISTS (SELECT 1 FROM learners) ORDER BY g.created_at LIMIT 1;
   DROP TABLE profile;
 
   ALTER TABLE slots ADD COLUMN learner_id TEXT REFERENCES learners(id) ON DELETE CASCADE;

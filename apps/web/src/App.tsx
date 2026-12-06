@@ -535,7 +535,7 @@ export function App() {
               setProfile(p);
               void load(goal?.goal.slug);
             }}
-            {...(onboarded ? { onCancel: () => setView("goal") } : {})}
+            {...(onboarded ? { onCancel: () => setView(goal ? "goal" : "goal-new") } : {})}
           />
         );
       case "learner-new":
@@ -548,7 +548,7 @@ export function App() {
             first={!onboarded}
             weeklyHours={weeklyHours}
             onCreated={(g) => void load(g.goal.slug)}
-            {...(onboarded ? { onCancel: () => setView("goal") } : {})}
+            {...(onboarded && goal ? { onCancel: () => setView("goal") } : {})}
           />
         );
       case "goal-edit":
@@ -692,7 +692,14 @@ export function App() {
       <JobsContext.Provider value={{ job, buildPlan }}>
       <AppShell
         learners={learners}
-        onShowLearner={(id) => void api.showLearner(id).then(() => load()).catch(() => setLoadError(true))}
+        onShowLearner={(id) => {
+          // What was being prepared or built belongs to the learner being left: its toast would open their goal on the next learner's page.
+          jobRun.current++;
+          setJob(null);
+          forgetSessionJob();
+          forget(ASKED_PLAN);
+          void api.showLearner(id).then(() => load()).catch(() => setLoadError(true));
+        }}
         onAddLearner={() => setView("learner-new")}
         goals={goals}
         progress={progress}

@@ -64,7 +64,7 @@ const optionalText = (max: number) =>
 
 const ProfileSchema = z.strictObject({
   name: optionalText(80),
-  /** A school grade (D100); null or left out: none. */
+  /** A school grade (D100); null: none. Left out when saving a profile: kept as it is. */
   grade: z.enum(GRADES).nullish(),
   language: z.string().refine(isLanguageTag, "Unknown language code."),
   timezone: z.string().refine(isTimeZone, "Unknown time zone."),

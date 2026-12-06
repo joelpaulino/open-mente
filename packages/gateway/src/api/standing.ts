@@ -14,6 +14,7 @@ import { learningMap } from "../standing/map.ts";
 import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { SHOWN_CONCEPTS } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { writeGoalWorkspace, writeStandingFile } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -89,7 +90,7 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
         return r.rung === null ? [] : [{ s, r }];
       });
       const p = fields.pending();
-      const jobs = store.db.get<{ n: number }>("SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL")!.n + p.noSyllabus + (p.unmapped > 0 ? 1 : 0);
+      const jobs = store.db.get<{ n: number }>(`SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n + p.noSyllabus + (p.unmapped > 0 ? 1 : 0);
       // Together, not one after another: a slow price lookup is paid once.
       const [examList, sorting] = await Promise.all([
         Promise.all(ready.map(({ s, r }) => (r.originalWork ? estimateOriginalWork(ctx) : estimateExam(ctx, exams.questions(s))))),

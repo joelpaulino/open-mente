@@ -168,7 +168,7 @@ export class StandingExams {
    * means provisional standing is too generous.
    */
   calibration(): { examined: number; passed: number } {
-    const rows = this.#d.store.db.all<{ result: string }>("SELECT result FROM standing_exams WHERE status = 'done' AND result IS NOT NULL");
+    const rows = this.#d.store.db.all<{ result: string }>("SELECT result FROM standing_exams WHERE status = 'done' AND result IS NOT NULL AND learner_id = (SELECT id FROM learners WHERE current = 1)");
     return { examined: rows.length, passed: rows.filter((r) => (JSON.parse(r.result) as ExamResult).passed).length };
   }
 

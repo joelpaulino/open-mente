@@ -235,6 +235,28 @@ describe("a database from before learners", () => {
     }
   });
 
+  it("goals made with no profile still get a learner", () => {
+    const path = join(home, "noprofile.sqlite");
+    const raw = new DatabaseSync(path);
+    raw.exec("PRAGMA foreign_keys = ON;");
+    for (const sql of MIGRATIONS.slice(0, 42)) raw.exec(sql);
+    raw.exec(`PRAGMA user_version = 42;
+      INSERT INTO goals (id, slug, kind, statement, weekly_hours, target_level, mode, language, created_at, updated_at)
+        VALUES ('g1', 'a', 'competence', 'A', 3, 'working', 'relaxed', 'pt', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z'),
+               ('g2', 'b', 'competence', 'B', 3, 'working', 'relaxed', 'en', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO notebooks (general, goal_id, title, created_at) VALUES (1, NULL, 'General', '2026-11-30T00:00:00Z');`);
+    raw.close();
+    const old = new Store(path, () => NOW);
+    try {
+      const learners = old.listLearners();
+      expect(learners).toMatchObject([{ name: null, language: "pt", timezone: "UTC", current: true }]);
+      expect(old.listGoals().map((g) => g.learnerId)).toEqual([learners[0]!.id, learners[0]!.id]);
+      expect(old.db.all("SELECT DISTINCT learner_id FROM notebooks")).toEqual([{ learner_id: learners[0]!.id }]);
+    } finally {
+      old.close();
+    }
+  });
+
   it("with nobody set up yet, stays empty until a profile is saved", () => {
     expect(store.listLearners()).toEqual([]);
     expect(store.db.get("SELECT name FROM sqlite_master WHERE name = 'profile'")).toBeUndefined();
