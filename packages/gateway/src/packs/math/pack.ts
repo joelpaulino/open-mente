@@ -3,7 +3,7 @@ import type { ModelTarget, Streamer } from "../../models/runtime.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { Verifier } from "../../verify/verifier.ts";
 import { generateItems, type PracticeProgress } from "../generate.ts";
-import { gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
+import { gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack } from "../types.ts";
 import { isTrivialCheck, MathItemSchema, publicView, type MathItem, type MathItemType } from "./items.ts";
 import { MATH_SYSTEM, mathUserPrompt } from "./prompt.ts";
@@ -38,6 +38,8 @@ async function verifyMathChoice(verifier: Verifier, item: MathChoiceItem): Promi
     }
     return { item: shuffleChoice(item, ["values"]) };
   }
+  // Half a proof is a mistake by the writer, not a question about statements.
+  if (values?.length || check) return { reason: "the options' values and the check must both be given, or neither" };
   return { item: shuffleChoice({ ...item, values: null, check: null }) };
 }
 
@@ -79,7 +81,7 @@ export const mathPack: Pack<MathItem> = {
     return reason ? { reason } : { item };
   },
   /** Multiple choice: an independent grader-model pass must pick the keyed answer (packs/choice.ts). */
-  verifyBatch: (items, ctx) => keyCheckChoices(items, ctx),
+  verifyBatch: (items, ctx) => keyCheckOnlyChoices(items, ctx),
   grade: (item, response, ctx) => gradeMathItem(ctx.verifier!, item, response),
   publicView: (item) => ({ ...publicView(item) }),
   revealView: (item) => (item.type === "code" ? {} : item.type === "choice" ? { correctIndex: item.correct } : { answer: item.answer }),

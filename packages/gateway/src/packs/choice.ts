@@ -22,13 +22,15 @@ export const choiceFields = {
 };
 
 /** Options are shuffled by code, so "all of the above" can't be an option. */
-const POSITIONAL = /^\W*(all|none|both|neither)\b.{0,24}\b(above|below|these|options|answers)\W*$/i;
+const POSITIONAL = /^\W*(all|none|both|neither|any|some)\s+of\s+(the\s+)?(above|these|them|those|options|answers|choices)\b/i;
+/** "Both A and B", "A and C only": letters the learner never sees. */
+const BY_LETTER = /^\W*(both\s+|only\s+)?\(?[A-F]\)?(\s*(,|and|or|&)\s*\(?[A-F]\)?)+(\s+only)?\W*$/;
 
 export function verifyChoice(item: ChoiceItem): string | null {
   const opts = item.options.map((o) => o.toLowerCase().trim());
   if (new Set(opts).size !== opts.length) return "duplicate options";
   if (item.correct >= item.options.length) return "the answer key points past the options";
-  if (item.options.some((o) => POSITIONAL.test(o))) return 'an option like "all of the above" depends on the order of the options';
+  if (item.options.some((o) => POSITIONAL.test(o) || BY_LETTER.test(o))) return 'an option like "all of the above" depends on the order of the options';
   return null;
 }
 
@@ -72,8 +74,8 @@ const KeyCheckSchema = z.object({ answers: z.array(z.coerce.number().int()) });
  * key. If it disagrees with the key, the question is ambiguous or wrong, so it's dropped.
  * Returns one reason (or null) per item; items that aren't multiple choice get null.
  */
-export async function keyCheckChoices<I extends { type: string }>(items: I[], ctx: PackContext): Promise<(string | null)[]> {
-  const choices = items.map((it, i) => ({ it, i })).filter((x): x is { it: I & ChoiceItem; i: number } => x.it.type === "choice");
+export async function keyCheckChoices<I extends { type: string }>(items: I[], ctx: PackContext, skip?: (item: I) => boolean): Promise<(string | null)[]> {
+  const choices = items.map((it, i) => ({ it, i })).filter((x): x is { it: I & ChoiceItem; i: number } => x.it.type === "choice" && !skip?.(x.it));
   const reasons: (string | null)[] = items.map(() => null);
   if (choices.length === 0) return reasons;
   const user = [
@@ -88,4 +90,24 @@ export async function keyCheckChoices<I extends { type: string }>(items: I[], ct
     if (value.answers[n] !== it.correct) reasons[i] = "an independent check chose a different answer, so the question may be ambiguous or its key wrong";
   });
   return reasons;
+}
+
+/**
+ * The answer-key check for a pack whose other items are proved by code (math, programming,
+ * writing briefs): when the check itself can't run, only the multiple-choice questions it covers
+ * are dropped, not the problems beside them. `skip`: questions already proved another way.
+ */
+export async function keyCheckOnlyChoices<I extends { type: string }>(items: I[], ctx: PackContext, skip?: (item: I) => boolean): Promise<(string | null)[]> {
+  try {
+    return await keyCheckChoices(items, ctx, skip);
+  } catch (err) {
+    return items.map((it) => (it.type === "choice" && !skip?.(it) ? `couldn't run the answer-key check: ${(err as Error).message}` : null));
+  }
+}
+
+/** A learner's answer in words, for whoever reads it next (the diagnosis of wrong answers): a multiple-choice pick is its option, not its number. */
+export function answerText(item: { type: string; options?: unknown }, response: string): string {
+  if (item.type !== "choice" || !Array.isArray(item.options)) return response;
+  const picked = item.options[Number.parseInt(response, 10)];
+  return typeof picked === "string" ? picked : response;
 }

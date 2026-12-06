@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { computeMastery } from "../state/mastery.ts";
 import { Store } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
-import { gradeChoice, shuffleChoice, verifyChoice, type ChoiceItem } from "./choice.ts";
+import { answerText, gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice, type ChoiceItem } from "./choice.ts";
 import { MathItemSchema } from "./math/items.ts";
 import { mathPack } from "./math/pack.ts";
 import { programmingPack, ProgrammingItemSchema } from "./programming/pack.ts";
@@ -63,7 +63,25 @@ describe("multiple choice: shared rules (D102)", () => {
   it('refuses "all of the above", which a shuffle would break', () => {
     expect(verifyChoice({ ...item, options: ["a", "b", "c", "All of the above"] })).toMatch(/order/);
     expect(verifyChoice({ ...item, options: ["a", "b", "c", "None of these."] })).toMatch(/order/);
-    expect(verifyChoice({ ...item, options: ["All mammals", "None of the planets", "c", "Both sides lost"] })).toBeNull();
+    for (const o of ["All of the above are correct", "none of the above is true", "Both of the above", "All of them", "Both A and B", "A and C only", "(A), (B) and (D)"]) {
+      expect(verifyChoice({ ...item, options: ["a", "b", "c", o] }), o).toMatch(/order/);
+    }
+    expect(verifyChoice({ ...item, options: ["All mammals", "None of the planets", "Neither above nor below", "Both sides lost"] })).toBeNull();
+    expect(verifyChoice({ ...item, options: ["A", "B", "C", "A and B are parallel"] })).toBeNull();
+  });
+
+  it("drops only the multiple-choice questions when the answer-key check can't run", async () => {
+    const failing = { streamer: () => { throw new Error("no model"); }, config: { models: {} } } as unknown as PackContext;
+    const reasons = await keyCheckOnlyChoices([{ type: "numeric" }, item, { ...item, proved: true }], failing, (it) => "proved" in it);
+    expect(reasons[0]).toBeNull();
+    expect(reasons[1]).toMatch(/couldn't run the answer-key check/);
+    expect(reasons[2]).toBeNull();
+  });
+
+  it("reads a pick as its option for the diagnosis", () => {
+    expect(answerText(item, "2")).toBe("c");
+    expect(answerText(item, "9")).toBe("9");
+    expect(answerText({ type: "numeric" }, "2")).toBe("2");
   });
 
   it("says which mistake a wrong pick is", () => {
@@ -87,6 +105,8 @@ describe("math multiple choice", () => {
     expect(reasonOf(await mathPack.verify(mathChoice({ values: ["3/4", "4/3", "one quarter ((", "3/8"] }), ctx))).toMatch(/^option 3: /);
     expect(reasonOf(await mathPack.verify(mathChoice({ values: ["3/4", "4/3"] }), ctx))).toMatch(/line up/);
     expect(reasonOf(await mathPack.verify(mathChoice({ check: "3/4" }), ctx))).toMatch(/restates/);
+    expect(reasonOf(await mathPack.verify(mathChoice({ check: null }), ctx))).toMatch(/both be given/);
+    expect(reasonOf(await mathPack.verify(mathChoice({ values: null }), ctx))).toMatch(/both be given/);
   });
 
   it("proves formulas in their variables", async () => {
@@ -130,6 +150,12 @@ describe("programming multiple choice", () => {
     expect(reasonOf(await programmingPack.verify(parse({ correct: 1 }), ctx))).toMatch(/isn't what the program prints \(4\)/);
     expect(reasonOf(await programmingPack.verify(parse({ code: "print(undefined_name)" }), ctx))).toMatch(/doesn't run/);
     expect(reasonOf(await programmingPack.verify(parse({ code: "x = 1 + 1" }), ctx))).toMatch(/prints nothing/);
+    // What is stored must read back: a program that would push the prompt past its limit is refused.
+    const long = `${"# pad\n".repeat(660)}print(4)`;
+    expect(reasonOf(await programmingPack.verify(parse({ code: long }), ctx))).toMatch(/too long/);
+    expect(reasonOf(await programmingPack.verify(parse({ code: 'print("```")', options: ["```", "3", "x", "None"] }), ctx))).toMatch(/code block/);
+    const kept = await programmingPack.verify(parse(), ctx);
+    expect("item" in kept && ProgrammingItemSchema.safeParse(kept.item).success).toBe(true);
     expect(reasonOf(await programmingPack.verify(parse({ options: ["4", "4 ", "3", "None"] }), ctx))).toMatch(/two options|duplicate/);
   });
 

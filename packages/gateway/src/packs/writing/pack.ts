@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { gradeOpenAnswer } from "../../session/grading.ts";
-import { choiceFields, gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
+import { choiceFields, gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
 
@@ -111,7 +111,7 @@ export const writingPack: Pack<WritingItem> = {
   },
 
   /** Multiple choice: an independent grader-model pass must pick the keyed answer (packs/choice.ts). */
-  verifyBatch: (items, ctx) => keyCheckChoices(items, ctx),
+  verifyBatch: (items, ctx) => keyCheckOnlyChoices(items, ctx),
 
   // An unchanged passage isn't an answer: refused before grading, so it never counts as a 0.
   precheck: (item, response) => (item.type === "revise" && normalize(response) === normalize(item.passage) ? "You haven't changed the passage yet." : null),

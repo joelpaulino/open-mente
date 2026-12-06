@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { atMost, text as lenientText } from "../../lenient.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
-import { choiceFields, gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
+import { choiceFields, gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import { CodeItemSchema, publicView } from "../math/items.ts";
 import { gradeMathItem, verifyItem } from "../math/pack.ts";
 import type { Pack } from "../types.ts";
@@ -40,7 +40,7 @@ Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each
 { "type": "choice", "prompt": "What does this program print?", "code": "xs = [1, 2, 3]\\nys = xs\\nys.append(4)\\nprint(len(xs))", "options": ["4", "3", "An error", "None"], "correct": 0, "mistakes": [null, "This treats ys as a copy of xs.", "...", "..."], "solution": "...", "hints": [], "difficulty": 1 }
 
 Rules:
-- Multiple choice has four options, one correct; "correct" is its 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner ("This forgets that ..."); null for the correct option. Never "all of the above" or "none of the above": the options are shown in a random order. When the question is what a program prints, put the whole program in "code" (not in the prompt: the app shows it) and make each option exactly what would be printed; the app runs the code and keeps the question only if the keyed option is the real output. The program must run without an error and print something. For a question about an idea, set "code" to null.
+- Multiple choice has four options, one correct; "correct" is its 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner ("This forgets that ..."); null for the correct option. Never "all of the above" or "none of the above": the options are shown in a random order. When the question is what a program prints, put the whole program in "code" (not in the prompt: the app shows it) and make each option exactly what would be printed; the app runs the code and keeps the question only if the keyed option is the real output. The program must run without an error and print something, at the top level (no \`if __name__ == "__main__"\` guard). For a question about an idea, set "code" to null.
 - Python 3 only, standard library only (no numpy, no network, no files, no input()). The learner writes a function (or a small class) that the tests call.
 - "tests" are assert statements, one per line: at least 3, covering the normal case and an edge case (empty input, zero, one element, ...).
 - "starter" has the exact signature the tests call and a body that doesn't solve it (usually pass).
@@ -78,8 +78,8 @@ export const programmingPack: Pack<ProgrammingItem> = {
     const reason = await verifyItem(ctx.verifier, item);
     return reason ? { reason } : { item };
   },
-  /** Multiple choice: an independent grader-model pass must pick the keyed answer (packs/choice.ts). */
-  verifyBatch: (items, ctx) => keyCheckChoices(items, ctx),
+  /** Multiple choice about an idea: an independent grader-model pass must pick the keyed answer. One proved by running its program needs no second opinion. */
+  verifyBatch: (items, ctx) => keyCheckOnlyChoices(items, ctx, (it) => it.type === "choice" && !!it.code),
   grade: async (item, response, ctx) => (item.type === "choice" ? gradeChoice(item, response) : gradeMathItem(ctx.verifier!, item, response)),
   publicView: (item) => (item.type === "choice" ? { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty, options: item.options } : { ...publicView(item) }),
   revealView: (item) => (item.type === "choice" ? { correctIndex: item.correct } : {}),
@@ -91,6 +91,10 @@ async function verifyProgrammingChoice(verifier: Verifier, item: ProgrammingChoi
   const reason = verifyChoice(item);
   if (reason) return { reason };
   if (!item.code) return { item: shuffleChoice(item) };
+  const shown = `${item.prompt}\n\n\`\`\`python\n${item.code}\n\`\`\``;
+  // The stored prompt must still be one this pack can read back.
+  if (shown.length > 4000) return { reason: "the program is too long to show" };
+  if (item.code.includes("```")) return { reason: "the program can't be shown in a code block" };
   const run = await verifier.call<{ error?: string; stdout?: string }>("om_run_code", [item.code, "pass"]);
   if (run.error) return { reason: `the program doesn't run: ${run.error}` };
   const printed = output(run.stdout ?? "");
@@ -98,5 +102,5 @@ async function verifyProgrammingChoice(verifier: Verifier, item: ProgrammingChoi
   if (output(item.options[item.correct]!) !== printed) return { reason: `the keyed option isn't what the program prints (${printed.slice(0, 80)})` };
   if (item.options.some((o, i) => i !== item.correct && output(o) === printed)) return { reason: "two options are what the program prints" };
   // What is shown is what was run: the code goes under the prompt, whatever the prompt quoted.
-  return { item: shuffleChoice({ ...item, prompt: `${item.prompt}\n\n\`\`\`python\n${item.code}\n\`\`\`` }) };
+  return { item: shuffleChoice({ ...item, prompt: shown }) };
 }

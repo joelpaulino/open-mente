@@ -7,6 +7,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { practicePack } from "../packs/registry.ts";
+import { answerText } from "../packs/choice.ts";
 import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "../session/prepare.ts";
@@ -663,7 +664,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         const pack = practicePack(f.item.pack);
         if (!pack) return [];
         const body = pack.schema.parse(f.item.body);
-        return [{ prompt: body.prompt, expected: pack.expectedText(body), response: f.first.response ?? "" }];
+        return [{ prompt: body.prompt, expected: pack.expectedText(body), response: answerText(body, f.first.response ?? "") }];
       });
     let newMisconceptions: string[] = [];
     if (bp.focus && wrong.length) {
@@ -699,7 +700,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         const pack = practicePack(it.pack);
         if (!f || f.kind !== "answer" || f.correct || !pack) return [];
         const body = pack.schema.parse(it.body);
-        return [{ prompt: body.prompt, expected: pack.expectedText(body), response: f.response ?? "" }];
+        return [{ prompt: body.prompt, expected: pack.expectedText(body), response: answerText(body, f.response ?? "") }];
       });
       if (reviewWrong.length) {
         const rc = assets.reviewConcept;
