@@ -5,6 +5,7 @@ import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
 import type { Store } from "../state/store.ts";
+import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
 import { placeProven } from "./next.ts";
 import { text as lenientText } from "../lenient.ts";
@@ -144,12 +145,13 @@ export class Fields {
     return { ...this.#state };
   }
 
+  /** What is still to sort for the learner being shown (the sorting itself runs for everyone: ladders are shared). */
   pending(): Pending {
     const db = this.#deps.store.db;
     return {
-      untagged: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NULL")!.n,
-      noSyllabus: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM subfields s ${NEEDS_SYLLABUS}`)!.n,
-      unmapped: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NOT NULL AND syllabus_mapped_at IS NULL")!.n,
+      untagged: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n,
+      noSyllabus: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM subfields s WHERE NOT EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = s.id) AND EXISTS (SELECT 1 FROM concepts c WHERE c.subfield_id = s.id AND c.id IN ${SHOWN_CONCEPTS})`)!.n,
+      unmapped: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NOT NULL AND syllabus_mapped_at IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n,
     };
   }
 

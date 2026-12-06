@@ -56,7 +56,7 @@ StandingExams.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
-  budgetStatus(store.db, await loadConfig(home), store.getProfile()?.timezone ?? "UTC").backgroundAllowed,
+  budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,
 );
 const fields = createFields(store, streamer, home);
 const exams = new StandingExams({ store, streamer, verifier, art });

@@ -94,7 +94,7 @@ function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
  */
 export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId?: string | null, context?: string | null): Blueprint {
   const goal = store.getGoal(goalId);
-  const profile = store.getProfile();
+  const profile = store.learnerOf(goal.id);
   const all = store.concepts(goal.id);
   const chosen = chosenId ? (all.find((c) => c.id === chosenId && !c.subgoal && !c.big && !c.sameAs) ?? null) : null;
   // Optional concepts (beyond a lowered target) are studied only when the learner picks them.

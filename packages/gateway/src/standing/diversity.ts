@@ -1,4 +1,5 @@
 import type { Store } from "../state/store.ts";
+import { SHOWN_CONCEPTS, SHOWN_LEARNER } from "../state/store.ts";
 import { LINK_PROVEN } from "./connections.ts";
 
 /**
@@ -35,7 +36,7 @@ const SOURCE_KINDS = new Set(["text", "paper", "video", "site", "person", "tool"
 
 export function diversity(store: Store): Map<string, Diversity> {
   const db = store.db;
-  const subfieldOf = new Map(db.all<{ id: string; subfield_id: string }>("SELECT id, subfield_id FROM concepts WHERE subfield_id IS NOT NULL").map((c) => [c.id, c.subfield_id]));
+  const subfieldOf = new Map(db.all<{ id: string; subfield_id: string }>(`SELECT id, subfield_id FROM concepts WHERE subfield_id IS NOT NULL AND id IN ${SHOWN_CONCEPTS}`).map((c) => [c.id, c.subfield_id]));
   const counts = new Map<string, Map<NodeKind, number>>();
   const add = (subfield: string | undefined, kind: NodeKind) => {
     if (!subfield) return;
@@ -44,7 +45,7 @@ export function diversity(store: Store): Map<string, Diversity> {
     counts.set(subfield, m);
   };
 
-  for (const s of db.all<{ blueprint: string; assets: string | null }>("SELECT blueprint, assets FROM sessions WHERE status = 'done'")) {
+  for (const s of db.all<{ blueprint: string; assets: string | null }>(`SELECT blueprint, assets FROM sessions WHERE status = 'done' AND goal_id IN (SELECT id FROM goals WHERE learner_id = ${SHOWN_LEARNER})`)) {
     let focus: string | undefined;
     let reading: string | undefined;
     let hadLesson = false;

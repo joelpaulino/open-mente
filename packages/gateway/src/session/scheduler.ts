@@ -45,10 +45,20 @@ export class SessionScheduler {
   /** Goals that need a session prepared now. Exposed for tests. */
   due(): string[] {
     const now = this.#now();
-    const slot = nextSlot(this.#store.getProfile(), now);
-    if (!slot || new Date(slot.start).getTime() - now.getTime() > PREPARE_AHEAD_MS) return [];
+    // Each learner has their own study times (D99): lessons are prepared for whoever studies next, shown or not.
+    const soon = new Set(
+      this.#store
+        .listLearners()
+        .filter((l) => {
+          const slot = nextSlot(l, now);
+          return slot && new Date(slot.start).getTime() - now.getTime() <= PREPARE_AHEAD_MS;
+        })
+        .map((l) => l.id),
+    );
+    if (!soon.size) return [];
     return this.#store
-      .listGoals()
+      .allGoals()
+      .filter((g) => soon.has(g.learnerId))
       // A research space is read, not studied in sessions (D66): a path left from its first design isn't prepared.
       .filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0 && !this.#preparer.isPreparing(g.id))
       .filter((g) => {

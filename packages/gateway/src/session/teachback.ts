@@ -32,7 +32,7 @@ const NEWCOMER: Audience = { label: "a curious friend who hasn't studied this", 
 export function audienceFor(store: Store, conceptId: string, now: Date = new Date()): Audience {
   const row = store.db.get<{ subfield_id: string | null }>("SELECT subfield_id FROM concepts WHERE id = ?", conceptId);
   if (!row?.subfield_id) return NEWCOMER;
-  const sub = standingView(store, now)
+  const sub = standingView(store, now, store.learnerOfConcept(conceptId))
     .flatMap((f) => f.subfields)
     .find((s) => s.id === row.subfield_id);
   if (!sub?.standing) return NEWCOMER;

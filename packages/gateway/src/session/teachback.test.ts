@@ -63,7 +63,7 @@ function hold(conceptId: string, rung: number) {
   store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('topo', 'Mathematics', 'Topology', 'academic', ?)", now);
   for (let r = 0; r < 6; r++) store.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('topo', ?, 'Can do it')", r);
   store.db.run("UPDATE concepts SET subfield_id = 'topo' WHERE id = ?", conceptId);
-  store.db.run("INSERT INTO standing (subfield_id, held_rung, reached_at) VALUES ('topo', ?, ?)", rung, now);
+  store.db.run("INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at) VALUES (?, 'topo', ?, ?)", store.currentLearnerId(), rung, now);
 }
 
 describe("teach-back: who you explain to", () => {

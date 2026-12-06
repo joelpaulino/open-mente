@@ -1,6 +1,6 @@
 import { Cron } from "croner";
 import type { Config } from "../config.ts";
-import type { Store } from "../state/store.ts";
+import type { Learner, Store } from "../state/store.ts";
 import { buildBlueprint, nextSlot } from "./blueprint.ts";
 
 /** How long before a study time its reminder goes out. */
@@ -44,10 +44,15 @@ export class Reminders {
   /** What's due now and not sent yet. Exposed for tests. */
   async due(): Promise<Reminder[]> {
     const config = await this.#config();
-    const profile = this.#store.getProfile();
-    if (!profile) return [];
     const now = this.#now();
-    const goals = this.#store.listGoals().filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0);
+    // Each learner is reminded of their own study times and reviews (D99); with more than one, a reminder says whose it is.
+    const learners = this.#store.listLearners();
+    return learners.flatMap((l) => this.#dueFor(l, config, now, learners.length > 1));
+  }
+
+  #dueFor(profile: Learner, config: Config, now: Date, named: boolean): Reminder[] {
+    const whose = named ? `${profile.name?.trim() || "You"}: ` : "";
+    const goals = this.#store.goalsOf(profile.id).filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0);
     if (goals.length === 0) return [];
     const out: Reminder[] = [];
 
@@ -67,8 +72,9 @@ export class Reminders {
           return focus ? [`${focus.title} (${g.statement})`] : [];
         });
         out.push({
-          key: `session:${slot.start}`,
-          title: `Lesson at ${time}`,
+          // Two learners can share a study time or a day: the key is the learner's.
+          key: `${profile.id}:session:${slot.start}`,
+          title: `${whose}Lesson at ${time}`,
           body: next.length === 1 ? `Up next: ${next[0]}.` : next.length > 1 ? `${next.length} goals have something up next.` : "Time for reviews and practice.",
         });
       }
@@ -83,7 +89,7 @@ export class Reminders {
       const hour = Number(local.hour);
       const dueCards = goals.reduce((n, g) => n + this.#store.dueCards(g.id, 500).length, 0);
       if (hour >= REVIEW_HOURS.from && hour < REVIEW_HOURS.to && dueCards >= REVIEWS_MIN_DUE) {
-        out.push({ key: `reviews:${local.year}-${local.month}-${local.day}`, title: `${dueCards} flashcards due`, body: "A few minutes of review keeps them fresh." });
+        out.push({ key: `${profile.id}:reviews:${local.year}-${local.month}-${local.day}`, title: `${whose}${dueCards} flashcards due`, body: "A few minutes of review keeps them fresh." });
       }
     }
 

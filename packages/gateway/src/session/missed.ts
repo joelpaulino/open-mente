@@ -11,12 +11,12 @@ const GRACE_MS = 3 * 3600_000;
  * this goal being started around them. Times are computed in the learner's time zone.
  */
 export function missedStudyTimes(store: Store, goalId: string, now: Date): { missed: number; scheduled: number; nudge: boolean } {
-  const profile = store.getProfile();
-  if (!profile?.slots.length) return { missed: 0, scheduled: 0, nudge: false };
   const goal = store.getGoal(goalId);
+  const profile = store.learnerOf(goal.id);
+  if (!profile.slots.length) return { missed: 0, scheduled: 0, nudge: false };
   const since = Math.max(now.getTime() - MISSED_WINDOW_DAYS * 86_400_000, new Date(goal.createdAt).getTime());
-  // Study times belong to the learner, not to one goal: studying any goal keeps the slot.
-  const started = store.db.all<{ started_at: string }>("SELECT started_at FROM sessions WHERE started_at IS NOT NULL").map((r) => new Date(r.started_at).getTime());
+  // Study times belong to the learner, not to one goal: studying any of their goals keeps the slot.
+  const started = store.db.all<{ started_at: string }>("SELECT started_at FROM sessions WHERE started_at IS NOT NULL AND goal_id IN (SELECT id FROM goals WHERE learner_id = ?)", goal.learnerId).map((r) => new Date(r.started_at).getTime());
 
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone: profile.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const local = (t: number) => Object.fromEntries(fmt.formatToParts(new Date(t)).map((p) => [p.type, p.value]));

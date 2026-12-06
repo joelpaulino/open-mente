@@ -385,7 +385,7 @@ export function spaceWithLink(store: Store, same: (url: string) => string, url: 
   const want = same(url);
   const row = store.db
     .all<{ goal_id: string; url: string }>(
-      "SELECT s.goal_id, s.url FROM library_sources s JOIN goals g ON g.id = s.goal_id JOIN snapshots sn ON sn.source_id = s.id WHERE g.space = 1 AND s.status = 'active' AND s.url IS NOT NULL ORDER BY g.created_at",
+      "SELECT s.goal_id, s.url FROM library_sources s JOIN goals g ON g.id = s.goal_id JOIN snapshots sn ON sn.source_id = s.id WHERE g.space = 1 AND g.learner_id = (SELECT id FROM learners WHERE current = 1) AND s.status = 'active' AND s.url IS NOT NULL ORDER BY g.created_at",
     )
     .find((r) => same(r.url) === want);
   return row ? store.getGoal(row.goal_id) : null;

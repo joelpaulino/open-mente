@@ -202,7 +202,7 @@ export async function handlePlan(
           streamer: deps.streamer,
           config,
           goal,
-          profile: store.getProfile(),
+          profile: store.learnerOf(goal.id),
           // A research space is planned from its material, at the depth chosen (RS1).
           // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
           sources: goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id),

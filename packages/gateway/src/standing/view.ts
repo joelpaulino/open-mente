@@ -130,14 +130,21 @@ export function topicsAbove(store: Store): (conceptId: string) => string[] {
   };
 }
 
-export function standingView(store: Store, now: Date = new Date()): FieldView[] {
+/**
+ * One learner's standing (D99): the ladders are shared, what is counted on them is that learner's
+ * concepts and evidence, and the rung held is theirs. `learnerId` left out: the learner being shown.
+ */
+export function standingView(store: Store, now: Date = new Date(), learnerId: string | undefined = store.currentLearner()?.id): FieldView[] {
+  if (!learnerId) return [];
   const db = store.db;
   const subfields = db.all<{ id: string; field: string; name: string; ladder: string; n: number }>(
     `SELECT s.id, s.field, s.name, s.ladder, COUNT(c.id) AS n FROM subfields s
-     JOIN concepts c ON c.subfield_id = s.id GROUP BY s.id ORDER BY s.field, s.name`,
+     JOIN concepts c ON c.subfield_id = s.id JOIN goals g ON g.id = c.goal_id WHERE g.learner_id = ? GROUP BY s.id ORDER BY s.field, s.name`,
+    learnerId,
   );
   const concepts = db.all<{ id: string; title: string; slug: string; placed_at: string | null }>(
-    "SELECT c.id, c.title, g.slug, c.placed_at FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id IS NOT NULL",
+    "SELECT c.id, c.title, g.slug, c.placed_at FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id IS NOT NULL AND g.learner_id = ?",
+    learnerId,
   );
   const proven = evidenceMastery(store, now);
   const above = topicsAbove(store);
@@ -168,8 +175,10 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
     if (rungRows.length) {
       const entries = db.all<{ id: number; rung: number; text: string }>("SELECT id, rung, text FROM syllabus_entries WHERE subfield_id = ? ORDER BY rung, position", s.id);
       const matches = db.all<{ entry_id: number; concept_id: string; coverage: "full" | "part" }>(
-        "SELECT m.entry_id, m.concept_id, m.coverage FROM syllabus_matches m JOIN syllabus_entries e ON e.id = m.entry_id WHERE e.subfield_id = ?",
+        `SELECT m.entry_id, m.concept_id, m.coverage FROM syllabus_matches m JOIN syllabus_entries e ON e.id = m.entry_id
+         JOIN concepts c ON c.id = m.concept_id JOIN goals g ON g.id = c.goal_id WHERE e.subfield_id = ? AND g.learner_id = ?`,
         s.id,
+        learnerId,
       );
       rungs = rungRows.map((r) => {
         const rungEntries = entries
@@ -195,7 +204,7 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
           met: rungEntries.length > 0 && masteredCount / rungEntries.length >= RUNG_MET,
         };
       });
-      standing = standingOf(store, s.id, rungs, now);
+      standing = standingOf(store, learnerId, s.id, rungs, now);
     }
     const f = out.get(s.field) ?? { field: s.field, subfields: [] };
     f.subfields.push({ id: s.id, name: s.name, field: s.field, ladder: { id: l.id, name: l.name }, conceptCount: s.n, rungs, standing });
@@ -205,16 +214,17 @@ export function standingView(store: Store, now: Date = new Date()): FieldView[] 
   return [...out.values()].sort((a, b) => order(a.field) - order(b.field));
 }
 
-function standingOf(store: Store, subfieldId: string, rungs: RungView[], now: Date): StandingOf {
+function standingOf(store: Store, learnerId: string, subfieldId: string, rungs: RungView[], now: Date): StandingOf {
   const db = store.db;
   const provisional = provisionalRung(rungs);
-  const row = db.get<{ held_rung: number; examined_rung: number | null }>("SELECT held_rung, examined_rung FROM standing WHERE subfield_id = ?", subfieldId);
+  const row = db.get<{ held_rung: number; examined_rung: number | null }>("SELECT held_rung, examined_rung FROM standing WHERE learner_id = ? AND subfield_id = ?", learnerId, subfieldId);
   let held = row?.held_rung ?? -1;
   if (provisional > held) {
     held = provisional;
     db.run(
-      `INSERT INTO standing (subfield_id, held_rung, reached_at) VALUES (?, ?, ?)
-       ON CONFLICT (subfield_id) DO UPDATE SET held_rung = excluded.held_rung, reached_at = excluded.reached_at`,
+      `INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (learner_id, subfield_id) DO UPDATE SET held_rung = excluded.held_rung, reached_at = excluded.reached_at`,
+      learnerId,
       subfieldId,
       held,
       now.toISOString(),

@@ -96,7 +96,7 @@ describe("rebuild roadmap (R1)", () => {
 
 describe("planner prompt (R1)", () => {
   const goal = {
-    id: "g", slug: "g", kind: "competence" as const, statement: "Become a quant", why: null, deadline: null, weeklyHours: 5,
+    id: "g", learnerId: "l", slug: "g", kind: "competence" as const, statement: "Become a quant", why: null, deadline: null, weeklyHours: 5,
     selfEstimate: null, selfEstimateNote: null, targetLevel: "working" as const, targetNote: null, mode: "relaxed" as const,
     integrity: "feedback" as const, language: "en", status: "active" as const, createdAt: "", updatedAt: "",
   };

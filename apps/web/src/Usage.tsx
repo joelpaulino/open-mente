@@ -268,6 +268,8 @@ export function Usage({ onDone, onBudgetChanged }: { onDone: () => void; onBudge
         <>
           <Daily days={report.byDay} />
           <Breakdown title="By goal" groups={report.byGoal} label={(g) => g.label || (g.key ? "Deleted goal" : "Not tied to a goal")} />
+          {/* The budget is shared; with more than one learner, whose spending it was. */}
+          {report.byLearner.length > 1 && <Breakdown title="By learner" groups={report.byLearner} label={(g) => g.label || "Before anyone was set up"} />}
           <Breakdown title="By job" groups={report.byPurpose} label={(g) => PURPOSE_LABEL[g.key] ?? (g.key || "Other")} />
           {report.byFeature.some((g) => g.key) && (
             <Breakdown title="By feature" groups={report.byFeature} label={(g) => FEATURE_LABEL[g.key] ?? (g.key || "Core learning: roadmaps, lessons, practice")} />
