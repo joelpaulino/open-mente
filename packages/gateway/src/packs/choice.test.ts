@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { computeMastery } from "../state/mastery.ts";
 import { Store } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
@@ -12,6 +12,9 @@ import { programmingPack, ProgrammingItemSchema } from "./programming/pack.ts";
 import { practicePack } from "./registry.ts";
 import type { PackContext } from "./types.ts";
 import { writingPack, WritingItemSchema } from "./writing/pack.ts";
+
+// The checker takes a while to start when the whole suite runs at once.
+vi.setConfig({ testTimeout: 180_000 });
 
 let verifier: Verifier;
 let ctx: PackContext;
