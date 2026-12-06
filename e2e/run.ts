@@ -780,6 +780,19 @@ try {
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
+    // A multiple-choice check (MC2), when the lesson has one: picked, checked against its key at once (no cost by
+    // its button), and the option that was right is marked.
+    const choice = page.locator(".check-question:has(.options)").first();
+    if (await choice.count()) {
+      if (await choice.getByText(/≈ \$/).count()) throw new Error("a multiple-choice check shows a cost: no model grades it");
+      await choice.locator(".option").first().click();
+      await choice.getByRole("button", { name: "Submit" }).click();
+      await choice.locator(".fit").waitFor({ timeout: 15_000 });
+      if ((await choice.locator(".option.right").count()) !== 1) throw new Error("the right option isn't marked after a multiple-choice check is answered");
+      await choice.scrollIntoViewIfNeeded();
+      await shot(page, "06-check-choice");
+      log(`check: a multiple-choice question was answered and checked against its key ("${(await choice.locator(".fit").innerText()).replace(/\s+/g, " ").slice(0, 80)}")`);
+    } else log("check: this lesson has no multiple-choice question (the writer may ask at most one)");
     // More to practise on while checking (CK2): written now, its cost by the button, added below.
     const more = page.locator(".more-checks");
     await more.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });

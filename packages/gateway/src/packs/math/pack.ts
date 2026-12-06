@@ -3,7 +3,7 @@ import type { ModelTarget, Streamer } from "../../models/runtime.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { Verifier } from "../../verify/verifier.ts";
 import { generateItems, type PracticeProgress } from "../generate.ts";
-import { gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
+import { gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice, type ChoiceItem } from "../choice.ts";
 import type { GradeResult, Pack } from "../types.ts";
 import { isTrivialCheck, MathItemSchema, publicView, type MathItem, type MathItemType } from "./items.ts";
 import { MATH_SYSTEM, mathUserPrompt } from "./prompt.ts";
@@ -13,12 +13,14 @@ export type { PracticeProgress, Rejection } from "../generate.ts";
 const EXACT = 1e-9;
 
 type MathChoiceItem = Extract<MathItem, { type: "choice" }>;
+/** What the proof needs: a practice item, or a lesson's multiple-choice check question (MC2). */
+export type ProvableChoice = ChoiceItem & { values?: string[] | null | undefined; check?: string | null | undefined; variables: string[] };
 
 /**
  * Prove a multiple-choice item (D102). With `values` and `check`: the keyed option equals what
  * the check computes and no other option does. Returns the item with its options shuffled.
  */
-async function verifyMathChoice(verifier: Verifier, item: MathChoiceItem): Promise<{ item: MathChoiceItem } | { reason: string }> {
+export async function verifyMathChoice<I extends ProvableChoice>(verifier: Verifier, item: I): Promise<{ item: I } | { reason: string }> {
   const reason = verifyChoice(item);
   if (reason) return { reason };
   const { values, check } = item;

@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model } from "@openclaw/ai";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
@@ -34,8 +34,22 @@ const LESSON = {
   checkQuestions: [
     { question: "Why do we multiply by the inner derivative?", rubric: ["Mentions rate of change of the inner function", "Links to composition"] },
     { question: "When does the chain rule apply?", rubric: ["A function inside another"] },
+    // Multiple choice (MC2): its key is proved by the math checker, and an independent model must pick it too.
+    {
+      kind: "choice",
+      question: "What is the derivative of $\\sin(3x)$?",
+      options: ["$3\\cos(3x)$", "$\\cos(3x)$", "$3\\sin(3x)$", "$-3\\cos(3x)$"],
+      values: ["3*cos(3*x)", "cos(3*x)", "3*sin(3*x)", "-3*cos(3*x)"],
+      correct: 0,
+      mistakes: [null, "This forgets the inner derivative.", "This doesn't differentiate the sine.", "This takes the sign from the cosine's derivative."],
+      rubric: ["chain rule"],
+      check: "diff(sin(3*x), x)",
+      variables: ["x"],
+    },
   ],
 };
+// Options keep the order they were written in: the shuffle (choice.test.ts) would move the key this file scripts.
+beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
 
 const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
   type: "expression",
@@ -58,6 +72,7 @@ function reply(ctx: Context): string {
     if (JSON.stringify(ctx.messages).includes("(second try)")) return JSON.stringify({ score: 0.9, feedback: "Yes." });
     return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
   }
+  if (sys.includes("taking a quiz")) return JSON.stringify({ answers: [0] });
   if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"] });
   return "Think of it as rates multiplying: if $g$ changes 3× as fast, so does $f(g)$.";
 }
@@ -181,6 +196,23 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(again).toMatchObject({ counted: true, result: { resubmitted: true } });
     expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 1 })).status).toBe(409);
 
+    // Multiple choice: the options show and the key doesn't; graded by the key (no model), it says which
+    // mistake a wrong pick is, counts half, and takes no second opinion.
+    const before = (await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session.lesson.checkQuestions[2];
+    expect(before).toEqual({ question: "What is the derivative of $\\sin(3x)$?", kind: "choice", options: ["$3\\cos(3x)$", "$\\cos(3x)$", "$3\\sin(3x)$", "$-3\\cos(3x)$"] });
+    expect((await post(`/api/sessions/${sessionId}/check`, { index: 2, answer: "the first one" })).status).toBe(422);
+    expect((await post(`/api/sessions/${sessionId}/check`, { index: 2, answer: "7" })).status).toBe(422);
+    const graders = calls.length;
+    const picked = await (await post(`/api/sessions/${sessionId}/check`, { index: 2, answer: "1" })).json();
+    expect(picked).toMatchObject({ counted: true, correctIndex: 0, result: { score: 0, model: null, misconception: null, feedback: "Not quite. This forgets the inner derivative. The answer is: $3\\cos(3x)$" } });
+    expect(calls.length).toBe(graders);
+    expect(store.db.get("SELECT kind, grader, weight, score FROM evidence WHERE artifact_ref = ?", `check:${sessionId}:2`)).toEqual({ kind: "problem", grader: "deterministic", weight: 0.5, score: 0 });
+    expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 2 })).status).toBe(409);
+    // Picked again, right this time: the latest answer is the one that counts, at the same weight.
+    expect(await (await post(`/api/sessions/${sessionId}/check`, { index: 2, answer: "0" })).json()).toMatchObject({ result: { score: 1, resubmitted: true } });
+    expect(store.db.get("SELECT weight, score FROM evidence WHERE artifact_ref = ?", `check:${sessionId}:2`)).toEqual({ weight: 0.5, score: 1 });
+    expect((await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session.lesson.checkQuestions[2]).toMatchObject({ kind: "choice", correctIndex: 0 });
+
     const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
     const [first, second] = state.session.items;
     await post(`/api/items/${first.id}/attempt`, { response: "cos(x) + 1" }); // wrong for every variant
@@ -200,7 +232,7 @@ describe("a study session", { timeout: 180_000 }, () => {
 
   it("completes: diagnoses mistakes, adds flashcards, journals, and queues the next session", async () => {
     const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
-    expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 50 });
+    expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 67 }); // two written answers at 50%, and the multiple-choice one right
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
     // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
     const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;
@@ -221,7 +253,7 @@ describe("a study session", { timeout: 180_000 }, () => {
   it("bills every model call of the session to its goal and session", async () => {
     await ledger.flush();
     const calls = ledger.calls({ sessionId }, 100);
-    expect(new Set(calls.map((c) => c.purpose))).toEqual(new Set(["lesson", "practice", "grade", "tutor", "diagnose"]));
+    expect(new Set(calls.map((c) => c.purpose))).toEqual(new Set(["lesson", "answer_check", "practice", "grade", "tutor", "diagnose"]));
     expect(calls.every((c) => c.goalId === store.getGoal(goalSlug).id && !c.background)).toBe(true);
     expect(calls.find((c) => c.purpose === "practice")).toMatchObject({ role: "drill", priceSource: "local", costUsd: 0 });
     const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();

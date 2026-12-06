@@ -3,6 +3,9 @@ import { namedWorksIn } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { choiceFields, keyCheckChoices, shuffleChoice, verifyChoice } from "../packs/choice.ts";
+import { verifyMathChoice } from "../packs/math/pack.ts";
+import type { PackContext } from "../packs/types.ts";
 import { atMost, optionalText, text, validItems } from "../lenient.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
@@ -47,8 +50,8 @@ export const LessonSchema = z.object({
   checkQuestions: atMost(
     3,
     z.object({
-      /** "problem": worked out by hand (math and the hard sciences); "explain": a question about the idea. */
-      kind: z.enum(["problem", "explain"]).catch("explain").default("explain"),
+      /** "problem": worked out by hand (math and the hard sciences); "explain": a question about the idea; "choice": multiple choice (MC2, D102). */
+      kind: z.enum(["problem", "explain", "choice"]).catch("explain").default("explain"),
       question: text(800, 5),
       // A problem's rubric can name its result alone ("9").
       rubric: atMost(5, text(300, 1)).refine((a) => a.length >= 1, "a rubric"),
@@ -57,6 +60,12 @@ export const LessonSchema = z.object({
       answer: z.coerce.string().trim().max(500).nullish().catch(null),
       check: z.string().trim().max(2000).nullish().catch(null),
       variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).nullish().catch(null),
+      /** Multiple choice: the options, the 0-based key, the mistake behind each wrong option, and (math) each option as plain math. */
+      // Let go rather than failing the lesson: a choice question without usable options isn't asked.
+      options: z.array(z.string().trim().min(1).max(500)).max(6).nullish().catch(null),
+      correct: z.coerce.number().int().min(0).nullish().catch(null),
+      mistakes: choiceFields.mistakes,
+      values: z.array(z.coerce.string().trim().min(1).max(500)).max(6).nullish().catch(null),
     }),
   ).refine(
     (a) => a.length >= 1,
@@ -84,7 +93,7 @@ export type WorkedExample = Lesson["workedExamples"][number] & { verified: boole
 /** A check question, its final answer marked as computed independently when it was (math). */
 /** (Lessons written before check problems have no `kind`: those are "explain".) */
 export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & {
-  kind?: "problem" | "explain";
+  kind?: "problem" | "explain" | "choice";
   verified?: boolean;
   /** Asked for while checking (CK2): graded, but practice only: not mastery evidence, not in the lesson's check score. */
   extra?: boolean;
@@ -104,7 +113,8 @@ Return ONLY a JSON object in a \`\`\`json code block:
   "cards": [ { "front": "a recall question", "back": "the answer" } ],
   "checkQuestions": [
     { "kind": "problem", "question": "a problem to work out by hand", "rubric": ["the key steps", "the correct final answer"], "answer": "plain math like 3/4", "check": "SymPy expression that computes it", "variables": [] },
-    { "kind": "explain", "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"], "answer": null, "check": null, "variables": [] }
+    { "kind": "explain", "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"], "answer": null, "check": null, "variables": [] },
+    { "kind": "choice", "question": "a multiple-choice question", "options": ["...", "...", "...", "..."], "correct": 2, "mistakes": ["...", "...", null, "..."], "rubric": ["why the right option is right"], "answer": null, "check": null, "variables": [] }
   ],
   "tooBig": null
 }
@@ -118,6 +128,7 @@ Rules:
 - 3–6 flashcards; 1–3 check questions with a short rubric each.
 - Check questions in math and the hard sciences (physics, chemistry, engineering, statistics, …) are mainly problems to solve: at least two of kind "problem", each something the learner works out by hand (a computation, a derivation, a short proof step), at the level of the worked examples but not a copy of one. Its "rubric" names the key steps and the correct final answer; give "answer" and a "check" that computes it independently with SymPy, as for worked examples. In math "answer" is a bare value, a list [a, b] or an expression (no "x =", no "+ C"); for a physical quantity it is the value with its unit (9.8 m/s^2) and the check computes it with units. At most one question of kind "explain" there, about the idea itself.
 - Elsewhere, check questions are of kind "explain", with "answer" and "check" null.
+- At most one check question may be of kind "choice" (multiple choice), and only where telling the right idea or result from common mistakes is worth asking; in math and the hard sciences it is in addition to the two problems, never in place of one. It has four options, one clearly correct; "correct" is its 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner; null for the correct one. Never "all of the above" or "none of the above": the options are shown in a random order. In math, when the options are numbers or formulas, also give "values" (each option as plain math, in the same order) and a "check" that computes the correct one.
 - A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
 - A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).
 - You can't show, download or link to images yourself. When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else (always, for a concept that isn't about art or architecture).
@@ -191,8 +202,9 @@ export async function generateLesson(
       workedExamples.push({ ...ex, verified: false });
     }
   }
-  const checks = await proveChecks(deps.verifier, concept, value.checkQuestions);
-  const checkQuestions = checks.length ? checks : value.checkQuestions.map((q) => ({ ...q, answer: null, check: null, verified: false }));
+  const checks = await proveChecks(deps.verifier, concept, value.checkQuestions, { ...deps, goal });
+  // (A multiple-choice question that wasn't proved is never asked: its key would grade the learner.)
+  const checkQuestions = checks.length ? checks : value.checkQuestions.filter((q) => q.kind !== "choice").map((q) => ({ ...q, answer: null, check: null, verified: false }));
   // Figures: only ones that were offered, by their codes, each once; what the page needs to show them.
   const used = new Set<string>();
   const sections = value.sections.map((s) => {
@@ -214,9 +226,20 @@ export async function generateLesson(
  * its stated answer is dropped (its answer would grade the learner wrongly); one that couldn't be
  * proved is kept without its answer.
  */
-async function proveChecks(verifier: Verifier | undefined, concept: ConceptView, questions: Lesson["checkQuestions"]): Promise<CheckQuestion[]> {
+async function proveChecks(
+  verifier: Verifier | undefined,
+  concept: ConceptView,
+  questions: Lesson["checkQuestions"],
+  /** To have an independent model answer the multiple-choice questions; without it none is asked. */
+  llm?: LlmDeps & { goal: Goal },
+): Promise<CheckQuestion[]> {
   const checks: CheckQuestion[] = [];
   for (const q of questions) {
+    if (q.kind === "choice") {
+      const proved = llm ? await proveChoice(verifier, concept, q) : null;
+      if (proved) checks.push(proved);
+      continue;
+    }
     if (q.kind !== "problem" || !q.answer || !q.check || !verifier || (concept.pack !== "math" && concept.pack !== "science")) {
       // Not proved: neither the grader nor the learner is given an answer that may be wrong.
       checks.push({ ...q, answer: null, verified: false });
@@ -237,7 +260,41 @@ async function proveChecks(verifier: Verifier | undefined, concept: ConceptView,
       checks.push({ ...q, answer: null, verified: false });
     }
   }
+  // Multiple choice: an independent model must choose the keyed answer, as for practice (packs/choice.ts).
+  // If that can't be asked, the questions go: a key nobody checked isn't used to grade.
+  const choices = checks.filter((q) => q.kind === "choice");
+  if (choices.length && llm) {
+    let reasons: (string | null)[];
+    try {
+      reasons = await keyCheckChoices(choices.map((q) => ({ type: "choice" as const, prompt: q.question, options: q.options!, correct: q.correct! })), llm as unknown as PackContext);
+    } catch {
+      reasons = choices.map(() => "the answer-key check couldn't run");
+    }
+    // Written answers first, then the pick: a lesson's questions keep that order wherever they show.
+    return [...checks.filter((q) => q.kind !== "choice"), ...choices.filter((_, i) => !reasons[i])];
+  }
   return checks;
+}
+
+/**
+ * A multiple-choice check question, proved and with its options shuffled, or null when it can't be
+ * asked. Math with `values` and `check`: by the math checker, as a practice item is (D102).
+ */
+async function proveChoice(verifier: Verifier | undefined, concept: ConceptView, q: Lesson["checkQuestions"][number]): Promise<CheckQuestion | null> {
+  if (!q.options || q.options.length < 3 || q.correct === null || q.correct === undefined) return null;
+  const item = { type: "choice" as const, prompt: q.question, options: q.options, correct: q.correct, mistakes: q.mistakes, values: q.values, check: q.check, variables: q.variables ?? [] };
+  try {
+    if (concept.pack === "math" && verifier && (item.values?.length || item.check)) {
+      const r = await verifyMathChoice(verifier, item);
+      if ("reason" in r) return null;
+      return { ...q, options: r.item.options, correct: r.item.correct, mistakes: r.item.mistakes, values: r.item.values, answer: null, verified: true };
+    }
+    if (verifyChoice(item)) return null;
+    const s = shuffleChoice(item);
+    return { ...q, options: s.options, correct: s.correct, mistakes: s.mistakes, values: null, check: null, answer: null, verified: false };
+  } catch {
+    return null;
+  }
 }
 
 /** How many check questions a lesson can hold, with the ones asked for while checking. */

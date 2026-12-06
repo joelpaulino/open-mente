@@ -209,7 +209,8 @@ export class Transcript {
       focus.conceptId,
     );
     if (!field) return 0; // not sorted into a field yet
-    const checks = ((s.progress.checks as { answer?: string; score?: number; feedback?: string; misconception?: string | null }[] | undefined) ?? []).slice(0, 3);
+    // What they wrote, not what they picked: a multiple-choice answer (graded by its key, so `model` is null) says nothing in their words.
+    const checks = ((s.progress.checks as { answer?: string; score?: number; feedback?: string; misconception?: string | null; model?: string | null }[] | undefined) ?? []).filter((c) => c.model !== null).slice(0, 3);
     const summary = (s.summary ?? {}) as { practice?: { answered: number; correct: number; total: number }; newMisconceptions?: string[]; reflection?: string | null };
     const asked = store.tutorMessages(sessionId).filter((m) => m.role === "user").slice(-6);
     // A teach-back shows a lot about how they learn: the explanation, and where it was thin.

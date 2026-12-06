@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
@@ -28,11 +28,17 @@ const lesson = {
 };
 
 let reply: unknown = lesson;
+let quizReply: unknown = { answers: [] };
+const quizzes: string[] = [];
 const streamer: Streamer = {
   streamSimple: (_m, c) =>
     (async function* (): AsyncGenerator<StreamEvent> {
-      seen = `${c.systemPrompt ?? ""}\n${String(c.messages[0]!.content)}`;
-      yield { type: "text_delta", delta: "```json\n" + JSON.stringify(reply) + "\n```" };
+      // The independent answer check of multiple-choice questions (MC2) is its own call.
+      const quiz = (c.systemPrompt ?? "").includes("taking a quiz");
+      if (quiz) quizzes.push(String(c.messages[0]!.content));
+      else seen = `${c.systemPrompt ?? ""}\n${String(c.messages[0]!.content)}`;
+      if (quiz && quizReply === null) throw new Error("no grader");
+      yield { type: "text_delta", delta: "```json\n" + JSON.stringify(quiz ? quizReply : reply) + "\n```" };
       yield { type: "done", reason: "stop" };
     })(),
 };
@@ -178,5 +184,61 @@ describe("more check questions while checking (CK2)", () => {
     // x^4 is new and proved; x^3 was asked already; x^5's stated answer is wrong, so it is left out.
     expect(checks.map((q) => [q.question, q.verified, q.extra])).toEqual([["Differentiate $x^4$.", true, true]]);
     reply = lesson;
+  });
+});
+
+describe("a multiple-choice check question (MC2, D102)", () => {
+  // Options keep the order they were written in: the shuffle is tested in packs/choice.test.ts.
+  beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
+  const choice = { kind: "choice", question: "Simplify $6/8$.", options: ["$3/4$", "$4/3$", "$1/4$", "$3/8$"], correct: 0, mistakes: [null, "Upside down.", "Subtracted.", "Halved the top only."], rubric: ["divide both by 2"] };
+  const proved = { ...choice, values: ["3/4", "4/3", "1/4", "3/8"], check: "Rational(6, 8)" };
+  const explain = { question: "Why use functions?", rubric: ["reuse"] };
+  const kinds = (out: { checkQuestions: { kind?: string; question: string }[] }) => out.checkQuestions.map((q) => [q.kind, q.question]);
+
+  it("is asked when its key is proved and an independent model picks it; in math the checker proves the values first", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [], checkQuestions: [explain, proved] };
+    quizReply = { answers: [0] };
+    const { lesson: out } = await make("math");
+    expect(seen).toContain('At most one check question may be of kind "choice"');
+    expect(out.checkQuestions[1]).toMatchObject({ kind: "choice", options: choice.options, correct: 0, verified: true, answer: null });
+    // The independent model is shown the options, never the key.
+    expect(quizzes.at(-1)).toContain("0) $3/4$");
+    expect(quizzes.at(-1)).not.toContain("correct");
+
+    // A key the checker disproves, or a second right option: not asked, and nobody is quizzed on it.
+    const asked = quizzes.length;
+    reply = { ...lesson, workedExamples: [], checkQuestions: [explain, { ...proved, correct: 1 }] };
+    expect(kinds((await make("math")).lesson)).toEqual([["explain", "Why use functions?"]]);
+    expect(quizzes.length).toBe(asked);
+  });
+
+  it("is dropped when the independent model picks another option, or can't be asked", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [], checkQuestions: [explain, choice] };
+    quizReply = { answers: [2] };
+    expect(kinds((await make("history")).lesson)).toEqual([["explain", "Why use functions?"]]);
+    quizReply = null;
+    expect(kinds((await make("history")).lesson)).toEqual([["explain", "Why use functions?"]]);
+    quizReply = { answers: [0] };
+    expect(kinds((await make("history")).lesson)).toEqual([["explain", "Why use functions?"], ["choice", "Simplify $6/8$."]]);
+  });
+
+  it("without usable options is left out, and never comes back as an open question", { timeout: 180_000 }, async () => {
+    quizReply = { answers: [0] };
+    reply = { ...lesson, workedExamples: [], checkQuestions: [{ ...choice, options: ["only", "two"] }, { ...choice, question: "Another?", options: "none" }, { ...choice, question: "A third?", options: ["a", "b", "c", "All of the above"] }] };
+    expect((await make("history")).lesson.checkQuestions).toEqual([]);
+  });
+
+  it("isn't written when more questions are asked for while checking", { timeout: 180_000 }, async () => {
+    reply = { checkQuestions: [{ ...explain, question: "Why name a function?" }, proved] };
+    quizReply = { answers: [0] };
+    const base = LessonSchema.parse({ ...lesson, workedExamples: [] });
+    const more = await moreChecks(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
+      { statement: "Learn fractions", targetLevel: "working", language: "en" } as Goal,
+      { title: "Simplifying", pack: "math", masteryCriteria: "Simplify fractions", prereqs: [] } as unknown as ConceptView,
+      base as never,
+      2,
+    );
+    expect(more.checks.map((q) => q.kind)).toEqual(["explain"]);
   });
 });

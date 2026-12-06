@@ -35,7 +35,18 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   const teach = ((s.progress.teach as { result?: { score: number; counted?: boolean } }[] | undefined) ?? []).filter((t) => t.result);
   assets.lesson?.checkQuestions.forEach((q, i) => {
     const done = checks.find((c) => c.index === i);
-    questions.push({ key: `check:${i}`, group: "Check", prompt: q.question, typed: true, answer: "text", gradable: true, byModel: true, result: done ? { score: done.score, correct: null, feedback: done.feedback ?? null } : null });
+    // A multiple-choice check is picked, and graded by its key (no model, so no cost on its Submit).
+    const choice = q.kind === "choice" && !!q.options?.length;
+    questions.push({
+      key: `check:${i}`,
+      group: "Check",
+      prompt: q.question,
+      typed: true,
+      ...(choice ? { answer: "choice" as const, options: q.options! } : { answer: "text" as const }),
+      gradable: true,
+      byModel: !choice,
+      result: done ? { score: done.score, correct: choice ? done.score >= 1 : null, feedback: done.feedback ?? null } : null,
+    });
   });
   if (assets.lesson) {
     const graded = teach.find((t) => t.result!.counted) ?? teach[0];
