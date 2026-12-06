@@ -208,9 +208,9 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(calls.length).toBe(graders);
     expect(store.db.get("SELECT kind, grader, weight, score FROM evidence WHERE artifact_ref = ?", `check:${sessionId}:2`)).toEqual({ kind: "problem", grader: "deterministic", weight: 0.5, score: 0 });
     expect((await post(`/api/sessions/${sessionId}/check-appeal`, { index: 2 })).status).toBe(409);
-    // Picked again, right this time: the latest answer is the one that counts, at the same weight.
+    // Picked again, right this time, with the key in view: the first pick is the one that counts.
     expect(await (await post(`/api/sessions/${sessionId}/check`, { index: 2, answer: "0" })).json()).toMatchObject({ result: { score: 1, resubmitted: true } });
-    expect(store.db.get("SELECT weight, score FROM evidence WHERE artifact_ref = ?", `check:${sessionId}:2`)).toEqual({ weight: 0.5, score: 1 });
+    expect(store.db.get("SELECT weight, score FROM evidence WHERE artifact_ref = ?", `check:${sessionId}:2`)).toEqual({ weight: 0.5, score: 0 });
     expect((await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session.lesson.checkQuestions[2]).toMatchObject({ kind: "choice", correctIndex: 0 });
 
     const state = await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json();
@@ -232,7 +232,7 @@ describe("a study session", { timeout: 180_000 }, () => {
 
   it("completes: diagnoses mistakes, adds flashcards, journals, and queues the next session", async () => {
     const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
-    expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 67 }); // two written answers at 50%, and the multiple-choice one right
+    expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 67 }); // two written answers at 50%, and the multiple-choice one as last answered
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
     // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
     const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;

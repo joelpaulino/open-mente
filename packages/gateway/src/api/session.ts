@@ -342,7 +342,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     }
     // Answered again: the latest answer is the one that counts (Joel's choice, D92). It keeps the
     // question's place in time: answering again can't move it ahead of the practice done since.
-    if (!first && !q.extra) {
+    // (Not a multiple-choice question: once answered its key is shown, so a second pick says nothing. The first one counts.)
+    if (!first && !q.extra && !choice) {
       store.rescoreEvidence(bp.focus.conceptId, `check:${s.id}:${body.index}`, grade.score);
       // What the earlier answer showed is no longer what the counted answer shows: cleared by a clean
       // answer, replaced by a different misunderstanding (the same one again stays as it is, once).

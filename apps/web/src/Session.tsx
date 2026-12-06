@@ -252,10 +252,12 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
         <div className="options" role="radiogroup" aria-label="Choose one">
           {options.map((o, i) => {
             // Right and wrong are marked for the answer that was graded, not for a pick made since.
-            const state = result && key !== undefined ? (i === key ? "right" : String(i) === result.answer ? "wrong" : "") : "";
+            // The key comes with the grade, or with the lesson when it was graded elsewhere (the phone, an earlier visit).
+            const right = key ?? correctIndex;
+            const state = result && right !== undefined ? (i === right ? "right" : String(i) === result.answer ? "wrong" : "") : "";
             return (
               <label key={i} className={`option ${String(i) === answer ? "selected" : ""} ${state}`}>
-                <input type="radio" name={`check-${sessionId}-${index}`} checked={String(i) === answer} onChange={() => setAnswer(String(i))} />
+                <input type="radio" name={`check-${sessionId}-${index}`} checked={String(i) === answer} disabled={!!result} onChange={() => setAnswer(String(i))} />
                 <span className="dot" aria-hidden="true" />
                 <span className="option-label"><MathText text={o} /></span>
               </label>
@@ -274,9 +276,12 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
       )}
       {!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : {})} />}
       <div className="actions">
-        <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
-          {busy ? (options ? "Checking…" : "Reading your answer…") : result ? "Submit again" : "Submit"}
-        </button>
+        {/* A multiple-choice question is answered once: its key shows with the result. */}
+        {!(options && result) && (
+          <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
+            {busy ? (options ? "Checking…" : "Reading your answer…") : result ? "Submit again" : "Submit"}
+          </button>
+        )}
         <span className="hint">{options ? "Checked against the answer key. It counts half as much as a worked answer." : problem ? "Graded on your steps and on reaching the right answer." : "Graded by your grader model against a rubric."}</span>
         {/* A multiple-choice answer is checked by code: no model is called, so there is nothing to estimate. */}
         {!options && <ActionCost estimate={costs?.grade} />}
@@ -958,7 +963,12 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             if (!fresh) return;
             // Only the saved results change: each check question takes its own new one (see CheckQuestion), and the
             // problems their new attempts. Nothing being written here is touched, and the step stays.
-            setSession((now) => (now && now.id === fresh.id ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks } } : now));
+            // (A multiple-choice question's key comes with the lesson once it is answered: the questions are taken too.)
+            setSession((now) =>
+              now && now.id === fresh.id
+                ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks }, lesson: now.lesson && fresh.lesson && fresh.lesson.checkQuestions.length === now.lesson.checkQuestions.length ? { ...now.lesson, checkQuestions: fresh.lesson.checkQuestions } : now.lesson }
+                : now,
+            );
             setItems((now) => (now.length && fresh.items.length && now[0]!.id === fresh.items[0]!.id ? fresh.items : now));
             setReviewItems((now) => (fresh.reviewItems && now.length && fresh.reviewItems.length && now[0]!.id === fresh.reviewItems[0]!.id ? fresh.reviewItems : now));
           })

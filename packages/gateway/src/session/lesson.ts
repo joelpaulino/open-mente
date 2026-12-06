@@ -284,7 +284,9 @@ async function proveChoice(verifier: Verifier | undefined, concept: ConceptView,
   if (!q.options || q.options.length < 3 || q.correct === null || q.correct === undefined) return null;
   const item = { type: "choice" as const, prompt: q.question, options: q.options, correct: q.correct, mistakes: q.mistakes, values: q.values, check: q.check, variables: q.variables ?? [] };
   try {
-    if (concept.pack === "math" && verifier && (item.values?.length || item.check)) {
+    if (concept.pack === "math" && (item.values?.length || item.check)) {
+      // Written to be proved by the math checker: without it, it isn't asked (as in practice).
+      if (!verifier) return null;
       const r = await verifyMathChoice(verifier, item);
       if ("reason" in r) return null;
       return { ...q, options: r.item.options, correct: r.item.correct, mistakes: r.item.mistakes, values: r.item.values, answer: null, verified: true };

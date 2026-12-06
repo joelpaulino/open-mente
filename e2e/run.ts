@@ -833,8 +833,9 @@ try {
     await shot(page, "06c-phone-graded-here");
     log(`phone: an answer submitted on the phone was graded there ("${(await phoneResult.innerText()).replace(/\s+/g, " ").slice(0, 80)}") and shows on the computer`);
     // A photo goes with the second question (the first is graded).
-    const photoQuestion = phonePage.locator(".phone-question").nth(1);
-    const photoAnswer = page.locator(".check-question").nth(1).locator("textarea");
+    // (The second written question: a multiple-choice one takes no photo.)
+    const photoQuestion = phonePage.locator(".phone-question:has(textarea)").nth(1);
+    const photoAnswer = page.locator(".check-question:has(textarea)").nth(1).locator("textarea");
     // A photo of handwritten work (PH2): taken on the phone (here: a picture of a written page), made smaller there and
     // sent; the computer shows it, reads it into text and formulas when asked (the cost is by the button), and the
     // learner uses what was read as their answer, which forgets the photo.

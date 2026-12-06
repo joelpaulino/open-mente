@@ -103,7 +103,8 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
     submit: async (sessionId, question, text) => {
       if (question.key.startsWith("check:")) {
         const r = await local<{ result: { score: number; feedback: string } }>(`/api/sessions/${sessionId}/check`, { index: Number(question.key.slice(6)), answer: text });
-        return { score: r.result.score, correct: null, feedback: r.result.feedback };
+        // A multiple-choice check is right or not; a written one has a score.
+        return { score: r.result.score, correct: question.answer === "choice" ? r.result.score >= 1 : null, feedback: r.result.feedback };
       }
       if (question.key.startsWith("item:")) {
         const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: text });
