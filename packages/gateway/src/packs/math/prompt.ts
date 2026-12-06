@@ -1,3 +1,4 @@
+import { DRAW_VECTORS_RULE } from "../../session/suggested.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { MathItemType } from "./items.ts";
 
@@ -20,6 +21,7 @@ Rules:
 - Numeric answers should be exact when the math is exact. Use "tolerance" (relative, e.g. 0.001) only for answers that are genuinely decimal.
 - Code items: "tests" are assert statements, one per line, that the reference passes and the starter fails. Use only the Python standard library (no numpy).
 - "prompt" and "solution" are Markdown with LaTeX in $...$ (inline) or $$...$$ (display). The solution is a short worked solution a tutor would write.
+- ${DRAW_VECTORS_RULE} In a problem it goes in "prompt" (the vectors the problem gives) or in "solution" (the result drawn), never the answer in the prompt's picture.
 - Problems must practice exactly the concept described, at the requested difficulty (1 = routine, 2 = standard, 3 = challenging). Vary them; don't repeat a problem with new numbers.
 - Write prompts, hints and solutions in the learner's language.`;
 

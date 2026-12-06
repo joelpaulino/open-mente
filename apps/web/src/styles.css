@@ -421,6 +421,14 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .vector-diagram .grid { stroke: var(--line); stroke-width: 1; }
 .vector-diagram .axis { stroke: currentColor; stroke-width: 1.3; }
 .vector-diagram .tick { font-size: 9.5px; fill: var(--muted); }
+.vector-diagram .tick.angle { font-size: 11px; fill: var(--fg); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.vector-diagram .grid-moved { stroke: var(--accent); stroke-width: 1; opacity: 0.45; }
+.vector-diagram .field { stroke: currentColor; stroke-width: 1.2; color: var(--fg); opacity: 0.7; }
+.vector-diagram .arc { fill: none; stroke: var(--fg); stroke-width: 1.3; }
+.vector-diagram .plane { fill: var(--accent); fill-opacity: 0.16; stroke: var(--accent); stroke-width: 1; stroke-opacity: 0.7; }
+.vector-key .swatch.thin { height: 2px; }
+.vector-key .swatch.patch { height: 10px; opacity: 0.4; }
+.vector-key .swatch.arc { width: 14px; height: auto; background: none; font-size: 12px; line-height: 1; text-align: center; }
 .vector-diagram .axis-name { font-size: 12px; font-style: italic; fill: currentColor; }
 .vector-diagram .name { font-size: 13px; font-weight: 700; font-style: italic; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .vector-diagram figcaption { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }

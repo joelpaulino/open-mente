@@ -1,4 +1,6 @@
 import { ConfirmButton } from "./Confirm.tsx";
+import { VectorDiagram } from "./VectorDiagram.tsx";
+import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -248,6 +250,8 @@ export function SpaceTutor({
                   </ol>
                 )}
                 <TutorArtworks works={m.artworks ?? []} />
+                {/* Vectors the tutor asked to have drawn (X2). */}
+                {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
                 <SuggestedGoals
                   fromSlug={slug}
                   goals={m.goals}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frame2d, niceStep, parseVectors, project3d, reach3d, tip } from "./vectors.ts";
+import { angleBetween, frame2d, niceStep, parseVectors, planeAxes, project3d, reach3d, tip } from "./vectors.ts";
 
 describe("vector diagrams (X2)", () => {
   it("reads a block of vectors: names, components, where the tail sits, dashed, points, a title", () => {
@@ -21,6 +21,7 @@ c = (1, 2, 3, 4)`)!;
       { label: "half", from: [0, 0], by: [0.5, -0.75], dashed: false, point: false },
     ]);
     expect(tip(spec.vectors[1]!)).toEqual([4, 3]);
+    expect(spec).toMatchObject({ lines: [], planes: [], angles: [], matrix: null, field: null });
     // Nothing to draw: shown as written.
     expect(parseVectors("no vectors here\nx = 3")).toBeNull();
   });
@@ -29,7 +30,7 @@ c = (1, 2, 3, 4)`)!;
     const spec = parseVectors("u = (1, 2, 2)\nv = (2, 0) from (0, 0, 1)\n\\mathbf{u} \\times \\mathbf{v} = (4, 4, -4) dashed")!;
     expect(spec.dim).toBe(3);
     expect(spec.vectors.map((v) => [v.label, v.from, v.by])).toEqual([["u", [0, 0, 0], [1, 2, 2]], ["v", [0, 0, 1], [2, 0, 0]], ["u × v", [0, 0, 0], [4, 4, -4]]]);
-    expect(reach3d(spec)).toEqual({ reach: 6, step: 2 });
+    expect(reach3d(spec)).toEqual({ reach: 4 * 1.15, step: 2 });
   });
 
   it("frames a plane diagram on whole steps, square, with the origin and every arrow inside", () => {
@@ -65,5 +66,35 @@ c = (1, 2, 3, 4)`)!;
     const b = project3d([2, 4, 6], 0.4, 0.3);
     close(b.x, 2 * a.x);
     close(b.y, 2 * a.y);
+  });
+
+  it("reads lines, planes, angles, a matrix and a field beside the vectors", () => {
+    const plane = parseVectors(`a = (3, 0)
+b = (2, 2)
+angle θ: a, b
+angle: a, nobody
+L = line through (0, 1) along (2, 1)
+line (0, 0) to (1, 3)
+matrix: (2, 1; 0, 1)
+field: (-y, x)`)!;
+    expect(plane.dim).toBe(2);
+    expect(plane.angles).toEqual([{ label: "θ", a: 0, b: 1 }]);
+    expect(plane.lines).toEqual([{ label: "L", through: [0, 1], dir: [2, 1] }, { label: "", through: [0, 0], dir: [1, 3] }]);
+    expect(plane.matrix).toEqual([[2, 1], [0, 1]]);
+    expect(plane.field).toEqual(["-y", "x"]);
+    expect(angleBetween([3, 0], [2, 2])).toBeCloseTo(45, 10);
+    // Alone, each is still a picture; in space a matrix isn't drawn and a field needs three formulas.
+    expect(parseVectors("matrix: [[0, -1], [1, 0]]")!.matrix).toEqual([[0, -1], [1, 0]]);
+    expect(parseVectors("field: (y, -x, atan2(y, x))")).toMatchObject({ dim: 3, field: ["y", "-x", "atan2(y, x)"], vectors: [] });
+    const space = parseVectors("n = (1, 1, 1)\nΠ = plane normal (1, 1, 1) through (0, 0, 2)\nline through (0, 0, 0) along (1, 0, 1)\nmatrix: (1, 0; 0, 1)\nfield: (x, y)")!;
+    expect(space).toMatchObject({ dim: 3, planes: [{ label: "Π", normal: [1, 1, 1], through: [0, 0, 2] }], lines: [{ through: [0, 0, 0], dir: [1, 0, 1] }], matrix: null, field: null });
+    // A plane's patch lies in it: both of its directions are perpendicular to the normal and to each other, and of length one.
+    const [u, v] = planeAxes([1, 1, 1]);
+    const dot = (p: number[], q: number[]) => p.reduce((n, x, i) => n + x * q[i]!, 0);
+    for (const d of [dot(u, [1, 1, 1]), dot(v, [1, 1, 1]), dot(u, v)]) expect(d).toBeCloseTo(0, 10);
+    for (const d of [dot(u, u), dot(v, v)]) expect(d).toBeCloseTo(1, 10);
+    // A matrix or a field alone has a frame to be drawn in.
+    const f = frame2d(parseVectors("field: (-y, x)")!);
+    expect(f.max[0] - f.min[0]).toBeGreaterThanOrEqual(6);
   });
 });

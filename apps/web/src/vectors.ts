@@ -12,6 +12,10 @@
  *
  * A line is a vector: a name, its components (two for the plane, three for space), optionally where
  * its tail sits (`from`, else the origin) and `dashed`. `P = point (2, 1)` marks a point.
+ * Besides vectors: `L = line through (0, 1) along (2, 1)` (or `line (0, 1) to (2, 2)`),
+ * `plane normal (1, 1, 1) through (0, 0, 2)`, `angle θ: a, b` (between two vectors by name),
+ * `matrix: (2, 1; 0, 1)` (what a 2×2 matrix does to the grid), and `field: (-y, x)` (a vector field,
+ * each component a formula in x, y and, in space, z).
  */
 
 export interface Vector {
@@ -24,10 +28,35 @@ export interface Vector {
   /** A point, not an arrow (then `by` is its position and `from` the origin). */
   point: boolean;
 }
+/** A whole line: through a point, along a direction. */
+export interface Line {
+  label: string;
+  through: number[];
+  dir: number[];
+}
+/** A plane in space: its normal, and a point on it. */
+export interface Plane {
+  label: string;
+  normal: number[];
+  through: number[];
+}
+/** The angle between two of the vectors, marked with an arc. */
+export interface Angle {
+  label: string;
+  a: number;
+  b: number;
+}
 export interface VectorSpec {
   dim: 2 | 3;
   title: string | null;
   vectors: Vector[];
+  lines: Line[];
+  planes: Plane[];
+  angles: Angle[];
+  /** A 2×2 matrix as what it does to the plane: its rows. The grid is drawn where the matrix sends it. */
+  matrix: [[number, number], [number, number]] | null;
+  /** A vector field: a formula for each component, in x, y (and z). */
+  field: string[] | null;
 }
 
 const NUMBER = String.raw`[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s*/\s*\d+(?:\.\d+)?)?`;
@@ -56,16 +85,66 @@ const tidy = (label: string) =>
     .trim()
     .slice(0, 24);
 
-/** Read a block. Null when it has no vector in it (it is then shown as written). At most 12 vectors; lines that aren't vectors are skipped. */
+/** The parts of "(a, b, c)" at its top level: commas inside brackets belong to a formula ("atan2(y, x)"). */
+function topLevel(body: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let part = "";
+  for (const ch of body) {
+    if (ch === "(" || ch === "[") depth++;
+    if (ch === ")" || ch === "]") depth--;
+    if (ch === "," && depth === 0) {
+      parts.push(part.trim());
+      part = "";
+    } else part += ch;
+  }
+  parts.push(part.trim());
+  return parts;
+}
+
+/** Read a block. Null when it has nothing to draw in it (it is then shown as written). At most 12 vectors; lines that say nothing drawable are skipped. */
 export function parseVectors(src: string): VectorSpec | null {
   let title: string | null = null;
   const vectors: Vector[] = [];
+  const lines: Line[] = [];
+  const planes: Plane[] = [];
+  const wanted: { label: string; a: string; b: string }[] = [];
+  let matrix: VectorSpec["matrix"] = null;
+  let field: string[] | null = null;
+  const all = new RegExp(TUPLE.source, "g");
+  const tuples = (t: string) => [...t.matchAll(all)].map((m) => tuple(m[0])).filter((v): v is number[] => !!v);
   for (const raw of src.split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#") || line.startsWith("//")) continue;
     const named = /^title\s*:\s*(.+)$/i.exec(line);
     if (named) {
       title = named[1]!.replace(/[$*_`]/g, "").trim().slice(0, 80) || null;
+      continue;
+    }
+    // What isn't a vector: a line, a plane, an angle, a matrix, a field. (An optional name first: "L = line …".)
+    const other = /^(?:(.*?)\s*[=:]\s*)?(line|plane|angle|matrix|transform|field)\b\s*(.*)$/i.exec(line);
+    if (other) {
+      const [, name = "", kind, rest = ""] = other;
+      const what = kind!.toLowerCase();
+      const pts = tuples(rest);
+      if (what === "line" && pts.length === 2 && lines.length < 6) {
+        const [p, q] = pts as [number[], number[]];
+        const to = /\bto\b/i.test(rest);
+        if (p.length === q.length) lines.push({ label: tidy(name), through: p, dir: to ? q.map((v, i) => v - p[i]!) : q });
+      } else if (what === "plane" && pts.length >= 1 && pts[0]!.length === 3 && planes.length < 3) {
+        planes.push({ label: tidy(name), normal: pts[0]!, through: pts[1]?.length === 3 ? pts[1] : [0, 0, 0] });
+      } else if (what === "angle") {
+        // "angle θ: a, b" or "θ = angle a, b"
+        const m = /^(.*?)[:=]?\s*([^,:=]+),\s*([^,]+)$/.exec(rest.replace(/^between\s+/i, ""));
+        if (m && wanted.length < 4) wanted.push({ label: tidy(name || m[1]!) , a: tidy(m[2]!), b: tidy(m[3]!) });
+      } else if (what === "matrix" || what === "transform") {
+        const nums = rest.replace(/^\s*[:=]\s*/, "").match(new RegExp(NUMBER, "g"))?.map(num) ?? [];
+        if (nums.length === 4 && nums.every(Number.isFinite)) matrix = [[nums[0]!, nums[1]!], [nums[2]!, nums[3]!]];
+      } else if (what === "field") {
+        const body = /[(<\[](.*)[)>\]]\s*$/.exec(rest.replace(/^\s*[:=]\s*/, ""))?.[1];
+        const parts = body ? topLevel(body) : [];
+        if ((parts.length === 2 || parts.length === 3) && parts.every((p) => p.length > 0 && p.length <= 80)) field = parts;
+      }
       continue;
     }
     // name = (…) [from (…)] [dashed]   (":" for "=" is taken too)
@@ -79,11 +158,44 @@ export function parseVectors(src: string): VectorSpec | null {
     vectors.push({ label: tidy(eq[1]!), from: from ?? by.map(() => 0), by, dashed: /\b(?:dashed|dotted)\b/i.test(line), point: !!eq[2] });
     if (vectors.length === 12) break;
   }
-  if (!vectors.length) return null;
-  // In space when any is; one written with two components then lies in the plane z = 0.
-  const dim = vectors.some((v) => v.by.length === 3 || v.from.length === 3) ? 3 : 2;
+  if (!vectors.length && !lines.length && !planes.length && !matrix && !field) return null;
+  // In space when anything is; what was written with two components then lies in the plane z = 0.
+  const dim = vectors.some((v) => v.by.length === 3 || v.from.length === 3) || lines.some((l) => l.through.length === 3) || planes.length > 0 || field?.length === 3 ? 3 : 2;
   const pad = (v: number[]) => [...v, 0, 0, 0].slice(0, dim);
-  return { dim, title, vectors: vectors.map((v) => ({ ...v, from: pad(v.from), by: pad(v.by) })) };
+  // An angle is between two vectors that were drawn, by their names.
+  const index = (name: string) => vectors.findIndex((v) => !v.point && v.label.toLowerCase() === name.toLowerCase());
+  const angles = wanted.map((w) => ({ label: w.label, a: index(w.a), b: index(w.b) })).filter((x) => x.a >= 0 && x.b >= 0 && x.a !== x.b);
+  return {
+    dim,
+    title,
+    vectors: vectors.map((v) => ({ ...v, from: pad(v.from), by: pad(v.by) })),
+    lines: lines.filter((l) => l.dir.some((x) => x !== 0)).map((l) => ({ ...l, through: pad(l.through), dir: pad(l.dir) })),
+    planes: planes.filter((p) => p.normal.some((x) => x !== 0)),
+    angles,
+    // (A matrix is drawn for the plane; a field's formulas must match the picture's dimension.)
+    matrix: dim === 2 ? matrix : null,
+    field: field && field.length === dim ? field : null,
+  };
+}
+
+/** The angle between two vectors, in degrees. */
+export function angleBetween(a: readonly number[], b: readonly number[]): number {
+  const dot = a.reduce((n, x, i) => n + x * (b[i] ?? 0), 0);
+  const len = (v: readonly number[]) => Math.hypot(...v);
+  if (!len(a) || !len(b)) return 0;
+  return (Math.acos(Math.max(-1, Math.min(1, dot / (len(a) * len(b))))) * 180) / Math.PI;
+}
+
+/** Two unit vectors across a plane with this normal (and across each other): what its patch is drawn along. */
+export function planeAxes(normal: readonly number[]): [number[], number[]] {
+  const n = Math.hypot(...normal) || 1;
+  const [a, b, c] = normal.map((x) => x / n) as [number, number, number];
+  // Any direction not along the normal, made perpendicular to it.
+  const seed = Math.abs(c) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const u0 = [b * seed[2]! - c * seed[1]!, c * seed[0]! - a * seed[2]!, a * seed[1]! - b * seed[0]!];
+  const ul = Math.hypot(...u0);
+  const u = u0.map((x) => x / ul);
+  return [u, [b * u[2]! - c * u[1]!, c * u[0]! - a * u[2]!, a * u[1]! - b * u[0]!]];
 }
 
 /** Where an arrow ends. */
@@ -100,7 +212,15 @@ export function niceStep(span: number): number {
 
 /** The part of the plane a 2D diagram shows: every tail and tip and the origin, squared up and widened to whole steps. */
 export function frame2d(spec: VectorSpec): { min: [number, number]; max: [number, number]; step: number } {
-  const pts = [[0, 0], ...spec.vectors.flatMap((v) => [v.from, tip(v)])];
+  const m = spec.matrix;
+  const pts = [
+    [0, 0],
+    ...spec.vectors.flatMap((v) => [v.from, tip(v)]),
+    ...spec.lines.map((l) => l.through),
+    // What a matrix does is seen on the unit square and where it lands; a field or a line alone needs some plane to be in.
+    ...(m ? [[1, 1], [m[0][0], m[1][0]], [m[0][1], m[1][1]], [m[0][0] + m[0][1], m[1][0] + m[1][1]]] : []),
+    ...(spec.field || (!spec.vectors.length && !m) ? [[-3, -3], [3, 3]] : []),
+  ];
   let lo = [Math.min(...pts.map((p) => p[0]!)), Math.min(...pts.map((p) => p[1]!))];
   let hi = [Math.max(...pts.map((p) => p[0]!)), Math.max(...pts.map((p) => p[1]!))];
   // The same scale on both axes (an angle drawn is the angle), so the frame is square.
@@ -131,11 +251,12 @@ export function project3d(p: readonly number[], yaw: number, pitch: number): { x
   return { x: xr, y: z * Math.cos(pitch) - yr * Math.sin(pitch), depth: -yr * Math.cos(pitch) - z * Math.sin(pitch) };
 }
 
-/** How far the axes of a 3D diagram run: past the furthest tail or tip, to a whole step. */
+/** How far the axes of a 3D diagram run (a little past the furthest tail or tip), and the step of the marks along them (three or four an axis). */
 export function reach3d(spec: VectorSpec): { reach: number; step: number } {
-  const far = Math.max(1e-9, ...spec.vectors.flatMap((v) => [v.from, tip(v)]).flat().map(Math.abs));
-  const step = niceStep(far * 2.4);
-  return { reach: Math.ceil((far * 1.15) / step) * step, step };
+  const given = [...spec.vectors.flatMap((v) => [v.from, tip(v)]), ...spec.lines.map((l) => l.through), ...spec.planes.map((p) => p.through)].flat().map(Math.abs);
+  // (Nothing with a size of its own, a field or a plane through the origin: three units each way.)
+  const far = Math.max(1e-9, ...(given.some((x) => x > 0) ? given : [3]));
+  return { reach: far * 1.15, step: niceStep(far * 2) };
 }
 
 /** A component as it is written in a label: whole numbers as they are, others to two places. */
