@@ -8,7 +8,6 @@ import { worksheetPdf } from "../worksheet/pdf.ts";
 import type { Sheet } from "../worksheet/typst.ts";
 import { goalDir } from "../workspace/write.ts";
 import { displayPath, revealInFileManager } from "./learner.ts";
-import { slugify } from "../state/store.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import { ModelCallError } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
@@ -62,6 +61,9 @@ function view(store: Store, w: WorksheetRow) {
   };
 }
 
+/** Kinds of problem answered in writing and graded against a rubric: their key is the model answer. */
+const WRITTEN = new Set(["short", "essay", "revise", "analysis", "task"]);
+
 /** The worksheet as it goes on paper: each problem as the learner is shown it (never its answer), and the answers for the key. */
 function sheetOf(store: Store, w: WorksheetRow): Sheet {
   const goal = store.getGoal(w.goalId);
@@ -85,7 +87,8 @@ function sheetOf(store: Store, w: WorksheetRow): Sheet {
       products: shown.products,
       minWords: shown.minWords,
       maxWords: shown.maxWords,
-      key: shown.type === "choice" && typeof reveal.correctIndex === "number" ? String(reveal.correctIndex) : pack.expectedText(item),
+      // Multiple choice: which option. Written work: the model answer alone (what a grader is given also repeats the passage). Else what is checked against.
+      key: shown.type === "choice" && typeof reveal.correctIndex === "number" ? String(reveal.correctIndex) : WRITTEN.has(shown.type) ? item.solution : pack.expectedText(item),
     };
   });
   return { title: w.title, code: w.code, gradeLabel: goal.audienceGrade ? gradeLabel(goal.audienceGrade) : null, band: bandOf(goal.audienceGrade)?.id ?? null, language: goal.language, items };
@@ -118,15 +121,24 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
     } catch (err) {
       toHttp(err);
     }
-    const goal = store.getGoal(w.goalId);
-    let made: ReturnType<typeof worksheetPdf>;
+    let goal;
+    let sheet: Sheet;
     try {
-      made = worksheetPdf(sheetOf(store, w));
+      goal = store.getGoal(w.goalId);
+      sheet = sheetOf(store, w);
+    } catch (err) {
+      toHttp(err);
+    }
+    let made: Awaited<ReturnType<typeof worksheetPdf>>;
+    try {
+      made = await worksheetPdf(sheet);
     } catch (err) {
       console.error("[gateway] worksheet PDF failed", err);
       throw new HttpError(500, "pdf_failed", "The PDF couldn't be made.");
     }
-    const name = `${slugify(w.title).slice(0, 60) || "worksheet"}-${w.code}.pdf`;
+    // Letters and digits of the title (a title in another script has none: then it is just "worksheet"), and the sheet's code.
+    const stem = w.title.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 60);
+    const name = `${stem || "worksheet"}-${w.code}.pdf`;
     if (method === "GET") {
       res.writeHead(200, { "content-type": "application/pdf", "content-length": made.pdf.length, "content-disposition": `inline; filename="${name}"`, "cache-control": "no-store" });
       res.end(made.pdf);
