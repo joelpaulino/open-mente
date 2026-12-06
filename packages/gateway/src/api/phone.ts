@@ -35,7 +35,18 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   const teach = ((s.progress.teach as { result?: { score: number; counted?: boolean } }[] | undefined) ?? []).filter((t) => t.result);
   assets.lesson?.checkQuestions.forEach((q, i) => {
     const done = checks.find((c) => c.index === i);
-    questions.push({ key: `check:${i}`, group: "Check", prompt: q.question, typed: true, answer: "text", gradable: true, byModel: true, result: done ? { score: done.score, correct: null, feedback: done.feedback ?? null } : null });
+    // A multiple-choice check is picked, and graded by its key (no model, so no cost on its Submit).
+    const choice = q.kind === "choice" && !!q.options?.length;
+    questions.push({
+      key: `check:${i}`,
+      group: "Check",
+      prompt: q.question,
+      typed: true,
+      ...(choice ? { answer: "choice" as const, options: q.options! } : { answer: "text" as const }),
+      gradable: true,
+      byModel: !choice,
+      result: done ? { score: done.score, correct: choice ? done.score >= 1 : null, feedback: done.feedback ?? null } : null,
+    });
   });
   if (assets.lesson) {
     const graded = teach.find((t) => t.result!.counted) ?? teach[0];
@@ -92,7 +103,8 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
     submit: async (sessionId, question, text) => {
       if (question.key.startsWith("check:")) {
         const r = await local<{ result: { score: number; feedback: string } }>(`/api/sessions/${sessionId}/check`, { index: Number(question.key.slice(6)), answer: text });
-        return { score: r.result.score, correct: null, feedback: r.result.feedback };
+        // A multiple-choice check is right or not; a written one has a score.
+        return { score: r.result.score, correct: question.answer === "choice" ? r.result.score >= 1 : null, feedback: r.result.feedback };
       }
       if (question.key.startsWith("item:")) {
         const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: text });

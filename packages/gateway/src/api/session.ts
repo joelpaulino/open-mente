@@ -7,7 +7,8 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { practicePack } from "../packs/registry.ts";
-import { answerText } from "../packs/choice.ts";
+import { answerText, gradeChoice } from "../packs/choice.ts";
+import { itemWeight } from "../state/mastery.ts";
 import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "../session/prepare.ts";
@@ -120,13 +121,15 @@ function priorOf(store: Store, s: SessionRow): { lessons: number; estimate: numb
 function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   const assets = assetsOf(s);
   const checks = checksOf(s);
-  const lesson: (Omit<VerifiedLesson, "checkQuestions"> & { checkQuestions: { question: string; kind?: "problem" | "explain"; rubric?: string[]; answer?: string | null }[] }) | null = assets.lesson
+  const lesson: (Omit<VerifiedLesson, "checkQuestions"> & { checkQuestions: { question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; options?: string[]; correctIndex?: number }[] }) | null = assets.lesson
     ? {
         ...assets.lesson,
-        // Before it is answered: the question and its kind only (not the rubric, nor a problem's answer). After: those too.
-        checkQuestions: assets.lesson.checkQuestions.map((q, i) =>
-          checks.some((c) => c.index === i) ? { question: q.question, kind: q.kind ?? "explain", rubric: q.rubric, answer: q.answer ?? null } : { question: q.question, kind: q.kind ?? "explain" },
-        ),
+        // Before it is answered: the question, its kind and a choice's options only (not the rubric, a problem's answer or the key). After: those too.
+        checkQuestions: assets.lesson.checkQuestions.map((q, i) => {
+          const shown = { question: q.question, kind: q.kind ?? "explain", ...(q.kind === "choice" ? { options: q.options ?? [] } : {}) };
+          if (!checks.some((c) => c.index === i)) return shown;
+          return { ...shown, rubric: q.rubric, answer: q.answer ?? null, ...(q.kind === "choice" ? { correctIndex: q.correct ?? 0 } : {}) };
+        }),
       }
     : null;
   return {
@@ -311,9 +314,14 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const body = CheckSchema.parse(await readJsonBody(req));
     const q = assets.lesson?.checkQuestions[body.index];
     if (!q || !bp.focus) throw new HttpError(404, "not_found", "Question not found.");
-    let grade;
+    // Multiple choice (MC2): graded by its key, no model; it counts half, as in practice (D102).
+    const choice = q.kind === "choice" ? { type: "choice" as const, prompt: q.question, options: q.options ?? [], correct: q.correct ?? 0, mistakes: q.mistakes } : null;
+    if (choice && !(/^\d+$/.test(body.answer) && Number(body.answer) < choice.options.length)) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
+    let grade: { score: number; feedback: string; misconception?: string | null; model: string | null };
     try {
-      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, q, body.answer, assets.lesson!.keyIdeas));
+      grade = choice
+        ? { ...gradeChoice(choice, body.answer), misconception: null, model: null }
+        : await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, body.answer, assets.lesson!.keyIdeas));
     } catch (err) {
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
@@ -323,11 +331,19 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
     // (Joel's choice), so asking for many can't raise mastery. A misconception they show is still noted.
     if (first && !q.extra) {
-      store.recordEvidence(bp.focus.conceptId, { kind: "explain", score: grade.score, grader: "llm", note: q.question.slice(0, 200), artifactRef: `check:${s.id}:${body.index}` });
+      store.recordEvidence(bp.focus.conceptId, {
+        kind: choice ? "problem" : "explain",
+        score: grade.score,
+        grader: choice ? "deterministic" : "llm",
+        note: q.question.slice(0, 200),
+        artifactRef: `check:${s.id}:${body.index}`,
+        ...(choice ? { weight: itemWeight("choice") } : {}),
+      });
     }
     // Answered again: the latest answer is the one that counts (Joel's choice, D92). It keeps the
     // question's place in time: answering again can't move it ahead of the practice done since.
-    if (!first && !q.extra) {
+    // (Not a multiple-choice question: once answered its key is shown, so a second pick says nothing. The first one counts.)
+    if (!first && !q.extra && !choice) {
       store.rescoreEvidence(bp.focus.conceptId, `check:${s.id}:${body.index}`, grade.score);
       // What the earlier answer showed is no longer what the counted answer shows: cleared by a clean
       // answer, replaced by a different misunderstanding (the same one again stays as it is, once).
@@ -338,13 +354,13 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     // What the answer that counts shows is what is noted: the first answer's, or the one given again.
     if (grade.misconception && (first || (!q.extra && grade.misconception !== before?.misconception))) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
-    if (goal.space) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
+    if (goal.space && !choice) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
     const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
     // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.
     s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
     await writeGoalWorkspace(store, home, goal.id);
-    sendJson(res, 200, { result, counted: !q.extra, rubric: q.rubric, answer: q.answer ?? null });
+    sendJson(res, 200, { result, counted: !q.extra, rubric: q.rubric, answer: q.answer ?? null, ...(choice ? { correctIndex: choice.correct } : {}) });
     return true;
   }
 
@@ -538,6 +554,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const q = assets.lesson?.checkQuestions[body.index];
     const prior = checksOf(s).find((c) => c.index === body.index);
     if (!q || !prior || !bp.focus) throw new HttpError(404, "not_found", "Answer that question first.");
+    if (q.kind === "choice") throw new HttpError(409, "not_appealable", "This answer was checked against the answer key, so there's no second opinion to ask for.");
     if (prior.appeal) throw new HttpError(409, "conflict", "This answer already has a second opinion.");
     // An answer written after seeing the rubric and the feedback doesn't get a second grader as well.
     if (prior.resubmitted) throw new HttpError(409, "resubmitted", "An answer given again can't get a second opinion.");
@@ -545,7 +562,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     if (!second.model) throw new HttpError(409, "no_model", "Connect a model first.");
     let grade;
     try {
-      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer({ ...llm, config: second.config }, goal, q, prior.answer, assets.lesson!.keyIdeas));
+      grade = await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer({ ...llm, config: second.config }, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, prior.answer, assets.lesson!.keyIdeas));
     } catch (err) {
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
