@@ -1535,7 +1535,7 @@ try {
       await panel.scrollIntoViewIfNeeded();
       await panel.getByRole("button", { name: "Make a worksheet" }).click();
       await panel.locator(".worksheet-concepts input").first().check();
-      await panel.getByLabel("Problems", { exact: true }).selectOption("5");
+      await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");
       await panel.getByRole("button", { name: "Make worksheet" }).click();
