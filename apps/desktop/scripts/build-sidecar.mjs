@@ -37,6 +37,8 @@ execFileSync(
     join(repoRoot, "packages", "gateway", "src", "main.ts"),
     // The math checker's worker is a second entrypoint; Bun embeds it in the same binary.
     join(repoRoot, "packages", "gateway", "src", "verify", "worker.ts"),
+    // So is the worker that draws a worksheet's formulas (stopped when its time is up).
+    join(repoRoot, "packages", "gateway", "src", "worksheet", "math-worker.ts"),
     "--outfile",
     outfile,
   ],

@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| #180 | `feat/ws1-worksheets` | WS1: worksheets on screen | 🔍 |
+| #181 | `feat/ws2-worksheet-pdf` | WS2: a worksheet as a typeset PDF with its answer key | 🔍 |
 
 ## MVP roadmap
 
@@ -145,9 +145,9 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | LR1 | **Learners** (D99): the app holds any number of learners, of any age: you, and the students you add (name, grade). Every goal belongs to one learner; language and time zone, standing, the tutors' transcript, study times, reminders and notebooks are kept per learner (usage is recorded per learner and shown for all, with a breakdown); the ladders and their syllabuses are shared. One learner is shown at a time, chosen in the sidebar. Models, keys and the budget stay shared. No sign-in: one computer, one person in charge | Add "Maya, grade 4"; switch to her; her goals, standing and reviews are her own | ✅ | #177 |
 | LR2 | **Lessons pitched at the grade** (D100): a learner has an optional grade (K–12), which a goal can override; code maps it to an age band (K–2, 3–5, 6–8, 9–12 and adults). The planner, the lesson writer, the problem writers, the tutors and the feedback are told the grade and the band's limits (sentence length, vocabulary, examples, lesson length). Code measures the reading level of a lesson and sends it back once when it is too hard | A grade-4 lesson on fractions reads at grade 4; the same concept for an adult does not | ✅ | #178 |
 | LR3 | **Lessons laid out for the age** (D101): a lesson gains named parts beside its sections (something to try first, a rule and a margin note per section, new terms in bold); the model never chooses styling. One set of style tokens per band sets type size, line length, colour and the blocks' names. 9–12 and adults keep today's look | The same lesson page in the four bands (screenshots on the PR) | ✅ | #179 |
-| WS1 | **Worksheets on screen** (D103): **Make a worksheet** on the goal's page: a named, fixed set of proven problems for up to six concepts, with the number of problems and the cost on the button. Answered and graded like practice, with the result at the end | Make a 10-problem worksheet, answer it, see the result | 🔍 | #180 |
-| WS2 | **A worksheet as a PDF** (D103): **Download PDF** generates the file (not the window's print) in the learner's band: name and date lines, answer space sized to the question, bubbles for multiple choice, figures, and the answer key on its own page | Download a worksheet's PDF and its key | ⏭️ | |
-| WS3 | **Results from paper** (D103): on a worksheet's page, mark each problem right, partly right or wrong, or type the answer and have it graded. Marks made by hand count like answers checked by code and are labelled "marked by hand" | Enter a paper worksheet's results; the concept's score moves | 📋 | |
+| WS1 | **Worksheets on screen** (D103): **Make a worksheet** on the goal's page: a named, fixed set of proven problems for up to six concepts, with the number of problems and the cost on the button. Answered and graded like practice, with the result at the end | Make a 10-problem worksheet, answer it, see the result | ✅ | #180 |
+| WS2 | **A worksheet as a PDF** (D103): **Download PDF** typesets the file in the gateway (not the window's print) in the learner's band: name and date lines, answer space sized to the question, bubbles for multiple choice, and the answer key on its own page; saved in the goal's folder | Download a worksheet's PDF and its key | 🔍 | #181 |
+| WS3 | **Results from paper** (D103): on a worksheet's page, mark each problem right, partly right or wrong, or type the answer and have it graded. Marks made by hand count like answers checked by code and are labelled "marked by hand" | Enter a paper worksheet's results; the concept's score moves | ⏭️ | |
 | LR4 | **Drawings to count and move** (D101): the lesson and problem writers can ask, by name, for drawings made by code: ten-frame, number line, fraction bars, hundred chart, algebra tiles | A grade-1 lesson with a ten-frame | 📋 | |
 
 ## Done in landed/open work (highlights)
@@ -175,6 +175,8 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 |---|---|---|
 | OpenAI, Google, OpenRouter only tested with mocks (Anthropic verified live) | Real APIs may differ from fixtures | When keys are available |
 | E2E runs in headless Chrome (Chromium); the app's macOS webview is WebKit, Windows WebView2 | Rendering can differ | Before Windows/Linux builds |
+| The worksheet PDF's typesetter is a native module (D103): the sidecar holds the one for the computer that built it | A build for another platform needs that platform's module installed; a signed build must allow the module the sidecar unpacks | Before Windows/Linux or signed builds |
+| Worksheet PDFs have no pictures (artworks, figures, drawings), are US Letter only, and always carry the key | An art worksheet on paper lacks what it asks about | Later |
 | Scanned PDFs and photos of a syllabus can't be read (no OCR); PDFs and text files can (N7) | Some syllabi only exist as scans | Later |
 | A goal's document (notes, N7) can't be seen or replaced after the goal is created; the roadmap draft only offers a syllabus for courses and exams | Fixing a misread PDF means a new goal | With the next goal-page change |
 | Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
