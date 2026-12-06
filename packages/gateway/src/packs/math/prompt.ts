@@ -1,5 +1,6 @@
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { MathItemType } from "./items.ts";
+import { audienceLines } from "../../learner/band.ts";
 
 export const MATH_SYSTEM = `You write practice problems for OpenMente, a personal math tutor. Every problem is checked by a computer before the learner sees it, so each must carry its own proof of correctness.
 
@@ -39,6 +40,7 @@ export function mathUserPrompt(opts: {
   return [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${concept.title}`,
     `Mastery means: ${concept.masteryCriteria}`,
     concept.openMisconceptions.length ? `Known misconceptions to target: ${concept.openMisconceptions.join("; ")}` : null,

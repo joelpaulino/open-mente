@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as api from "./api.ts";
-import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary } from "./api.ts";
+import { GRADES, gradeLabel, type ExtensionView, type Goal, type GoalInput, type GoalKind, type GoalSummary, type SchoolGrade } from "./api.ts";
 import { RaiseTarget } from "./RaiseTarget.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 
@@ -63,6 +63,8 @@ function Options<T extends string>({
 interface Props {
   first: boolean;
   weeklyHours: number;
+  /** The grade of the learner the goal is for, if they have one: what "the learner's grade" means in the grade menu. */
+  learnerGrade?: SchoolGrade | null;
   /** Edit an existing goal instead of creating one. */
   editing?: Goal;
   /** The editing goal's roadmap: none approved yet, approved but unstarted (can be rebuilt), or started. */
@@ -79,7 +81,7 @@ interface Props {
 }
 
 /** Onboarding step 3, "New goal", and "Edit goal": what you want to learn, why, and how far. */
-export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extension = null, onRaised, onProposalChanged, onCreated, onDeleted, onCancel }: Props) {
+export function GoalForm({ first, weeklyHours, learnerGrade = null, editing, roadmap = "none", extension = null, onRaised, onProposalChanged, onCreated, onDeleted, onCancel }: Props) {
   const [kind, setKind] = useState<GoalKind>(editing?.kind ?? "competence");
   const [statement, setStatement] = useState(editing?.statement ?? "");
   const [why, setWhy] = useState(editing?.why ?? "");
@@ -89,6 +91,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
   const [startNote, setStartNote] = useState(editing?.selfEstimateNote ?? "");
   const [target, setTarget] = useState<GoalInput["targetLevel"]>(editing?.targetLevel ?? "working");
   const [targetNote, setTargetNote] = useState(editing?.targetNote ?? "");
+  const [grade, setGrade] = useState<SchoolGrade | "">(editing?.grade ?? "");
   const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? "relaxed");
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help");
   const [sourceText, setSourceText] = useState("");
@@ -151,6 +154,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
             deadline: deadline || null,
             weeklyHours: hours,
             mode,
+            grade: grade || null,
             ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
           }),
         );
@@ -167,6 +171,7 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
           targetLevel: target,
           targetNote: targetNote.trim() || null,
           mode,
+          grade: grade || null,
           sourceText: sourceText.trim() || null,
           ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
         });
@@ -315,6 +320,21 @@ export function GoalForm({ first, weeklyHours, editing, roadmap = "none", extens
       </div>
 
       {/* A research space's level is chosen on its own page (D66), and it has no roadmap to plan for one. */}
+      {!editing?.space && (
+        <div className="section">
+          <h2>Grade</h2>
+          <label className="field">
+            <span>Teach this at <em>optional</em></span>
+            <select value={grade} onChange={(e) => setGrade(e.target.value as SchoolGrade | "")}>
+              <option value="">{learnerGrade ? `The learner's grade (${gradeLabel(learnerGrade)})` : "No particular grade"}</option>
+              {GRADES.map((g) => (
+                <option key={g} value={g}>{g === "K" ? "Kindergarten" : `Grade ${g}`}</option>
+              ))}
+            </select>
+          </label>
+          <p className="hint">Lessons, problems and feedback are written for a student of that age. It applies to lessons made from now on.</p>
+        </div>
+      )}
       {editing?.space ? null : started ? (
         <div className="section">
           {/* A space's level is its depth, and the chooser below says which one it's at. */}

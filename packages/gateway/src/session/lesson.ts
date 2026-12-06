@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { namedWorksIn } from "./suggested.ts";
-import type { ConceptView, Goal } from "../state/store.ts";
+import type { ConceptView, Goal, SchoolGrade } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { choiceFields, keyCheckChoices, shuffleChoice, verifyChoice } from "../packs/choice.ts";
 import { verifyMathChoice } from "../packs/math/pack.ts";
 import type { PackContext } from "../packs/types.ts";
 import { atMost, optionalText, text, validItems } from "../lenient.ts";
+import { audienceLines, bandOf, gradeLabel, readingLevel, tooHard } from "../learner/band.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
@@ -98,7 +99,17 @@ export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & {
   /** Asked for while checking (CK2): graded, but practice only: not mastery evidence, not in the lesson's check score. */
   extra?: boolean;
 };
-export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[] };
+/** How a lesson written for a grade reads, measured by code (D100): the reading grade (English), the words a sentence, and whether it was asked for again, simpler. */
+export interface LessonReading {
+  grade: number | null;
+  sentenceWords: number;
+  for: SchoolGrade;
+  rewritten: boolean;
+}
+export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[]; reading?: LessonReading };
+
+/** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
+const lessonProse = (l: Lesson): string => [l.intro, ...l.sections.map((s) => s.body), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
 
@@ -141,10 +152,12 @@ export async function generateLesson(
   concept: ConceptView,
   opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null; /** Figures of the learner's course document offered to this lesson (D97), each under the code the prompt gave it. */ figures?: readonly (LessonFigure & { code: string })[] },
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
+  const band = bandOf(goal.audienceGrade);
   const user = [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
     goal.selfEstimate ? `Starting point: ${goal.selfEstimate}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}` : null,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${concept.title}`,
     `Mastery means: ${concept.masteryCriteria}`,
     opts.prereqTitles.length ? `Already covered before this: ${opts.prereqTitles.join(", ")}` : null,
@@ -160,14 +173,38 @@ export async function generateLesson(
       : concept.pack === "science"
         ? "If this concept is worked with numbers (as in physics or chemistry), its check questions are mainly problems to solve by hand (see the rules); if it is descriptive (as much of biology is), they are of kind \"explain\"."
         : null,
-    `Time for the lesson: about ${opts.minutes} minutes of reading and thinking.`,
+    // A younger learner's lesson is shorter, whatever the study time holds (D100).
+    `Time for the lesson: about ${band ? Math.min(opts.minutes, band.lessonMinutes) : opts.minutes} minutes of reading and thinking.`,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     opts.sources ? `\n${opts.sources}` : null,
     "Write the explanation now. JSON only.",
   ]
     .filter(Boolean)
     .join("\n");
-  const { value, model } = await jsonCall(deps, "tutor", "lesson", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
+  let { value, model } = await jsonCall(deps, "tutor", "lesson", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
+  // Written for a grade (D100): how hard it reads is measured by code, and a lesson that reads above
+  // the grade's band is asked for once more, simpler. The second is kept either way; what it measures is shown.
+  let reading: LessonReading | undefined;
+  if (band && goal.audienceGrade) {
+    const first = readingLevel(lessonProse(value), goal.language);
+    reading = first ? { grade: first.grade, sentenceWords: first.sentenceWords, for: goal.audienceGrade, rewritten: false } : undefined;
+    if (first && tooHard(first, band)) {
+      const measured = first.grade !== null ? `at about grade ${Math.round(first.grade)}` : `with sentences of about ${Math.round(first.sentenceWords)} words`;
+      const again = await jsonCall(
+        deps,
+        "tutor",
+        "lesson",
+        SYSTEM,
+        `${user}\n\nA first version of this lesson read ${measured}: too hard for ${gradeLabel(goal.audienceGrade)}. Write it again from the start, the same content in order, with shorter sentences (about ${band.sentenceWords} words at most) and plainer words; say each needed term in everyday words when it first appears. JSON only.`,
+        LessonSchema,
+        { maxTokens: 24_000 },
+      );
+      value = again.value;
+      model = again.model;
+      const second = readingLevel(lessonProse(value), goal.language) ?? first;
+      reading = { grade: second.grade, sentenceWords: second.sentenceWords, for: goal.audienceGrade, rewritten: true };
+    }
+  }
 
   // Prove worked examples: math answers with SymPy, programming examples by running their tests.
   // An example that fails is dropped; one that couldn't be checked is shown unmarked.
@@ -218,7 +255,7 @@ export async function generateLesson(
     }
     return { ...s, figures };
   });
-  return { lesson: { ...value, sections, workedExamples, checkQuestions }, model };
+  return { lesson: { ...value, sections, workedExamples, checkQuestions, ...(reading ? { reading } : {}) }, model };
 }
 
 /**
@@ -327,6 +364,7 @@ export async function moreChecks(
   const user = [
     `Learner's goal: ${goal.statement} (target: ${goal.targetLevel})`,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${concept.title}`,
     `Mastery means: ${concept.masteryCriteria}`,
     math ? "This is a math or science concept: write problems to solve by hand." : "Write explain questions.",

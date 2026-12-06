@@ -9,6 +9,7 @@ import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { standingView, topicsAbove } from "./view.ts";
 import { atMost, text } from "../lenient.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Connection questions (N2, DESIGN §13b): learning is also making links. Code picks two concepts
@@ -228,6 +229,7 @@ export class Connections {
       const criteria = (id: string) => store.conceptWithGoal(id).concept.masteryCriteria;
       const user = [
         `Learner's language: ${goal.language}`,
+        ...audienceLines(goal),
         `Concept A: ${a.title} (${a.field} → ${a.subfield}). The learner can: ${criteria(a.id)}`,
         `Concept B: ${b.title} (${b.field} → ${b.subfield}). The learner can: ${criteria(b.id)}`,
         "Reply with the JSON only.",

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { gradeOpenAnswer, gradeOriginalWork } from "../../session/grading.ts";
 import type { Pack } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
+import { audienceLines } from "../../learner/band.ts";
 
 /**
  * A practice task for a sub-skill (P3): something the learner does (give a talk, sketch from life,
@@ -47,6 +48,7 @@ export const skillPack: Pack<SkillItem> = {
     [
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
       `Learner's language: ${goal.language}`,
+      ...audienceLines(goal),
       `Sub-skill: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
       concept.openMisconceptions.length ? `Weaknesses seen so far: ${concept.openMisconceptions.join("; ")}` : null,

@@ -1,0 +1,163 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { mathUserPrompt } from "../packs/math/prompt.ts";
+import { tutorSystemPrompt } from "../session/grading.ts";
+import { generateLesson } from "../session/lesson.ts";
+import { statePath } from "../state/db.ts";
+import { Store, type ConceptView, type Goal } from "../state/store.ts";
+import { audienceLines, BANDS, bandOf, readingLevel, tooHard } from "./band.ts";
+
+const EASY = "We have a pizza. We cut it in two. Each part is one half. Two halves make one whole. Now cut each half in two. We get four parts. Each part is one quarter. Four quarters make one whole. You can eat one part.";
+const HARD =
+  "Equivalent fractions represent identical proportional quantities notwithstanding their differing numerators and denominators, a relationship established by multiplying or dividing both components by an identical nonzero integer. Consequently, the transformation preserves the underlying rational magnitude while altering its symbolic representation, which facilitates subsequent arithmetic manipulation involving dissimilar denominators. Understanding this invariance constitutes a foundational prerequisite for proportional reasoning.";
+
+describe("age bands (D100)", () => {
+  it("maps a grade to its band; no grade, no band", () => {
+    expect([bandOf("K")!.id, bandOf("2")!.id, bandOf("3")!.id, bandOf("5")!.id, bandOf("6")!.id, bandOf("8")!.id, bandOf("9")!.id, bandOf("12")!.id]).toEqual(["k2", "k2", "35", "35", "68", "68", "912", "912"]);
+    expect(bandOf(null)).toBeNull();
+    expect(BANDS.k2.choiceOptions).toBe(3);
+  });
+
+  it("tells writers who they write for, only when there is a grade", () => {
+    expect(audienceLines({ audienceGrade: null })).toEqual([]);
+    expect(audienceLines({})).toEqual([]);
+    const [line] = audienceLines({ audienceGrade: "4" });
+    expect(line).toContain("a student in grade 4 (about 9–10 years old)");
+    expect(line).toContain("Short, plain sentences.");
+    expect(line).toContain("A multiple-choice question has 4 options.");
+    expect(audienceLines({ audienceGrade: "K" })[0]).toContain("kindergarten (about 5–6 years old)");
+    expect(audienceLines({ audienceGrade: "1" })[0]).toContain("has 3 options");
+  });
+
+  it("measures how hard a text reads: English by its reading grade, any language by its sentences", () => {
+    const easy = readingLevel(EASY, "en")!;
+    const hard = readingLevel(HARD, "en")!;
+    expect(easy.grade).toBeLessThan(3);
+    expect(hard.grade).toBeGreaterThan(14);
+    expect(tooHard(easy, BANDS["35"])).toBe(false);
+    expect(tooHard(hard, BANDS["35"])).toBe(true);
+    expect(tooHard(hard, BANDS["912"])).toBe(true);
+    // Formulas, code and markup aren't prose: they don't make a text read harder.
+    const marked = readingLevel(`${EASY}\n\n$$\\frac{1}{2} + \\frac{1}{4} = \\frac{3}{4}$$\n\n- **One half** is $\\frac{1}{2}$.\n\n\`\`\`python\nprint(1/2)\n\`\`\``, "en")!;
+    expect(marked.grade).toBeLessThan(3.5);
+    // Another language: no reading grade, sentence length only.
+    const spanish = readingLevel("Tenemos una pizza. La cortamos en dos. Cada parte es una mitad. Dos mitades hacen un entero. Ahora cortamos cada mitad en dos. Hay cuatro partes. Cada parte es un cuarto.", "es")!;
+    expect(spanish.grade).toBeNull();
+    expect(tooHard(spanish, BANDS.k2)).toBe(false);
+    expect(tooHard({ grade: null, sentenceWords: 30, words: 300 }, BANDS["35"])).toBe(true);
+    // Too little to measure.
+    expect(readingLevel("Two halves make a whole.", "en")).toBeNull();
+  });
+});
+
+describe("a goal's grade", () => {
+  let home: string;
+  let store: Store;
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "om-band-"));
+    store = new Store(statePath(home));
+  });
+  afterEach(async () => {
+    store.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  const input = { kind: "competence" as const, statement: "Fractions", weeklyHours: 2, targetLevel: "working" as const, mode: "relaxed" as const, language: "en" };
+
+  it("is its own, else its learner's; the roadmaps made from it keep it", () => {
+    store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: "4" });
+    const hers = store.createGoal(input);
+    expect([hers.grade, hers.audienceGrade]).toEqual([null, "4"]);
+    const ahead = store.createGoal({ ...input, statement: "Ratios", grade: "6" });
+    expect([ahead.grade, ahead.audienceGrade]).toEqual(["6", "6"]);
+    const topic = store.addConcept(ahead.id, { title: "Unit rates", pack: "math", masteryCriteria: "Find a unit rate" });
+    expect(store.createSubgoal(topic, null).audienceGrade).toBe("6");
+    // The learner moves up a grade: goals without their own follow.
+    store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: "5" });
+    expect(store.getGoal(hers.id).audienceGrade).toBe("5");
+    expect(store.listGoals().map((g) => g.audienceGrade)).toEqual(["5", "6", "6"]);
+    // It can be set and cleared on the goal.
+    expect(store.updateGoal(hers.id, { grade: "3" }).audienceGrade).toBe("3");
+    expect(store.updateGoal(hers.id, { grade: null }).audienceGrade).toBe("5");
+    // No grade anywhere: nothing is said, as before.
+    store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: null });
+    expect(store.getGoal(hers.id).audienceGrade).toBeNull();
+  });
+
+  it("reaches the problem writers and the tutor", () => {
+    store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: "2" });
+    const goal = store.createGoal(input);
+    const concept = { title: "Halves", masteryCriteria: "Name a half", openMisconceptions: [] } as unknown as ConceptView;
+    expect(mathUserPrompt({ goal, concept, count: 3, difficulty: 1, types: ["numeric"], avoid: [] })).toContain("Who it is for: a student in grade 2");
+    expect(tutorSystemPrompt(goal, "Halves", null)).toContain("Who it is for: a student in grade 2");
+    expect(tutorSystemPrompt({ ...goal, audienceGrade: null }, "Halves", null)).not.toContain("Who it is for");
+  });
+});
+
+describe("a lesson written for a grade", () => {
+  const lessonWith = (body: string) => ({
+    title: "Halves and quarters",
+    intro: body,
+    sections: [{ heading: "Cutting a pizza", body }],
+    workedExamples: [],
+    keyIdeas: ["Two halves make a whole."],
+    cards: [{ front: "How many halves make a whole?", back: "Two" }],
+    checkQuestions: [{ question: "What is a half?", rubric: ["one of two equal parts"] }],
+  });
+  const prompts: string[] = [];
+  let replies: unknown[] = [];
+  const streamer: Streamer = {
+    streamSimple: (_m, c) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        prompts.push(String(c.messages[0]!.content));
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify(replies[Math.min(prompts.length - 1, replies.length - 1)]) + "\n```" };
+        yield { type: "done", reason: "stop" };
+      })(),
+  };
+  const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
+  const goal = (audienceGrade: Goal["audienceGrade"]) => ({ statement: "Fractions", targetLevel: "working", language: "en", audienceGrade }) as Goal;
+  const concept = { title: "Halves and quarters", pack: "general", masteryCriteria: "Name halves and quarters", prereqs: [] } as unknown as ConceptView;
+  const make = (g: Goal, minutes = 40) => generateLesson(deps, g, concept, { minutes, remediation: [], prereqTitles: [] });
+  beforeEach(() => {
+    prompts.length = 0;
+  });
+
+  it("is told the grade, kept short, measured, and kept when it reads at the grade", async () => {
+    replies = [lessonWith(EASY)];
+    const { lesson } = await make(goal("4"));
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Who it is for: a student in grade 4");
+    expect(prompts[0]).toContain("about 15 minutes"); // the band's lesson, not the study time's 40
+    expect(lesson.reading).toMatchObject({ for: "4", rewritten: false });
+    expect(lesson.reading!.grade).toBeLessThan(3);
+  });
+
+  it("is asked for once more, simpler, when it reads above the grade; the second is kept either way", async () => {
+    replies = [lessonWith(HARD), lessonWith(EASY)];
+    const { lesson } = await make(goal("4"));
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatch(/A first version of this lesson read at about grade \d+: too hard for grade 4/);
+    expect(lesson.intro).toBe(EASY);
+    expect(lesson.reading).toMatchObject({ rewritten: true });
+    expect(lesson.reading!.grade).toBeLessThan(3);
+    // Still too hard the second time: kept, and what it measures is said.
+    prompts.length = 0;
+    replies = [lessonWith(HARD), lessonWith(HARD)];
+    const again = await make(goal("4"));
+    expect(prompts).toHaveLength(2);
+    expect(again.lesson.reading).toMatchObject({ rewritten: true });
+    expect(again.lesson.reading!.grade).toBeGreaterThan(14);
+  });
+
+  it("without a grade is written as before: no audience line, the study time's length, nothing measured", async () => {
+    replies = [lessonWith(HARD)];
+    const { lesson } = await make(goal(null));
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).not.toContain("Who it is for");
+    expect(prompts[0]).toContain("about 40 minutes");
+    expect(lesson.reading).toBeUndefined();
+  });
+});

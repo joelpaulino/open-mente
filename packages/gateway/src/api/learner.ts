@@ -91,6 +91,8 @@ const GoalFields = {
     targetNote: optionalText(500),
     mode: z.enum(["relaxed", "strict"]),
     integrity: z.enum(["feedback", "no_outside_help"]).optional(),
+    /** The grade this goal is taught at, when it isn't the learner's (D100); null: the learner's. */
+    grade: z.enum(GRADES).nullish(),
     language: z.string().refine(isLanguageTag, "Unknown language code.").optional(),
     /** Course syllabus or exam spec, pasted as text. */
     sourceText: z.string().trim().max(60_000).optional().nullable(),

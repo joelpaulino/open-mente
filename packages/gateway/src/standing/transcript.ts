@@ -8,6 +8,7 @@ import { ladder } from "./ladders.ts";
 import { level } from "./text.ts";
 import { standingView, type SubfieldView } from "./view.ts";
 import { text } from "../lenient.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * The field tutor's transcript (K4, DESIGN §13a). The tutor is an expert in the field with no
@@ -226,6 +227,7 @@ export class Transcript {
     const known = [...facts(store, field.field, goal.learnerId), ...facts(store, null, goal.learnerId)];
     const user = [
       `Learner's language: ${goal.language}`,
+      ...audienceLines(goal),
       `Field: ${field.field} → ${field.name}. Concept studied: ${focus.title}.`,
       summary.practice ? `Practice: ${summary.practice.correct} of ${summary.practice.answered} right first try.` : null,
       (summary.newMisconceptions ?? []).length ? `Misconceptions found this lesson: ${summary.newMisconceptions!.join("; ")}` : null,

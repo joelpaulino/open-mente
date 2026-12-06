@@ -7,6 +7,7 @@ import { ConceptDraftSchema, DraftSchema, extractJson, MilestoneDraftSchema, PAC
 import { MAX_REPAIRS, PlannerError, type PlanProgress } from "./planner.ts";
 import { repairPrompt, TARGET, type Source } from "./prompt.ts";
 import { text as lenientText } from "../lenient.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Raising the target of a goal that has a roadmap (G2, DESIGN D46): the planner proposes only what
@@ -104,6 +105,7 @@ export function extendUserPrompt(
     `Target level was: ${TARGET[goal.targetLevel]}${goal.targetNote ? ` — ${goal.targetNote}` : ""}`,
     `New target level: ${TARGET[target]}${targetNote ? ` — ${targetNote}` : ""}`,
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     "",
     "The roadmap so far (key: title — mastery criteria; * = already mastered; (optional) = set aside when the target was lowered, and required again at the new level, so don't add it again):",
     // In a research space each step reads sections of the material: saying which shows what's left to cover.

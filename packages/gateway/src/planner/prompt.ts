@@ -1,5 +1,6 @@
 import type { Goal, Profile } from "../state/store.ts";
 import { PACKS, type OtherConcept } from "./draft.ts";
+import { audienceLines } from "../learner/band.ts";
 
 export interface Source {
   kind: string;
@@ -117,6 +118,7 @@ export function plannerUserPrompt(opts: {
     `Target level: ${TARGET[goal.targetLevel]}${goal.targetNote ? ` — ${goal.targetNote}` : ""}`,
     `Time: ${goal.weeklyHours} hours per week${goal.deadline ? `, deadline ${goal.deadline}` : ", no deadline"}`,
     `Learner's language: ${goal.language}${profile?.timezone ? ` (time zone ${profile.timezone})` : ""}`,
+    ...audienceLines(goal),
     "",
     KIND_RULES[goal.kind],
     // A sub-goal starts from the items before it in the roadmap above, not from scratch.

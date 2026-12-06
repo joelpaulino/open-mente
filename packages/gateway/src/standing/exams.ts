@@ -16,6 +16,7 @@ import { SkillItemSchema, skillPack } from "../packs/skill/pack.ts";
 import { jsonCall } from "../session/llm.ts";
 import { ladder } from "./ladders.ts";
 import { standingView, type SubfieldView } from "./view.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Standing exams (K3, DESIGN §13a): a rung is *confirmed* only by passing one. Mixed (concepts from
@@ -255,6 +256,7 @@ export class StandingExams {
           `Field: ${s.field}`,
           `Subfield: ${s.name}`,
           `Learner's language: ${goal.language}`,
+          ...audienceLines(goal),
           `What the learner has mastered in it:\n${studied.slice(-40).map((t) => `- ${t}`).join("\n")}`,
           "Reply with the JSON only.",
         ].join("\n\n");

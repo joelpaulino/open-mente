@@ -123,6 +123,8 @@ export interface LearnerRef {
 }
 /** How a learner is named on the page: the one who hasn't given a name is "You". */
 export const learnerName = (l: { name: string | null }) => l.name?.trim() || "You";
+/** "kindergarten", "grade 4". */
+export const gradeLabel = (g: SchoolGrade) => (g === "K" ? "kindergarten" : `grade ${g}`);
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 
@@ -162,9 +164,14 @@ export interface GoalInput {
   mode: "relaxed" | "strict";
   integrity?: "feedback" | "no_outside_help";
   sourceText?: string | null;
+  /** The grade this goal is taught at, when it isn't the learner's (D100). Null: the learner's. */
+  grade?: SchoolGrade | null;
 }
 
-export interface Goal extends Required<GoalInput> {
+export interface Goal extends Required<Omit<GoalInput, "grade">> {
+  grade?: SchoolGrade | null;
+  /** The grade it is taught at: its own, else its learner's. */
+  audienceGrade?: SchoolGrade | null;
   id: string;
   slug: string;
   /** A topic's own goal (H2): the concept of the goal above that it expands. */
@@ -697,6 +704,8 @@ export interface WorkedExample {
 export interface Lesson {
   title: string;
   intro: string;
+  /** Written for a grade (D100): how it reads, measured by the app. */
+  reading?: { grade: number | null; sentenceWords: number; for: SchoolGrade; rewritten: boolean };
   sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];

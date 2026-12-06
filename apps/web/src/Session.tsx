@@ -134,6 +134,14 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         </p>
       )}
       <MathText text={lesson.intro} className="lede" />
+      {/* Written for a grade: what the app measured, so whoever is in charge can see it wasn't left to the model's say-so. */}
+      {lesson.reading && (
+        <p className="hint reading-level">
+          Written for {api.gradeLabel(lesson.reading.for)}.{" "}
+          {lesson.reading.grade !== null ? (Math.round(lesson.reading.grade) < 1 ? "It reads below grade 1" : `It reads at about grade ${Math.round(lesson.reading.grade)}`) : `Its sentences average ${Math.round(lesson.reading.sentenceWords)} words`}
+          {lesson.reading.rewritten ? " (after being asked for again, simpler)" : ""}; the subject's own terms can raise that.
+        </p>
+      )}
       {lesson.sections.map((s, i) => (
         <section key={s.heading} className="lesson-section">
           <h2>{s.heading}</h2>

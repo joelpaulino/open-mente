@@ -4,6 +4,7 @@ import { standingView } from "../standing/view.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { atMost, text } from "../lenient.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Teach-back (F1–F2, the Feynman technique; DESIGN §13c): explain the concept, simply, to someone
@@ -86,6 +87,7 @@ Return ONLY a JSON object in a \`\`\`json code block: { "questions": ["...", "..
 export async function studentQuestions(deps: LlmDeps, goal: Goal, concept: { title: string; masteryCriteria: string }, audience: Audience, explanation: string): Promise<{ questions: string[]; model: string }> {
   const user = [
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `You are: ${audience.label}. You know: ${audience.knows}.`,
     `The concept being explained to you: ${concept.title}`,
     `The explanation:\n<<<explanation\n${explanation.replace(/[<>]{3,}/g, " ").slice(0, 6000)}\nexplanation>>>`,
@@ -148,6 +150,7 @@ export async function gradeTeachBack(
   const clean = (t: string, max: number) => t.replace(/[<>]{3,}/g, " ").slice(0, max);
   const user = [
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${x.concept.title}. Mastery means: ${x.concept.masteryCriteria}`,
     `The listener: ${x.audience.label}, who knows: ${x.audience.knows}.`,
     `Rubric:\n${TEACH_RUBRIC.map((r) => `- ${r}`).join("\n")}`,
@@ -209,6 +212,7 @@ export async function gradeSimplify(
   const clean = (t: string, max: number) => t.replace(/[<>]{3,}/g, " ").slice(0, max);
   const user = [
     `Learner's language: ${goal.language}`,
+    ...audienceLines(goal),
     `Concept: ${x.concept.title}. Mastery means: ${x.concept.masteryCriteria}`,
     `The listener: ${x.audience.label}, who knows: ${x.audience.knows}.`,
     `Rubric:\n${SIMPLIFY_RUBRIC.map((r) => `- ${r}`).join("\n")}`,

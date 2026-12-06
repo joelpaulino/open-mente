@@ -3,6 +3,7 @@ import { gradeOpenAnswer } from "../../session/grading.ts";
 import { choiceFields, gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
+import { audienceLines } from "../../learner/band.ts";
 
 const common = {
   prompt: z.string().trim().min(5).max(4000),
@@ -90,6 +91,7 @@ export const writingPack: Pack<WritingItem> = {
     [
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
       `Learner's language: ${goal.language}`,
+      ...audienceLines(goal),
       `Concept: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
       concept.openMisconceptions.length ? `Known weaknesses to target: ${concept.openMisconceptions.join("; ")}` : null,
