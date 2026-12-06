@@ -23,7 +23,15 @@ export interface EvidenceInput {
   score: number;
   grader: Grader;
   ts: string | Date;
+  /** How much this answer counts beside its grader's weight (default 1): a multiple-choice answer counts half (D102). */
+  weight?: number;
 }
+
+/**
+ * What an answer to a practice item counts for, by the item's type: a multiple-choice answer can
+ * be right by guessing (one time in four), so it counts half.
+ */
+export const itemWeight = (type: string): number => (type === "choice" ? 0.5 : 1);
 
 export interface MasteryEstimate {
   estimate: number | null;
@@ -87,7 +95,7 @@ export function computeMastery(evidence: readonly EvidenceInput[], now: Date = n
     while (j < newestFirst.length && newestFirst[j]!.at === newestFirst[i]!.at) j++;
     const together = newestFirst.slice(i, j);
     for (const e of together) {
-      const aged = GRADER_WEIGHT[e.grader] * Math.pow(0.5, Math.max(0, (now.getTime() - e.at) / DAY_MS) / HALF_LIFE_DAYS);
+      const aged = GRADER_WEIGHT[e.grader] * (e.weight ?? 1) * Math.pow(0.5, Math.max(0, (now.getTime() - e.at) / DAY_MS) / HALF_LIFE_DAYS);
       backing += aged;
       const w = aged * Math.pow(FOLLOWED, (gradedSince + (e.grader === "self" ? selfSince : 0)) / GRADER_WEIGHT.llm);
       weightSum += w;
@@ -96,7 +104,7 @@ export function computeMastery(evidence: readonly EvidenceInput[], now: Date = n
     for (const e of together) {
       // A self-report counts as a whole answer among self-reports: the last few ratings are what they say.
       if (e.grader === "self") selfSince += GRADER_WEIGHT.llm;
-      else gradedSince += GRADER_WEIGHT[e.grader];
+      else gradedSince += GRADER_WEIGHT[e.grader] * (e.weight ?? 1);
     }
     i = j;
   }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { atMost, text as lenientText } from "../../lenient.ts";
+import { choiceFields } from "../choice.ts";
 
 /**
  * Math practice items as the model writes them. Every numeric/expression item carries an
@@ -38,7 +39,22 @@ export const CodeItemSchema = z.object({
   tests: z.string().trim().min(5).max(8000),
 });
 
-export const MathItemSchema = z.discriminatedUnion("type", [NumericItemSchema, ExpressionItemSchema, CodeItemSchema]);
+/**
+ * Multiple choice (D102). When the options are numbers or formulas, `values` holds each one as
+ * plain math and `check` computes the right one: the key is then proved, and every other option
+ * proved different from it. Options that are statements have neither, and are checked like any
+ * pack's multiple choice (an independent model must choose the keyed answer).
+ */
+export const MathChoiceItemSchema = z.object({
+  type: z.literal("choice"),
+  ...common,
+  ...choiceFields,
+  values: z.array(z.coerce.string().trim().min(1).max(500)).max(6).nullish(),
+  check: z.string().trim().min(1).max(4000).nullish(),
+  variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
+});
+
+export const MathItemSchema = z.discriminatedUnion("type", [NumericItemSchema, ExpressionItemSchema, CodeItemSchema, MathChoiceItemSchema]);
 export type MathItem = z.infer<typeof MathItemSchema>;
 export type MathItemType = MathItem["type"];
 
@@ -52,18 +68,20 @@ export interface PublicMathItem {
   difficulty: number;
   variables?: string[];
   starter?: string;
+  options?: string[];
 }
 
 export function publicView(item: MathItem): PublicMathItem {
   const base = { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty };
   if (item.type === "expression") return { ...base, variables: item.variables };
   if (item.type === "code") return { ...base, starter: item.starter };
+  if (item.type === "choice") return { ...base, options: item.options };
   return base;
 }
 
 /** A check that merely restates the answer proves nothing. */
-export function isTrivialCheck(item: MathItem): boolean {
-  if (item.type === "code") return false;
+export function isTrivialCheck(item: { type: string; check?: string | null | undefined; answer?: string }): boolean {
+  if (item.type === "code" || !item.check || item.answer === undefined) return false;
   const norm = (s: string) => s.replace(/\s+/g, "").replace(/\*\*/g, "^").toLowerCase();
   const check = norm(item.check);
   return check === norm(item.answer) || /^[-+]?[\d.]+(e[-+]?\d+)?$/.test(check) || /^[-+]?\d+\/\d+$/.test(check);

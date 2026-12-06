@@ -8,7 +8,7 @@ import { ExtensionSchema, mergeExtension, type Extension } from "../planner/exte
 import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
 import { packFor } from "../packs/registry.ts";
-import { computeMastery, conceptStatus, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
+import { computeMastery, conceptStatus, itemWeight, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 export type SelfEstimate = "new" | "some" | "rusty" | "comfortable";
@@ -1004,13 +1004,13 @@ export class Store {
 
   // ---------- evidence → mastery ----------
 
-  recordEvidence(asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string }): MasteryEstimate {
+  recordEvidence(asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
     return this.db.tx(() => {
       if (!this.db.get("SELECT 1 FROM concepts WHERE id = ?", asked)) throw new StateError("not_found", "Concept not found.");
       // Work on a concept studied in another goal (D93) is that goal's concept's: one place for all of it.
       const conceptId = this.studiedAs(asked);
       this.db.run(
-        "INSERT INTO evidence (concept_id, kind, score, grader, note, artifact_ref, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO evidence (concept_id, kind, score, grader, note, artifact_ref, ts, weight) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         conceptId,
         e.kind,
         e.score,
@@ -1018,6 +1018,7 @@ export class Store {
         e.note ?? null,
         e.artifactRef ?? null,
         this.iso(),
+        e.weight ?? 1,
       );
       this.resolveOutgrownMisconceptions(conceptId);
       return this.recomputeMastery(conceptId);
@@ -1082,8 +1083,8 @@ export class Store {
 
   /** The only writer of the mastery table. */
   recomputeMastery(conceptId: string): MasteryEstimate {
-    const evidence = this.db.all<{ score: number; grader: Grader; ts: string }>(
-      "SELECT score, grader, ts FROM evidence WHERE concept_id = ? ORDER BY ts, id",
+    const evidence = this.db.all<{ score: number; grader: Grader; ts: string; weight: number }>(
+      "SELECT score, grader, ts, weight FROM evidence WHERE concept_id = ? ORDER BY ts, id",
       conceptId,
     );
     const m = computeMastery(evidence, this.#now());
@@ -1732,6 +1733,7 @@ export class Store {
         score: a.score,
         grader: a.grader ?? "deterministic",
         artifactRef: `item:${itemId}`,
+        weight: itemWeight(item.type),
       });
       return { counted: true, mastery };
     });

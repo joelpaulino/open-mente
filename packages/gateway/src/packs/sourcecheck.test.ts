@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema } from "../config.ts";
 import { addSource, SourceInputSchema, sourceTextsFor } from "../library/library.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
@@ -11,6 +11,9 @@ import { generateItems } from "./generate.ts";
 import { historyPack } from "./history/pack.ts";
 import { mathPack } from "./math/pack.ts";
 import { checkAgainstSources } from "./sourcecheck.ts";
+
+// Multiple-choice options keep the order they were written in here: the shuffle (choice.test.ts) would move the keys these tests script.
+beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
 
 let home: string;
 let store: Store;

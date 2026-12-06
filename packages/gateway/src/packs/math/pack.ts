@@ -3,6 +3,7 @@ import type { ModelTarget, Streamer } from "../../models/runtime.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { Verifier } from "../../verify/verifier.ts";
 import { generateItems, type PracticeProgress } from "../generate.ts";
+import { gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack } from "../types.ts";
 import { isTrivialCheck, MathItemSchema, publicView, type MathItem, type MathItemType } from "./items.ts";
 import { MATH_SYSTEM, mathUserPrompt } from "./prompt.ts";
@@ -11,8 +12,39 @@ export type { PracticeProgress, Rejection } from "../generate.ts";
 
 const EXACT = 1e-9;
 
+type MathChoiceItem = Extract<MathItem, { type: "choice" }>;
+
+/**
+ * Prove a multiple-choice item (D102). With `values` and `check`: the keyed option equals what
+ * the check computes and no other option does. Returns the item with its options shuffled.
+ */
+async function verifyMathChoice(verifier: Verifier, item: MathChoiceItem): Promise<{ item: MathChoiceItem } | { reason: string }> {
+  const reason = verifyChoice(item);
+  if (reason) return { reason };
+  const { values, check } = item;
+  if (values?.length && check) {
+    if (values.length !== item.options.length) return { reason: "the values don't line up with the options" };
+    const kind = item.variables.length ? "expression" : "numeric";
+    if (isTrivialCheck({ type: kind, check, answer: values[item.correct]! })) return { reason: "the check just restates the answer instead of computing it" };
+    const equals = (value: string) => verifier.call<{ ok: boolean; reason: string | null }>("om_check", [kind, check, value, item.variables, EXACT, EXACT]);
+    const key = await equals(values[item.correct]!);
+    if (!key.ok) return { reason: key.reason ?? "the keyed option and the check disagree" };
+    for (let i = 0; i < values.length; i++) {
+      if (i === item.correct) continue;
+      const r = await equals(values[i]!);
+      if (r.ok) return { reason: `option ${i + 1} is also correct` };
+      // A wrong option must be wrong, not unreadable: only "stated answer … != computed …" proves that.
+      if (!r.reason?.includes(" != computed ")) return { reason: `option ${i + 1}: ${r.reason ?? "couldn't be compared"}` };
+    }
+    return { item: shuffleChoice(item, ["values"]) };
+  }
+  // Half a proof is a mistake by the writer, not a question about statements.
+  if (values?.length || check) return { reason: "the options' values and the check must both be given, or neither" };
+  return { item: shuffleChoice({ ...item, values: null, check: null }) };
+}
+
 /** Prove a generated item correct with SymPy / by running its reference solution. */
-export async function verifyItem(verifier: Verifier, item: MathItem): Promise<string | null> {
+export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, MathChoiceItem>): Promise<string | null> {
   if (item.type === "code") {
     const ref = await verifier.call<{ passed: number; total: number; error?: string; failures?: { error: string }[] }>("om_run_code", [item.reference, item.tests]);
     if (ref.error) return `reference solution doesn't run: ${ref.error}`;
@@ -37,20 +69,23 @@ export async function verifyItem(verifier: Verifier, item: MathItem): Promise<st
 
 export const mathPack: Pack<MathItem> = {
   id: "math",
-  types: ["numeric", "expression", "code"],
+  types: ["numeric", "expression", "code", "choice"],
   schema: MathItemSchema,
   system: MATH_SYSTEM,
   userPrompt: (o) => mathUserPrompt({ ...o, types: o.types as MathItemType[] }),
   needsVerifier: true,
   async verify(item, ctx) {
     if (!ctx.verifier) return { reason: "the math checker isn't available" };
+    if (item.type === "choice") return verifyMathChoice(ctx.verifier, item);
     const reason = await verifyItem(ctx.verifier, item);
     return reason ? { reason } : { item };
   },
+  /** Multiple choice: an independent grader-model pass must pick the keyed answer (packs/choice.ts). */
+  verifyBatch: (items, ctx) => keyCheckOnlyChoices(items, ctx),
   grade: (item, response, ctx) => gradeMathItem(ctx.verifier!, item, response),
   publicView: (item) => ({ ...publicView(item) }),
-  revealView: (item) => (item.type === "code" ? {} : { answer: item.answer }),
-  expectedText: (item) => (item.type === "code" ? "(see tests)" : item.answer),
+  revealView: (item) => (item.type === "code" ? {} : item.type === "choice" ? { correctIndex: item.correct } : { answer: item.answer }),
+  expectedText: (item) => (item.type === "code" ? "(see tests)" : item.type === "choice" ? (item.options[item.correct] ?? "") : item.answer),
 };
 
 /** Math practice (kept for callers from M4): the generic generator with the math pack. */
@@ -93,6 +128,7 @@ export function generateMathItems(opts: {
 
 /** Deterministic grading against the verified answer. */
 export async function gradeMathItem(verifier: Verifier, item: MathItem, response: string): Promise<GradeResult> {
+  if (item.type === "choice") return gradeChoice(item, response);
   if (item.type === "code") {
     const r = await verifier.call<{ passed: number; total: number; error?: string; failures?: { test: string; error: string }[] }>(
       "om_run_code",
