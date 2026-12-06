@@ -181,7 +181,7 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     expect(file.headers.get("content-disposition")).toMatch(new RegExp(`filename=".+-${w.code}\\.pdf"`));
     expect(Buffer.from(await file.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
     const saved = await (await send("POST", `/api/worksheets/${w.id}/pdf`, {})).json();
-    expect(saved).toMatchObject({ file: expect.stringMatching(new RegExp(`-${w.code}\\.pdf$`)), shown: true, plainMath: 0 });
+    expect(saved).toMatchObject({ file: expect.stringMatching(new RegExp(`-${w.code}\\.pdf$`)), shown: true, plainMath: false });
     expect(revealed.at(-1)).toBe(join(home, "workspace", "goals", slug, "worksheets"));
     expect((await readFile(join(revealed.at(-1)!, saved.file))).subarray(0, 5).toString()).toBe("%PDF-");
     expect(call).toBe(before);

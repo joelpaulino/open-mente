@@ -1,16 +1,16 @@
-import { tex2typst } from "tex2typst";
 import { BANDS, type BandId } from "../learner/band.ts";
+import type { DrawMath } from "./math.ts";
 
 /**
  * A worksheet as a typeset document (D103, WS2). The gateway writes Typst source from the problems
  * as the learner is shown them, and the Typst compiler makes the PDF: real text and real math
  * (vector shapes, not a picture of the page), in any language the computer has a font for.
  *
- * What a model wrote must never run as Typst code (which can read files). Plain text goes in as
- * string values, which can't. Formulas are the risk: converted LaTeX becomes live Typst math, where
- * a call is possible, so a formula is only typeset when it passes `safeMath` (below); otherwise its
- * LaTeX is shown as it was typed. The compiler is also shut in an empty folder (`pdf.ts`), and the
- * document hides the one module math could reach files through.
+ * What a model wrote must never run as Typst code (which can read files and run programs). So it
+ * only ever enters the document as string values: plain text as a string, a formula as the bytes of
+ * a drawing of it (`math.ts`), or as its LaTeX in a string when it can't be drawn. Formulas were once
+ * converted to Typst's own math, and review twice found a way from there to running code; a filter
+ * on the converted text was the wrong wall. The compiler is also shut in an empty folder (`pdf.ts`).
  */
 
 /** A string value in Typst source: shown as written, never read as markup or code. */
@@ -20,64 +20,26 @@ export const typstString = (s: string): string => `"${s.replace(/\\/g, "\\\\").r
 const plain = (s: string): string => (s ? `#${typstString(s)}` : "");
 
 export interface TypstOptions {
-  /** Show formulas as their LaTeX text instead of typesetting them (the last fallback when a document doesn't compile). */
-  mathAsText?: boolean;
-  /** Formulas (by their LaTeX) the compiler refused: shown as typed, the others typeset. */
-  badMath?: ReadonlySet<string>;
-  /** Filled with every formula that was typeset, so one that doesn't compile can be found. */
-  seenMath?: Set<string>;
+  /** Draws a formula (`math.ts`). Without one, or when it can't draw a formula, the formula's LaTeX is shown as it was typed. */
+  draw?: DrawMath | undefined;
 }
 
-/** The longest formula, and the deepest nesting, that is converted: the converter's time grows very fast with depth. */
-const MATH_MAX_CHARS = 400;
-const MATH_MAX_DEPTH = 8;
+/** Formulas that are hard to read squeezed into a line of text: on paper they are drawn at full size where they stand. */
+const FULL_SIZE = /\\(d?frac|begin|sum|int|lim|binom|prod)\b/;
 
 /**
- * A formula as Typst math, or null when it mustn't be typeset. Converted LaTeX is live Typst math,
- * so this is the gate between what a model wrote and code the compiler would run:
- * - a quote in the LaTeX is refused outright (the converter copies the text of `\text{…}` into a
- *   Typst string without escaping it, so a quote there ends the string and what follows is code);
- * - long or deeply nested formulas are refused (the converter can take minutes on them);
- * - in what the converter gives back, once well-formed strings and escaped characters are set
- *   aside, there must be no `#` (code), `$` (the formula's end), backtick, stray quote or comment
- *   opener, and no `std` (the one module reachable from math that reads files; the document hides
- *   it as well).
+ * A formula on the page: a drawing of it, placed as a picture and set on the line of text, or its
+ * LaTeX as typed when it couldn't be drawn. Either way it enters the document as a string value
+ * (the drawing's bytes, or the text): no part of a formula is ever Typst markup, math or code.
  */
-export function safeMath(tex: string): string | null {
-  const source = tex.trim();
-  if (!source || source.length > MATH_MAX_CHARS || source.includes('"')) return null;
-  let depth = 0;
-  for (const c of source) {
-    if (c === "{" || c === "[" || c === "(") depth++;
-    else if (c === "}" || c === "]" || c === ")") depth--;
-    if (depth > MATH_MAX_DEPTH) return null;
-  }
-  let converted: string;
-  try {
-    converted = tex2typst(source).trim();
-  } catch {
-    return null;
-  }
-  if (!converted) return null;
-  const bare = converted.replace(/"(?:[^"\\]|\\.)*"/g, " ").replace(/\\[\s\S]/g, " ");
-  if (/[#$`"]/.test(bare) || /\bstd\b/.test(bare) || /\/[/*]/.test(bare)) return null;
-  return converted;
-}
-
-/** A formula: LaTeX converted to Typst math, or its LaTeX as typed when it can't safely be. */
 function math(tex: string, display: boolean, opts: TypstOptions): string {
   const source = tex.trim();
   if (!source) return "";
-  const converted = opts.mathAsText || opts.badMath?.has(source) ? null : safeMath(source);
-  if (converted === null) return `#raw(${typstString(source)})`;
-  opts.seenMath?.add(source);
-  return display ? `$ ${roomy(converted)} $` : `$${FULL_SIZE.test(source) ? `display(${roomy(converted)})` : converted}$`;
+  const drawn = opts.draw?.(!display && FULL_SIZE.test(source) ? `\\displaystyle ${source}` : source, display) ?? null;
+  if (!drawn) return `#raw(${typstString(source)})`;
+  const picture = `image(bytes(${typstString(drawn.svg)}), format: "svg", height: ${drawn.height}em)`;
+  return display ? `#align(center, ${picture})` : `#box(baseline: ${drawn.depth}em, ${picture})`;
 }
-
-/** Formulas that are hard to read squeezed into a line of text: on paper they are set at full size where they stand. */
-const FULL_SIZE = /\\(d?frac|begin|sum|int|lim|binom|prod)\b/;
-/** A piecewise function's conditions stand clear of its expressions (the converter puts them side by side). */
-const roomy = (converted: string): string => (/\bcases\(/.test(converted) && !converted.includes('"') ? converted.replace(/\s*&\s*/g, " & quad ") : converted);
 
 /** One line of Markdown: **bold**, *italic*, `code`, $math$; everything else is plain text. */
 function inline(text: string, opts: TypstOptions): string {
@@ -173,8 +135,6 @@ const LOOK: Record<BandId | "none", { size: number; work: number; line: number; 
   none: { size: 11.5, work: 2.2, line: 18, rounded: false },
 };
 
-// The document's own names all begin "om-": a hyphen can't be part of a name written in LaTeX, so no formula can call them.
-
 /** Where the answer goes, by what kind of problem it is. */
 function answerSpace(item: SheetItem, look: (typeof LOOK)[keyof typeof LOOK], opts: TypstOptions): string {
   switch (item.type) {
@@ -238,9 +198,7 @@ export function sheetToTypst(sheet: Sheet, opts: TypstOptions = {}): string {
       return `#om-keyline(${i + 1})[${letter}]`;
     })
     .join("\n");
-  return `// Made by OpenMente. A model's words are in here only as string values and as formulas that passed the gate (typst.ts).
-// The one module through which math could read a file is hidden, and the compiler is shut in an empty folder.
-#let std = none
+  return `// Made by OpenMente. A model's words are in here only as string values: text, and the bytes of drawn formulas.
 #set document(title: ${typstString(sheet.title)})
 #set page(paper: "us-letter", margin: (x: 1.9cm, top: 1.8cm, bottom: 2cm), footer: context [#set text(8pt, fill: luma(110)); #${typstString(`Worksheet ${sheet.code}`)} #h(1fr) #counter(page).display()])
 #set text(font: ${fonts}, size: ${look.size}pt, lang: ${typstString(typstLang(sheet.language))}, fallback: true)

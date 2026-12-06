@@ -189,7 +189,7 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
           {pdf.saved ? (
             <span className="hint" role="status">
               Saved as <code>{pdf.saved.file}</code> in <code>{pdf.saved.folder}</code>{pdf.saved.shown ? ", now open in your file manager" : ""}.
-              {pdf.saved.plainMath === "all" ? " Its formulas are shown as typed: the sheet couldn't be typeset with them." : pdf.saved.plainMath ? ` ${pdf.saved.plainMath} formula${pdf.saved.plainMath === 1 ? " is" : "s are"} shown as typed: ${pdf.saved.plainMath === 1 ? "it" : "they"} couldn't be typeset.` : ""}
+              {pdf.saved.plainMath ? " Its formulas are shown as typed: the sheet couldn't be typeset with them drawn." : ""}
             </span>
           ) : (
             <span className="hint">For paper: the problems with room to answer, and the answer key on its own page.</span>

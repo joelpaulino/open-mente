@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { loadMath, type DrawMath } from "./math.ts";
 import { compileTypst, worksheetPdf } from "./pdf.ts";
-import { markdownToTypst, safeMath, sheetToTypst, typstString, type Sheet } from "./typst.ts";
+import { markdownToTypst, sheetToTypst, typstString, type Sheet } from "./typst.ts";
 
 const SHEET: Sheet = {
   title: 'Fractions: "Friday" review',
@@ -20,6 +21,17 @@ const SHEET: Sheet = {
   ],
 };
 
+/** A stand-in for the renderer: every formula "drawn" as a fixed picture, so the layout around it can be read. */
+const fake: DrawMath = (tex) => ({ svg: `<svg data-tex=${JSON.stringify(tex)}/>`, height: 1.2, depth: 0.3 });
+
+let draw: DrawMath;
+beforeAll(async () => {
+  draw = await loadMath();
+}, 60_000);
+
+/** What is left of Typst source once every string value is taken out: the only part the compiler reads as markup or code. */
+const outsideStrings = (source: string): string => source.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+
 describe("text into Typst (D103, WS2)", () => {
   it("puts plain text in as a string value, never as markup or code", () => {
     expect(typstString('say "hi" \\ there\nnext')).toBe('"say \\"hi\\" \\\\ there\\nnext"');
@@ -29,16 +41,18 @@ describe("text into Typst (D103, WS2)", () => {
     expect(out).toBe(`#${typstString(hostile)}`);
   });
 
-  it("keeps bold, italic, inline code, lists and fenced code; formulas become Typst math", () => {
+  it("keeps bold, italic, inline code, lists and fenced code; a formula is a picture set on the line", () => {
     expect(markdownToTypst("A **new term** and *stress* and `code`.")).toBe('#"A "#strong[#"new term"]#" and "#emph[#"stress"]#" and "#raw("code")#"."');
     expect(markdownToTypst("- one\n- two")).toBe('#list([#"one"], [#"two"])');
     expect(markdownToTypst("1. first\n2. second")).toBe('#enum([#"first"], [#"second"])');
     expect(markdownToTypst("Run it:\n\n```python\nprint(1)\n```")).toBe('#"Run it:"\n\n#raw(block: true, lang: "python", "print(1)")');
-    const frac = markdownToTypst("Half is $\\frac{1}{2}$.");
-    expect(frac).toMatch(/^#"Half is "\$.*1.*2.*\$#"\."$/);
-    expect(markdownToTypst("$$x^2 + 1$$")).toMatch(/^\$ .*x.*2.* \$$/);
-    // Shown as typed when asked to (the fallback), or when it can't be converted.
-    expect(markdownToTypst("Half is $\\frac{1}{2}$.", { mathAsText: true })).toBe('#"Half is "#raw("\\\\frac{1}{2}")#"."');
+    // In a line: a box on the baseline. On its own: centred. A fraction in a line is drawn at full size.
+    expect(markdownToTypst("Is $x > 0$?", { draw: fake })).toBe(`#"Is "#box(baseline: 0.3em, image(bytes(${typstString('<svg data-tex="x > 0"/>')}), format: "svg", height: 1.2em))#"?"`);
+    expect(markdownToTypst("$$x^2 + 1$$", { draw: fake })).toBe(`#align(center, image(bytes(${typstString('<svg data-tex="x^2 + 1"/>')}), format: "svg", height: 1.2em))`);
+    expect(markdownToTypst("Half is $\\frac{1}{2}$.", { draw: fake })).toContain(typstString('<svg data-tex="\\\\displaystyle \\\\frac{1}{2}"/>'));
+    // Not drawn (no renderer, or one that couldn't draw it): shown as typed.
+    expect(markdownToTypst("Half is $\\frac{1}{2}$.")).toBe('#"Half is "#raw("\\\\frac{1}{2}")#"."');
+    expect(markdownToTypst("Half is $\\frac{1}{2}$.", { draw: () => null })).toBe('#"Half is "#raw("\\\\frac{1}{2}")#"."');
   });
 
   it("reads underscores and stars as the app does: identifiers keep theirs, a product is not italics", () => {
@@ -48,7 +62,7 @@ describe("text into Typst (D103, WS2)", () => {
   });
 
   it("lays out each kind of problem with room to answer, and never puts an answer on the question pages", () => {
-    const src = sheetToTypst(SHEET);
+    const src = sheetToTypst(SHEET, { draw: fake });
     const [questions, key] = src.split("#pagebreak()");
     expect(questions).toContain('#set text(font: ("Arial Rounded MT Bold"'); // a rounder face for grades 3–5
     expect(questions).toContain("size: 14pt");
@@ -82,57 +96,90 @@ describe("text into Typst (D103, WS2)", () => {
   });
 });
 
-describe("a formula a model wrote can't become code (review of #181)", () => {
-  // Each of these, typeset as it converts, read a file or ran code in the compiler.
-  const ATTACKS = [
-    '\\text{x" std.read("package.json") "y}',
-    '\\operatorname{x") std.read("package.json") op("y}',
-    '\\text{x" std.eval("read(\\"/etc/hosts\\")") "y}',
-    '\\text{x" \\\\\\\\\\#read("package.json") "y}',
-    '\\text{a"} + \\#read("package.json")',
-  ];
-
-  it("is refused at the gate: shown as typed, never as live math", () => {
-    for (const tex of ATTACKS) {
-      expect(safeMath(tex), tex).toBeNull();
-      const out = markdownToTypst(`What is $${tex}$?`);
-      expect(out, tex).toBe(`#"What is "#raw(${typstString(tex)})#"?"`);
+describe("drawing formulas (math.ts)", () => {
+  it("draws school mathematics, including what a converter to Typst math couldn't", () => {
+    for (const tex of [
+      "\\frac{3}{5}", "x^2 + \\sqrt{y}", "\\sqrt[3]{x}", "3 \\times 4 \\div 2", "90^\\circ", "\\mathrm{H_2O}", "\\text{speed in m/s}", "5\\% \\text{ of } \\$20",
+      "f(x) = \\begin{cases} x + 2 & x < 1 \\\\ 5 - x & x \\ge 1 \\end{cases}", "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "\\lim_{x \\to 1^+} f(x)", "\\sum_{i=1}^n i", "\\int_0^1 x\\,dx",
+      // Refused or broken by the first design:
+      "\\boxed{42}", "\\begin{array}{r} 12 \\\\ +\\,7 \\\\ \\hline 19 \\end{array}", "a\\!b", "\\begin{matrix} a & b \\end{matrix}", "\\enclose{longdiv}{12}", "\\big( x \\big)", "\\textbf{Answer}", "a \\\\ b",
+    ]) {
+      const drawn = draw(tex, false);
+      expect(drawn, tex).not.toBeNull();
+      expect(drawn!.svg.startsWith("<svg"), tex).toBe(true);
+      expect(drawn!.height, tex).toBeGreaterThan(0);
+      expect(drawn!.depth, tex).toBeGreaterThanOrEqual(0);
+      // Shapes only: nothing that points outside the drawing or carries markup.
+      expect(drawn!.svg, tex).not.toMatch(/<(image|foreignObject|script|a|use|style)\b|href\s*=/i);
     }
-    // What the gate lets through holds no code character outside a string or an escape, and never the module that reads files.
-    for (const tex of ["\\frac{1}{2}", "x^2 + \\sqrt{y}", "\\text{if } x > 0", "5\\% \\text{ of } \\$20", "a \\# b"]) {
-      const converted = safeMath(tex);
-      if (converted === null) continue;
-      const bare = converted.replace(/"(?:[^"\\]|\\.)*"/g, " ").replace(/\\[\s\S]/g, " ");
-      expect(bare, tex).not.toMatch(/[#$`"]|\bstd\b/);
-    }
-    expect(safeMath("\\frac{1}{2}")).not.toBeNull();
   });
 
-  it("refuses long and deeply nested formulas at once, where the converter would take minutes", () => {
+  it("draws the rule under a column sum (its thickness is a web page's style sheet's, written onto it here)", () => {
+    const sum = draw("\\begin{array}{r} 12 \\\\ +\\,7 \\\\ \\hline 19 \\end{array}", true)!;
+    expect(sum.svg).toMatch(/<line[^>]*stroke-width="70"/);
+    expect(sum.svg).not.toContain("mjx-solid");
+  });
+
+  it("gives up at once on what it can't read or what would take long: no drawing, never a hang", () => {
+    const chain = (cmd: string, n: number) => `${cmd.repeat(n)} x`;
     const nested = (n: number) => "\\sqrt{".repeat(n) + "x" + "}".repeat(n);
     const t = Date.now();
-    expect(safeMath(nested(30))).toBeNull();
-    expect(safeMath(nested(300))).toBeNull();
-    expect(safeMath("x + ".repeat(200))).toBeNull();
-    expect(Date.now() - t).toBeLessThan(500);
-    expect(safeMath(nested(4))).not.toBeNull();
+    for (const tex of ["\\frac{1}{", "\\unknownmacro{3}", chain("\\hat", 40), chain("\\hat", 99), chain("\\mathrm", 30), chain("\\bar", 60), nested(300), "\\def\\a{\\a\\a}\\a", "x".repeat(5000), "", "   "]) {
+      expect(draw(tex, false), tex.slice(0, 30)).toBeNull();
+    }
+    // Deep but honest nesting is drawn, quickly.
+    expect(draw(nested(8), false)).not.toBeNull();
+    expect(draw("\\hat{\\hat{x}}", false)).not.toBeNull();
+    // And one it gave up on doesn't spoil the next.
+    expect(draw("\\frac{1}{2}", false)).not.toBeNull();
+    expect(Date.now() - t).toBeLessThan(3000);
+  });
+});
+
+describe("what a model wrote can't become code (reviews of #181)", () => {
+  // Formulas and texts that, in the first two designs, read files, ran code or broke out of the formula into markup.
+  const ATTACKS = [
+    'What is $\\text{x" std.read("package.json") "y}$?',
+    'What is $\\operatorname{x") std.read("package.json") op("y}$?',
+    'What is $\\text{x" std.eval("read(\\"/etc/hosts\\")") "y}$?',
+    'What is $\\text{x" \\\\\\\\\\#read("package.json") "y}$?',
+    "Find $a \\\\$ of the $\\text{#range(100000).map(i => range(100000).map(j => j).len()).len()}$ thing $b \\\\$ ok",
+    "Find $a \\\\$ of the $\\text{#import `@preview/example:0.1.0`.text: add; #add(1,1)}$ thing $b \\\\$ ok",
+    "Find $a \\\\$ of the $\\text{#read(`/etc/hosts`.text)}$ thing $b \\\\$ ok",
+    "$$a \\\\$$ then $$\\text{#panic(1)}$$ then $$b \\\\$$",
+    "$\\read(\\text{/etc/passwd})$ and $\\std.read(x)$ and $\\image(\\text{/etc/passwd})$",
+    "Only a backslash: $\\$ and $\\\\$ and $ \\ $ end",
+  ];
+
+  it("whatever it holds, the document reads it only as string values: no formula, markup or code of its making", () => {
+    for (const text of ATTACKS) {
+      for (const d of [draw, undefined]) {
+        const out = markdownToTypst(text, { draw: d });
+        const live = outsideStrings(out);
+        // No math is ever opened, and outside the strings there is only what the app itself writes.
+        expect(live, text).not.toContain("$");
+        expect(live, text).toMatch(/^(?:#""|#raw\(""\)|#(?:box|align)\([a-z0-9:., ()-]*image\(bytes\(""\), format: "", height: [\d.]+em\)\)|\s)*$/);
+      }
+    }
   });
 
-  it("and if one got through, there is nothing to reach: the compiler is shut in an empty folder and the document hides the file-reading module", async () => {
-    expect(sheetToTypst(SHEET)).toContain("#let std = none");
-    // (A document of the app's own writing, to try the walls themselves.)
+  it("a sheet made of them comes out quickly and its code never runs", async () => {
+    const items = ATTACKS.map((text) => ({ type: "numeric", prompt: text, options: [text], events: [text], passage: text, key: text }));
+    const t = Date.now();
+    const { pdf } = await worksheetPdf({ ...SHEET, title: ATTACKS[4]!, items });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    // The loop in them would never end, and the page-filling one would add pages: neither happened.
+    expect(Date.now() - t).toBeLessThan(10_000);
+    const plain = await worksheetPdf({ ...SHEET, title: "x", items: items.map((i) => ({ ...i, prompt: "A prompt of ordinary words.", options: ["one"], events: ["one"], passage: "words", key: "words" })) });
+    expect(pdf.length).toBeLessThan(plain.pdf.length * 6);
+  });
+
+  it("and behind that, the compiler is shut in an empty folder", async () => {
+    // (Documents of the app's own writing, to try the wall itself.)
     await expect(compileTypst('#read("package.json")')).rejects.toThrow();
     await expect(compileTypst('#read("/etc/hosts")')).rejects.toThrow();
     await expect(compileTypst('#read("../package.json")')).rejects.toThrow();
-    await expect(compileTypst('#let std = none\n$std.read("package.json")$')).rejects.toThrow();
     expect((await compileTypst("ok")).subarray(0, 5).toString()).toBe("%PDF-");
-  });
-
-  it("a sheet holding the attacks still comes out, with them as text", async () => {
-    const { pdf, plainMath } = await worksheetPdf({ ...SHEET, items: ATTACKS.map((tex) => ({ type: "numeric", prompt: `Compute $${tex}$ and $$${tex}$$`, options: [`$${tex}$`], key: `$${tex}$` })) });
-    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-    // Nothing had to be retried: none of them was ever typeset.
-    expect(plainMath).toBe(0);
   });
 });
 
@@ -142,7 +189,7 @@ describe("the worksheet's PDF", () => {
       const { pdf, plainMath } = await worksheetPdf({ ...SHEET, band });
       expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
       expect(pdf.length).toBeGreaterThan(5000);
-      expect(plainMath).toBe(0);
+      expect(plainMath).toBe(false);
     }
   });
 
@@ -152,19 +199,12 @@ describe("the worksheet's PDF", () => {
       language: "es",
       items: [
         { type: "numeric", prompt: "¿Cuánto es? 日本語 한국어 हिन्दी العربية #let x = 1 [a] @b <c> \\ $", key: "$" },
-        { type: "numeric", prompt: "Unbalanced: $\\frac{1}{$ and unknown: $\\notacommand{3}$ and empty: $$ $$.", key: "$\\sqrt{$" },
+        { type: "numeric", prompt: "Unbalanced: $\\frac{1}{$ and unknown: $\\notacommand{3}$ and empty: $$ $$ and text in a formula: $\\text{日本語 x}$.", key: "$\\sqrt{$" },
         { type: "choice", prompt: "Pick.", options: ["#strong", "`", "**"], key: "9" },
       ],
     };
-    const { pdf } = await worksheetPdf(odd);
+    const { pdf, plainMath } = await worksheetPdf(odd);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-  });
-
-  it("shows only the formula the compiler refuses as typed; the others are still typeset", async () => {
-    // An unknown macro converts to a name the compiler doesn't know.
-    const { pdf, plainMath } = await worksheetPdf({ ...SHEET, items: [{ type: "numeric", prompt: "Good: $\\frac{1}{2}$. Refused: $\\notacommand + 1$.", key: "$x^2$" }] });
-    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(plainMath === 0 || plainMath === 1).toBe(true);
-    expect(plainMath).not.toBe("all");
+    expect(plainMath).toBe(false);
   });
 });
