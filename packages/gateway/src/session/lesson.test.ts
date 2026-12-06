@@ -242,3 +242,28 @@ describe("a multiple-choice check question (MC2, D102)", () => {
     expect(more.checks.map((q) => q.kind)).toEqual(["explain"]);
   });
 });
+
+describe("a lesson's named parts (LR3, D101)", () => {
+  it("carries an activity to try first, and a rule and a margin note per section; each is optional and never fails the lesson", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      explore: ["Write a greeting three times.", "What would you change to greet someone else?", " "],
+      sections: [
+        { heading: "Defining one", body: "Use **def**, parameters and return.", rule: "A function is defined once and called many times.", note: "Indent the body." },
+        { heading: "Calling one", body: "Write its name, then its arguments in brackets.", rule: null, note: "" },
+        { heading: "Returning", body: "return hands a value back to the caller.", rule: 7, note: ["not", "text"] },
+      ],
+    };
+    const { lesson: out } = await make();
+    expect(seen).toContain('"explore": [');
+    expect(seen).toContain("you write the content of each, never how it looks");
+    expect(out.explore).toEqual(["Write a greeting three times.", "What would you change to greet someone else?"]);
+    expect(out.sections.map((s) => [s.rule ?? null, s.note ?? null])).toEqual([["A function is defined once and called many times.", "Indent the body."], [null, null], [null, null]]);
+    // Left out altogether, as in lessons written before: the lesson is as it was.
+    reply = { ...lesson, workedExamples: [] };
+    const plain = (await make()).lesson;
+    expect(plain.explore ?? []).toEqual([]);
+    expect(plain.sections[0]).not.toHaveProperty("rule", expect.any(String));
+  });
+});

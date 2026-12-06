@@ -23,6 +23,7 @@ import { withUsage } from "../usage/scope.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
 import { usageTotals } from "../usage/ledger.ts";
 import { judgeReport, MAX_REPORTS, REPORT_CHARS, REPORT_QUOTE_CHARS } from "../session/correct.ts";
+import { bandOf } from "../learner/band.ts";
 
 export interface SessionDeps extends PracticeDeps {
   /** Notes what each finished session showed about the learner (K4). */
@@ -138,6 +139,8 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     fresh,
     error: s.error,
     blueprint: s.blueprint as Blueprint,
+    // The age band the page is laid out for (D101): the goal's grade as it is now, so a change shows at once. Null: no grade.
+    band: bandOf(store.getGoal(s.goalId).audienceGrade)?.id ?? null,
     // Where the learner stands on the concept this lesson is about: a second lesson on it says why there is one.
     prior: priorOf(store, s),
     lesson,

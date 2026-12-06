@@ -504,6 +504,8 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+  // The lesson's named parts (LR3, D101): what the writer gave this time. The writer may leave any of them out.
+  log(`lesson blocks: ${await page.locator(".lesson .explore-steps li").count()} step(s) to try first, ${await page.locator(".lesson .rule-box").count()} rule box(es), ${await page.locator(".lesson .margin-note").count()} margin note(s)`);
   // A lesson may place figures from the course document above the text written around them (D97): the tutor's call.
   if (docFigure) {
     const shown = page.locator(".doc-figures img");

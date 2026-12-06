@@ -45,10 +45,13 @@ type Part = { id: string; label: string; text: string; min: number; max: number;
 export function lessonParts(lesson: VerifiedLesson): Part[] {
   const parts: Part[] = [{ id: "intro", label: "the introduction", text: lesson.intro, min: 10, max: 2000, set: (l, text) => ({ ...l, intro: text }) }];
   lesson.sections.forEach((s, i) => {
-    const put = (key: "heading" | "body") => (l: VerifiedLesson, text: string) => ({ ...l, sections: l.sections.map((x, j) => (j === i ? { ...x, [key]: text } : x)) });
+    const put = (key: "heading" | "body" | "rule" | "note") => (l: VerifiedLesson, text: string) => ({ ...l, sections: l.sections.map((x, j) => (j === i ? { ...x, [key]: text } : x)) });
     parts.push({ id: `s${i + 1}.heading`, label: `the heading "${s.heading}"`, text: s.heading, min: 2, max: 120, set: put("heading") });
     parts.push({ id: `s${i + 1}.body`, label: `"${s.heading}"`, text: s.body, min: 10, max: 6000, set: put("body") });
+    if (s.rule) parts.push({ id: `s${i + 1}.rule`, label: `the rule of "${s.heading}"`, text: s.rule, min: 3, max: 400, set: put("rule") });
+    if (s.note) parts.push({ id: `s${i + 1}.note`, label: `the margin note of "${s.heading}"`, text: s.note, min: 3, max: 400, set: put("note") });
   });
+  (lesson.explore ?? []).forEach((x, i) => parts.push({ id: `x${i + 1}`, label: "a step of the activity", text: x, min: 3, max: 400, set: (l, text) => ({ ...l, explore: (l.explore ?? []).map((y, j) => (j === i ? text : y)) }) }));
   lesson.workedExamples.forEach((e, i) => {
     const put = (key: "problem" | "steps") => (l: VerifiedLesson, text: string) => ({ ...l, workedExamples: l.workedExamples.map((x, j) => (j === i ? { ...x, [key]: text } : x)) });
     parts.push({ id: `e${i + 1}.problem`, label: `worked example ${i + 1}`, text: e.problem, min: 5, max: 2000, set: put("problem") });

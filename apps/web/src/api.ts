@@ -706,7 +706,9 @@ export interface Lesson {
   intro: string;
   /** Written for a grade (D100): how it reads, measured by the app. */
   reading?: { grade: number | null; sentenceWords: number; for: SchoolGrade; rewritten: boolean };
-  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
+  /** Something to try before the explanation (D101): the steps of one short activity. */
+  explore?: string[];
+  sections: { heading: string; body: string; /** The one rule the section teaches, shown in a box of its own. */ rule?: string | null; /** A margin note: a hint or a side fact. */ note?: string | null; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];
   /** The concept was too broad for one session: what this lesson left out (H3). */
@@ -736,8 +738,13 @@ export const appealCheck = (sessionId: string, index: number, reason: string | n
 
 export type SessionStep = "warmup" | "learn" | "check" | "practice" | "wrapup";
 
+/** An age band (D100): what the page is laid out for. */
+export type Band = "k2" | "35" | "68" | "912";
+
 export interface SessionView {
   id: string;
+  /** The band of the goal's grade; null or absent: no grade. */
+  band?: Band | null;
   status: "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
   fresh: boolean;
   error: string | null;

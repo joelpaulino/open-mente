@@ -42,7 +42,11 @@ export const LessonSchema = z.object({
   title: text(160, 2),
   intro: text(2000, 10),
   // (A section's artworks are named by the writer and looked up by the app, D89; unusable ones are left out.)
-  sections: atMost(6, z.object({ heading: text(120, 2), body: text(6000, 10), artworks: z.unknown().transform(namedWorksIn).optional(), figures: z.unknown().transform(figureCodes).optional() })).refine((a) => a.length >= 1, "at least one section"),
+  /** Something to try, notice or work out before the explanation (D101): the steps of one short activity. Empty when none fits. */
+  // Let go rather than failing the lesson: it stands without it. (Lessons written before have none of the three.)
+  explore: validItems(5, text(400, 3)).catch([]).optional(),
+  // A section may carry the one rule it teaches (shown in a box of its own) and a margin note (a hint or a side fact).
+  sections: atMost(6, z.object({ heading: text(120, 2), body: text(6000, 10), rule: optionalText(400).catch(null).optional(), note: optionalText(400).catch(null).optional(), artworks: z.unknown().transform(namedWorksIn).optional(), figures: z.unknown().transform(figureCodes).optional() })).refine((a) => a.length >= 1, "at least one section"),
   // Code and checks can't be shortened: an example that doesn't fit is left out, not the lesson.
   workedExamples: validItems(4, WorkedExampleSchema).default([]),
   keyIdeas: atMost(6, text(400, 3)).refine((a) => a.length >= 1, "at least one key idea"),
@@ -109,7 +113,7 @@ export interface LessonReading {
 export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[]; reading?: LessonReading };
 
 /** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
-const lessonProse = (l: Lesson): string => [l.intro, ...l.sections.map((s) => s.body), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
+const lessonProse = (l: Lesson): string => [l.intro, ...(l.explore ?? []), ...l.sections.flatMap((s) => [s.body, s.rule ?? "", s.note ?? ""]), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
 
@@ -117,7 +121,8 @@ Return ONLY a JSON object in a \`\`\`json code block:
 {
   "title": "...",
   "intro": "Why this matters and how it connects to what the learner already knows (2–4 sentences)",
-  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "artworks": [], "figures": [] } ],
+  "explore": ["one step of a short activity to try before the explanation", "the next step", "a question about what they noticed"],
+  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "rule": "the one rule or fact this section teaches, in one sentence, or null", "note": "a margin note, or null", "artworks": [], "figures": [] } ],
   "workedExamples": [ { "problem": "...", "steps": "Markdown, step by step", "answer": "plain math like 2*x*cos(x^2) or 3/4", "check": "SymPy expression that computes the answer, e.g. diff(sin(x**2), x)", "variables": ["x"] } ],
   "keyIdeas": ["the 3–5 things to remember"],
   "commonMistakes": ["mistakes learners make here, and how to avoid them"],
@@ -131,6 +136,7 @@ Return ONLY a JSON object in a \`\`\`json code block:
 }
 
 Rules:
+- The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one plain sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.
 - Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.
 - For math, every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Matrix(...).det(), Rational, ...); never restate the number.
 - For programming (Python), every worked example also has "code": the complete example program (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.
