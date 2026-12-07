@@ -1555,9 +1555,23 @@ try {
       // Looking at a solution counts as an answer (not right): the result says one is done.
       await sheet.locator(".item").first().getByRole("button", { name: "Show solution" }).click();
       await sheet.getByText(/1 of \d+ answered|0 of 1 right/).first().waitFor({ timeout: 30_000 });
+      // Results from paper (WS3): a problem not answered yet is marked right by hand; the result counts it.
+      let paper = "none left to mark";
+      if (problems > 1) {
+        await sheet.getByRole("button", { name: "Enter results from paper" }).click();
+        const form = sheet.locator(".paper-marks");
+        if ((await form.locator("fieldset").count()) !== problems - 1) throw new Error("the paper form doesn't list exactly the problems not answered yet");
+        await form.locator("fieldset").first().getByLabel("Right", { exact: true }).check();
+        await shot(page, "16d-worksheet-paper");
+        await form.getByRole("button", { name: "Save 1 result" }).click();
+        await sheet.getByText("1 result saved from paper.").waitFor({ timeout: 30_000 });
+        await sheet.getByText(/2 of \d+ answered · 1 right|1 of 2 right/).first().waitFor({ timeout: 15_000 });
+        await sheet.getByText("Marked by hand from paper: right.").first().waitFor({ timeout: 15_000 });
+        paper = "one marked right by hand, counted";
+      }
       await sheet.getByRole("button", { name: /←/ }).click();
       await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
-      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done; its PDF was typeset (${Math.round(pdfBytes.length / 1024)} KB)`);
+      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done; its PDF was typeset (${Math.round(pdfBytes.length / 1024)} KB); results from paper: ${paper}`);
     } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
   }
 

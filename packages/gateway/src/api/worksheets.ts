@@ -33,6 +33,10 @@ const MakeSchema = z.strictObject({
   title: z.string().trim().max(120).optional().nullable(),
 });
 
+const MarksSchema = z.strictObject({
+  marks: z.array(z.strictObject({ itemId: z.string().min(1).max(64), mark: z.enum(["right", "partly", "wrong"]) })).min(1).max(WORKSHEET_MAX),
+});
+
 function toHttp(err: unknown): never {
   if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
   throw err;
@@ -104,11 +108,48 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
   const ofGoal = /^\/api\/goals\/([A-Za-z0-9-]+)\/worksheets(\/estimate)?$/.exec(path);
   const one = /^\/api\/worksheets\/([A-Za-z0-9-]+)$/.exec(path);
   const pdf = /^\/api\/worksheets\/([A-Za-z0-9-]+)\/pdf$/.exec(path);
-  if (!ofGoal && !one && !pdf) return false;
+  const marks = /^\/api\/worksheets\/([A-Za-z0-9-]+)\/marks$/.exec(path);
+  if (!ofGoal && !one && !pdf && !marks) return false;
   const store: Store | undefined = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+
+  // Results from paper (WS3): the worksheet was done on paper and marked by hand; each mark is recorded as that
+  // problem's answer (right 100%, partly 50%, wrong 0%) and counts as an answer checked by code does, labelled
+  // "marked by hand". Only a problem not answered yet takes a mark: the first answer is the one that counts.
+  // No model is called.
+  if (marks) {
+    if (method !== "POST") return false;
+    const body = MarksSchema.parse(await readJsonBody(req));
+    try {
+      const w = store.worksheet(marks[1]!);
+      const onSheet = new Set(w.itemIds);
+      const stray = body.marks.find((m) => !onSheet.has(m.itemId));
+      if (stray) throw new HttpError(404, "not_found", "A problem of these results isn't on this worksheet.");
+      let recorded = 0;
+      let skipped = 0;
+      store.db.tx(() => {
+        for (const m of new Map(body.marks.map((x) => [x.itemId, x])).values()) {
+          const item = store.item(m.itemId);
+          if (item.examOpen) throw new HttpError(409, "conflict", "A problem of an exam that is open can't be marked by hand.");
+          if (item.attempts.length > 0) {
+            skipped++;
+            continue;
+          }
+          const score = m.mark === "right" ? 1 : m.mark === "partly" ? 0.5 : 0;
+          store.recordAttempt(m.itemId, { kind: "answer", response: null, score, correct: m.mark === "right", feedback: `Marked by hand from paper: ${m.mark === "right" ? "right" : m.mark === "partly" ? "partly right" : "not right"}.`, grader: "deterministic", byHand: true });
+          recorded++;
+        }
+        if (recorded) store.addJournal(w.goalId, "practice", `Worksheet "${w.title}": ${recorded} result${recorded === 1 ? "" : "s"} entered from paper (marked by hand).`);
+      });
+      await writeGoalWorkspace(store, home, w.goalId);
+      sendJson(res, 200, { worksheet: view(store, store.worksheet(w.id)), recorded, skipped });
+    } catch (err) {
+      toHttp(err);
+    }
+    return true;
+  }
 
   // The worksheet as a PDF (WS2): typeset by the gateway, never printed from the window. GET: the file itself.
   // POST: saved in the goal's folder, under worksheets/, and that folder shown in the file manager (a download

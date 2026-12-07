@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, Worksheet, WorksheetProgress, WorksheetSummary } from "./api.ts";
+import type { Estimate, PaperMark, Worksheet, WorksheetProgress, WorksheetSummary } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
@@ -135,7 +135,7 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
           {list.map((w) => (
             <li key={w.id}>
               <button type="button" className="link" onClick={() => onOpen(w.id)}>{w.title}</button>
-              <span className="hint">{result(w)}</span>
+              <span className="hint">{result(w)} · {w.code}</span>
             </li>
           ))}
         </ul>
@@ -149,6 +149,28 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
   const [sheet, setSheet] = useState<Worksheet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<{ busy: boolean; saved?: Awaited<ReturnType<typeof api.saveWorksheetPdf>> }>({ busy: false });
+  // Results from paper (WS3): the marks chosen so far, by problem; null while the form is closed.
+  const [paper, setPaper] = useState<Record<string, PaperMark> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  async function saveMarks() {
+    if (!paper) return;
+    setSaving(true);
+    setError(null);
+    try {
+      // Only problems still unanswered: one answered on its card since it was marked here keeps that answer.
+      const unanswered = new Set((sheet?.items ?? []).filter((i) => i.attempts.length === 0).map((i) => i.id));
+      const r = await api.saveWorksheetMarks(id, Object.entries(paper).filter(([itemId]) => unanswered.has(itemId)).map(([itemId, mark]) => ({ itemId, mark })));
+      setSheet(r.worksheet);
+      setPaper(null);
+      setSaved(`${r.recorded} result${r.recorded === 1 ? "" : "s"} saved from paper${r.skipped ? ` (${r.skipped} already answered, left as they were)` : ""}.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function downloadPdf() {
     setPdf({ busy: true });
@@ -171,6 +193,8 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
   const answered = first.filter(Boolean).length;
   const right = first.filter((a) => a?.kind === "answer" && a.correct).length;
   const done = sheet.items.length > 0 && answered === sheet.items.length;
+  const open = sheet.items.map((item, i) => ({ item, n: i + 1 })).filter(({ item }) => item.attempts.length === 0);
+  const marked = paper ? open.filter(({ item }) => paper[item.id]).length : 0;
   return (
     <section className="page worksheet" {...(sheet.band ? { "data-band": sheet.band } : {})}>
       <div className="page-head">
@@ -195,9 +219,44 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
             <span className="hint">For paper: the problems with room to answer, and the answer key on its own page.</span>
           )}
         </div>
+        {/* Done on paper (WS3): the marks made by hand are entered here. No model is called, so there is no cost to show. */}
+        {(open.length > 0 || saved) && (
+          <div className="actions">
+            {open.length > 0 && !paper && <button type="button" className="btn secondary small" onClick={() => (setSaved(null), setPaper({}))}>Enter results from paper</button>}
+            {saved ? <span className="hint" role="status">{saved}</span> : !paper && <span className="hint">Done on paper? Mark each problem right, partly right or not right, with the answer key.</span>}
+          </div>
+        )}
         {/* Fewer than asked for is said: each problem is proved before it is shown, and some weren't. */}
         {sheet.asked && <p className="hint">{sheet.items.length} of the {sheet.asked} problems asked for: the others didn't pass the checker.</p>}
       </div>
+
+      {paper && open.length > 0 && (
+        <form className="panel paper-marks" onSubmit={(e) => (e.preventDefault(), void saveMarks())}>
+          <h2>Results from paper</h2>
+          <p className="muted">Mark the problems that were done, with the answer key. A mark counts toward the concept like an answer checked here, and is kept as “marked by hand”. Leave a problem unmarked to answer it here later.</p>
+          <ul role="list">
+            {open.map(({ item, n }) => (
+              <li key={item.id}>
+                <fieldset disabled={saving}>
+                  <legend>Problem {n}</legend>
+                  {(["right", "partly", "wrong"] as const).map((m) => (
+                    <label key={m} className="check">
+                      <input type="radio" name={`mark-${item.id}`} checked={paper[item.id] === m} onChange={() => setPaper((p) => (p ? { ...p, [item.id]: m } : p))} />
+                      <span>{m === "right" ? "Right" : m === "partly" ? "Partly right" : "Not right"}</span>
+                    </label>
+                  ))}
+                  {paper[item.id] && <button type="button" className="link" onClick={() => setPaper((p) => (p ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== item.id)) : p))}>Clear</button>}
+                </fieldset>
+              </li>
+            ))}
+          </ul>
+          <div className="actions">
+            <button type="submit" className="btn" disabled={saving || marked === 0}>{saving ? "Saving…" : marked === 0 ? "Save results" : `Save ${marked} result${marked === 1 ? "" : "s"}`}</button>
+            <button type="button" className="btn ghost small" disabled={saving} onClick={() => setPaper(null)}>Close</button>
+            <span className="hint">A saved mark can't be changed: the first answer is the one that counts.</span>
+          </div>
+        </form>
+      )}
 
       {sheet.items.map((item, i) => (
         <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(next) => setSheet((s) => (s ? { ...s, items: s.items.map((x) => (x.id === next.id ? { ...x, ...next } : x)) } : s))} />
