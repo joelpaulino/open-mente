@@ -3,7 +3,7 @@ import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { DRAW_VECTORS_RULE, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
-import { audienceLines } from "../learner/band.ts";
+import { audienceLines, bandOf } from "../learner/band.ts";
 
 const OpenGradeSchema = z.object({
   score: z.coerce.number().min(0).max(1),
@@ -35,7 +35,10 @@ export async function gradeOpenAnswer(
     // A problem to solve: graded on the working and on reaching the right result.
     q.kind === "problem"
       ? [
-          "This is a problem the learner works out. Grade the working (the rubric's steps) and the final result.",
+          // A young child is asked for the answer only (LR5): a right answer is right without working or a sentence.
+          bandOf(goal.audienceGrade)?.id === "k2"
+            ? "This is a problem for a young child, who is asked for the answer only. A right answer is fully right with no working and no sentence, however it is written (a digit, a number word, with or without the sum). Never ask for steps or an explanation; if it is wrong, say so kindly in one or two very short sentences with a hint."
+            : "This is a problem the learner works out. Grade the working (the rubric's steps) and the final result.",
           // Only an answer the math checker proved is held to: one the lesson writer merely stated could be wrong.
           q.answer && q.verified
             ? `The correct final answer (computed independently and checked): ${q.answer}. A final result that isn't equivalent to it is wrong, however good the working; an equivalent form (another arrangement, an exact value or a sensible rounding) is right. Don't reveal it in the feedback if the learner didn't reach it: point at the step that went wrong.`

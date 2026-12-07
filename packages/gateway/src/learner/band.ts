@@ -98,6 +98,20 @@ export function audienceLines(goal: { audienceGrade?: SchoolGrade | null | undef
   ];
 }
 
+/**
+ * How a student in kindergarten to grade 2 is asked a check question (LR5): they can't yet write out steps or an
+ * explanation, so each question is answered with a number, a word or two, or a pick. Null for older students.
+ */
+export function youngChecksLine(goal: { audienceGrade?: SchoolGrade | null | undefined }, /** Whether multiple choice can be written here. */ choice = true): string | null {
+  if (bandOf(goal.audienceGrade)?.id !== "k2") return null;
+  return (
+    `Check questions for this young student (this takes the place of the general rules about check questions): each is answered with a number or a word or two${choice ? ", or by picking an option" : ""}; never ask them to show steps, to explain, or to write a sentence. ` +
+    'Kind "problem", whose question asks only for the answer ("What is 8 + 4?"), with a rubric of just the correct answer. ' +
+    (choice ? 'Where picking is the natural way to answer, and outside math: kind "choice"; for this student every check question may be a "choice". ' : "") +
+    'None of kind "explain".'
+  );
+}
+
 /** How far above the band's top grade a text may read before it is sent back: formulas are rough, and terms of the subject count against it. */
 export const READING_SLACK = 2;
 

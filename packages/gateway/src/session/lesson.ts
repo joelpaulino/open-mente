@@ -7,7 +7,7 @@ import { choiceFields, keyCheckChoices, shuffleChoice, verifyChoice } from "../p
 import { verifyMathChoice } from "../packs/math/pack.ts";
 import type { PackContext } from "../packs/types.ts";
 import { atMost, optionalText, text, validItems } from "../lenient.ts";
-import { audienceLines, bandOf, gradeLabel, readingLevel, tooHard } from "../learner/band.ts";
+import { audienceLines, bandOf, gradeLabel, readingLevel, tooHard, youngChecksLine } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
@@ -182,6 +182,7 @@ export async function generateLesson(
       : concept.pack === "science"
         ? "If this concept is worked with numbers (as in physics or chemistry), its check questions are mainly problems to solve by hand (see the rules); if it is descriptive (as much of biology is), they are of kind \"explain\"."
         : null,
+    youngChecksLine(goal),
     // A younger learner's lesson is shorter, whatever the study time holds (D100).
     `Time for the lesson: about ${band ? Math.min(opts.minutes, band.lessonMinutes) : opts.minutes} minutes of reading and thinking.`,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
@@ -254,7 +255,7 @@ export async function generateLesson(
       workedExamples.push({ ...ex, verified: false });
     }
   }
-  const checks = await proveChecks(deps.verifier, concept, value.checkQuestions, { ...deps, goal });
+  const checks = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions, { ...deps, goal }));
   // (A multiple-choice question that wasn't proved is never asked: its key would grade the learner.)
   const checkQuestions = checks.length ? checks : value.checkQuestions.filter((q) => q.kind !== "choice").map((q) => ({ ...q, answer: null, check: null, verified: false }));
   // Figures: only ones that were offered, by their codes, each once; what the page needs to show them.
@@ -354,6 +355,16 @@ async function proveChoice(verifier: Verifier | undefined, concept: ConceptView,
 /** How many check questions a lesson can hold, with the ones asked for while checking. */
 export const MAX_CHECKS = 12;
 
+/**
+ * For a student in kindergarten to grade 2 (LR5), the questions that ask for an explanation are left out when the
+ * writer wrote them anyway, as long as one that is answered with a number or a pick remains.
+ */
+function withoutEssays<Q extends { kind?: "problem" | "explain" | "choice" }>(goal: Goal, checks: Q[]): Q[] {
+  if (bandOf(goal.audienceGrade)?.id !== "k2") return checks;
+  const short = checks.filter((q) => q.kind === "problem" || q.kind === "choice");
+  return short.length ? short : checks;
+}
+
 const MORE_SYSTEM = `You write more check questions for a lesson the learner is in the middle of, so they can practise what it taught. They are given the lesson's key ideas and the questions already asked.
 
 Reply with one JSON object in a \`\`\`json code block:
@@ -382,13 +393,13 @@ export async function moreChecks(
     ...audienceLines(goal),
     `Concept: ${concept.title}`,
     `Mastery means: ${concept.masteryCriteria}`,
-    math ? "This is a math or science concept: write problems to solve by hand." : "Write explain questions.",
+    youngChecksLine(goal, false) ?? (math ? "This is a math or science concept: write problems to solve by hand." : "Write explain questions."),
     `Key ideas of the lesson:\n${lesson.keyIdeas.map((k) => `- ${k.replace(/[<>]{3,}/g, " ").slice(0, 400)}`).join("\n")}`,
     `Already asked:\n${lesson.checkQuestions.map((q) => `- ${q.question.replace(/[<>]{3,}/g, " ").slice(0, 400)}`).join("\n")}`,
     `Write ${count} new check question${count === 1 ? "" : "s"}. JSON only.`,
   ].join("\n\n");
   const { value, model } = await jsonCall(deps, "tutor", "checks", MORE_SYSTEM, user, MoreSchema, { maxTokens: 6000 });
-  const proved = await proveChecks(deps.verifier, concept, value.checkQuestions.slice(0, count));
+  const proved = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions.slice(0, count)));
   // Not asked twice, nor twice in this reply.
   const asked = new Set(lesson.checkQuestions.map((q) => q.question.trim().toLowerCase()));
   const checks = proved.filter((q) => {
