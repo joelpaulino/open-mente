@@ -683,7 +683,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   useEffect(() => {
     const inside = (n: Node | null | undefined) => {
       const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
-      return !!el?.closest(".page.session") && !el.closest("textarea, input, math-field, .ask-selection, .highlight-note") && (!el.closest(".tutor") || !!reply(el));
+      return !!el?.closest(".page.session") && !el.closest("textarea, input, math-field, dialog, .ask-selection, .highlight-note") && (!el.closest(".tutor") || !!reply(el));
     };
     // The tutor's reply a place is in (what the tutor said; not the learner's own messages, nor the rest of the panel).
     const reply = (n: Node | null) => (n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".tutor-log .bubble.assistant") ?? null;

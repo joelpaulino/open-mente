@@ -1596,7 +1596,8 @@ try {
     if (shown) {
       await tool.click();
       const panel = page.getByRole("dialog", { name: "Make a worksheet" });
-      await panel.locator(".worksheet-concepts input").first().check();
+      // (A goal with one such concept has it chosen already, and no list to choose from.)
+      if (await panel.locator(".worksheet-concepts input").count()) await panel.locator(".worksheet-concepts input").first().check();
       await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");

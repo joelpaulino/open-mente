@@ -95,7 +95,7 @@ export function WorksheetMaker({
   if (made)
     return (
       <Modal title="Your worksheet is ready" onClose={onClose}>
-        <p>“{made.title}”: {made.items.length} problem{made.items.length === 1 ? "" : "s"}. It is kept on the goal's page. Your lesson stays where it is.</p>
+        <p>“{made.title}”: {made.items.length} problem{made.items.length === 1 ? "" : "s"}. It is kept on the goal's page. Opening it leaves this lesson, which you can come back to from the goal's page; finish what you were answering first.</p>
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>Back to the lesson</button>
           <button type="button" className="btn" onClick={() => onOpen(made.id)}>Open worksheet</button>
