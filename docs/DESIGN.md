@@ -1144,13 +1144,16 @@ brief or the mistakes, to export in place of your own.
 ### The file
 
 - One file, `Name.openmente-course`: a JSON document, compressed with gzip (`node:zlib`; no new
-  dependency). Pictures are inside it as base64. **It is not an archive**: there are no file names
+  dependency; its limit on unpacked size is to be tried in the compiled app, which has ignored such
+  a limit before, D103). Pictures are inside it as base64. **It is not an archive**: there are no file names
   or folders in it to unpack, so nothing can be written outside where the app chooses.
 - `format: 1`. A file with a higher number is refused ("made by a newer OpenMente"), never read as
   far as it goes.
 - Things refer to each other by their position in the file (concept 3 needs concept 1); the importer
-  checks every reference is in range and that prerequisites have no loops. A problem's body is read
-  with its pack's own schema, strictly: a field the schema doesn't know refuses the file.
+  checks every reference is in range and that prerequisites have no loops. Each kind of problem
+  has a strict schema of its own for the file (the packs' schemas are lenient, made to take what a
+  model writes): a field it doesn't know refuses the file. The exporter writes through the same
+  schema, and a stored problem that doesn't pass it is left out and listed.
 - Limits (starting values), the same when writing as when reading, so a file the app wrote is one
   it will read: 50 MB, 150 MB unpacked; per roadmap the planner's own limits (60 concepts, 16
   milestones); 5,000 problems; 400 pictures of at most 3 MB and 4,000 pixels a side, PNG, JPEG or
@@ -1198,6 +1201,10 @@ document", not "your". **Report a problem** (L2) works on an imported lesson as 
   word for its key. Answers to it move the concept's score in this goal, so the learner gets on, and
   are marked as such; they do not count toward standing, toward what the planner is told you know,
   or toward placing you out of concepts in other goals. Proved here (CX5), they count as any other.
+  The same holds for an imported lesson's own check questions; a multiple-choice check among them is
+  not asked, as an unproved one never is today (its key would grade the learner).
+- Math, science and programming practice needs the checker running even for a multiple-choice
+  problem, as today; nothing from the file is run by it.
 - Rebuilding or starting over an imported goal's roadmap removes its concepts and with them the
   imported lessons and problems, as for any goal; the warning says so.
 - Importing the same file twice says so and, if you go on, makes a second copy.
@@ -1223,13 +1230,13 @@ model, and each is a way in once a file can put text there:
 | Stored content runs again at grading: a code problem's stored tests; a numeric, formula or quantity problem's stored answer through SymPy's parser; an equation's stored formulas | `packs/math/pack.ts`, `prelude.py.ts` (`om_grade`), `science.py.ts` | CX4 (left out), CX5 |
 | A problem has no record that it was proved: being in the table means it was. A lesson's examples and questions carry `verified`, which the grader and the "✓" marks trust. Evidence records how it was graded, not where the problem came from | `store.addItem`, `session/lesson.ts`, `grading.ts`, `state/mastery.ts` | CX4 |
 | The main window is served with no content security policy | `server.ts` (`tauri.conf.json`'s `csp: null` covers only the splash) | CX2 |
-| Changing a provider's address keeps its stored key, so a request from the page can point a provider, and the key, at another server | `api/setup.ts` | CX2 |
+| A request that names a provider's address is served with that provider's stored key: saving a new address keeps the key, and testing a connection or listing models sends the key to whatever address the request gives. A script in the page could send the key anywhere | `api/setup.ts` (save, test, models) | CX2 |
 | A figure's or artwork's file name comes from the database and is joined to its folder unchecked, when serving it and when deleting it | `goal/document.ts`, `art/library.ts` | CX2 |
 | Saving a copy of a page fetches the address it is given, following redirects, with no check that it isn't this computer or its network (only pictures are checked) | `library/reader.ts` (`fetchPage`) | CX2 |
 | **Graph it** gives the selected lesson text to mathjs unrestricted (a `vectors` field formula is restricted; this is not) | `Session.tsx`, `graph.ts` | CX2 |
 | Formulas are typeset with different settings in the reader and notes than in lessons; the expansion limit is the typesetter's default everywhere, and nowhere is there a limit on a formula's length or on the size it can ask for | `Reader.tsx`, `NoteEditor.tsx`, `MathText.tsx` | CX2 |
 | Course text enters prompts unfenced in places, system prompts included (the goal's statement, concept titles and criteria, a lesson's key ideas, rubrics and stored answers, earlier problems), and reaches prompts for *other* goals (which goal fits a topic, what other goals already teach, sorting into fields, connection questions) | `session/grading.ts`, `api/session.ts`, `session/prepare.ts`, packs, `goal/fit.ts`, `api/plan.ts`, `standing/fields.ts` | CX2 |
-| An art problem's link to its museum page is stored with no check of what kind of address it is; a saved article's pictures may be SVG or GIF | `packs/art/pack.ts`, `library/reader.ts` | not imported |
+| An art problem's schema would take any address as its museum link (today's are `https`, copied from the museum's record); a saved article's pictures may be SVG or GIF | `packs/art/pack.ts`, `library/reader.ts` | not imported |
 
 **The threats and what answers each.**
 
@@ -1237,7 +1244,7 @@ model, and each is a way in once a file can put text there:
 |---|---|
 | **Code runs from the file** (a problem's reference solution, tests or `check`; a lesson example's code; an "answer" that is really an expression for SymPy's parser) | CX4 keeps no problem the checker grades, and lesson examples keep their code *as text to read*, never run. CX5 imports those problems only after CX3, and proves each again here before it is shown. |
 | **Code runs from the keyboard** (a lesson says "type exactly this" into a math or code answer) | This doesn't need a file: any text the learner reads can do it today. CX3 rebuilds the checker to hold code written to break out of it, and has it attacked, before any import ships. |
-| **Markup or script in text** | The lesson renderer builds page elements from its own reading of the text; the only markup it puts on the page is the typesetter's output for a formula, and drawings as pictures. It has no way to write a link or a picture from text. CX2 serves the app with a content security policy (scripts from the app only, none inline; pictures from the app or embedded; no connections out), so that if text ever did become markup, no script in it would run; one formula setting everywhere, the phone's page included, with limits on length and size. CX2 also makes changing a provider's address ask for its key again. |
+| **Markup or script in text** | The lesson renderer builds page elements from its own reading of the text; the only markup it puts on the page is the typesetter's output for a formula, and drawings as pictures. It has no way to write a link or a picture from text. CX2 serves the app with a content security policy (scripts from the app only, none inline; pictures from the app or embedded; no connections out), so that if text ever did become markup, no script in it would run; one formula setting everywhere, the phone's page included, with limits on length and size. CX2 also makes a stored key usable only with the address it was saved for: any other address needs the key typed again. |
 | **Paths and names** (writing, reading or deleting outside the app's folders; replacing something that exists) | The file has no names to use. Every id, slug, worksheet code and file name is made by the importer; pictures are named by the hash of their bytes. CX2 also makes serving and deleting an image refuse a name that leaves its folder. |
 | **Pictures that aren't pictures** | PNG, JPEG or WebP by their first bytes, with the size read from the picture's own header; never SVG. Shown only as pictures, served as the type the app determined, never the file's word. |
 | **A false "checked" mark, and a false record** | `verified` is not in the format. Imported lessons and problems are marked as imported for good; the grader is not told an imported answer is proven; the "✓" marks appear only for what this computer proved; answers to unproved problems count in this goal only (above). |
@@ -1245,7 +1252,7 @@ model, and each is a way in once a file can put text there:
 | **Requests the app makes because of the file** | Opening a lesson looks up the works it names (at most 6) at Wikipedia and the museums: fixed addresses, with the file's words as the search. Accepted: the author learns nothing, and what is remembered is what the museum returned. **Save a new copy** of a resource fetches its link: only on a click, and CX2 makes page fetches refuse this computer and its network, redirects included. Nothing else in a file causes a request. |
 | **Spending the budget** | Import calls no model; the sorting that follows shows its estimate first. Text fields have length limits, so a lesson can't make every later prompt enormous. Estimates and the monthly budget apply as to any goal. |
 | **Filling or hanging the computer** | The limits above, checked while reading and before anything is stored; unpacking stops at its limit. How the file reaches the gateway (in parts, or as one body) is chosen in CX4 with memory measured, since API bodies are JSON held whole today. |
-| **Harmful links** | Links in an imported course are its resources' only (lessons have no way to write one; an artwork's link is made by the app from the museum's answer; art problems don't travel). `http(s)` only, opened in the browser, never in the app, and shown with where they go before they are followed. A saved copy in the file is labelled "copy included by the course's author", not as retrieved from its address. |
+| **Harmful links** | Links in an imported course are its resources' only (lessons have no way to write one; an artwork's link is made by the app from the museum's answer, or is a "find it" web search for the work's name; art problems don't travel). `http(s)` only, opened in the browser, never in the app, and shown with where they go before they are followed. A saved copy in the file is labelled "copy included by the course's author", not as retrieved from its address. |
 | **The exporter's privacy** | The file is written from a list of course fields (the table above), so a new table or column is left out until someone adds it. The box shows everything, to read and untick, before saving. No model names, ids or paths. The limit above is said in the box; CX6 is the clean way. |
 | **Other people's work** (copyright) | Off by default, a checkbox each, with the note that it is the author's responsibility. |
 | **An unsuitable course for a child** | Code can't judge this. The person in charge sees the whole roadmap and can read every lesson in the import box before the learner sees anything. |
