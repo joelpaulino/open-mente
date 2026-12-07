@@ -12,6 +12,11 @@ describe("MathText", () => {
   it("keeps prices apart in a table row and in bold", () => {
     expect(tableCells("| Apples | $5 | $10 |")).toEqual(["Apples", "$5", "$10"]);
     expect(tableCells("| $|x|$ | $2.40 | `a|b` |")).toEqual(["$|x|$", "$2.40", "`a|b`"]);
+    expect(tableCells("|$5|$x$|")).toEqual(["$5", "$x$"]);
+    expect(tableCells("| $\\|x\\|$ | norm |")).toEqual(["$|x|$", "norm"]);
+    // A star that is a product sign doesn't end italics.
+    const product = renderToStaticMarkup(<MathText text={"*Total: $5 * 2 = $10* and *was $5* now *only $6*"} />);
+    expect(product).toContain("<em>Total: $5 * 2 = $10</em> and <em>was $5</em> now <em>only $6</em>");
     const html = renderToStaticMarkup(<MathText text={"**Sale: $5** and **only $6**, or **$x^*$ each**"} />);
     expect(html.match(/<strong>/g)).toHaveLength(3);
     expect(html).toContain("<strong>Sale: $5</strong> and <strong>only $6</strong>");

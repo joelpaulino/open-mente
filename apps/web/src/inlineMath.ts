@@ -4,9 +4,9 @@
  * … with a \$20 bill"), and pairing every two "$" set the words between them as a formula. So:
  * "\$" is always a dollar sign, and a formula closes on its own line. A "$" with a digit right after
  * it may be a price, and is one when what would close it is no formula's end: nothing closes it,
- * the closing "$" has a digit after it (it is the next price), or the text before the closing "$"
- * ends in a space, an opening bracket, an operator or a comma (the closing "$" opens something of
- * its own). Any other "$…$" is a formula, as it always was: only a "$" that looks like a price is
+ * the closing "$" has a digit after it (it is the next price), the text before the closing "$" ends
+ * in a space, or it leaves off in the middle and text runs straight on after the "$" (the closing
+ * "$" opens something of its own: "costs $20. Find **$x$**"). Any other "$…$" is a formula, as it always was: only a "$" that looks like a price is
  * ever read as one.
  * The worksheet PDF reads text the same way (the gateway's `worksheet/inline-math.ts`): keep the two alike.
  */
@@ -22,7 +22,13 @@ export function mathEnd(text: string, i: number): number {
   if (text[j] !== "$") return -1;
   const body = text.slice(i + 1, j);
   if (!body.trim()) return -1;
-  if (/^\.?\d/.test(body) && (/\d/.test(text[j + 1] ?? "") || /[\s*_([{/+\-=,<>:;]$/.test(body))) return -1;
+  if (/^\.?\d/.test(body)) {
+    const after = text[j + 1] ?? "";
+    // The closing "$" opens something of its own: text runs straight on after it, and what is before it leaves off
+    // in the middle (an operator, an opening bracket, a comma, a quote, a table's bar or bold's stars; not an escaped one).
+    const opens = /[\p{L}\p{N}\\({]/u.test(after) && /[*_([{/+\-=,<>:;|"]$/.test(body) && !escaped(j - 1);
+    if (/\d/.test(after) || /\s$/.test(body) || opens) return -1;
+  }
   return j;
 }
 
@@ -54,7 +60,8 @@ export function closesAt(inner: string, mark: string): number {
   for (let i = 0; i < inner.length; i++) {
     const end = inner[i] === "$" ? mathEnd(inner, i) : -1;
     if (end >= 0) i = end;
-    else if (inner.startsWith(mark, i)) return i;
+    // A lone star with a space before it, or a letter or digit after it, is a product sign, not the end of italics.
+    else if (inner.startsWith(mark, i) && (mark !== "*" || (!/\s/.test(inner[i - 1] ?? " ") && !/[\p{L}\p{N}]/u.test(inner[i + 1] ?? "")))) return i;
   }
   return -1;
 }

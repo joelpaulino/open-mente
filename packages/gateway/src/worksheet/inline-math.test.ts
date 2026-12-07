@@ -26,6 +26,9 @@ const CASES: [string, string[]][] = [
   ["Roll $n$6-sided dice, $x$10 times.", ["n", "x"]],
   ["$2 \\in (1, 3]$ and $3 < x < 5$ and $2 \\times 3 = 6$ and $10^{-3}$ mol", ["2 \\in (1, 3]", "3 < x < 5", "2 \\times 3 = 6", "10^{-3}"]],
   ["$2H_2 + O_2 \\to 2H_2O$ and $100 km/h$", ["2H_2 + O_2 \\to 2H_2O", "100 km/h"]],
+  ["$3 + 4 = \\_\\_$ and $x$ and $7 - 3 =$ ___ and $5\\,$ m", ["3 + 4 = \\_\\_", "x", "7 - 3 =", "5\\,"]],
+  ["$2x^*$ is the optimum; $2 <$ and $> 3$; $1, 2, 3, \\ldots,$", ["2x^*", "2 <", "> 3", "1, 2, 3, \\ldots,"]],
+  ["It costs $5 or \"$x$\", $5/$y$, ($5,$z$).", ["x", "y", "z"]],
 ];
 const formulas = (text: string) => {
   const found: string[] = [];

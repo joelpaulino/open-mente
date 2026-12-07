@@ -103,7 +103,8 @@ export function tableCells(row: string): string[] {
       cell += t[i + 1] === "|" ? "|" : ch + t[i + 1];
       i++;
     } else if (end >= 0) {
-      cell += t.slice(i, end + 1);
+      // (An escaped pipe is a pipe inside a formula too, as it always was here.)
+      cell += t.slice(i, end + 1).replace(/\\\|/g, "|");
       i = end;
     } else if (ch === "|" && !code) {
       cells.push(cell.trim());
