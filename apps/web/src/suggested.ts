@@ -66,9 +66,42 @@ export function namedWorks(text: string, streaming = false): { rest: string; wor
   return { rest: rest.join("\n").trimEnd(), works };
 }
 
-/** A tutor's reply as the page shows it: the text, the goals to offer and the works to show. */
-export function replyParts(text: string, streaming = false): { rest: string; goals: Suggested[]; works: NamedWork[] } {
-  const { rest, works } = namedWorks(text, streaming);
-  return { ...suggestedGoals(rest, streaming), works };
+/** A worksheet a tutor offered to have made (WS5): how many problems, and what to call it. */
+export interface OfferedWorksheet {
+  count: number;
+  title: string;
 }
 
+/**
+ * A tutor that can't write a worksheet itself ends its reply with a line like "WORKSHEET: 10 |
+ * Friday review". This takes it out of the text: what is left to read, and the worksheet to offer
+ * as a button. Read as the goal lines are: in a list or bold still counts, inside a code block
+ * doesn't, a line still being written isn't shown half-made. The first one counts; the number is
+ * brought to one a worksheet can have.
+ */
+export function offeredWorksheet(text: string, streaming = false): { rest: string; sheet: OfferedWorksheet | null } {
+  let sheet: OfferedWorksheet | null = null;
+  const rest: string[] = [];
+  let fenced = false;
+  for (const line of text.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const said = fenced ? undefined : /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**WORKSHEET\**:\**\s*(.+?)\r?$/.exec(line)?.[1];
+    const [n = "", ...name] = (said ?? "").split("|");
+    const asked = Number(/\d+/.exec(n)?.[0]);
+    if (!said || !Number.isFinite(asked)) {
+      if (!(streaming && !fenced && /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**WORKSHEET/.test(line))) rest.push(line);
+      continue;
+    }
+    if (sheet) continue;
+    const count = [5, 10, 15, 20].reduce((best, c) => (Math.abs(c - asked) < Math.abs(best - asked) ? c : best));
+    sheet = { count, title: name.join("|").replace(/[*`]/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim().slice(0, 120) };
+  }
+  return { rest: rest.join("\n").trimEnd(), sheet };
+}
+
+/** A tutor's reply as the page shows it: the text, the goals to offer, the works to show and a worksheet to make. */
+export function replyParts(text: string, streaming = false): { rest: string; goals: Suggested[]; works: NamedWork[]; sheet: OfferedWorksheet | null } {
+  const { rest: unsheeted, sheet } = offeredWorksheet(text, streaming);
+  const { rest, works } = namedWorks(unsheeted, streaming);
+  return { ...suggestedGoals(rest, streaming), works, sheet };
+}
