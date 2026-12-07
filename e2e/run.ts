@@ -811,6 +811,26 @@ try {
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
+  // A problem's own tools (copy, ask the tutor), on the first question of this step: Copy puts the problem on the clipboard as
+  // written, formulas included; Ask the tutor opens the tutor with it quoted, its formulas drawn, not shown as typed.
+  {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const card = page.locator(".check-question, article.item").first();
+    await card.getByRole("button", { name: "Copy this problem" }).click();
+    await card.getByRole("button", { name: "Copied" }).waitFor({ timeout: 5_000 });
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    if (copied.trim().length < 10) throw new Error(`copying a problem put this on the clipboard: ${JSON.stringify(copied)}`);
+    await card.getByRole("button", { name: "Ask the tutor about this problem" }).click();
+    const asking = page.locator("aside.tutor .asking-about");
+    await asking.locator(".math-text").waitFor({ timeout: 10_000 });
+    const drawn = await asking.locator(".katex").count();
+    if (copied.includes("$") && !drawn) throw new Error("the problem quoted to the tutor shows its formulas as typed");
+    await shot(page, "05e-ask-about-problem");
+    await asking.getByRole("button", { name: "Remove" }).click();
+    await page.locator("aside.tutor").getByRole("button", { name: "Close" }).click();
+    log(`problem tools: copied ${copied.length} characters${copied.includes("$") ? " with formulas" : ""}; Ask the tutor quoted it${drawn ? ` with ${drawn} formula(s) drawn` : ""}`);
+  }
+
   // A worksheet on this lesson's concept (WS4): from the strip, a dialog with the concept already chosen and the cost by its
   // button. Closed without making one (the goal's page makes one further on). A math lesson has practice, so the tool must be there.
   {

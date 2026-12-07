@@ -10,6 +10,7 @@ import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import { standing } from "./GoalHome.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
+import { ProblemTools } from "./ProblemTools.tsx";
 import { WorksheetMaker } from "./Worksheets.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
@@ -226,7 +227,7 @@ function LessonView({ lesson, sources = [], reading = null, band = null }: { les
 
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null }: { /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk }: { /** Put this question to the tutor. */ onAsk: (text: string) => void; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
@@ -279,7 +280,10 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
 
   return (
     <div className={`panel check-question ${problem ? "problem" : ""}`} {...(band ? { "data-band": band } : {})}>
-      {problem && <span className="badge soft">Problem</span>}
+      <div className="head-row">
+        {problem ? <span className="badge soft">Problem</span> : <span />}
+        <ProblemTools parts={{ prompt: question, options }} onAsk={onAsk} />
+      </div>
       <MathText text={question} />
       {options ? (
         <div className="options" role="radiogroup" aria-label="Choose one">
@@ -546,8 +550,9 @@ function TutorDrawer({
       {error && <p className="error-text">{error}</p>}
       {quote && (
         <div className="asking-about">
-          <span className="hint">Asking about what you highlighted:</span>
-          <blockquote className="asked-about">{quote.length > 280 ? `${quote.slice(0, 280)}…` : quote}</blockquote>
+          <span className="hint">Asking about:</span>
+          {/* Read as it is on the page, formulas drawn; a long one scrolls in its box. */}
+          <blockquote className="asked-about"><MathText text={quote} /></blockquote>
           <button type="button" className="link" onClick={onClearQuote}>Remove</button>
         </div>
       )}
@@ -690,6 +695,13 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // selection; the passage then travels with the question, or becomes a note. In the tutor panel
   // only the conversation itself counts: what the tutor said can be noted as the lesson's text can.
   const [quote, setQuote] = useState<string | null>(null);
+  /** A problem's Ask the tutor: the tutor opens with the problem quoted, as with a highlight. */
+  const askAbout = (text: string) => {
+    setQuote(text);
+    setNotes((n) => ({ ...n, open: false }));
+    setGraph((g) => ({ ...g, open: false }));
+    setTutorOpen(true);
+  };
   const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean } | null>(null);
   /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
   const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
@@ -1344,7 +1356,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (
@@ -1365,14 +1377,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <>
           <div className="step-tools">{phoneButton}</div>
           {items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} />
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} />
           ))}
           {reviewItems.length > 0 && (
             <>
               <h2 className="section-title">From earlier: {session!.reviewConcept?.title}</h2>
               <p className="hint">Mixing in an older topic helps it stick.</p>
               {reviewItems.map((item, i) => (
-                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} />
+                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} />
               ))}
             </>
           )}

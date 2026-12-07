@@ -778,6 +778,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .ask-selection .btn { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
 .asking-about { display: grid; gap: 4px; margin-bottom: 6px; }
+.asking-about .asked-about { max-height: 150px; overflow: auto; }
+.asked-about .math-text > :first-child { margin-top: 0; }
+.asked-about .math-text > :last-child { margin-bottom: 0; }
+/* A problem's own tools (copy, ask the tutor), at the top right of its card. */
+.problem-tools { display: inline-flex; gap: 2px; }
+.problem-tools .icon-btn svg { width: 17px; height: 17px; }
+.problem-tools .icon-btn:hover { color: var(--fg); }
 
 /* Notebooks (NB1) */
 .notebooks-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
