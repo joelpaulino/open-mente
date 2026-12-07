@@ -1706,7 +1706,7 @@ try {
         await beside.locator(".asking-about .math-text").waitFor({ timeout: 10_000 });
         await beside.getByRole("button", { name: "Send" }).click();
         await beside.locator(".bubble.assistant").last().waitFor({ timeout: 60_000 });
-        await page.waitForFunction(() => (document.querySelector("aside.tutor .bubble.assistant:last-of-type")?.textContent ?? "").trim().length > 20, undefined, { timeout: 120_000 });
+        await page.waitForFunction(() => (Array.from(document.querySelectorAll("aside.tutor .bubble.assistant")).at(-1)?.textContent ?? "").trim().length > 20, undefined, { timeout: 120_000 });
         await beside.getByRole("button", { name: "Send" }).waitFor({ state: "visible", timeout: 120_000 });
         if (await beside.getByText("This is for graded work").count()) throw new Error("the tutor beside a worksheet offers the graded-work switch, which is the lesson tutor's");
         await shot(page, "16e-worksheet-tutor");
