@@ -542,7 +542,7 @@ try {
   await shot(page, "05c-highlight");
   await page.locator(".ask-selection").getByRole("button", { name: "Ask the tutor" }).click();
   const drawer = page.locator("aside.tutor");
-  await drawer.getByText("Asking about what you highlighted:").waitFor({ timeout: 10_000 });
+  await drawer.getByText("Asking about:").waitFor({ timeout: 10_000 });
   await drawer.getByRole("button", { name: "Send" }).click(); // an empty box asks to explain it
   await drawer.locator(".bubble.user blockquote").waitFor({ timeout: 10_000 });
   await drawer.locator(".bubble.assistant .math-text").first().waitFor({ timeout: 120_000 });
