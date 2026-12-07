@@ -1,3 +1,4 @@
+import { mathParts } from "./inlineMath.ts";
 export interface ProviderSummary {
   id: string;
   label: string;
@@ -1515,14 +1516,14 @@ export function textToDoc(text: string): Record<string, unknown> {
   type Node = Record<string, unknown>;
   const inline = (line: string): Node[] => {
     const out: Node[] = [];
-    // Formulas first (a formula on its own line is kept inline), then bold in what's left.
-    for (const part of line.split(/(\$\$[^$]+\$\$|\$[^$\n]+\$)/g)) {
-      if (!part) continue;
-      const display = /^\$\$[^$]+\$\$$/.test(part);
-      if (display || /^\$[^$\n]+\$$/.test(part)) {
-        out.push({ type: "math", attrs: { tex: part.slice(display ? 2 : 1, display ? -2 : -1).replace(/\s+/g, " ").trim() } });
+    // Formulas first (a formula on its own line is kept inline), then bold in what's left. A price's "$" is text.
+    const parts = line.split(/(\$\$[^$]+\$\$)/g).flatMap((p) => (/^\$\$[^$]+\$\$$/.test(p) ? [{ tex: p.slice(2, -2) }] : mathParts(p)));
+    for (const found of parts) {
+      if ("tex" in found) {
+        out.push({ type: "math", attrs: { tex: found.tex.replace(/\s+/g, " ").trim() } });
         continue;
       }
+      const part = found.text;
       for (const piece of part.split(/(\*\*[^*\n]+\*\*)/g)) {
         if (!piece) continue;
         const bold = /^\*\*[^*\n]+\*\*$/.test(piece);
