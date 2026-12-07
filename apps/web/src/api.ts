@@ -723,6 +723,11 @@ export const getWorksheet = (id: string) => call<{ worksheet: Worksheet }>(`/api
 export const deleteWorksheet = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/worksheets/${encodeURIComponent(id)}`, {});
 /** The worksheet as a PDF (WS2): typeset, saved in the goal's folder, and that folder shown. No model is called. */
 export const saveWorksheetPdf = (id: string) => send<{ file: string; folder: string; shown: boolean; /** Its formulas are shown as typed: the sheet couldn't be typeset with them drawn. */ plainMath: boolean }>("POST", `/api/worksheets/${encodeURIComponent(id)}/pdf`, {});
+/** A mark made by hand on a paper worksheet. */
+export type PaperMark = "right" | "partly" | "wrong";
+/** Results from paper (WS3): each mark becomes that problem's first answer. Problems answered already are skipped. No model is called. */
+export const saveWorksheetMarks = (id: string, marks: { itemId: string; mark: PaperMark }[]) =>
+  send<{ worksheet: Worksheet; recorded: number; skipped: number }>("POST", `/api/worksheets/${encodeURIComponent(id)}/marks`, { marks });
 /** What making a worksheet over this many concepts would take. */
 export const worksheetEstimate = (slug: string, concepts: number, count: number) =>
   call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/worksheets/estimate?concepts=${concepts}&count=${count}`).then((r) => r.estimate);

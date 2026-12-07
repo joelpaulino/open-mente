@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| #181 | `feat/ws2-worksheet-pdf` | WS2: a worksheet as a typeset PDF with its answer key | 🔍 |
+| #PRNUM | `feat/ws3-paper-results` | WS3: results from a paper worksheet, marked by hand | 🔍 |
 
 ## MVP roadmap
 
@@ -146,9 +146,9 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | LR2 | **Lessons pitched at the grade** (D100): a learner has an optional grade (K–12), which a goal can override; code maps it to an age band (K–2, 3–5, 6–8, 9–12 and adults). The planner, the lesson writer, the problem writers, the tutors and the feedback are told the grade and the band's limits (sentence length, vocabulary, examples, lesson length). Code measures the reading level of a lesson and sends it back once when it is too hard | A grade-4 lesson on fractions reads at grade 4; the same concept for an adult does not | ✅ | #178 |
 | LR3 | **Lessons laid out for the age** (D101): a lesson gains named parts beside its sections (something to try first, a rule and a margin note per section, new terms in bold); the model never chooses styling. One set of style tokens per band sets type size, line length, colour and the blocks' names. 9–12 and adults keep today's look | The same lesson page in the four bands (screenshots on the PR) | ✅ | #179 |
 | WS1 | **Worksheets on screen** (D103): **Make a worksheet** on the goal's page: a named, fixed set of proven problems for up to six concepts, with the number of problems and the cost on the button. Answered and graded like practice, with the result at the end | Make a 10-problem worksheet, answer it, see the result | ✅ | #180 |
-| WS2 | **A worksheet as a PDF** (D103): **Download PDF** typesets the file in the gateway (not the window's print) in the learner's band: name and date lines, answer space sized to the question, bubbles for multiple choice, and the answer key on its own page; saved in the goal's folder | Download a worksheet's PDF and its key | 🔍 | #181 |
-| WS3 | **Results from paper** (D103): on a worksheet's page, mark each problem right, partly right or wrong, or type the answer and have it graded. Marks made by hand count like answers checked by code and are labelled "marked by hand" | Enter a paper worksheet's results; the concept's score moves | ⏭️ | |
-| LR4 | **Drawings to count and move** (D101): the lesson and problem writers can ask, by name, for drawings made by code: ten-frame, number line, fraction bars, hundred chart, algebra tiles | A grade-1 lesson with a ten-frame | 📋 | |
+| WS2 | **A worksheet as a PDF** (D103): **Download PDF** typesets the file in the gateway (not the window's print) in the learner's band: name and date lines, answer space sized to the question, bubbles for multiple choice, and the answer key on its own page; saved in the goal's folder | Download a worksheet's PDF and its key | ✅ | #181 |
+| WS3 | **Results from paper** (D103): on a worksheet's page, mark each problem right, partly right or wrong, or type the answer and have it graded. Marks made by hand count like answers checked by code and are labelled "marked by hand" | Enter a paper worksheet's results; the concept's score moves | 🔍 | #PRNUM |
+| LR4 | **Drawings to count and move** (D101): the lesson and problem writers can ask, by name, for drawings made by code: ten-frame, number line, fraction bars, hundred chart, algebra tiles | A grade-1 lesson with a ten-frame | ⏭️ | |
 
 ## Done in landed/open work (highlights)
 

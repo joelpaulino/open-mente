@@ -35,6 +35,7 @@ let slug: string;
 let adding: string;
 let taking: string;
 let topic: string;
+let paper: string;
 /** Folders the gateway asked the file manager to show. */
 const revealed: string[] = [];
 
@@ -48,6 +49,7 @@ beforeAll(async () => {
   adding = store.addConcept(goal.id, { title: "Adding", pack: "math", masteryCriteria: "Add two numbers" });
   taking = store.addConcept(goal.id, { title: "Taking away", pack: "math", masteryCriteria: "Subtract two numbers" });
   topic = store.addConcept(goal.id, { title: "Speaking up", pack: "general", masteryCriteria: "Say it aloud" });
+  paper = store.addConcept(goal.id, { title: "Doubling on paper", pack: "math", masteryCriteria: "Double a number" });
   verifier = new Verifier();
   server = createGateway({ home, store, streamer, verifier, reveal: async (dir) => void revealed.push(dir) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
@@ -158,7 +160,7 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     const res = await send("POST", `/api/goals/${slug}/worksheets`, { conceptIds: [adding, taking], count: 3 });
     expect(res.status).toBe(200);
     expect(done(await res.text()).worksheet.items.map((i: { concept: string }) => i.concept)).toEqual(["Adding", "Adding", "Taking away"]);
-    const third = store.addConcept(store.getGoal(slug).id, { title: "Doubling", pack: "math", masteryCriteria: "Double a number" });
+    const third = store.addConcept(store.getGoal(slug).id, { title: "Doubles on paper", pack: "math", masteryCriteria: "Double a number" });
     const fourth = store.addConcept(store.getGoal(slug).id, { title: "Halving", pack: "math", masteryCriteria: "Halve a number" });
     expect((await send("POST", `/api/goals/${slug}/worksheets`, { conceptIds: [adding, taking, third, fourth], count: 3 })).status).toBe(400);
   });
@@ -186,6 +188,47 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     expect((await readFile(join(revealed.at(-1)!, saved.file))).subarray(0, 5).toString()).toBe("%PDF-");
     expect(call).toBe(before);
     expect((await send("GET", "/api/worksheets/nope/pdf")).status).toBe(404);
+  });
+
+  it("results from paper: a mark made by hand is the problem's first answer, counts in full, and is kept as marked by hand", async () => {
+    const goalId = store.getGoal(slug).id;
+    const add = (k: number) => store.addItem(paper, "math", "numeric", { type: "numeric", prompt: `Compute $${k} + ${k}$.`, answer: String(2 * k), check: `${k} + ${k}`, solution: "Add them.", hints: [], difficulty: 1 }, 1, null);
+    const [a, b, c, d] = [1, 2, 3, 4].map(add) as [string, string, string, string];
+    const w = store.db.tx(() => store.createWorksheet(goalId, "On paper", [a, b, c, d]));
+    const other = add(5); // of the same concept, but not on the worksheet
+    const before = call;
+
+    expect((await send("POST", `/api/worksheets/${w.id}/marks`, { marks: [{ itemId: other, mark: "right" }] })).status).toBe(404);
+    expect((await send("POST", `/api/worksheets/${w.id}/marks`, { marks: [{ itemId: a, mark: "perfect" }] })).status).toBe(400);
+    expect((await send("POST", `/api/worksheets/${w.id}/marks`, { marks: [] })).status).toBe(400);
+    expect((await send("POST", `/api/worksheets/nope/marks`, { marks: [{ itemId: a, mark: "right" }] })).status).toBe(404);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence WHERE concept_id = ?", paper)!.n).toBe(0);
+
+    const first = await (await send("POST", `/api/worksheets/${w.id}/marks`, { marks: [{ itemId: a, mark: "right" }, { itemId: b, mark: "partly" }, { itemId: c, mark: "wrong" }] })).json();
+    expect(first).toMatchObject({ recorded: 3, skipped: 0, worksheet: { result: { problems: 4, answered: 3, right: 1 } } });
+    expect(first.worksheet.items[0].attempts[0]).toMatchObject({ kind: "answer", correct: true, feedback: "Marked by hand from paper: right." });
+    expect(store.db.all<{ score: number; grader: string; weight: number; note: string }>("SELECT score, grader, weight, note FROM evidence WHERE concept_id = ? ORDER BY score DESC", paper)).toEqual([
+      { score: 1, grader: "deterministic", weight: 1, note: "marked by hand" },
+      { score: 0.5, grader: "deterministic", weight: 1, note: "marked by hand" },
+      { score: 0, grader: "deterministic", weight: 1, note: "marked by hand" },
+    ]);
+
+    // A problem answered already keeps its first answer: a second mark, or a mark after an answer here, changes nothing.
+    await send("POST", `/api/items/${d}/attempt`, { response: "8" });
+    const again = await (await send("POST", `/api/worksheets/${w.id}/marks`, { marks: [{ itemId: a, mark: "wrong" }, { itemId: d, mark: "wrong" }] })).json();
+    expect(again).toMatchObject({ recorded: 0, skipped: 2, worksheet: { result: { problems: 4, answered: 4, right: 2 } } });
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence WHERE concept_id = ?", paper)!.n).toBe(4);
+    expect(store.item(a).attempts).toHaveLength(1);
+
+    // Multiple choice answered here counts half (a guess can be right); marked by hand it counts in full: the marker saw the work.
+    const pick = () => store.addItem(paper, "math", "choice", { type: "choice", prompt: "Simplify $6/8$.", options: ["$3/4$", "$4/3$", "$1/4$"], values: ["3/4", "4/3", "1/4"], correct: 0, mistakes: [null, "Upside down.", "Subtracted."], check: "Rational(6, 8)", solution: "Halve both.", hints: [], difficulty: 1 }, 1, null);
+    const [onScreen, byHand] = [pick(), pick()];
+    const w2 = store.db.tx(() => store.createWorksheet(goalId, "Choices", [onScreen, byHand]));
+    expect(await (await send("POST", `/api/items/${onScreen}/attempt`, { response: "0" })).json()).toMatchObject({ counted: true });
+    await send("POST", `/api/worksheets/${w2.id}/marks`, { marks: [{ itemId: byHand, mark: "right" }] });
+    const weight = (item: string) => store.db.get<{ weight: number }>("SELECT weight FROM evidence WHERE artifact_ref = ?", `item:${item}`)!.weight;
+    expect([weight(onScreen), weight(byHand)]).toEqual([0.5, 1]);
+    expect(call).toBe(before); // no model is called
   });
 
   it("says what making one would take: more for more concepts, and for more problems", async () => {

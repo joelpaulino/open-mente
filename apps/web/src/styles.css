@@ -348,6 +348,11 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .worksheet-concepts .check { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
 .worksheet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .worksheet-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.paper-marks { display: grid; gap: 12px; }
+.paper-marks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.paper-marks fieldset { border: 0; margin: 0; padding: 4px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; }
+.paper-marks legend { float: left; width: 7em; padding: 0; font-weight: 600; }
+.paper-marks .check { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
 /* A worksheet for a grade is read at the band's size, like its lessons. */
 .worksheet:is([data-band="k2"], [data-band="35"], [data-band="68"]) .item :is(.math-text, .option-label) { font-size: var(--sheet-size); line-height: 1.6; }
 .worksheet[data-band="k2"] { --sheet-size: 21px; }

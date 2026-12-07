@@ -1932,7 +1932,7 @@ export class Store {
    */
   recordAttempt(
     itemId: string,
-    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null },
+    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null; /** A mark made by hand from paper (WS3): the person marking saw the work, so it counts in full whatever the problem's type, and the evidence says so. */ byHand?: boolean },
   ): {
     counted: boolean;
     mastery: MasteryEstimate | null;
@@ -1958,7 +1958,8 @@ export class Store {
         score: a.score,
         grader: a.grader ?? "deterministic",
         artifactRef: `item:${itemId}`,
-        weight: itemWeight(item.type),
+        weight: a.byHand ? 1 : itemWeight(item.type),
+        ...(a.byHand ? { note: "marked by hand" } : {}),
       });
       return { counted: true, mastery };
     });
