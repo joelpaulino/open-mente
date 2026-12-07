@@ -42,6 +42,75 @@ A chatbot answers questions. OpenMente does what a good human tutor does: it fin
 
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap, status and known gaps.
 
+## Architecture
+
+Everything runs on one computer. The gateway is the only part that holds state or talks to the outside; the
+window, the phone page and the desktop shell are clients of it.
+
+```mermaid
+flowchart TB
+  subgraph computer["Your computer"]
+    shell["Desktop shell (Tauri)<br/>tray, launch at login,<br/>starts and stops the gateway"]
+    web["Web UI (React)<br/>goals, lessons, practice,<br/>worksheets, notebooks, usage"]
+    phone["Phone page (optional)<br/>answer or photograph work;<br/>a second screen, holds no data"]
+
+    subgraph gateway["Gateway (TypeScript: Node in dev, one Bun binary when shipped)"]
+      api["HTTP API on 127.0.0.1<br/>also serves the web UI"]
+      phonelink["Phone listener<br/>on the local network,<br/>only while a link is open"]
+      planner["Planner<br/>roadmaps, starting-point checks,<br/>changes you approve"]
+      session["Sessions<br/>lesson writer, tutor,<br/>grading, scheduler"]
+      packs["Subject packs<br/>math, science, programming,<br/>writing, history, art, skill:<br/>write problems, grade answers"]
+      library["Library and research spaces<br/>sources, saved pages, papers,<br/>notebooks"]
+      sheets["Worksheets and drawings<br/>PDF typeset with Typst,<br/>formulas drawn by MathJax"]
+      models["Model layer<br/>providers, roles, fallbacks,<br/>every call priced"]
+      verifier["Checker (Pyodide)<br/>Python and SymPy in a sandbox:<br/>proves answers, runs code"]
+      state["State<br/>learners, goals, mastery,<br/>evidence, reviews"]
+    end
+
+    db[("SQLite database<br/>~/.openmente/state")]
+    files[("Readable Markdown and PDFs<br/>~/.openmente/workspace")]
+  end
+
+  cloud["Model provider you chose<br/>Claude, OpenAI, Gemini, OpenRouter"]
+  local["Local models<br/>Ollama, LM Studio"]
+  lookups["Public lookups<br/>museum and Wikipedia pictures,<br/>pages you save to read"]
+
+  shell -->|starts as a sidecar| api
+  web <-->|HTTP on this computer| api
+  phone <-->|one-time link| phonelink
+  phonelink --> api
+  api --> planner
+  api --> session
+  api --> packs
+  api --> sheets
+  api --> library
+  planner --> models
+  session --> models
+  packs --> models
+  library --> models
+  session --> verifier
+  packs --> verifier
+  planner --> state
+  session --> state
+  packs --> state
+  sheets --> state
+  library --> state
+  state --> db
+  state --> files
+  models -->|your prompts| cloud
+  models --> local
+  packs -->|names of artworks| lookups
+  library -->|pages you save| lookups
+```
+
+- **One gateway, several clients.** The desktop shell only starts the gateway and shows its web UI. The phone page is served by a
+  second, small listener that exists only while a link is open, and passes answers on to the gateway.
+- **Models write, code checks.** What a model writes (a roadmap, a lesson, a problem) is checked by code before you see it where
+  the subject allows: math answers are recomputed with SymPy and programs are run, in a sandbox. Mastery is computed by code from
+  graded answers, never by a model.
+- **Your data stays here.** The database and the readable files are on your disk. What goes out: your prompts, to the model
+  provider you chose (none with a local model); the lookups above; and, if you use OpenRouter, a request for its public price list.
+
 ## Layout
 
 | Path | What |
@@ -70,7 +139,8 @@ OPENMENTE_HOME=/tmp/om-demo pnpm --filter @openmente/gateway seed:demo
 Learner state lives in `~/.openmente/state/openmente.sqlite`; readable files are rendered to
 `~/.openmente/workspace/goals/<slug>/` (`GOAL.md`, `PLAN.md`, `LEARNER.md`, `journal/`).
 
-The gateway can run on Node (dev) and Bun (shipped), so avoid native Node addons in it.
+The gateway can run on Node (dev) and Bun (shipped), so avoid native Node addons in it. The one
+exception is the Typst compiler that typesets worksheet PDFs, which is loaded only when a PDF is made.
 
 ### Your API key for development (`.env.local`)
 
