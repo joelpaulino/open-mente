@@ -1,4 +1,3 @@
-import { ProblemTools } from "./ProblemTools.tsx";
 import { useEffect, useRef, useState } from "react";
 import { PhoneDraft } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
@@ -7,6 +6,7 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathAnswer } from "./MathAnswer.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
+import { ProblemTools } from "./ProblemTools.tsx";
 
 const TYPE_HINT: Record<PracticeItem["type"], string> = {
   numeric: "A number: 3/4, 2^3, sqrt(2), pi/2",

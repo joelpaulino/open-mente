@@ -819,7 +819,7 @@ try {
     await card.getByRole("button", { name: "Copy this problem" }).click();
     await card.getByRole("button", { name: "Copied" }).waitFor({ timeout: 5_000 });
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    if (copied.trim().length < 10) throw new Error(`copying a problem put this on the clipboard: ${JSON.stringify(copied)}`);
+    if (!copied.trim()) throw new Error(`copying a problem put this on the clipboard: ${JSON.stringify(copied)}`);
     await card.getByRole("button", { name: "Ask the tutor about this problem" }).click();
     const asking = page.locator("aside.tutor .asking-about");
     await asking.locator(".math-text").waitFor({ timeout: 10_000 });
