@@ -44,6 +44,8 @@ describe("text into Typst (D103, WS2)", () => {
   it("keeps bold, italic, inline code, lists and fenced code; a formula is a picture set on the line", () => {
     expect(markdownToTypst("A **new term** and *stress* and `code`.")).toBe('#"A "#strong[#"new term"]#" and "#emph[#"stress"]#" and "#raw("code")#"."');
     expect(markdownToTypst("- one\n- two")).toBe('#list([#"one"], [#"two"])');
+    // Prices are text, not a formula between two dollar signs; "\$" is a dollar sign.
+    expect(markdownToTypst("Grapes cost $2.40 per pound and you pay with a \\$20 bill. Solve $x$.", { draw: fake })).toBe(`#"Grapes cost $2.40 per pound and you pay with a $20 bill. Solve "#box(baseline: 0.3em, image(bytes(${typstString('<svg data-tex="x"/>')}), format: "svg", height: 1.2em))#"."`);
     expect(markdownToTypst("1. first\n2. second")).toBe('#enum([#"first"], [#"second"])');
     expect(markdownToTypst("Run it:\n\n```python\nprint(1)\n```")).toBe('#"Run it:"\n\n#raw(block: true, lang: "python", "print(1)")');
     // In a line: a box on the baseline. On its own: centred. A fraction in a line is drawn at full size.
