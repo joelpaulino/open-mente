@@ -262,6 +262,8 @@ export function GoalForm({ first, weeklyHours, learnerGrade = null, editing, roa
           <label className="field">
             <span>Your goal</span>
             <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
+            {/* Said here, where it was written, not only at the Grade menu further down. */}
+            {namedGrade && <span className="hint" role="status">This will be taught and shown for {gradeLabel(namedGrade)}, from what you wrote. Not for a student in that grade? Change it under Grade below.</span>}
           </label>
         )}
         <label className="field">
@@ -337,7 +339,6 @@ export function GoalForm({ first, weeklyHours, learnerGrade = null, editing, roa
               ))}
             </select>
           </label>
-          {namedGrade && <p className="hint" role="status">Set to {gradeLabel(namedGrade)} from what you wrote. Change it if this isn't for a student in that grade.</p>}
           <p className="hint">Lessons, problems and feedback are written for a student of that age. It applies to lessons made from now on.</p>
         </div>
       )}
