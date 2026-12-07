@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { mathUserPrompt } from "../packs/math/prompt.ts";
-import { tutorSystemPrompt } from "../session/grading.ts";
+import { gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
+import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { generateLesson } from "../session/lesson.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type ConceptView, type Goal } from "../state/store.ts";
-import { audienceLines, BANDS, bandOf, readingLevel, tooHard } from "./band.ts";
+import { audienceLines, BANDS, bandOf, readingLevel, tooHard, youngChecksLine } from "./band.ts";
 
 const EASY = "We have a pizza. We cut it in two. Each part is one half. Two halves make one whole. Now cut each half in two. We get four parts. Each part is one quarter. Four quarters make one whole. You can eat one part.";
 const HARD =
@@ -149,6 +150,48 @@ describe("a lesson written for a grade", () => {
     expect(prompts[0]).toContain("about 15 minutes"); // the band's lesson, not the study time's 40
     expect(lesson.reading).toMatchObject({ for: "4", rewritten: false });
     expect(lesson.reading!.grade).toBeLessThan(3);
+  });
+
+  it("asks a student in kindergarten to grade 2 for an answer, never for steps or an explanation (LR5)", async () => {
+    const checks = [
+      { kind: "problem", question: "What is 8 + 4?", rubric: ["12"] },
+      { kind: "explain", question: "Why is making a ten a good way to add?", rubric: ["ten is easy to add to"] },
+    ];
+    replies = [{ ...lessonWith(EASY), checkQuestions: checks }];
+    const young = await make(goal("1"));
+    expect(prompts[0]).toContain("Check questions for this young student");
+    expect(prompts[0]).toContain("or by picking an option");
+    expect(young.lesson.checkQuestions.map((q) => q.kind)).toEqual(["problem"]);
+    // When the writer wrote only explanations anyway, they are kept: a lesson has something to check.
+    prompts.length = 0;
+    replies = [{ ...lessonWith(EASY), checkQuestions: [checks[1]] }];
+    expect((await make(goal("2"))).lesson.checkQuestions.map((q) => q.kind)).toEqual(["explain"]);
+    // An older student is asked as before.
+    prompts.length = 0;
+    replies = [{ ...lessonWith(EASY), checkQuestions: checks }];
+    const older = await make(goal("4"));
+    expect(prompts[0]).not.toContain("young student");
+    expect(older.lesson.checkQuestions.map((q) => q.kind)).toEqual(["problem", "explain"]);
+    expect(youngChecksLine({ audienceGrade: "K" }, false)).not.toContain("picking");
+    expect(youngChecksLine({ audienceGrade: "3" })).toBeNull();
+    expect(youngChecksLine({ audienceGrade: null })).toBeNull();
+
+    // Its answer is graded as an answer: no working is expected of a young child.
+    prompts.length = 0;
+    replies = [{ score: 1, feedback: "Yes!", misconceptions: [] }];
+    await gradeOpenAnswer(deps, goal("1"), { question: "What is 8 + 4?", rubric: ["12"], kind: "problem", answer: "12", verified: true }, "12", []);
+    expect(prompts[0]).toContain("for a young child, who is asked for the answer only");
+    expect(prompts[0]).not.toContain("Grade the working");
+    expect(prompts[0]).not.toContain("the step that went wrong");
+    expect(prompts[0]).toContain("The correct answer (computed independently and checked): 12.");
+    prompts.length = 0;
+    await gradeOpenAnswer(deps, goal("6"), { question: "What is 8 + 4?", rubric: ["12"], kind: "problem", answer: "12", verified: true }, "12", []);
+    expect(prompts[0]).toContain("Grade the working");
+  });
+
+  it("tells the writers how each drawing is laid out, so the words match the picture (LR5)", () => {
+    expect(DRAWINGS_HELP).toContain("two rows of five, filled along the top row first");
+    expect(DRAWINGS_HELP).toContain("show it before and after");
   });
 
   it("is asked for once more, simpler, when it reads above the grade; the second is kept either way", async () => {
