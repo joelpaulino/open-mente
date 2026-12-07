@@ -973,11 +973,13 @@ export async function askTutor(
   onChecking?: () => void,
   /** A passage highlighted in the session that the question is about. */
   quote: string | null = null,
+  /** The quote is a problem being worked on, not a passage: the tutor hints, and doesn't answer it. */
+  problem = false,
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/ask`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ question, ...(quote ? { quote } : {}), ...(graded ? { graded: true } : {}) }),
+    body: JSON.stringify({ question, ...(quote ? { quote, ...(problem ? { about: "problem" } : {}) } : {}), ...(graded ? { graded: true } : {}) }),
     ...(signal ? { signal } : {}),
   });
   let error: string | null = null;

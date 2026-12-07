@@ -388,6 +388,7 @@ function TutorDrawer({
   open,
   onClose,
   quote,
+  quoteIsProblem = false,
   onClearQuote,
   onRestoreQuote,
   onKeep,
@@ -404,6 +405,8 @@ function TutorDrawer({
   /** Keep a reply in the notebook, under the question it answered. */
   onKeep?: (question: string, reply: string, about: string | null) => Promise<void>;
   quote: string | null;
+  /** The quote is a problem put to the tutor from its card, not a highlighted passage. */
+  quoteIsProblem?: boolean;
   onClearQuote: () => void;
   onRestoreQuote: (q: string) => void;
 }) {
@@ -449,7 +452,8 @@ function TutorDrawer({
 
   async function ask() {
     // With a highlighted passage, an empty box means "explain this".
-    const q = question.trim() || (quote ? "Can you explain this?" : "");
+    const q = question.trim() || (quote ? (quoteIsProblem ? "Can you help me get started on this problem?" : "Can you explain this?") : "");
+    const aboutProblem = !!quote && quoteIsProblem;
     if (!q) return;
     const about = quote;
     const typed = question;
@@ -474,6 +478,7 @@ function TutorDrawer({
         graded,
         () => setChecking(true),
         about,
+        aboutProblem,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -565,7 +570,7 @@ function TutorDrawer({
           rows={2}
           ref={inputRef}
           value={question}
-          placeholder={quote ? "What do you want to know about it? (or just send)" : "Ask a question…"}
+          placeholder={quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…"}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !busy) {
@@ -698,10 +703,18 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // Ask about a highlight: text selected in the session (not in a text box) offers buttons by the
   // selection; the passage then travels with the question, or becomes a note. In the tutor panel
   // only the conversation itself counts: what the tutor said can be noted as the lesson's text can.
-  const [quote, setQuote] = useState<string | null>(null);
+  const [quote, setQuoteText] = useState<string | null>(null);
+  const [quoteIsProblem, setQuoteIsProblem] = useState(false);
+  /** A highlighted passage (or none): not a problem. */
+  const setQuote = (q: string | null) => {
+    setQuoteIsProblem(false);
+    setQuoteText(q);
+  };
   /** A problem's Ask the tutor: the tutor opens with the problem quoted, as with a highlight. */
   const askAbout = (text: string) => {
-    setQuote(text);
+    // (As long as the tutor's request takes; a longer problem is put to it from its start.)
+    setQuoteText(text.slice(0, 6000));
+    setQuoteIsProblem(true);
     setNotes((n) => ({ ...n, open: false }));
     setGraph((g) => ({ ...g, open: false }));
     setTutorOpen(true);
@@ -1573,7 +1586,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </Suspense>
         </aside>
       )}
-      {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
+      {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} quoteIsProblem={quoteIsProblem} onClearQuote={() => setQuoteText(null)} onRestoreQuote={setQuoteText} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
     )}
     </PhoneAnswers>

@@ -789,6 +789,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
 .asking-about { display: grid; gap: 4px; margin-bottom: 6px; }
 .asking-about .asked-about { max-height: 150px; overflow: auto; }
+.asked-about .math-text { font-size: inherit; line-height: 1.5; }
 .asked-about .math-text > :first-child { margin-top: 0; }
 .asked-about .math-text > :last-child { margin-bottom: 0; }
 /* A problem's own tools (copy, ask the tutor), at the top right of its card. */
@@ -1148,4 +1149,3 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 .more-checks .btn svg { width: 16px; height: 16px; }
 .phone-result { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
 .phone-result p { margin: 0; }
-.check-question > .badge { justify-self: start; width: fit-content; }
