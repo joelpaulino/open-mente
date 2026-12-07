@@ -897,7 +897,7 @@ try {
       const typed = await worked.locator("textarea").inputValue();
       if (!/^\$x\^\{?2\}?\$ $/.test(typed)) throw new Error(`a formula written in the editor went into the answer as ${JSON.stringify(typed)}`);
       await worked.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
-      await worked.getByRole("button", { name: "Insert →" }).click();
+      await worked.getByRole("button", { name: "Insert arrow" }).click();
       if (!(await worked.locator("textarea").inputValue()).endsWith("→")) throw new Error("the arrow symbol didn't go into the answer");
       await worked.scrollIntoViewIfNeeded();
       await shot(page, "06a-check-formula-editor");
