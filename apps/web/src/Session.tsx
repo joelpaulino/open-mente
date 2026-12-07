@@ -1,5 +1,5 @@
 import { HighlightNote } from "./HighlightNote.tsx";
-import { LuChartSpline, LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen, LuPlus } from "react-icons/lu";
+import { LuChartSpline, LuClipboardList, LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen, LuPlus } from "react-icons/lu";
 import { TeachBack } from "./TeachBack.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -10,6 +10,7 @@ import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import { standing } from "./GoalHome.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
+import { WorksheetMaker } from "./Worksheets.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -579,6 +580,8 @@ interface Props {
   /** A goal the tutor suggested was started: the list of goals has one more. */
   onGoalStarted: () => void;
   onOpenGoal: (slug: string) => void;
+  /** Open a worksheet made from this lesson. */
+  onWorksheet: (id: string) => void;
 }
 
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
@@ -595,7 +598,7 @@ function FocusBox({ value, onChange }: { value: string; onChange: (v: string) =>
 /** Asks from the Notebooks page to show a note that were already handled (by `seq`). */
 const handledShows = new Set<number>();
 
-export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal }: Props) {
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
@@ -714,6 +717,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [cancelled, setCancelled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
+  const [makingSheet, setMakingSheet] = useState(false);
   // Until the first status check returns, show nothing alarming (not "Couldn't prepare").
   const [loaded, setLoaded] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -1057,6 +1061,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               <LuChartSpline aria-hidden="true" />
               <span>Graph</span>
             </button>}
+            {/* A worksheet on this lesson's concept (D103), where it has practice problems. */}
+            {active && !summary && bp?.focus && bp.practiceCount > 0 && <button type="button" onClick={() => setMakingSheet(true)}>
+              <LuClipboardList aria-hidden="true" />
+              <span>Worksheet</span>
+            </button>}
             {active && !summary && <button type="button" className="rail-end" onClick={() => setConfirmNew(true)}>
               <LuFilePlus2 aria-hidden="true" />
               <span>New lesson…</span>
@@ -1138,6 +1147,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         </p>
       )}
 
+      {makingSheet && bp?.focus && (
+        <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />
+      )}
       {confirmNew && active && !summary && (
         <div className="panel confirm" role="alertdialog" aria-label="Start over with a new lesson">
           <p>
