@@ -56,9 +56,11 @@ flowchart TB
 
     subgraph gateway["Gateway (TypeScript: Node in dev, one Bun binary when shipped)"]
       api["HTTP API on 127.0.0.1<br/>also serves the web UI"]
+      phonelink["Phone listener<br/>on the local network,<br/>only while a link is open"]
       planner["Planner<br/>roadmaps, starting-point checks,<br/>changes you approve"]
       session["Sessions<br/>lesson writer, tutor,<br/>grading, scheduler"]
       packs["Subject packs<br/>math, science, programming,<br/>writing, history, art, skill:<br/>write problems, grade answers"]
+      library["Library and research spaces<br/>sources, saved pages, papers,<br/>notebooks"]
       sheets["Worksheets and drawings<br/>PDF typeset with Typst,<br/>formulas drawn by MathJax"]
       models["Model layer<br/>providers, roles, fallbacks,<br/>every call priced"]
       verifier["Checker (Pyodide)<br/>Python and SymPy in a sandbox:<br/>proves answers, runs code"]
@@ -75,34 +77,39 @@ flowchart TB
 
   shell -->|starts as a sidecar| api
   web <-->|HTTP on this computer| api
-  phone <-->|local network, one-time link| api
+  phone <-->|one-time link| phonelink
+  phonelink --> api
   api --> planner
   api --> session
   api --> packs
   api --> sheets
+  api --> library
   planner --> models
   session --> models
   packs --> models
+  library --> models
   session --> verifier
   packs --> verifier
   planner --> state
   session --> state
   packs --> state
   sheets --> state
+  library --> state
   state --> db
   state --> files
   models -->|your prompts| cloud
   models --> local
-  session -->|names and links only| lookups
+  packs -->|names of artworks| lookups
+  library -->|pages you save| lookups
 ```
 
 - **One gateway, several clients.** The desktop shell only starts the gateway and shows its web UI. The phone page is served by a
-  second, small listener that exists only while a link is open.
+  second, small listener that exists only while a link is open, and passes answers on to the gateway.
 - **Models write, code checks.** What a model writes (a roadmap, a lesson, a problem) is checked by code before you see it where
   the subject allows: math answers are recomputed with SymPy and programs are run, in a sandbox. Mastery is computed by code from
   graded answers, never by a model.
-- **Your data stays here.** The database and the readable files are on your disk. Only prompts go to the model provider you chose
-  (nothing leaves at all with a local model), plus the lookups above.
+- **Your data stays here.** The database and the readable files are on your disk. What goes out: your prompts, to the model
+  provider you chose (none with a local model); the lookups above; and, if you use OpenRouter, a request for its public price list.
 
 ## Layout
 
