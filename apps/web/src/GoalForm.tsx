@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as api from "./api.ts";
 import { GRADES, gradeLabel, type ExtensionView, type Goal, type GoalInput, type GoalKind, type GoalSummary, type SchoolGrade } from "./api.ts";
+import { gradeInText } from "./gradeInText.ts";
 import { RaiseTarget } from "./RaiseTarget.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 
@@ -91,7 +92,11 @@ export function GoalForm({ first, weeklyHours, learnerGrade = null, editing, roa
   const [startNote, setStartNote] = useState(editing?.selfEstimateNote ?? "");
   const [target, setTarget] = useState<GoalInput["targetLevel"]>(editing?.targetLevel ?? "working");
   const [targetNote, setTargetNote] = useState(editing?.targetNote ?? "");
-  const [grade, setGrade] = useState<SchoolGrade | "">(editing?.grade ?? "");
+  const [chosenGrade, setGrade] = useState<SchoolGrade | "">(editing?.grade ?? "");
+  // A new goal that names a grade ("a 7th grade math course for my 7th grader") is for that grade, until the menu says otherwise.
+  const [gradeTouched, setGradeTouched] = useState(false);
+  const namedGrade = editing || gradeTouched ? null : gradeInText(statement);
+  const grade: SchoolGrade | "" = namedGrade ?? chosenGrade;
   const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? "relaxed");
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help");
   const [sourceText, setSourceText] = useState("");
@@ -325,13 +330,14 @@ export function GoalForm({ first, weeklyHours, learnerGrade = null, editing, roa
           <h2>Grade</h2>
           <label className="field">
             <span>Teach this at <em>optional</em></span>
-            <select value={grade} onChange={(e) => setGrade(e.target.value as SchoolGrade | "")}>
+            <select value={grade} onChange={(e) => (setGradeTouched(true), setGrade(e.target.value as SchoolGrade | ""))}>
               <option value="">{learnerGrade ? `The learner's grade (${gradeLabel(learnerGrade)})` : "No particular grade"}</option>
               {GRADES.map((g) => (
                 <option key={g} value={g}>{g === "K" ? "Kindergarten" : `Grade ${g}`}</option>
               ))}
             </select>
           </label>
+          {namedGrade && <p className="hint" role="status">Set to {gradeLabel(namedGrade)} from what you wrote. Change it if this isn't for a student in that grade.</p>}
           <p className="hint">Lessons, problems and feedback are written for a student of that age. It applies to lessons made from now on.</p>
         </div>
       )}
