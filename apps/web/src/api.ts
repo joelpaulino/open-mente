@@ -964,6 +964,26 @@ export async function prepareSession(
 export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
 
 /** `graded`: the question is about graded work; the reply is checked before it's shown (DESIGN §11). */
+/** Ask the tutor beside practice, outside a lesson (PT2): streamed; the conversation is the page's. */
+export async function askPracticeTutor(
+  slug: string,
+  body: { question: string; quote: string | null; problem: boolean; conceptId: string | null; history: { role: "user" | "assistant"; text: string }[] },
+  onDelta: (t: string) => void,
+): Promise<void> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/practice/ask`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question: body.question, ...(body.quote ? { quote: body.quote, ...(body.problem ? { about: "problem" } : {}) } : {}), ...(body.conceptId ? { conceptId: body.conceptId } : {}), history: body.history }),
+  });
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The tutor couldn't answer (${res.status}).`);
+  let error: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "delta") onDelta((data as { text: string }).text);
+    else if (name === "error") error = (data as { message: string }).message;
+  });
+  if (error) throw new ApiError(error);
+}
+
 export async function askTutor(
   sessionId: string,
   question: string,

@@ -1676,6 +1676,21 @@ try {
       const problems = await sheet.locator(".item").count();
       if (problems < 1) throw new Error("a worksheet opened with no problems");
       await shot(page, "16b-worksheet");
+      // The tutor beside a worksheet (PT2): a problem's Ask the tutor opens the panel with the problem quoted; sent with
+      // an empty box it asks for a way to start, and the tutor's reply arrives. Closed afterwards.
+      {
+        await sheet.locator(".item").first().getByRole("button", { name: "Ask the tutor about this problem" }).click();
+        const beside = page.locator("aside.tutor");
+        await beside.locator(".asking-about .math-text").waitFor({ timeout: 10_000 });
+        await beside.getByRole("button", { name: "Send" }).click();
+        await beside.locator(".bubble.assistant").last().waitFor({ timeout: 60_000 });
+        await page.waitForFunction(() => (document.querySelector("aside.tutor .bubble.assistant:last-of-type")?.textContent ?? "").trim().length > 20, undefined, { timeout: 120_000 });
+        await beside.getByRole("button", { name: "Send" }).waitFor({ state: "visible", timeout: 120_000 });
+        if (await beside.getByText("This is for graded work").count()) throw new Error("the tutor beside a worksheet offers the graded-work switch, which is the lesson tutor's");
+        await shot(page, "16e-worksheet-tutor");
+        await beside.getByRole("button", { name: "Close" }).click();
+        log("worksheet tutor: a problem put to the tutor beside the worksheet; its reply arrived");
+      }
       // Looking at a solution counts as an answer (not right): the result says one is done.
       await sheet.locator(".item").first().getByRole("button", { name: "Show solution" }).click();
       await sheet.getByText(/1 of \d+ answered|0 of 1 right/).first().waitFor({ timeout: 30_000 });

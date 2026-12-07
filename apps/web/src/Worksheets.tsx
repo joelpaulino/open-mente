@@ -5,6 +5,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
 import { Modal } from "./Modal.tsx";
 import { ItemCard } from "./Practice.tsx";
+import { usePracticeTutor } from "./PracticeTutor.tsx";
 
 /** How many problems a worksheet can have, and over how many concepts (the gateway's limits). */
 const COUNTS = [5, 10, 15, 20];
@@ -179,7 +180,7 @@ export function WorksheetsPanel({ slug, onOpen }: { slug: string; onOpen: (id: s
 }
 
 /** One worksheet: its problems in order, answered and checked as on the practice page, and how it went. */
-export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }) {
+export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: () => void; onOpenGoal: (slug: string) => void }) {
   const [sheet, setSheet] = useState<Worksheet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdf, setPdf] = useState<{ busy: boolean; saved?: Awaited<ReturnType<typeof api.saveWorksheetPdf>> }>({ busy: false });
@@ -221,6 +222,8 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
     api.getWorksheet(id).then(setSheet).catch((e: Error) => setError(e.message));
   }, [id]);
 
+  // The tutor beside the problems (PT2): a problem's Ask the tutor opens it with the problem quoted.
+  const tutor = usePracticeTutor({ slug: sheet?.goal.slug ?? "", onOpenGoal });
   if (!sheet) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   // By first answers, which are the ones that count (a solution looked at first counts as not right).
   const first = sheet.items.map((i) => i.attempts[0]);
@@ -230,7 +233,8 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
   const open = sheet.items.map((item, i) => ({ item, n: i + 1 })).filter(({ item }) => item.attempts.length === 0);
   const marked = paper ? open.filter(({ item }) => paper[item.id]).length : 0;
   return (
-    <section className="page worksheet" {...(sheet.band ? { "data-band": sheet.band } : {})}>
+    <section className={`page worksheet workspace ${tutor.open ? "with-tutor" : ""}`} {...(sheet.band ? { "data-band": sheet.band } : {})}>
+      {tutor.node}
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onBack}>← {sheet.goal.statement}</button>
@@ -293,7 +297,7 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
       )}
 
       {sheet.items.map((item, i) => (
-        <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(next) => setSheet((s) => (s ? { ...s, items: s.items.map((x) => (x.id === next.id ? { ...x, ...next } : x)) } : s))} />
+        <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(next) => setSheet((s) => (s ? { ...s, items: s.items.map((x) => (x.id === next.id ? { ...x, ...next } : x)) } : s))} onAsk={tutor.askAbout} />
       ))}
 
       {done && (

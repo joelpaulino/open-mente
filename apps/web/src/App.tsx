@@ -591,9 +591,9 @@ export function App() {
           />
         ) : null;
       case "worksheet":
-        return worksheetId ? <WorksheetPage key={worksheetId} id={worksheetId} onBack={() => void load(goal?.goal.slug)} /> : null;
+        return worksheetId ? <WorksheetPage key={worksheetId} id={worksheetId} onBack={() => void load(goal?.goal.slug)} onOpenGoal={(slug) => void load(slug)} /> : null;
       case "practice":
-        return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} /> : null;
+        return practiceConcept ? <Practice key={practiceConcept} conceptId={practiceConcept} onBack={() => void load(goal?.goal.slug)} onOpenGoal={(slug) => void load(slug)} /> : null;
       case "assessment":
         return goal && assessment ? (
           <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void load(goal.goal.slug)} />

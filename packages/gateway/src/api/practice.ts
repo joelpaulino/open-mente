@@ -2,7 +2,10 @@ import { sourceTextsFor } from "../library/library.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { chainFor, ModelCallError } from "../models/runtime.ts";
+import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { tutorSystemPrompt } from "../session/grading.ts";
+import { tutorBrief } from "../standing/transcript.ts";
+import { notesPrompt } from "../notes/notes.ts";
 import type { Config } from "../config.ts";
 import { withUsage } from "../usage/scope.ts";
 import { generateItems } from "../packs/generate.ts";
@@ -89,15 +92,90 @@ function toHttp(err: unknown): never {
   throw err;
 }
 
-/** `/api/concepts/:id/practice` and `/api/items/:id/{attempt,reveal}`. */
+/** What the tutor beside a practice page or a worksheet is asked: the question, what it is about, and the conversation so far (kept by the page). */
+const PracticeAskSchema = z.strictObject({
+  question: z.string().trim().min(1).max(4000),
+  /** A problem put to the tutor from its card, or a passage highlighted on the page. */
+  quote: z.string().trim().max(6000).optional().nullable(),
+  about: z.enum(["problem"]).optional(),
+  /** The concept being practised, when the page is about one. */
+  conceptId: z.string().max(64).optional().nullable(),
+  history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(8000) })).max(10).default([]),
+});
+
+/**
+ * The tutor beside practice, outside a lesson (PT2): `POST /api/goals/:slug/practice/ask`, streamed
+ * as the lesson's tutor is. The same tutor (the goal, the concept, what it knows of the learner),
+ * with no lesson behind it; the conversation is the page's and is not kept.
+ */
+async function practiceAsk(deps: PracticeDeps, store: Store, home: string, slug: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const body = PracticeAskSchema.parse(await readJsonBody(req, 200_000));
+  let goal;
+  let concept = null;
+  try {
+    goal = store.getGoal(slug);
+    if (body.conceptId) {
+      const found = store.conceptWithGoal(body.conceptId);
+      if (found.goal.id !== goal.id) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
+      concept = found.concept;
+    }
+  } catch (err) {
+    toHttp(err);
+  }
+  const config = await loadConfig(home);
+  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  const { question: asked, quote, about } = body;
+  const question = quote ? `${asked}\n\n${quote.split("\n").map((l) => `> ${l}`).join("\n")}` : asked;
+  res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const abort = new AbortController();
+  res.on("close", () => abort.abort());
+  try {
+    const transcript = body.history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
+    const system = [
+      tutorSystemPrompt(goal!, concept?.title ?? null, null, [tutorBrief(store, goal!, concept?.id ?? null), notesPrompt(store, goal!, concept?.id ?? null)].filter(Boolean).join("\n\n") || null),
+      "The learner is practising problems, outside a lesson. For a problem they are working on, give a hint or a guiding question; don't work it out for them or give its answer.",
+    ].join("\n");
+    const note = !quote
+      ? ""
+      : about === "problem"
+        ? "\n\n(The lines starting with > just above are a practice problem the learner is working on and may not have answered yet; this question is about it. Help with a hint or a guiding question; don't work it out for them or give its answer.)"
+        : "\n\n(The lines starting with > just above are a passage the learner highlighted on the page; this question is about it.)";
+    await withUsage({ purpose: "tutor", role: "tutor", goalId: goal!.id }, () =>
+      streamWithFallback(
+        deps.streamer,
+        chainFor(config, "tutor"),
+        config,
+        { systemPrompt: system, messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${transcript ? "Learner: " : ""}${question}${note}`, timestamp: Date.now() }] },
+        (d) => send("delta", { text: d }),
+        resolveTarget,
+        { maxTokens: 4000, signal: abort.signal, live: true },
+      ),
+    );
+    send("done", {});
+  } catch (err) {
+    const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The tutor couldn't answer.";
+    if (!abort.signal.aborted) send("error", { message: msg });
+  }
+  res.end();
+}
+
+/** `/api/concepts/:id/practice`, `/api/items/:id/{attempt,reveal}` and `/api/goals/:slug/practice/ask`. */
 export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const concept = /^\/api\/concepts\/([A-Za-z0-9-]+)\/practice$/.exec(path);
   const itemAction = /^\/api\/items\/([A-Za-z0-9-]+)\/(attempt|reveal|appeal)$/.exec(path);
-  if (!concept && !itemAction) return false;
+  const ask = /^\/api\/goals\/([A-Za-z0-9-]+)\/practice\/ask$/.exec(path);
+  if (!concept && !itemAction && !ask) return false;
   const store: Store | undefined = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Learner state isn't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+
+  if (ask) {
+    if (method !== "POST") return false;
+    await practiceAsk(deps, store, home, ask[1]!, req, res);
+    return true;
+  }
 
   if (concept && method === "GET") {
     try {
