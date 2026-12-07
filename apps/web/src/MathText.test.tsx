@@ -12,6 +12,15 @@ describe("MathText", () => {
     expect(unescapeTex("\\begin{pmatrix} a & b \\\\c & d\\end{pmatrix}")).toContain("\\\\c");
   });
 
+  it("a draw block is a drawing asked of the gateway, never shown as code (LR4)", () => {
+    const html = renderToStaticMarkup(<MathText text={"How many?\n\n```draw\nten-frame 7\n```\n\nWrite it."} />);
+    expect(html).not.toContain("ten-frame");
+    expect(html).not.toContain("<pre>");
+    expect(html).toContain("How many?");
+    // Other fenced code is still code.
+    expect(renderToStaticMarkup(<MathText text={"```python\nprint(1)\n```"} />)).toContain("<pre>");
+  });
+
   it("a formula on its own line doesn't carry the sentence's punctuation (#123)", () => {
     // The full stop after a matrix read as a dot-product operator at the end.
     expect(displayTex("\\begin{bmatrix}17\\\\39\\end{bmatrix}.")).toBe("\\begin{bmatrix}17\\\\39\\end{bmatrix}");

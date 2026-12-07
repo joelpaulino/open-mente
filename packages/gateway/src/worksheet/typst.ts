@@ -1,5 +1,6 @@
 import { BANDS, type BandId } from "../learner/band.ts";
 import type { DrawMath } from "./math.ts";
+import { drawingsIn } from "../draw/drawings.ts";
 
 /**
  * A worksheet as a typeset document (D103, WS2). The gateway writes Typst source from the problems
@@ -86,7 +87,10 @@ export function markdownToTypst(text: string, opts: TypstOptions = {}): string {
         else blocks.push(lines.map((l) => inline(l.replace(/^#{1,6}\s+/, ""), opts)).join(" "));
       }
     }
-    if (i + 2 < parts.length) blocks.push(`#raw(block: true, lang: ${typstString(parts[i + 1] || "text")}, ${typstString((parts[i + 2] ?? "").replace(/\n$/, ""))})`);
+    // A drawing made by code (LR4): built by the app from a name and numbers, placed as a picture. A block with none is left out.
+    if (i + 2 < parts.length && (parts[i + 1] ?? "").toLowerCase() === "draw") {
+      for (const d of drawingsIn(parts[i + 2] ?? "")) blocks.push(`#image(bytes(${typstString(d.svg)}), format: "svg", width: ${Math.min(460, Math.round(d.width * 0.75))}pt, alt: ${typstString(d.alt)})`);
+    } else if (i + 2 < parts.length) blocks.push(`#raw(block: true, lang: ${typstString(parts[i + 1] || "text")}, ${typstString((parts[i + 2] ?? "").replace(/\n$/, ""))})`);
   }
   return blocks.join("\n\n");
 }

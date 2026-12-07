@@ -1,6 +1,6 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 
 /**
  * Minimal Markdown + LaTeX for problems and solutions: paragraphs, ``` code blocks, `inline
@@ -163,6 +163,31 @@ export function InlineText({ text }: { text: string }) {
   return <>{inline(text, "i")}</>;
 }
 
+/**
+ * Drawings made by code (LR4): the lines of a draw block (a name and numbers, like "ten-frame 7") are drawn by the
+ * gateway and shown as pictures. A line that isn't a drawing shows nothing.
+ */
+function Drawings({ block }: { block: string }) {
+  const [drawn, setDrawn] = useState<{ svg: string; width: number; height: number; alt: string }[]>([]);
+  useEffect(() => {
+    let stale = false;
+    fetch(`/api/drawings?block=${encodeURIComponent(block)}`)
+      .then((r) => (r.ok ? r.json() : { drawings: [] }))
+      .then((r: { drawings: typeof drawn }) => !stale && setDrawn(r.drawings))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [block]);
+  return (
+    <>
+      {drawn.map((d, i) => (
+        <img key={i} className="drawing" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(d.svg)}`} width={d.width} height={d.height} alt={d.alt} />
+      ))}
+    </>
+  );
+}
+
 export function MathText({ text, className }: { text: string; className?: string }) {
   const blocks: ReactNode[] = [];
   // Split out fenced code and display math first; everything else is paragraphs.
@@ -171,7 +196,8 @@ export function MathText({ text, className }: { text: string; className?: string
     if (!part) return;
     if (part.startsWith("```")) {
       const body = part.replace(/^```[a-zA-Z]*\n?/, "").replace(/```$/, "");
-      blocks.push(<pre key={`c${pi}`}><code>{body}</code></pre>);
+      if (/^```draw\s*\n/i.test(part)) blocks.push(<Drawings key={`w${pi}`} block={body.trim()} />);
+      else blocks.push(<pre key={`c${pi}`}><code>{body}</code></pre>);
     } else if (part.startsWith("$$")) {
       blocks.push(renderMath(part.slice(2, -2).trim(), true, `d${pi}`));
     } else {
