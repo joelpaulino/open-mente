@@ -36,11 +36,12 @@ describe("drawing vectors (X2)", () => {
     expect(sheared).toContain("(1, 0) goes to (1, 0), (0, 1) to (1, 1)");
     const field = draw(BLOCKS.field);
     expect(count(field, /class="field"/g)).toBeGreaterThan(20);
-    // A field's formulas are read, not run.
+    // A field's formulas are a model's: plain arithmetic in x, y, z is worked out, anything else is not a field.
     expect(fieldAt(["-y", "x"], 2)!([1, 2])).toEqual([-2, 1]);
     expect(fieldAt(["x*y", "sin(x)", "z^2"], 3)!([2, 3, 4])).toEqual([6, Math.sin(2), 16]);
-    // (Names that aren't functions are letters to multiply, as in any formula: nothing is called.)
-    expect(() => draw("field: (alert(1), x)")).not.toThrow();
+    expect(fieldAt(["alert(1)", "x"], 2)).toBeNull();
+    expect(fieldAt(["zeros(100000000)*0 + x", "y"], 2)).toBeNull();
+    expect(draw("a = (1, 2)\nfield: (alert(1), x)")).not.toContain('class="field"');
   });
 
   it("draws in space, turnable: axes, the floor, shadows, a plane, an arc, a field", () => {

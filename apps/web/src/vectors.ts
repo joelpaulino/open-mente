@@ -1,7 +1,8 @@
 /**
  * Vector diagrams (X2, D98): what a tutor writes to have vectors drawn, and the geometry of drawing
  * them. The tutor writes a fenced block of plain lines; the page draws it. Nothing is asked of a
- * model to draw, and nothing in the block is run: it is numbers and names.
+ * model to draw. The block is numbers and names; the one thing worked out is a field's formula, and
+ * only when it is plain arithmetic in x, y, z (`plainFormula`).
  *
  *     ```vectors
  *     title: Adding two vectors
@@ -102,6 +103,19 @@ function topLevel(body: string): string[] {
   return parts;
 }
 
+/** What a field's formula may be made of: x, y, z, numbers, pi, e and these functions. */
+const FIELD_WORDS = new Set(["sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "log", "sqrt", "abs", "floor", "ceil", "round", "sign", "x", "y", "z", "pi", "e"]);
+/**
+ * A field's formula is written by a model and worked out by the Graph tool's reader, so only plain arithmetic
+ * in x, y, z gets that far: no other names (the reader knows many more functions, some of them slow or
+ * unbounded), no brackets or strings, and no number too long to be meant.
+ */
+export function plainFormula(text: string): boolean {
+  if (!/^[0-9A-Za-z_+\-*/^()., ]+$/.test(text)) return false;
+  if ((text.match(/[A-Za-z_][A-Za-z_0-9]*/g) ?? []).some((w) => !FIELD_WORDS.has(w))) return false;
+  return !/\d{13,}/.test(text) && !/\^\s*-?\s*\d{4,}/.test(text);
+}
+
 /** Read a block. Null when it has nothing to draw in it (it is then shown as written). At most 12 vectors; lines that say nothing drawable are skipped. */
 export function parseVectors(src: string): VectorSpec | null {
   let title: string | null = null;
@@ -114,6 +128,8 @@ export function parseVectors(src: string): VectorSpec | null {
   const all = new RegExp(TUPLE.source, "g");
   const tuples = (t: string) => [...t.matchAll(all)].map((m) => tuple(m[0])).filter((v): v is number[] => !!v);
   for (const raw of src.split("\n")) {
+    // (No line of a picture is long; a very long one is slow to read and is left out.)
+    if (raw.length > 300) continue;
     const line = raw.trim();
     if (!line || line.startsWith("#") || line.startsWith("//")) continue;
     const named = /^title\s*:\s*(.+)$/i.exec(line);
@@ -139,11 +155,11 @@ export function parseVectors(src: string): VectorSpec | null {
         if (m && wanted.length < 4) wanted.push({ label: tidy(name || m[1]!) , a: tidy(m[2]!), b: tidy(m[3]!) });
       } else if (what === "matrix" || what === "transform") {
         const nums = rest.replace(/^\s*[:=]\s*/, "").match(new RegExp(NUMBER, "g"))?.map(num) ?? [];
-        if (nums.length === 4 && nums.every(Number.isFinite)) matrix = [[nums[0]!, nums[1]!], [nums[2]!, nums[3]!]];
+        if (nums.length === 4 && nums.every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6)) matrix = [[nums[0]!, nums[1]!], [nums[2]!, nums[3]!]];
       } else if (what === "field") {
         const body = /[(<\[](.*)[)>\]]\s*$/.exec(rest.replace(/^\s*[:=]\s*/, ""))?.[1];
         const parts = body ? topLevel(body) : [];
-        if ((parts.length === 2 || parts.length === 3) && parts.every((p) => p.length > 0 && p.length <= 80)) field = parts;
+        if ((parts.length === 2 || parts.length === 3) && parts.every((p) => p.length > 0 && p.length <= 80 && plainFormula(p))) field = parts;
       }
       continue;
     }

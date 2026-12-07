@@ -83,6 +83,13 @@ field: (-y, x)`)!;
     expect(plane.matrix).toEqual([[2, 1], [0, 1]]);
     expect(plane.field).toEqual(["-y", "x"]);
     expect(angleBetween([3, 0], [2, 2])).toBeCloseTo(45, 10);
+    // A field's formula is a model's, and is worked out: only plain arithmetic in x, y, z is taken.
+    for (const bad of ['evaluate("1+1") + x', "zeros(100000000)*0 + x", "ones(5000,5000)[1,1]*x", "x.constructor", "import(y)", "a = 3", "x^99999", "12345678901234567890*x", "x; y", "f(x) = x"])
+      expect(parseVectors(`field: (${bad}, y)`)?.field ?? null, bad).toBeNull();
+    for (const good of ["-y", "x^2 + y^2", "sin(x)*cos(y)", "sqrt(abs(x)) / 2", "exp(-x^2)", "2.5*x - pi"]) expect(parseVectors(`field: (${good}, y)`)!.field, good).toEqual([good, "y"]);
+    // A matrix has entries of a size that can be drawn, and no line of a picture is very long.
+    expect(parseVectors(`a = (1, 2)\nmatrix: (${"9".repeat(300)}, 0; 0, 1)`)!.matrix).toBeNull();
+    expect(parseVectors(`a${" ".repeat(400)} = (1, 2)`)).toBeNull();
     // Alone, each is still a picture; in space a matrix isn't drawn and a field needs three formulas.
     expect(parseVectors("matrix: [[0, -1], [1, 0]]")!.matrix).toEqual([[0, -1], [1, 0]]);
     expect(parseVectors("field: (y, -x, atan2(y, x))")).toMatchObject({ dim: 3, field: ["y", "-x", "atan2(y, x)"], vectors: [] });

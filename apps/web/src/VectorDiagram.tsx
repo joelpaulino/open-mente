@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { readGraph } from "./graph.ts";
-import { angleBetween, frame2d, planeAxes, project3d, reach3d, show, tip, type Vector, type VectorSpec } from "./vectors.ts";
+import { angleBetween, frame2d, planeAxes, plainFormula, project3d, reach3d, show, tip, type Vector, type VectorSpec } from "./vectors.ts";
 
 /** Colours for the arrows, in turn: told apart on light and dark, and with red and green not side by side. */
 const COLOURS = ["#2f6fde", "#d9480f", "#2b8a3e", "#9c36b5", "#c2255c", "#0c8599", "#e67700", "#5f3dc4"];
@@ -12,11 +12,25 @@ const tuple = (v: readonly number[]) => `(${v.map(show).join(", ")})`;
 /** Lines, planes and what a matrix does are drawn in the accent colour; a field in the text's own. */
 const ACCENT = "var(--accent)";
 
+/** Fields already read, by their formulas: a picture is drawn again on every turn of a 3D one. */
+const fields = new Map<string, ((p: number[]) => number[]) | null>();
+
 /**
- * A field's formulas as functions of position, read as the Graph tool reads formulas (nothing is run:
- * they are parsed). Null when one can't be read: the field is then left out, and the key says so.
+ * A field's formulas as functions of position, worked out by the Graph tool's reader. Only plain arithmetic in
+ * x, y, z is given to it (`plainFormula`): the formulas are a model's. Null when one can't be read: the field
+ * is then left out, and the key says so.
  */
 export function fieldAt(exprs: readonly string[], dim: 2 | 3): ((p: number[]) => number[]) | null {
+  const key = `${dim}|${exprs.join("|")}`;
+  if (!fields.has(key)) {
+    if (fields.size > 50) fields.clear();
+    fields.set(key, readField(exprs, dim));
+  }
+  return fields.get(key)!;
+}
+
+function readField(exprs: readonly string[], dim: 2 | 3): ((p: number[]) => number[]) | null {
+  if (!exprs.every(plainFormula)) return null;
   try {
     const fs = exprs.map((e) => {
       // Every variable named, so the formula is read as one of x, y (and z) even when it uses fewer.

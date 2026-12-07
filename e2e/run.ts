@@ -506,8 +506,8 @@ try {
   await shot(page, "05-lesson");
   // The lesson's named parts (LR3, D101): what the writer gave this time. The writer may leave any of them out.
   // Drawings made by code (LR4): the gateway draws a named one; the lesson may or may not have asked for any.
-  const drawn = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
-  if (drawn.drawings.length !== 1 || (drawn.drawings[0]!.svg.match(/<circle/g) ?? []).length !== 7) throw new Error("the gateway didn't draw a ten-frame with 7 counters");
+  const fromGateway = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
+  if (fromGateway.drawings.length !== 1 || (fromGateway.drawings[0]!.svg.match(/<circle/g) ?? []).length !== 7) throw new Error("the gateway didn't draw a ten-frame with 7 counters");
   log(`drawings: a ten-frame is drawn by the gateway; this lesson shows ${await page.locator(".lesson img.drawing").count()}`);
   log(`lesson blocks: ${await page.locator(".lesson .explore-steps li").count()} step(s) to try first, ${await page.locator(".lesson .rule-box").count()} rule box(es), ${await page.locator(".lesson .margin-note").count()} margin note(s)`);
   // A lesson may place figures from the course document above the text written around them (D97): the tutor's call.
