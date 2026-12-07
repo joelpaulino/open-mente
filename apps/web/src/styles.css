@@ -304,6 +304,8 @@ details.advanced[open] summary { margin-bottom: 10px; }
 /* --- practice (M4) --- */
 .math-text { display: flex; flex-direction: column; gap: 10px; font-size: 15.5px; line-height: 1.6; }
 .math-text p { margin: 0; }
+/* A drawing made by code: on a white card of its own, in light and dark, never wider than the text. */
+.math-text .drawing { display: block; max-width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; }
 .math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
 .math-display { display: block; overflow-x: auto; padding: 4px 0; }
 .item { gap: 14px; }

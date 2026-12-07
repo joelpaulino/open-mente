@@ -19,6 +19,7 @@ import { handleNotes } from "./api/notes.ts";
 import { handleSpace } from "./api/space.ts";
 import { handleGoalTutor } from "./api/goal-tutor.ts";
 import { handleDocument } from "./api/document.ts";
+import { DRAWINGS_MAX, drawingsIn } from "./draw/drawings.ts";
 import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 
@@ -112,6 +113,11 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     const blocked = checkLocalRequest(req);
     if (blocked) throw blocked;
     if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
+    // Drawings made by code (LR4): the lines of a lesson's or problem's draw block, drawn. No model, nothing stored.
+    if (url.pathname === "/api/drawings" && req.method === "GET") {
+      sendJson(res, 200, { drawings: drawingsIn(url.searchParams.get("block") ?? "", DRAWINGS_MAX - drawingsIn(url.searchParams.get("before") ?? "").length) });
+      return;
+    }
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;
     if (await handleWorksheets(opts, req, res, url.pathname)) return;

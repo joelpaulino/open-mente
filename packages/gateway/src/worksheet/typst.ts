@@ -1,5 +1,6 @@
 import { BANDS, type BandId } from "../learner/band.ts";
 import type { DrawMath } from "./math.ts";
+import { DRAWINGS_MAX, drawingsIn } from "../draw/drawings.ts";
 
 /**
  * A worksheet as a typeset document (D103, WS2). The gateway writes Typst source from the problems
@@ -67,7 +68,8 @@ function inline(text: string, opts: TypstOptions): string {
 export function markdownToTypst(text: string, opts: TypstOptions = {}): string {
   const blocks: string[] = [];
   // Fenced code first: nothing inside it is Markdown.
-  const parts = text.replace(/\r\n/g, "\n").split(/```([A-Za-z0-9_+-]*)\n([\s\S]*?)```/g);
+  const parts = text.replace(/\r\n/g, "\n").split(/```([A-Za-z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g);
+  let drawn = 0;
   for (let i = 0; i < parts.length; i += 3) {
     const prose = parts[i] ?? "";
     // Display math on its own, between paragraphs.
@@ -86,7 +88,13 @@ export function markdownToTypst(text: string, opts: TypstOptions = {}): string {
         else blocks.push(lines.map((l) => inline(l.replace(/^#{1,6}\s+/, ""), opts)).join(" "));
       }
     }
-    if (i + 2 < parts.length) blocks.push(`#raw(block: true, lang: ${typstString(parts[i + 1] || "text")}, ${typstString((parts[i + 2] ?? "").replace(/\n$/, ""))})`);
+    // A drawing made by code (LR4): built by the app from a name and numbers, placed as a picture. A block with none is left out.
+    if (i + 2 < parts.length && (parts[i + 1] ?? "").toLowerCase() === "draw") {
+      // (At most 4 a text, as on screen: each is a picture of up to 30 KB.)
+      const more = drawingsIn(parts[i + 2] ?? "", DRAWINGS_MAX - drawn);
+      drawn += more.length;
+      for (const d of more) blocks.push(`#image(bytes(${typstString(d.svg)}), format: "svg", width: ${Math.min(460, Math.round(d.width * 0.75))}pt, alt: ${typstString(d.alt)})`);
+    } else if (i + 2 < parts.length) blocks.push(`#raw(block: true, lang: ${typstString(parts[i + 1] || "text")}, ${typstString((parts[i + 2] ?? "").replace(/\n$/, ""))})`);
   }
   return blocks.join("\n\n");
 }

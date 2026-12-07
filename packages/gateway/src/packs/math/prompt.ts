@@ -1,6 +1,7 @@
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { MathItemType } from "./items.ts";
 import { audienceLines } from "../../learner/band.ts";
+import { DRAWINGS_HELP } from "../../draw/drawings.ts";
 
 export const MATH_SYSTEM = `You write practice problems for OpenMente, a personal math tutor. Every problem is checked by a computer before the learner sees it, so each must carry its own proof of correctness.
 
@@ -25,6 +26,7 @@ Rules:
 - Numeric answers should be exact when the math is exact. Use "tolerance" (relative, e.g. 0.001) only for answers that are genuinely decimal.
 - Code items: "tests" are assert statements, one per line, that the reference passes and the starter fails. Use only the Python standard library (no numpy).
 - "prompt" and "solution" are Markdown with LaTeX in $...$ (inline) or $$...$$ (display). The solution is a short worked solution a tutor would write.
+- Drawings, in a "prompt" or a "solution" only (never in an option, an answer or a hint). ${DRAWINGS_HELP} The drawing can be what the question is about ("How many counters are in the frame?").
 - Problems must practice exactly the concept described, at the requested difficulty (1 = routine, 2 = standard, 3 = challenging). Vary them; don't repeat a problem with new numbers.
 - Write prompts, hints and solutions in the learner's language.`;
 
