@@ -111,6 +111,9 @@ describe("a goal's grade", () => {
     expect(mathUserPrompt({ goal, concept, count: 3, difficulty: 1, types: ["numeric"], avoid: [] })).toContain("Who it is for: a student in grade 2");
     expect(tutorSystemPrompt(goal, "Halves", null)).toContain("Who it is for: a student in grade 2");
     expect(tutorSystemPrompt({ ...goal, audienceGrade: null }, "Halves", null)).not.toContain("Who it is for");
+    // The worksheet skill (WS5) is the tutor's only where it is given: math and science lessons.
+    expect(tutorSystemPrompt(goal, "Halves", null, null, { worksheet: true })).toContain("WORKSHEET: <5, 10, 15 or 20>");
+    expect(tutorSystemPrompt(goal, "Halves", null)).not.toContain("WORKSHEET");
   });
 });
 

@@ -657,6 +657,28 @@ try {
   await drawn.first().scrollIntoViewIfNeeded();
   await shot(page, "05f3-tutor-vectors");
   log(`tutor drew ${pictures} vector diagram${pictures === 1 ? "" : "s"}${turnable ? `, ${turnable} in space (turned by dragging)` : " (none in space)"}`);
+  // The tutor's worksheet skill (WS5), in a math or science lesson: asked for a worksheet, it offers one under its reply; the
+  // button opens the form on what it offered, with the cost by its button. Closed without making it.
+  if (!history && !writing && !programming && !artGoal && !skill) {
+    await drawer.locator("textarea").fill("Can you make me a worksheet of 5 problems on this to practise?");
+    await drawer.getByRole("button", { name: "Send" }).click({ timeout: 120_000 }); // (enabled once the reply before it has finished)
+    const offer = drawer.getByRole("list", { name: "Worksheet", exact: true }).last();
+    await offer.waitFor({ timeout: 120_000 }).catch(async () => {
+      throw new Error(`asked for a worksheet, the tutor offered none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 300)}`);
+    });
+    if (await drawer.getByText(/WORKSHEET:/).count()) throw new Error("the tutor's worksheet line is shown as text beside its button");
+    await offer.scrollIntoViewIfNeeded();
+    await shot(page, "05f4-tutor-worksheet");
+    await offer.getByRole("button", { name: "Make worksheet…" }).click();
+    const maker = page.getByRole("dialog", { name: "Make a worksheet" });
+    await maker.getByText(/^Problems on “/).waitFor({ timeout: 10_000 });
+    const asked = await maker.locator("select").inputValue();
+    if (asked !== "5") throw new Error(`the tutor was asked for 5 problems; the form opened on ${asked}`);
+    await maker.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+    await maker.getByRole("button", { name: "Close" }).click();
+    await maker.waitFor({ state: "detached", timeout: 5_000 });
+    log("tutor's worksheet skill: asked for a worksheet, it offered one of 5 problems; the form opened on it with its cost");
+  }
   log(`session tutor: suggested goals, "${suggestedName}" started from the reply; the session goes on`);
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.

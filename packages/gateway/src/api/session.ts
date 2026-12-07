@@ -10,6 +10,7 @@ import { practicePack } from "../packs/registry.ts";
 import { answerText, gradeChoice } from "../packs/choice.ts";
 import { itemWeight } from "../state/mastery.ts";
 import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
+import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "../session/prepare.ts";
 import type { SessionScheduler } from "../session/scheduler.ts";
@@ -610,7 +611,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     res.on("close", () => abort.abort());
     try {
       const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null, [tutorBrief(store, goal, bp.focus?.conceptId ?? null), notesPrompt(store, goal, bp.focus?.conceptId ?? null)].filter(Boolean).join("\n\n") || null);
+      const system = tutorSystemPrompt(goal, bp.focus?.title ?? null, assets.lesson ? assets.lesson.keyIdeas.join("; ") : null, [tutorBrief(store, goal, bp.focus?.conceptId ?? null), notesPrompt(store, goal, bp.focus?.conceptId ?? null)].filter(Boolean).join("\n\n") || null, { worksheet: !!bp.focus && WORKSHEET_SKILL_PACKS.includes(bp.focus.pack) });
       const ask = (extra: string | null, onDelta: (d: string) => void, live = false) =>
         withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id, sessionId: s.id }, () =>
           streamWithFallback(

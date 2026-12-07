@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
-import { DRAW_VECTORS_RULE, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
+import { DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { audienceLines, bandOf } from "../learner/band.ts";
 
 const OpenGradeSchema = z.object({
@@ -116,7 +116,7 @@ export async function diagnoseMistakes(
 }
 
 /** System prompt for "Ask the tutor" inside a session. */
-export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null): string {
+export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean } = {}): string {
   const integrity =
     goal.kind === "course" || goal.kind === "exam"
       ? goal.integrity === "no_outside_help"
@@ -134,6 +134,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     SUGGEST_GOALS_RULE,
     SHOW_ARTWORKS_RULE,
     DRAW_VECTORS_RULE,
+    skills.worksheet ? MAKE_WORKSHEET_RULE : null,
     integrity || null,
     `Reply in the learner's language (${goal.language}).`,
     ...audienceLines(goal),

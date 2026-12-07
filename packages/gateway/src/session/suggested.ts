@@ -76,3 +76,14 @@ export const DRAW_VECTORS_RULE =
 /** What a tutor that replies in prose is told, so its suggestions can be read back out of the reply. */
 export const SUGGEST_GOALS_RULE =
   "If the learner asks what else to learn, what to study next or first, for learning goals, or about something that deserves study of its own, you may end the reply with up to 6 lines, each exactly of the form `GOAL: <what they would learn, 3 to 10 words, starting with a verb such as Learn or Understand> | <one sentence on why>`. The learner gets a button beside each to start it as a goal of its own, so tell them they can, and don't list the same goals again in the text. Keep the word GOAL as written here, in capitals, whatever language the rest is in. Write no such line otherwise.";
+
+/**
+ * The tutor's worksheet skill (D103, WS5), in math and science lessons: it can't write a worksheet
+ * itself (its problems would be unproved), but it can offer one, and the app makes it as any
+ * worksheet is made: problems written and proved by the pack, with the cost shown first.
+ */
+export const MAKE_WORKSHEET_RULE =
+  "The app can make a worksheet on today's concept: a set of practice problems, each checked before it is shown, to do on screen or to print. When the learner asks for a worksheet, for more problems to practise, for homework, or for something to do on paper, end the reply with one line exactly of the form `WORKSHEET: <5, 10, 15 or 20> | <a short title for it>`. The learner gets a button under your reply that makes it, and sees what it costs first: so say they can, in a sentence, and don't write the problems out yourself. Keep the word WORKSHEET as written here, in capitals, whatever language the rest is in. Write no such line otherwise.";
+
+/** The subjects whose lessons' tutor has the worksheet skill. */
+export const WORKSHEET_SKILL_PACKS: readonly string[] = ["math", "science"];

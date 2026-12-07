@@ -31,6 +31,7 @@ export function WorksheetMaker({
   slug,
   concepts,
   stay = false,
+  preset,
   onOpen,
   onClose,
 }: {
@@ -39,13 +40,15 @@ export function WorksheetMaker({
   concepts: { id: string; title: string }[];
   /** Made from a lesson: say it is ready and let the learner choose to open it, instead of leaving the lesson at once. */
   stay?: boolean;
+  /** What the tutor offered (WS5): the form starts from it. */
+  preset?: { count: number; title: string } | null;
   onOpen: (id: string) => void;
   onClose: () => void;
 }) {
   const only = concepts.length === 1 ? concepts[0]! : null;
   const [picked, setPicked] = useState<string[]>(only ? [only.id] : []);
-  const [count, setCount] = useState(10);
-  const [title, setTitle] = useState("");
+  const [count, setCount] = useState(preset?.count ?? 10);
+  const [title, setTitle] = useState(preset?.title ?? "");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<WorksheetProgress | null>(null);

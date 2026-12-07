@@ -17,7 +17,7 @@ import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
-import { replyParts } from "./suggested.ts";
+import { replyParts, type OfferedWorksheet } from "./suggested.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 
 // Graphs (GR1) need a math parser and a plotting library: loaded when the panel is first opened.
@@ -376,6 +376,7 @@ function TutorDrawer({
   slug,
   onGoalStarted,
   onOpenGoal,
+  onWorksheet,
   open,
   onClose,
   quote,
@@ -388,6 +389,8 @@ function TutorDrawer({
   slug: string;
   onGoalStarted: () => void;
   onOpenGoal: (slug: string) => void;
+  /** The tutor offered a worksheet and the learner took it up (WS5): open the form on it. Absent where this lesson's concept can't have one. */
+  onWorksheet?: (offer: OfferedWorksheet) => void;
   open: boolean;
   onClose: () => void;
   /** Keep a reply in the notebook, under the question it answered. */
@@ -512,6 +515,18 @@ function TutorDrawer({
                       }}
                       onOpenGoal={onOpenGoal}
                     />
+                  )}
+                  {/* A worksheet the tutor offered (WS5): the button opens the form on it, where the cost is shown before anything is made. */}
+                  {m.role === "assistant" && onWorksheet && !(busy && i === messages.length - 1) && replyParts(m.text).sheet && (
+                    <ul className="tutor-goals" aria-label="Worksheet">
+                      <li>
+                        <span>
+                          <strong>{replyParts(m.text).sheet!.title || "Worksheet"}</strong>
+                          <span className="hint">{replyParts(m.text).sheet!.count} problems on “{session.blueprint.focus?.title}”, each checked before you see it.</span>
+                        </span>
+                        <button type="button" className="btn small" onClick={() => onWorksheet(replyParts(m.text).sheet!)}>Make worksheet…</button>
+                      </li>
+                    </ul>
                   )}
                   {/* Only a reply that has finished: one still being written would be kept as a fragment. */}
                   {m.role === "assistant" && onKeep && i > 0 && !(busy && i === messages.length - 1) && (
@@ -718,6 +733,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [cancelling, setCancelling] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [makingSheet, setMakingSheet] = useState(false);
+  /** What the tutor offered, when the form was opened from its reply. */
+  const [sheetOffer, setSheetOffer] = useState<OfferedWorksheet | null>(null);
   // Until the first status check returns, show nothing alarming (not "Couldn't prepare").
   const [loaded, setLoaded] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -1062,7 +1079,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               <span>Graph</span>
             </button>}
             {/* A worksheet on this lesson's concept (D103), where it has practice problems. */}
-            {active && !summary && bp?.focus && bp.practiceCount > 0 && <button type="button" onClick={() => setMakingSheet(true)}>
+            {active && !summary && bp?.focus && bp.practiceCount > 0 && <button type="button" onClick={() => { setSheetOffer(null); setMakingSheet(true); }}>
               <LuClipboardList aria-hidden="true" />
               <span>Worksheet</span>
             </button>}
@@ -1148,7 +1165,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {makingSheet && bp?.focus && (
-        <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />
+        <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />
       )}
       {confirmNew && active && !summary && (
         <div className="panel confirm" role="alertdialog" aria-label="Start over with a new lesson">
@@ -1540,7 +1557,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </Suspense>
         </aside>
       )}
-      {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
+      {session && active && <TutorDrawer session={session} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} onClearQuote={() => setQuote(null)} onRestoreQuote={setQuote} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
     )}
     </PhoneAnswers>

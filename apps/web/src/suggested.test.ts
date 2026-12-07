@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { namedWorks, replyParts, suggestedGoals } from "./suggested.ts";
+import { namedWorks, offeredWorksheet, replyParts, suggestedGoals } from "./suggested.ts";
 
 describe("goals a tutor suggests in a reply", () => {
   it("takes the GOAL lines out of the text and leaves the rest to read", () => {
@@ -59,5 +59,23 @@ describe("works of art a tutor names in a reply (D89)", () => {
     expect(parts.rest).toBe("Look at it first.");
     expect(parts.works).toEqual([{ artist: "Claude Monet", title: "Water Lilies" }]);
     expect(parts.goals.map((g) => g.title)).toEqual(["Learn to describe colour"]);
+  });
+
+  it("reads a worksheet the tutor offered out of its reply (WS5)", () => {
+    expect(offeredWorksheet("Here you go: press the button below.\nWORKSHEET: 10 | Adding fractions practice")).toEqual({ rest: "Here you go: press the button below.", sheet: { count: 10, title: "Adding fractions practice" } });
+    // The number is brought to one a worksheet can have; bold and a list marker still count; a title is optional.
+    expect(offeredWorksheet("- **WORKSHEET:** 12 problems | Review.").sheet).toEqual({ count: 10, title: "Review" });
+    expect(offeredWorksheet("WORKSHEET: 40").sheet).toEqual({ count: 20, title: "" });
+    // No number, or inside a code block: text. Only the first is offered.
+    expect(offeredWorksheet("WORKSHEET: soon").sheet).toBeNull();
+    // A sentence or a heading that starts with the word and holds a number is text, and stays.
+    for (const prose of ["WORKSHEET: 10 problems are ready below.", "**WORKSHEET: Fractions (10 problems)**", "WORKSHEET: Chapter 3 review"]) expect(offeredWorksheet(prose)).toEqual({ rest: prose, sheet: null });
+    expect(offeredWorksheet("WORKSHEET: 10 | <Title> \"x\"").sheet).toEqual({ count: 10, title: "Title x" });
+    expect(offeredWorksheet("```\nWORKSHEET: 5 | x\n```").sheet).toBeNull();
+    expect(offeredWorksheet("WORKSHEET: 5 | a\nWORKSHEET: 20 | b")).toEqual({ rest: "", sheet: { count: 5, title: "a" } });
+    // A line still being written isn't shown half-made.
+    expect(offeredWorksheet("Sure.\nWORKSHE", true).rest).toBe("Sure.\nWORKSHE");
+    expect(offeredWorksheet("Sure.\nWORKSHEET", true).rest).toBe("Sure.");
+    expect(replyParts("Sure.\nWORKSHEET: 5 | Quick check\nGOAL: Learn mixed numbers | Next.").sheet).toEqual({ count: 5, title: "Quick check" });
   });
 });
