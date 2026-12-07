@@ -1,10 +1,13 @@
 /**
  * Where the formula opened by the "$" at `i` ends (the index of its closing "$"), or -1 when that
  * "$" is not a formula's but a dollar sign. Writers put prices in text ("grapes cost $2.40 per pound
- * … with a \$20 bill"), and pairing every two "$" set the words between them as a formula. So: "\$"
- * is always a dollar sign; a formula closes on its own line, isn't followed by a digit (the next
- * price) and holds no run of plain words; and one that starts with a digit, as a price does, also
- * doesn't end in a space and closes its brackets.
+ * … with a \$20 bill"), and pairing every two "$" set the words between them as a formula. So:
+ * "\$" is always a dollar sign, and a formula closes on its own line. A "$" with a digit right after
+ * it may be a price, and is one when what would close it is no formula's end: nothing closes it,
+ * the closing "$" has a digit after it (it is the next price), or the text before the closing "$"
+ * ends in a space, an opening bracket, an operator or a comma (the closing "$" opens something of
+ * its own). Any other "$…$" is a formula, as it always was: only a "$" that looks like a price is
+ * ever read as one.
  * The worksheet PDF reads text the same way (the gateway's `worksheet/inline-math.ts`): keep the two alike.
  */
 export function mathEnd(text: string, i: number): number {
@@ -19,15 +22,39 @@ export function mathEnd(text: string, i: number): number {
   if (text[j] !== "$") return -1;
   const body = text.slice(i + 1, j);
   if (!body.trim()) return -1;
-  // Without its commands ("\text{ m/s}", "\cdot") and escaped characters: what is left of a formula has no sentence in it.
-  const bare = body.replace(/\\[a-zA-Z]+(\{[^{}]*\})?|\\./g, " ");
-  if (/\d/.test(text[j + 1] ?? "") || /\p{L}{2,}\s+\p{L}{2,}/u.test(bare)) return -1;
-  if (/^\d/.test(body)) {
-    const count = (c: string) => bare.split(c).length - 1;
-    if (/\s$/.test(body) || count("(") !== count(")") || count("{") !== count("}")) return -1;
-  }
+  if (/^\.?\d/.test(body) && (/\d/.test(text[j + 1] ?? "") || /[\s*_([{/+\-=,<>:;]$/.test(body))) return -1;
   return j;
 }
 
-/** Text outside formulas as it is read: "\$" is a dollar sign. */
-export const plainDollars = (text: string): string => text.replace(/\\\$/g, "$");
+/** Text outside formulas as it is read: "\$" is a dollar sign (and so is one a writer escaped twice). */
+export const plainDollars = (text: string): string => text.replace(/\\+\$/g, "$");
+
+/** A line as the formulas in it and the text between them. */
+export function mathParts(line: string): ({ tex: string } | { text: string })[] {
+  const parts: ({ tex: string } | { text: string })[] = [];
+  let from = 0;
+  for (let i = 0; i < line.length; i++) {
+    const end = line[i] === "$" ? mathEnd(line, i) : -1;
+    if (end < 0) continue;
+    if (i > from) parts.push({ text: plainDollars(line.slice(from, i)) });
+    parts.push({ tex: line.slice(i + 1, end) });
+    from = end + 1;
+    i = end;
+  }
+  if (from < line.length) parts.push({ text: plainDollars(line.slice(from)) });
+  return parts;
+}
+
+/**
+ * Where a bold or italic run really closes: the first `mark` ("**" or "*") in `inner` that isn't
+ * inside a formula, or -1 when there is none. "**Sale: $5** and **only $6**" is two bold runs, not
+ * one that holds a formula from the first price to the second.
+ */
+export function closesAt(inner: string, mark: string): number {
+  for (let i = 0; i < inner.length; i++) {
+    const end = inner[i] === "$" ? mathEnd(inner, i) : -1;
+    if (end >= 0) i = end;
+    else if (inner.startsWith(mark, i)) return i;
+  }
+  return -1;
+}

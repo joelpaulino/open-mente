@@ -9,6 +9,15 @@ describe("MathText", () => {
     expect(html.match(/class="math-inline"/g)).toHaveLength(1);
   });
 
+  it("keeps prices apart in a table row and in bold", () => {
+    expect(tableCells("| Apples | $5 | $10 |")).toEqual(["Apples", "$5", "$10"]);
+    expect(tableCells("| $|x|$ | $2.40 | `a|b` |")).toEqual(["$|x|$", "$2.40", "`a|b`"]);
+    const html = renderToStaticMarkup(<MathText text={"**Sale: $5** and **only $6**, or **$x^*$ each**"} />);
+    expect(html.match(/<strong>/g)).toHaveLength(3);
+    expect(html).toContain("<strong>Sale: $5</strong> and <strong>only $6</strong>");
+    expect(html.match(/class="math-inline"/g)).toHaveLength(1);
+  });
+
   it("undoes a model's double escaping of commands, but keeps real line breaks", () => {
     expect(unescapeTex("\\\\lim_{x\\\\to a} f(x)")).toBe("\\lim_{x\\to a} f(x)");
     expect(unescapeTex("\\frac{1}{2}")).toBe("\\frac{1}{2}");
