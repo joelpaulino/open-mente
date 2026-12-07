@@ -131,7 +131,9 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
       let skipped = 0;
       store.db.tx(() => {
         for (const m of new Map(body.marks.map((x) => [x.itemId, x])).values()) {
-          if (store.item(m.itemId).attempts.length > 0) {
+          const item = store.item(m.itemId);
+          if (item.examOpen) throw new HttpError(409, "conflict", "A problem of an exam that is open can't be marked by hand.");
+          if (item.attempts.length > 0) {
             skipped++;
             continue;
           }

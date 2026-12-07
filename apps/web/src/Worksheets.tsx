@@ -159,7 +159,9 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
     setSaving(true);
     setError(null);
     try {
-      const r = await api.saveWorksheetMarks(id, Object.entries(paper).map(([itemId, mark]) => ({ itemId, mark })));
+      // Only problems still unanswered: one answered on its card since it was marked here keeps that answer.
+      const unanswered = new Set((sheet?.items ?? []).filter((i) => i.attempts.length === 0).map((i) => i.id));
+      const r = await api.saveWorksheetMarks(id, Object.entries(paper).filter(([itemId]) => unanswered.has(itemId)).map(([itemId, mark]) => ({ itemId, mark })));
       setSheet(r.worksheet);
       setPaper(null);
       setSaved(`${r.recorded} result${r.recorded === 1 ? "" : "s"} saved from paper${r.skipped ? ` (${r.skipped} already answered, left as they were)` : ""}.`);
@@ -228,7 +230,7 @@ export function WorksheetPage({ id, onBack }: { id: string; onBack: () => void }
         {sheet.asked && <p className="hint">{sheet.items.length} of the {sheet.asked} problems asked for: the others didn't pass the checker.</p>}
       </div>
 
-      {paper && (
+      {paper && open.length > 0 && (
         <form className="panel paper-marks" onSubmit={(e) => (e.preventDefault(), void saveMarks())}>
           <h2>Results from paper</h2>
           <p className="muted">Mark the problems that were done, with the answer key. A mark counts toward the concept like an answer checked here, and is kept as “marked by hand”. Leave a problem unmarked to answer it here later.</p>
