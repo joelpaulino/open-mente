@@ -6,6 +6,7 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathAnswer } from "./MathAnswer.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
+import { ProblemTools } from "./ProblemTools.tsx";
 
 const TYPE_HINT: Record<PracticeItem["type"], string> = {
   numeric: "A number: 3/4, 2^3, sqrt(2), pi/2",
@@ -233,7 +234,7 @@ function progressText(p: PracticeProgress | null): string {
 /** Answers a model grades (the rest are checked by code, at no cost). */
 const MODEL_GRADED = new Set<PracticeItem["type"]>(["short", "essay", "revise", "analysis", "task"]);
 
-export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void }) {
+export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void; /** Put this problem to the tutor beside the page, where there is one. */ onAsk?: ((text: string) => void) | undefined }) {
   const costs = useActionEstimates();
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
@@ -290,7 +291,11 @@ export function ItemCard({ item, n, onUpdate }: { item: PracticeItem; n: number;
     <article className={`item panel ${last && !item.exam ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
       <div className="head-row">
         <span className="badge muted">Problem {n}</span>
-        <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
+        <span className="row-end">
+          <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
+          {/* Not in an exam, which is closed-book: nothing is copied out or put to a tutor there. */}
+          {!item.exam && <ProblemTools parts={item} onAsk={onAsk} />}
+        </span>
       </div>
       <ArtImage item={item} />
       <MathText text={item.prompt} />

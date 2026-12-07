@@ -48,8 +48,10 @@ const CheckAppealSchema = z.strictObject({ index: z.number().int().min(0).max(MA
 const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), answer: z.string().trim().min(1).max(6000) });
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
-  /** A passage the learner highlighted in the session and is asking about. */
-  quote: z.string().trim().max(2000).optional().nullable(),
+  /** A passage the learner highlighted in the session and is asking about, or a problem of the lesson put to the tutor from its card. */
+  quote: z.string().trim().max(6000).optional().nullable(),
+  /** The quote is a problem the learner is working on, not a passage of the lesson. */
+  about: z.enum(["problem"]).optional(),
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
 });
@@ -597,7 +599,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
 
   // POST /ask — the tutor answers a question in context, streamed.
   if (action === "ask") {
-    const { question: asked, quote, graded } = AskSchema.parse(await readJsonBody(req));
+    const { question: asked, quote, graded, about } = AskSchema.parse(await readJsonBody(req));
     // A highlighted passage travels with the question: kept in the conversation as a quote after it
     // (the question comes first, so whatever reads the start of a message — the journal, the
     // learner's notes, the graded-work check — reads the question), and given to the tutor as the
@@ -620,7 +622,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
             config,
             {
               systemPrompt: extra ? `${system}\n\n${extra}` : system,
-              messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${transcript ? "Learner: " : ""}${question}${quote ? "\n\n(The lines starting with > just above are a passage the learner highlighted in this lesson; this question is about it.)" : ""}`, timestamp: Date.now() }],
+              messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}${transcript ? "Learner: " : ""}${question}${quote ? (about === "problem" ? "\n\n(The lines starting with > just above are a problem of this lesson that the learner is working on and may not have answered yet; this question is about it. Help with a hint or a guiding question; don't work it out for them or give its answer.)" : "\n\n(The lines starting with > just above are a passage the learner highlighted in this lesson; this question is about it.)") : ""}`, timestamp: Date.now() }],
             },
             onDelta,
             resolveTarget,
