@@ -1,6 +1,8 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { VectorDiagram } from "./VectorDiagram.tsx";
+import { parseVectors } from "./vectors.ts";
 
 /**
  * Minimal Markdown + LaTeX for problems and solutions: paragraphs, ``` code blocks, `inline
@@ -203,10 +205,12 @@ export function MathText({ text, className }: { text: string; className?: string
     if (!part) return;
     if (part.startsWith("```")) {
       const body = part.replace(/^```[a-zA-Z]*\n?/, "").replace(/```$/, "");
+      // A block of vectors is drawn (X2); one with nothing to draw in it is shown as written.
+      const vectors = /^```vectors?\b/i.test(part) ? parseVectors(body) : null;
       if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());
-      } else blocks.push(<pre key={`c${pi}`}><code>{body}</code></pre>);
+      } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><code>{body}</code></pre>);
     } else if (part.startsWith("$$")) {
       blocks.push(renderMath(part.slice(2, -2).trim(), true, `d${pi}`));
     } else {

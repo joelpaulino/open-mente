@@ -506,8 +506,8 @@ try {
   await shot(page, "05-lesson");
   // The lesson's named parts (LR3, D101): what the writer gave this time. The writer may leave any of them out.
   // Drawings made by code (LR4): the gateway draws a named one; the lesson may or may not have asked for any.
-  const drawn = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
-  if (drawn.drawings.length !== 1 || (drawn.drawings[0]!.svg.match(/<circle/g) ?? []).length !== 7) throw new Error("the gateway didn't draw a ten-frame with 7 counters");
+  const fromGateway = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
+  if (fromGateway.drawings.length !== 1 || (fromGateway.drawings[0]!.svg.match(/<circle/g) ?? []).length !== 7) throw new Error("the gateway didn't draw a ten-frame with 7 counters");
   log(`drawings: a ten-frame is drawn by the gateway; this lesson shows ${await page.locator(".lesson img.drawing").count()}`);
   log(`lesson blocks: ${await page.locator(".lesson .explore-steps li").count()} step(s) to try first, ${await page.locator(".lesson .rule-box").count()} rule box(es), ${await page.locator(".lesson .margin-note").count()} margin note(s)`);
   // A lesson may place figures from the course document above the text written around them (D97): the tutor's call.
@@ -630,6 +630,33 @@ try {
   }
   await shown.scrollIntoViewIfNeeded();
   await shot(page, "05f2-tutor-artwork");
+  // The tutor can draw vectors (X2): asked, it writes them as a block and the page draws them, in the plane and in space.
+  await drawer.locator("textarea").fill("Draw two pictures for me. First, in the plane: a = (3, 1), b = (1, 2) placed at the tip of a, and their sum. Second, in space: u = (1, 2, 2) and v = (2, 0, 1). Two sentences of text at most.");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  const drawn = drawer.locator(".vector-diagram");
+  await drawn.first().waitFor({ timeout: 120_000 }).catch(async () => {
+    throw new Error(`asked to draw vectors, the tutor drew none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 300)}`);
+  });
+  await drawer.getByRole("button", { name: "Send" }).waitFor({ state: "visible", timeout: 120_000 });
+  const pictures = await drawn.count();
+  const turnable = await drawer.locator(".vector-diagram svg.turnable").count();
+  if (!(await drawn.first().locator("svg line[marker-end]").count())) throw new Error("the vector diagram has no arrows in it");
+  if (turnable) {
+    // In space the picture turns when dragged: an arrow's end moves on the page.
+    const svg = drawer.locator(".vector-diagram svg.turnable").first();
+    await svg.scrollIntoViewIfNeeded();
+    const arrow = svg.locator("line[stroke-width='2.4']").first();
+    const before = await arrow.getAttribute("x2");
+    const box = (await svg.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 10, { steps: 5 });
+    await page.mouse.up();
+    if ((await arrow.getAttribute("x2")) === before) throw new Error("dragging the 3D vector diagram didn't turn it");
+  }
+  await drawn.first().scrollIntoViewIfNeeded();
+  await shot(page, "05f3-tutor-vectors");
+  log(`tutor drew ${pictures} vector diagram${pictures === 1 ? "" : "s"}${turnable ? `, ${turnable} in space (turned by dragging)` : " (none in space)"}`);
   log(`session tutor: suggested goals, "${suggestedName}" started from the reply; the session goes on`);
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.
