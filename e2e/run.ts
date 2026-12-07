@@ -903,6 +903,28 @@ try {
       await shot(page, "06a-check-formula-editor");
       await worked.locator("textarea").fill("");
       log("check: a formula from the editor and a symbol went into the answer; the formula is drawn under the box");
+      // A formula copied from the question is pasted as it is written (between dollar signs), not as its glyphs: selected
+      // on the page, copied with the keyboard, pasted into the answer box, where it is drawn under the box. Cleared afterwards.
+      const card = page.locator(".check-question:has(.worked-answer)").first();
+      if (await card.locator(".math-text .katex").count()) {
+        await page.evaluate(() => {
+          const question = document.querySelector(".check-question:has(.worked-answer) .math-text")!;
+          const range = document.createRange();
+          range.selectNodeContents(question);
+          const sel = window.getSelection()!;
+          sel.removeAllRanges();
+          sel.addRange(range);
+        });
+        await page.keyboard.press("ControlOrMeta+c");
+        await page.evaluate(() => window.getSelection()?.removeAllRanges());
+        await card.locator("textarea").click();
+        await page.keyboard.press("ControlOrMeta+v");
+        const pasted = await card.locator("textarea").inputValue();
+        if (!/\$[^$]+\$/.test(pasted)) throw new Error(`a formula copied from the question was pasted as ${JSON.stringify(pasted.slice(0, 200))}`);
+        await card.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
+        await card.locator("textarea").fill("");
+        log(`check: the question's formula was copied and pasted as written (${pasted.length} characters)`);
+      } else log("check: the first worked question has no formula to copy");
     }
     // A multiple-choice check (MC2), when the lesson has one: picked, checked against its key at once (no cost by
     // its button), and the option that was right is marked.
