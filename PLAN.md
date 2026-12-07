@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| #183 | `feat/lr4-drawings` | LR4: drawings made by code in lessons, problems and worksheet PDFs | 🔍 |
+| — | | None open: the nine steps of multiple choice, learners, grade-level lessons and worksheets (MC1–LR4) are merged | |
 
 ## MVP roadmap
 
@@ -148,7 +148,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 | WS1 | **Worksheets on screen** (D103): **Make a worksheet** on the goal's page: a named, fixed set of proven problems for up to six concepts, with the number of problems and the cost on the button. Answered and graded like practice, with the result at the end | Make a 10-problem worksheet, answer it, see the result | ✅ | #180 |
 | WS2 | **A worksheet as a PDF** (D103): **Download PDF** typesets the file in the gateway (not the window's print) in the learner's band: name and date lines, answer space sized to the question, bubbles for multiple choice, and the answer key on its own page; saved in the goal's folder | Download a worksheet's PDF and its key | ✅ | #181 |
 | WS3 | **Results from paper** (D103): on a worksheet's page, mark each problem right, partly right or wrong, or type the answer and have it graded. Marks made by hand count like answers checked by code and are labelled "marked by hand" | Enter a paper worksheet's results; the concept's score moves | ✅ | #182 |
-| LR4 | **Drawings to count and move** (D101): the lesson and problem writers can ask, by name, for drawings made by code: ten-frame, number line, fraction bars, hundred chart, algebra tiles | A grade-1 lesson with a ten-frame | 🔍 | #183 |
+| LR4 | **Drawings to count and move** (D101): the lesson and problem writers can ask, by name, for drawings made by code: ten-frame, number line, fraction bars, hundred chart, algebra tiles | A grade-1 lesson with a ten-frame | ✅ | #183 |
 
 ## Done in landed/open work (highlights)
 
