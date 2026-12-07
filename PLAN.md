@@ -14,7 +14,7 @@ One PR per step, opened against `main`; reviewed by a separate agent, then merge
 
 | PR | Branch | What | Status |
 |---|---|---|---|
-| — | | None open: the nine steps of multiple choice, learners, grade-level lessons and worksheets (MC1–LR4) are merged | |
+| — | | None open for MC1–LR4: the nine steps of multiple choice, learners, grade-level lessons and worksheets are merged | |
 
 ## MVP roadmap
 
