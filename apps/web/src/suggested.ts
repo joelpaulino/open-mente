@@ -77,7 +77,7 @@ export interface OfferedWorksheet {
  * Friday review". This takes it out of the text: what is left to read, and the worksheet to offer
  * as a button. Read as the goal lines are: in a list or bold still counts, inside a code block
  * doesn't, a line still being written isn't shown half-made. The first one counts; the number is
- * brought to one a worksheet can have.
+ * brought to one a worksheet can have. A line that isn't "a number | a title" stays as text.
  */
 export function offeredWorksheet(text: string, streaming = false): { rest: string; sheet: OfferedWorksheet | null } {
   let sheet: OfferedWorksheet | null = null;
@@ -87,14 +87,16 @@ export function offeredWorksheet(text: string, streaming = false): { rest: strin
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     const said = fenced ? undefined : /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**WORKSHEET\**:\**\s*(.+?)\r?$/.exec(line)?.[1];
     const [n = "", ...name] = (said ?? "").split("|");
-    const asked = Number(/\d+/.exec(n)?.[0]);
+    // What comes first is a number, with at most a word after it ("10 problems"): a sentence or a heading that
+    // happens to start with the word and hold a number stays as text.
+    const asked = Number(/^\s*(\d{1,3})(\s+\p{L}+)?\s*$/u.exec(n)?.[1]);
     if (!said || !Number.isFinite(asked)) {
       if (!(streaming && !fenced && /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**WORKSHEET/.test(line))) rest.push(line);
       continue;
     }
     if (sheet) continue;
     const count = [5, 10, 15, 20].reduce((best, c) => (Math.abs(c - asked) < Math.abs(best - asked) ? c : best));
-    sheet = { count, title: name.join("|").replace(/[*`]/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim().slice(0, 120) };
+    sheet = { count, title: name.join("|").replace(/[*`_"“”<>]/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim().slice(0, 120) };
   }
   return { rest: rest.join("\n").trimEnd(), sheet };
 }

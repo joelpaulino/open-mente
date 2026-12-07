@@ -661,11 +661,12 @@ try {
   // button opens the form on what it offered, with the cost by its button. Closed without making it.
   if (!history && !writing && !programming && !artGoal && !skill) {
     await drawer.locator("textarea").fill("Can you make me a worksheet of 5 problems on this to practise?");
-    await drawer.getByRole("button", { name: "Send" }).click();
-    const offer = drawer.getByRole("list", { name: "Worksheet" }).last();
+    await drawer.getByRole("button", { name: "Send" }).click({ timeout: 120_000 }); // (enabled once the reply before it has finished)
+    const offer = drawer.getByRole("list", { name: "Worksheet", exact: true }).last();
     await offer.waitFor({ timeout: 120_000 }).catch(async () => {
       throw new Error(`asked for a worksheet, the tutor offered none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 300)}`);
     });
+    if (await drawer.getByText(/WORKSHEET:/).count()) throw new Error("the tutor's worksheet line is shown as text beside its button");
     await offer.scrollIntoViewIfNeeded();
     await shot(page, "05f4-tutor-worksheet");
     await offer.getByRole("button", { name: "Make worksheet…" }).click();

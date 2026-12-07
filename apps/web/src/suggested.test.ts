@@ -68,6 +68,9 @@ describe("works of art a tutor names in a reply (D89)", () => {
     expect(offeredWorksheet("WORKSHEET: 40").sheet).toEqual({ count: 20, title: "" });
     // No number, or inside a code block: text. Only the first is offered.
     expect(offeredWorksheet("WORKSHEET: soon").sheet).toBeNull();
+    // A sentence or a heading that starts with the word and holds a number is text, and stays.
+    for (const prose of ["WORKSHEET: 10 problems are ready below.", "**WORKSHEET: Fractions (10 problems)**", "WORKSHEET: Chapter 3 review"]) expect(offeredWorksheet(prose)).toEqual({ rest: prose, sheet: null });
+    expect(offeredWorksheet("WORKSHEET: 10 | <Title> \"x\"").sheet).toEqual({ count: 10, title: "Title x" });
     expect(offeredWorksheet("```\nWORKSHEET: 5 | x\n```").sheet).toBeNull();
     expect(offeredWorksheet("WORKSHEET: 5 | a\nWORKSHEET: 20 | b")).toEqual({ rest: "", sheet: { count: 5, title: "a" } });
     // A line still being written isn't shown half-made.
