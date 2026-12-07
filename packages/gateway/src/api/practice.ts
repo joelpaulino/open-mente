@@ -119,7 +119,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         // Skills improve gradually: show the recent scores, not just the mastery estimate.
         trend: store.evidenceTrend(c.id),
         // Assessment questions stay with their assessment while it's open.
-        items: store.items(c.id).filter((i) => !i.examOpen).map(publicItem),
+        // (Nor a worksheet's problems: those are answered on the worksheet.)
+        items: ((onSheet) => store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id)).map(publicItem))(store.worksheetItemIds(c.id)),
       });
     } catch (err) {
       toHttp(err);

@@ -6,6 +6,7 @@ import type { Config } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor, practicePack } from "../packs/registry.ts";
+import { itemWeight } from "../state/mastery.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -15,6 +16,7 @@ import { SkillItemSchema, skillPack } from "../packs/skill/pack.ts";
 import { jsonCall } from "../session/llm.ts";
 import { ladder } from "./ladders.ts";
 import { standingView, type SubfieldView } from "./view.ts";
+import { audienceLines } from "../learner/band.ts";
 
 /**
  * Standing exams (K3, DESIGN §13a): a rung is *confirmed* only by passing one. Mixed (concepts from
@@ -155,7 +157,7 @@ export class StandingExams {
 
   /** Latest exams first; abandoned ones left out. */
   list(): ExamRow[] {
-    return this.#d.store.db.all<Row>("SELECT * FROM standing_exams WHERE status != 'abandoned' ORDER BY created_at DESC").map((r) => this.#toRow(r));
+    return this.#d.store.db.all<Row>("SELECT * FROM standing_exams WHERE status != 'abandoned' AND learner_id = (SELECT id FROM learners WHERE current = 1) ORDER BY created_at DESC").map((r) => this.#toRow(r));
   }
 
   itemIds(id: string): string[] {
@@ -167,7 +169,7 @@ export class StandingExams {
    * means provisional standing is too generous.
    */
   calibration(): { examined: number; passed: number } {
-    const rows = this.#d.store.db.all<{ result: string }>("SELECT result FROM standing_exams WHERE status = 'done' AND result IS NOT NULL");
+    const rows = this.#d.store.db.all<{ result: string }>("SELECT result FROM standing_exams WHERE status = 'done' AND result IS NOT NULL AND learner_id = (SELECT id FROM learners WHERE current = 1)");
     return { examined: rows.length, passed: rows.filter((r) => (JSON.parse(r.result) as ExamResult).passed).length };
   }
 
@@ -178,7 +180,7 @@ export class StandingExams {
     if (st.held < 0) return { rung: null, reason: "Reach a rung first: a standing exam confirms one you hold." };
     if (st.examined !== null && st.examined >= st.held) return { rung: null, reason: "Your rung is examined. Reach the next one to take its exam." };
     if (st.rusty) return { rung: null, reason: "This rung is rusty: review first, then take its exam." };
-    if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading'", s.id)) return { rung: null, reason: "An exam in this subfield is being scored." };
+    if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading' AND learner_id = (SELECT id FROM learners WHERE current = 1)", s.id)) return { rung: null, reason: "An exam in this subfield is being scored." };
     if (originalWorkOnly(s.ladder.id, st.held)) return { rung: st.held, name: s.rungs[st.held]!.name, originalWork: true };
     if (this.#pick(s, st.held).length < MIN_CONCEPTS) return { rung: null, reason: "Not enough testable concepts on this rung yet." };
     return { rung: st.held, name: s.rungs[st.held]!.name, originalWork: false };
@@ -233,8 +235,10 @@ export class StandingExams {
     const id = randomUUID();
     const now = this.#now().toISOString();
     store.db.run(
-      "INSERT INTO standing_exams (id, subfield_id, kind, rung, status, concept_ids, minutes, pledged_at, created_at) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?, ?)",
+      // The learner being shown sits it (D99): their standing is what it examines.
+      "INSERT INTO standing_exams (id, learner_id, subfield_id, kind, rung, status, concept_ids, minutes, pledged_at, created_at) VALUES (?, ?, ?, ?, ?, 'preparing', ?, ?, ?, ?)",
       id,
+      store.currentLearnerId(),
       subfieldId,
       original ? "original_work" : "exam",
       ready.rung,
@@ -252,6 +256,7 @@ export class StandingExams {
           `Field: ${s.field}`,
           `Subfield: ${s.name}`,
           `Learner's language: ${goal.language}`,
+          ...audienceLines(goal),
           `What the learner has mastered in it:\n${studied.slice(-40).map((t) => `- ${t}`).join("\n")}`,
           "Reply with the JSON only.",
         ].join("\n\n");
@@ -278,7 +283,8 @@ export class StandingExams {
           generateItems(
             pack,
             { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
-            { concept, count: 1, difficulty: 3, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
+            // One challenging question a concept: never multiple choice, which a guess can get right (D102).
+            { concept, count: 1, difficulty: 3, types: pack.types.filter((t) => t !== "choice"), avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
           ),
         );
         for (const item of r.items) {
@@ -298,8 +304,8 @@ export class StandingExams {
           id,
         ).changes;
         if (changed === 0) throw new CancelledError("A newer exam replaced this one.");
-        const replaced = store.db.all<{ id: string }>("SELECT id FROM standing_exams WHERE subfield_id = ? AND status IN ('preparing','open') AND id != ?", subfieldId, id);
-        store.db.run("UPDATE standing_exams SET status = 'abandoned' WHERE subfield_id = ? AND status IN ('preparing','open') AND id != ?", subfieldId, id);
+        const replaced = store.db.all<{ id: string }>("SELECT id FROM standing_exams WHERE subfield_id = ? AND status IN ('preparing','open') AND id != ? AND learner_id = (SELECT learner_id FROM standing_exams WHERE id = ?)", subfieldId, id, id);
+        store.db.run("UPDATE standing_exams SET status = 'abandoned' WHERE subfield_id = ? AND status IN ('preparing','open') AND id != ? AND learner_id = (SELECT learner_id FROM standing_exams WHERE id = ?)", subfieldId, id, id);
         for (const r of replaced) this.#retireOriginalWork(r.id);
       });
       return this.get(id);
@@ -419,14 +425,15 @@ export class StandingExams {
       // On-time answers become evidence now (they were held back while the exam was open).
       // Original work proves the rung, not the one concept it hangs on: no evidence either way.
       for (const { it, score: sc } of exam.kind === "original_work" ? [] : scores) {
-        if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}` });
+        if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}`, weight: itemWeight(it.type) });
       }
       if (passed) {
         store.db.run(
-          `INSERT INTO standing (subfield_id, held_rung, reached_at, examined_rung, examined_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (subfield_id) DO UPDATE SET
+          `INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at, examined_rung, examined_at) VALUES ((SELECT learner_id FROM standing_exams WHERE id = ?), ?, ?, ?, ?, ?)
+           ON CONFLICT (learner_id, subfield_id) DO UPDATE SET
              examined_at = CASE WHEN excluded.examined_rung > COALESCE(examined_rung, -1) THEN excluded.examined_at ELSE examined_at END,
              examined_rung = MAX(COALESCE(examined_rung, -1), excluded.examined_rung)`,
+          id,
           exam.subfieldId,
           exam.rung,
           now,

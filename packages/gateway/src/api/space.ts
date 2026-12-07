@@ -72,7 +72,9 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         sendJson(res, 200, { slug: already.slug, existing: true });
         return true;
       }
-      const profile = store.getProfile();
+      // For the learner being shown when it was asked for (the page takes a while to read: they may have switched meanwhile).
+      const profile = store.currentLearner();
+      if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
       // The page is read before anything is created: a link that can't be read leaves nothing behind.
       let article: ReturnType<typeof extractArticle>;
       let images: Awaited<ReturnType<typeof fetchImages>>["images"] = [];
@@ -87,15 +89,16 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
         article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
       }
       // Never more than the learner's study times add up to (rounded down to the half hour).
-      const weekly = Math.floor(((profile?.slots ?? []).reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
+      const weekly = Math.floor((profile.slots.reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
       const slug = store.db.tx(() => {
         const goal = store.createGoal({
+          learnerId: profile.id,
           kind: "competence",
           statement: `Understand "${article.title.slice(0, 180)}"`,
           weeklyHours: weekly > 0 ? weekly : 3,
           targetLevel: DEPTH_INFO.conversational.target,
           mode: "relaxed",
-          language: profile?.language ?? "en",
+          language: profile.language,
         });
         const space = markSpace(store, goal.id);
         if (body.depth) chooseDepth(store, space, body.depth);

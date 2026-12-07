@@ -1,6 +1,6 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 import { parseVectors } from "./vectors.ts";
 
@@ -165,8 +165,40 @@ export function InlineText({ text }: { text: string }) {
   return <>{inline(text, "i")}</>;
 }
 
+/**
+ * Drawings made by code (LR4): the lines of a draw block (a name and numbers, like "ten-frame 7") are drawn by the
+ * gateway and shown as pictures. A line that isn't a drawing shows nothing. `before`: the text's earlier draw
+ * blocks, which count toward its four drawings. Where the gateway can't be asked (the phone), the block is shown
+ * as its text.
+ */
+function Drawings({ block, before }: { block: string; before: string }) {
+  const [drawn, setDrawn] = useState<{ svg: string; width: number; height: number; alt: string }[] | "failed">([]);
+  useEffect(() => {
+    let stale = false;
+    setDrawn([]);
+    // (A block too long for a request's address holds no drawing worth asking for: a line is at most 420 characters.)
+    if (block.length + before.length > 6000) return setDrawn("failed");
+    fetch(`/api/drawings?block=${encodeURIComponent(block)}&before=${encodeURIComponent(before)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ drawings: Exclude<typeof drawn, "failed"> }>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => !stale && setDrawn(r.drawings))
+      .catch(() => !stale && setDrawn("failed"));
+    return () => {
+      stale = true;
+    };
+  }, [block, before]);
+  if (drawn === "failed") return <pre><code>{block}</code></pre>;
+  return (
+    <>
+      {drawn.map((d, i) => (
+        <img key={i} className="drawing" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(d.svg)}`} width={d.width} height={d.height} alt={d.alt} />
+      ))}
+    </>
+  );
+}
+
 export function MathText({ text, className }: { text: string; className?: string }) {
   const blocks: ReactNode[] = [];
+  const drawBlocks: string[] = [];
   // Split out fenced code and display math first; everything else is paragraphs.
   const parts = text.split(/(```[\s\S]*?```|\$\$[\s\S]+?\$\$)/g);
   parts.forEach((part, pi) => {
@@ -174,8 +206,11 @@ export function MathText({ text, className }: { text: string; className?: string
     if (part.startsWith("```")) {
       const body = part.replace(/^```[a-zA-Z]*\n?/, "").replace(/```$/, "");
       // A block of vectors is drawn (X2); one with nothing to draw in it is shown as written.
-      const drawn = /^```vectors?\b/i.test(part) ? parseVectors(body) : null;
-      blocks.push(drawn ? <VectorDiagram key={`v${pi}`} spec={drawn} /> : <pre key={`c${pi}`}><code>{body}</code></pre>);
+      const vectors = /^```vectors?\b/i.test(part) ? parseVectors(body) : null;
+      if (/^```draw[ \t]*\n/i.test(part)) {
+        blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
+        drawBlocks.push(body.trim());
+      } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><code>{body}</code></pre>);
     } else if (part.startsWith("$$")) {
       blocks.push(renderMath(part.slice(2, -2).trim(), true, `d${pi}`));
     } else {

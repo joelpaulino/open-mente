@@ -32,6 +32,18 @@ describe("gateway", () => {
     expect(await res.json()).toMatchObject({ ok: true, runtime: "node" });
   });
 
+  it("draws the lines of a draw block (LR4), and nothing for a line that isn't a drawing", async () => {
+    const res = await fetch(`${base}/api/drawings?block=${encodeURIComponent("ten-frame 7\n<script>\nfraction-bars 1/2")}`);
+    expect(res.status).toBe(200);
+    const { drawings } = (await res.json()) as { drawings: { svg: string; alt: string; width: number; height: number }[] };
+    expect(drawings.map((d) => d.alt)).toEqual(["A ten-frame with 7 counters.", "Fraction bars: 1 of 2 equal parts shaded."]);
+    expect(drawings[0]!.svg.startsWith("<svg ")).toBe(true);
+    // A text has four drawings at most: the ones in its earlier blocks count.
+    const later = await fetch(`${base}/api/drawings?block=${encodeURIComponent("ten-frame 1\nten-frame 2")}&before=${encodeURIComponent("ten-frame 3\nten-frame 4\nten-frame 5")}`);
+    expect(((await later.json()) as { drawings: unknown[] }).drawings).toHaveLength(1);
+    expect(((await (await fetch(`${base}/api/drawings`)).json()) as { drawings: unknown[] }).drawings).toEqual([]);
+  });
+
   it("returns JSON 404 for unknown API routes", async () => {
     const res = await fetch(`${base}/api/nope`);
     expect(res.status).toBe(404);

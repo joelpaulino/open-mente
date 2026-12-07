@@ -43,7 +43,7 @@ beforeEach(async () => {
   const goal = store.createGoal({ kind: "competence", statement: "Learn limits", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
   const conceptId = store.addConcept(goal.id, { title: "Limits", pack: "general", masteryCriteria: "Explains a limit" });
   sessionId = store.createSession(goal.id, "h", { focus: { conceptId, title: "Limits", pack: "general", masteryCriteria: "Explains a limit" } });
-  const lesson = { title: "Limits", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ question: "Why does the limit ignore $f(a)$?", rubric: ["near, not at"] }], tooBig: null };
+  const lesson = { title: "Limits", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ question: "Why does the limit ignore $f(a)$?", rubric: ["near, not at"] }, { kind: "choice", question: "Which limit exists?", options: ["A", "B", "C"], correct: 1, mistakes: [null, null, null], rubric: ["the key stays here"] }], tooBig: null };
   store.updateSession(sessionId, { status: "active", assets: { lesson, itemIds: [], models: {}, rejectedPractice: 0 } });
   phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => lessonQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base) });
   recorded.length = 0;
@@ -75,9 +75,13 @@ describe("the computer's side of answering from a phone", () => {
       title: "Limits",
       questions: [
         { key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true, answer: "text", gradable: true, byModel: true, result: null },
+        // Multiple choice (MC2): the options go to the phone, the key doesn't; no model grades it.
+        { key: "check:1", group: "Check", prompt: "Which limit exists?", typed: true, answer: "choice", options: ["A", "B", "C"], gradable: true, byModel: false, result: null },
         { key: "teach", group: "Teach-back", prompt: expect.stringContaining("Limits"), typed: true, answer: "text", gradable: false, result: null },
       ],
     });
+    expect(JSON.stringify(q)).not.toContain("the key stays here");
+    expect(JSON.stringify(q)).not.toContain("correct");
     expect(JSON.stringify(q)).not.toContain("near, not at");
     expect(lessonQuestions(store, "nope")).toBeNull();
     // Once graded on the computer, how it went goes with the question (a score; no feedback or rubric).

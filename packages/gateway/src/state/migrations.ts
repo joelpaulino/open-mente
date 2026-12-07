@@ -745,4 +745,109 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX figures_by_goal ON figures (goal_id, page);
   `,
+  // 42 — how much a piece of evidence counts beside its grader's weight (D102): a multiple-choice
+  // answer counts half. Evidence recorded before this counts as it did.
+  `
+  ALTER TABLE evidence ADD COLUMN weight REAL NOT NULL DEFAULT 1;
+  `,
+  // 43 — learners (D99, LR1): the app holds any number of learners, of any age. The single profile
+  // row becomes the first learner; a student is another row, not a special case. Every goal belongs
+  // to one learner, and so does what is kept across goals: study times, standing and its exams, the
+  // tutors' transcript, notebooks, and each model call. Ladders (subfields, rungs, syllabus entries)
+  // stay shared. `current` marks the learner the app is showing (one at a time).
+  //
+  // goals.learner_id can't be declared NOT NULL without rebuilding goals, and dropping goals would
+  // delete everything that hangs on it (foreign keys are on, inside the migration's transaction):
+  // two triggers refuse a goal without a learner instead.
+  `
+  CREATE TABLE learners (
+    id          TEXT PRIMARY KEY,
+    name        TEXT,
+    language    TEXT NOT NULL,
+    timezone    TEXT NOT NULL,
+    grade       TEXT CHECK (grade IS NULL OR grade IN ('K','1','2','3','4','5','6','7','8','9','10','11','12')),
+    current     INTEGER NOT NULL DEFAULT 0 CHECK (current IN (0, 1)),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX one_current_learner ON learners (current) WHERE current = 1;
+  INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at)
+    SELECT lower(hex(randomblob(16))), name, language, timezone, 1, updated_at, updated_at FROM profile WHERE id = 1;
+  -- Goals made with no profile (through the store or a script, never the app): they still get a learner.
+  INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at)
+    SELECT lower(hex(randomblob(16))), NULL, g.language, 'UTC', 1, g.created_at, g.created_at FROM goals g
+    WHERE NOT EXISTS (SELECT 1 FROM learners) ORDER BY g.created_at LIMIT 1;
+  DROP TABLE profile;
+
+  ALTER TABLE slots ADD COLUMN learner_id TEXT REFERENCES learners(id) ON DELETE CASCADE;
+  UPDATE slots SET learner_id = (SELECT id FROM learners LIMIT 1);
+  DELETE FROM slots WHERE learner_id IS NULL;
+
+  ALTER TABLE goals ADD COLUMN learner_id TEXT REFERENCES learners(id);
+  UPDATE goals SET learner_id = (SELECT id FROM learners LIMIT 1);
+  CREATE INDEX goals_by_learner ON goals (learner_id);
+  CREATE TRIGGER goals_need_learner_insert BEFORE INSERT ON goals WHEN NEW.learner_id IS NULL
+    BEGIN SELECT RAISE(ABORT, 'a goal needs a learner'); END;
+  CREATE TRIGGER goals_need_learner_update BEFORE UPDATE OF learner_id ON goals WHEN NEW.learner_id IS NULL
+    BEGIN SELECT RAISE(ABORT, 'a goal needs a learner'); END;
+
+  -- Standing is held per learner and subfield (nothing references this table, so it is rebuilt).
+  CREATE TABLE standing_next (
+    learner_id     TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+    subfield_id    TEXT NOT NULL REFERENCES subfields(id) ON DELETE CASCADE,
+    held_rung      INTEGER NOT NULL,
+    reached_at     TEXT NOT NULL,
+    examined_rung  INTEGER,
+    examined_at    TEXT,
+    PRIMARY KEY (learner_id, subfield_id)
+  );
+  INSERT INTO standing_next (learner_id, subfield_id, held_rung, reached_at, examined_rung, examined_at)
+    SELECT (SELECT id FROM learners LIMIT 1), subfield_id, held_rung, reached_at, examined_rung, examined_at FROM standing
+    WHERE EXISTS (SELECT 1 FROM learners);
+  DROP TABLE standing;
+  ALTER TABLE standing_next RENAME TO standing;
+
+  ALTER TABLE standing_exams ADD COLUMN learner_id TEXT REFERENCES learners(id) ON DELETE CASCADE;
+  UPDATE standing_exams SET learner_id = (SELECT id FROM learners LIMIT 1);
+
+  ALTER TABLE transcript_facts ADD COLUMN learner_id TEXT REFERENCES learners(id) ON DELETE CASCADE;
+  UPDATE transcript_facts SET learner_id = (SELECT id FROM learners LIMIT 1);
+
+  -- Every notebook has a learner: a goal's, the general one (one per learner now), and one kept after its goal was deleted.
+  ALTER TABLE notebooks ADD COLUMN learner_id TEXT REFERENCES learners(id) ON DELETE CASCADE;
+  UPDATE notebooks SET learner_id = (SELECT id FROM learners LIMIT 1);
+  DROP INDEX one_general_notebook;
+  CREATE UNIQUE INDEX one_general_notebook ON notebooks (learner_id) WHERE general = 1;
+
+  -- Plain text, like goal_id: the ledger outlives what it names.
+  ALTER TABLE model_calls ADD COLUMN learner_id TEXT;
+  UPDATE model_calls SET learner_id = (SELECT id FROM learners LIMIT 1);
+  `,
+  // 44 — a goal's own grade (D100, LR2): the grade its lessons are written for, when it isn't its
+  // learner's (a grade-4 student on grade-6 material; an adult who wants a subject as grade 8 meets it).
+  // NULL: the learner's grade.
+  `
+  ALTER TABLE goals ADD COLUMN grade TEXT CHECK (grade IS NULL OR grade IN ('K','1','2','3','4','5','6','7','8','9','10','11','12'));
+  `,
+  // 45 — worksheets (D103, WS1): a named, ordered set of practice items of one goal, made together to
+  // be done together (on screen now; as a PDF and from paper later). Its items are ordinary proven
+  // items of their concepts; while they belong to a worksheet they are answered there, not in practice.
+  // `code` is short and printed on the sheet, to find it again.
+  `
+  CREATE TABLE worksheets (
+    id          TEXT PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    code        TEXT NOT NULL UNIQUE,
+    title       TEXT NOT NULL,
+    asked       INTEGER,          -- how many problems were asked for (the checker may let fewer through)
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX worksheets_by_goal ON worksheets (goal_id, created_at);
+  CREATE TABLE worksheet_items (
+    worksheet_id TEXT NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE,
+    item_id      TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL,
+    PRIMARY KEY (worksheet_id, item_id)
+  );
+  `,
 ];

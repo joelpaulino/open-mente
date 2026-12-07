@@ -19,7 +19,7 @@ export function startSuggestedGoal(store: Store, from: Goal, suggestion: { title
   const already = startedFrom(store, from.id).find((g) => g.title.toLowerCase() === suggestion.title.toLowerCase());
   if (already) return store.getGoal(already.slug);
   return store.db.tx(() => {
-    const goal = store.createGoal({ kind: "competence", statement: suggestion.title, why: suggestion.why || null, weeklyHours: from.weeklyHours, targetLevel: from.targetLevel, mode: from.mode, language: from.language });
+    const goal = store.createGoal({ learnerId: from.learnerId, grade: from.grade ?? null, kind: "competence", statement: suggestion.title, why: suggestion.why || null, weeklyHours: from.weeklyHours, targetLevel: from.targetLevel, mode: from.mode, language: from.language });
     store.db.run("UPDATE goals SET suggested_from = ? WHERE id = ?", from.id, goal.id);
     // Recommended from a document's sections (RN3b): they are the goal's own document, which its roadmap is planned from.
     if (document) store.setSource(goal.id, "notes", document.title, document.text);

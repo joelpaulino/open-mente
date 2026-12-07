@@ -504,6 +504,12 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+  // The lesson's named parts (LR3, D101): what the writer gave this time. The writer may leave any of them out.
+  // Drawings made by code (LR4): the gateway draws a named one; the lesson may or may not have asked for any.
+  const drawn = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
+  if (drawn.drawings.length !== 1 || (drawn.drawings[0]!.svg.match(/<circle/g) ?? []).length !== 7) throw new Error("the gateway didn't draw a ten-frame with 7 counters");
+  log(`drawings: a ten-frame is drawn by the gateway; this lesson shows ${await page.locator(".lesson img.drawing").count()}`);
+  log(`lesson blocks: ${await page.locator(".lesson .explore-steps li").count()} step(s) to try first, ${await page.locator(".lesson .rule-box").count()} rule box(es), ${await page.locator(".lesson .margin-note").count()} margin note(s)`);
   // A lesson may place figures from the course document above the text written around them (D97): the tutor's call.
   if (docFigure) {
     const shown = page.locator(".doc-figures img");
@@ -542,6 +548,19 @@ try {
   await drawer.locator(".bubble.assistant .math-text").first().waitFor({ timeout: 120_000 });
   await shot(page, "05d-asked-about-highlight");
   log("asked the tutor about a highlighted passage");
+  // A drawing made by code (LR4), as the app shows one wherever lesson or problem text goes: a draw block in a message
+  // is drawn by the gateway and shown as a picture, with what it shows in words for a screen reader.
+  await drawer.locator("textarea").fill("What number does this show?\n\n```draw\nten-frame 7\nnumber-line 0 10 7\n```");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  const drawing = drawer.locator(".bubble.user img.drawing");
+  await drawing.first().waitFor({ timeout: 15_000 });
+  if ((await drawing.count()) !== 2 || (await drawing.first().getAttribute("alt")) !== "A ten-frame with 7 counters.") throw new Error("a draw block isn't shown as its drawings");
+  if (!(await drawing.first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 100))) throw new Error("a drawing didn't load as a picture");
+  await drawing.first().scrollIntoViewIfNeeded();
+  await shot(page, "05e-drawing");
+  // (Until its reply has finished, so the next step finds the conversation still.)
+  await drawer.locator(".bubble.assistant .keep-reply").nth(1).waitFor({ timeout: 120_000 });
+  log("drawings: a ten-frame and a number line asked for in a draw block are shown as pictures");
   // What the tutor said can be noted too: select part of its reply, Add note, your own words under the quote.
   // (Once the reply has finished: while it is being written the conversation scrolls under the selection.)
   await drawer.locator(".bubble.assistant .keep-reply").first().waitFor({ timeout: 120_000 });
@@ -807,6 +826,19 @@ try {
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
+    // A multiple-choice check (MC2), when the lesson has one: picked, checked against its key at once (no cost by
+    // its button), and the option that was right is marked.
+    const choice = page.locator(".check-question:has(.options)").first();
+    if (await choice.count()) {
+      if (await choice.getByText(/≈ \$/).count()) throw new Error("a multiple-choice check shows a cost: no model grades it");
+      await choice.locator(".option").first().click();
+      await choice.getByRole("button", { name: "Submit" }).click();
+      await choice.locator(".fit").waitFor({ timeout: 15_000 });
+      if ((await choice.locator(".option.right").count()) !== 1) throw new Error("the right option isn't marked after a multiple-choice check is answered");
+      await choice.scrollIntoViewIfNeeded();
+      await shot(page, "06-check-choice");
+      log(`check: a multiple-choice question was answered and checked against its key ("${(await choice.locator(".fit").innerText()).replace(/\s+/g, " ").slice(0, 80)}")`);
+    } else log("check: this lesson has no multiple-choice question (the writer may ask at most one)");
     // More to practise on while checking (CK2): written now, its cost by the button, added below.
     const more = page.locator(".more-checks");
     await more.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
@@ -847,8 +879,9 @@ try {
     await shot(page, "06c-phone-graded-here");
     log(`phone: an answer submitted on the phone was graded there ("${(await phoneResult.innerText()).replace(/\s+/g, " ").slice(0, 80)}") and shows on the computer`);
     // A photo goes with the second question (the first is graded).
-    const photoQuestion = phonePage.locator(".phone-question").nth(1);
-    const photoAnswer = page.locator(".check-question").nth(1).locator("textarea");
+    // (The second written question: a multiple-choice one takes no photo.)
+    const photoQuestion = phonePage.locator(".phone-question:has(textarea)").nth(1);
+    const photoAnswer = page.locator(".check-question:has(textarea)").nth(1).locator("textarea");
     // A photo of handwritten work (PH2): taken on the phone (here: a picture of a written page), made smaller there and
     // sent; the computer shows it, reads it into text and formulas when asked (the cost is by the button), and the
     // learner uses what was read as their answer, which forgets the photo.
@@ -1533,6 +1566,59 @@ try {
   await shot(page, "11-model-costs", true);
 
   // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
+  // Worksheets (WS1, D103), while the first goal still has its roadmap: from its page, a worksheet of five problems on one concept is made (its cost
+  // by the button), opens, and a problem answered there shows in its result. Skipped where the goal's concepts have no
+  // practice of their own (the panel isn't shown then).
+  {
+    await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
+    const panel = page.locator(".panel.worksheets");
+    const shown = await panel.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    // A math goal's concepts have practice of their own: there the panel must be there.
+    if (!shown && !science && !history && !writing && !programming && !artGoal && !skill) throw new Error("the goal's page has no Worksheets panel");
+    if (shown) {
+      await panel.scrollIntoViewIfNeeded();
+      await panel.getByRole("button", { name: "Make a worksheet" }).click();
+      await panel.locator(".worksheet-concepts input").first().check();
+      await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
+      await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+      await shot(page, "16-worksheet-maker");
+      const [opened] = await Promise.all([
+        page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 240_000 }),
+        panel.getByRole("button", { name: "Make worksheet" }).click(),
+      ]);
+      const sheet = page.locator(".page.worksheet");
+      await sheet.waitFor({ timeout: 240_000 });
+      // Its PDF (WS2), typeset by the gateway: asked for directly here (the page's button also opens the folder it saves to).
+      const pdfBytes = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`)).body());
+      if (pdfBytes.subarray(0, 5).toString() !== "%PDF-" || pdfBytes.length < 5000) throw new Error("the worksheet's PDF isn't a PDF");
+      writeFileSync(join(out, "16c-worksheet.pdf"), pdfBytes);
+      if (!(await sheet.getByRole("button", { name: "Download PDF" }).isVisible())) throw new Error("the worksheet page has no Download PDF button");
+      const problems = await sheet.locator(".item").count();
+      if (problems < 1) throw new Error("a worksheet opened with no problems");
+      await shot(page, "16b-worksheet");
+      // Looking at a solution counts as an answer (not right): the result says one is done.
+      await sheet.locator(".item").first().getByRole("button", { name: "Show solution" }).click();
+      await sheet.getByText(/1 of \d+ answered|0 of 1 right/).first().waitFor({ timeout: 30_000 });
+      // Results from paper (WS3): a problem not answered yet is marked right by hand; the result counts it.
+      let paper = "none left to mark";
+      if (problems > 1) {
+        await sheet.getByRole("button", { name: "Enter results from paper" }).click();
+        const form = sheet.locator(".paper-marks");
+        if ((await form.locator("fieldset").count()) !== problems - 1) throw new Error("the paper form doesn't list exactly the problems not answered yet");
+        await form.locator("fieldset").first().getByLabel("Right", { exact: true }).check();
+        await shot(page, "16d-worksheet-paper");
+        await form.getByRole("button", { name: "Save 1 result" }).click();
+        await sheet.getByText("1 result saved from paper.").waitFor({ timeout: 30_000 });
+        await sheet.getByText(/2 of \d+ answered · 1 right|1 of 2 right/).first().waitFor({ timeout: 15_000 });
+        await sheet.getByText("Marked by hand from paper: right.").first().waitFor({ timeout: 15_000 });
+        paper = "one marked right by hand, counted";
+      }
+      await sheet.getByRole("button", { name: /←/ }).click();
+      await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
+      log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done; its PDF was typeset (${Math.round(pdfBytes.length / 1024)} KB); results from paper: ${paper}`);
+    } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
+  }
+
   await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
   await page.getByRole("button", { name: "Start the roadmap over…" }).click(); // the refresh icon by "Edit goal"
   const redoPanel = page.getByRole("dialog", { name: "Start the roadmap over?" });
@@ -1774,6 +1860,31 @@ try {
     await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
     log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a conversation with the tutor that ended with suggested goals, one started as "${goalName}" (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
+  // Learners (LR1, D99): another learner is added from the sidebar; the page becomes theirs (no goals yet,
+  // their own notebooks), and switching back brings the first learner's goals back.
+  {
+    // (The research room hides the sidebar beside an open panel at this width: a wider window shows both.)
+    await page.setViewportSize({ width: 1700, height: 900 });
+    const learner = page.locator(".learner-switch select");
+    await learner.waitFor({ timeout: 10_000 });
+    const mine = await page.locator(".sidebar .nav-title").count();
+    if (mine === 0) throw new Error("the first learner has no goals in the sidebar before another is added");
+    await learner.selectOption("+");
+    await page.getByRole("heading", { name: "Add a learner" }).waitFor({ timeout: 10_000 });
+    await page.getByLabel("Their name").fill("Maya");
+    await page.getByLabel(/School grade/).selectOption("4");
+    await shot(page, "13-add-learner");
+    await page.getByRole("button", { name: "Add learner" }).click();
+    await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });
+    if ((await page.locator(".sidebar .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
+    if (!/Maya · grade 4/.test(await learner.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent ?? ""))) throw new Error("the learner just added isn't the one shown");
+    await shot(page, "13b-new-learner");
+    const first = (await learner.locator("option").first().getAttribute("value"))!;
+    await learner.selectOption(first);
+    await page.waitForFunction((n) => document.querySelectorAll(".sidebar .nav-title").length === n, mine, { timeout: 15_000 });
+    log(`learners: "Maya, grade 4" added and shown with no goals of her own yet; back to the first learner, whose ${mine} goal(s) return`);
+  }
+
 } catch (err) {
   failed = true;
   console.error(`\n✗ ${(err as Error).message}`);

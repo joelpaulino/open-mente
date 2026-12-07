@@ -23,7 +23,7 @@ async function writeAtomic(path: string, content: string): Promise<void> {
  */
 export async function writeGoalWorkspace(store: Store, home: string, goalId: string, now = new Date()): Promise<string> {
   const goal = store.getGoal(goalId);
-  const profile = store.getProfile() ?? { name: null, language: goal.language, timezone: "UTC", slots: [] };
+  const profile = store.learnerOf(goal.id); // the goal's learner, whoever is being shown (D99)
   const concepts = store.concepts(goal.id);
   const cards = store.allCards(goal.id);
   const dir = goalDir(home, goal.slug);
@@ -60,8 +60,16 @@ export function scheduleStandingWrite(store: Store, home: string, delayMs = 1500
   standingTimer.unref();
 }
 
-/** workspace/STANDING.md: standing across all goals (K2). Also records any newly reached rung. */
+/**
+ * STANDING.md: one learner's standing across their goals (K2). Also records any newly reached rung.
+ * The first learner's is workspace/STANDING.md, where it has always been; each learner added since
+ * has theirs under workspace/learners/<id>/ (D99).
+ */
 export async function writeStandingFile(store: Store, home: string, now = new Date()): Promise<void> {
   await mkdir(workspaceDir(home), { recursive: true, mode: 0o700 });
-  await writeAtomic(join(workspaceDir(home), "STANDING.md"), renderStanding(standingView(store, now)));
+  for (const [i, learner] of store.listLearners().entries()) {
+    const dir = i === 0 ? workspaceDir(home) : join(workspaceDir(home), "learners", learner.id);
+    if (i > 0) await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeAtomic(join(dir, "STANDING.md"), renderStanding(standingView(store, now, learner.id)));
+  }
 }

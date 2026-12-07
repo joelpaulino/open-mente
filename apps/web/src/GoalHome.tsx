@@ -16,6 +16,7 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
 import { RowMenu } from "./RowMenu.tsx";
+import { WorksheetsPanel } from "./Worksheets.tsx";
 
 /**
  * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
@@ -97,6 +98,8 @@ interface Props {
   onEdit: () => void;
   onEditStudyTimes: () => void;
   onPractice: (conceptId: string) => void;
+  /** Open a worksheet. */
+  onWorksheet: (id: string) => void;
   /** Open another goal (a sub-goal, or one above this). */
   onOpenGoal: (slug: string) => void;
   /** Start a session about this concept: a lesson, a check and practice, on the spot. */
@@ -109,7 +112,7 @@ interface Props {
   onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onOpenGoal, onStudy, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -330,6 +333,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const apart = required.filter((c) => c.subgoal || c.big || c.sameAs);
   const next =
     own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? apart.find((c) => c.status === "in_progress") ?? apart.find((c) => c.status === "ready");
+  // A concept another goal teaches (D93) that comes next here: a prerequisite, when something still to be learned in this goal needs it.
+  const neededHere = !!next?.sameAs && required.some((c) => c.status !== "mastered" && c.prereqs.includes(next.id));
   // What was typed for one big topic isn't sent for the next.
   useEffect(() => {
     setTopicContext("");
@@ -514,11 +519,12 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           {next?.sameAs ? (
             <div className="panel next">
               <div>
-                <h2>Up next: {next.title}</h2>
+                {/* Said for what it is here: something this goal's concepts need first (when any does), which another goal of the learner's teaches. */}
+                <h2>{neededHere ? "Prerequisite" : "Up next"}: {next.title}</h2>
                 <p className="muted">
-                  You're studying this in <strong>{next.sameAs.goalStatement}</strong>, where it is "{next.sameAs.title}"
-                  {next.mastery.estimate !== null ? ` and your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It is one concept, studied once: it counts here
-                  when it is mastered there.
+                  {neededHere ? "A prerequisite for this goal. You're" : "You're"} studying it in <strong>{next.sameAs.goalStatement}</strong>
+                  {next.sameAs.title !== next.title ? `, as "${next.sameAs.title}"` : ""}
+                  {next.mastery.estimate !== null ? `, where your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It counts here once it is mastered there.
                 </p>
               </div>
               <div className="cta">
@@ -904,6 +910,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {goal.space && plan?.status === "approved" && <SpaceAssumes summary={summary} onOpenGoal={onOpenGoal} />}
       {goal.space && plan?.status === "approved" && <SpaceSummary slug={goal.slug} version={summary.concepts.map((c) => c.status).join()} onNotebooks={onNotebooks} />}
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
+
+      {/* Worksheets (D103): for concepts with practice of their own, once the roadmap is approved. */}
+      {plan?.status === "approved" && !goal.space && (
+        <WorksheetsPanel slug={goal.slug} concepts={concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title }))} onOpen={onWorksheet} />
+      )}
 
       <div className="panel">
         <div>

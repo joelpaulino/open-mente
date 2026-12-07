@@ -19,6 +19,7 @@ let store: Store;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-transcript-"));
   store = new Store(statePath(home));
+  store.saveProfile({ name: "Ada", language: "en", timezone: "UTC", slots: [] });
 });
 afterEach(async () => {
   store.close();

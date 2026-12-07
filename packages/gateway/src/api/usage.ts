@@ -50,9 +50,9 @@ const EstimateBody = z.strictObject({
   roles: z.partialRecord(z.enum(ROLES), ModelRef.nullable()).optional(),
 });
 
-/** Average study-time length from the learner's profile; an hour when there are none. */
-function sessionMinutes(store: Store): number {
-  const slots = store.getProfile()?.slots ?? [];
+/** Average study-time length of the goal's learner; an hour when there are none. */
+function sessionMinutes(store: Store, goalId: string): number {
+  const slots = store.learnerOf(goalId).slots;
   return slots.length ? slots.reduce((s, x) => s + x.minutes, 0) / slots.length : 60;
 }
 
@@ -136,7 +136,7 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
       const g = goal();
       const config = await loadConfig(home);
       const left = remainingHours(store, g);
-      const sessions = left ? sessionsFor(left.hours, sessionMinutes(store)) : null;
+      const sessions = left ? sessionsFor(left.hours, sessionMinutes(store, g.id)) : null;
       // A goal with a course document (D97): each lesson also reads the pages about its concept, counted by their length.
       const docTokens = lessonDocumentTokens(store, g.id);
       const roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null =
@@ -166,7 +166,7 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
 
     case "GET /api/usage/budget": {
       const config = await loadConfig(home);
-      sendJson(res, 200, budgetStatus(store.db, config, store.getProfile()?.timezone ?? "UTC", deps.now?.() ?? new Date()));
+      sendJson(res, 200, budgetStatus(store.db, config, store.budgetTimezone(), deps.now?.() ?? new Date()));
       return true;
     }
 
@@ -178,7 +178,7 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
       else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
       if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
       await saveConfig({ ...config, usage }, home);
-      sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.getProfile()?.timezone ?? "UTC", deps.now?.() ?? new Date()));
+      sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.budgetTimezone(), deps.now?.() ?? new Date()));
       return true;
     }
 

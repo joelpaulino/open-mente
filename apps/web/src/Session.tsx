@@ -108,10 +108,21 @@ function SourceLine({ s }: { s: NonNullable<SessionView["sources"]>[number] }) {
   );
 }
 
-function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"] }) {
+/** What a lesson's fixed parts are called (D101): by age band, and as they always were where there is none. */
+const BLOCK_NAMES: Record<api.Band | "none", { explore: string; examples: string; roundup: string; mistakes: string }> = {
+  k2: { explore: "Try it", examples: "Look", roundup: "Remember", mistakes: "Watch out" },
+  "35": { explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Watch out" },
+  "68": { explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Common mistakes" },
+  "912": { explore: "Explore", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
+  none: { explore: "Try it first", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
+};
+
+function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
   const others = sources.filter((s) => s.id !== reading?.id);
+  const names = BLOCK_NAMES[band ?? "none"];
   return (
-    <div className="page lesson">
+    // The band chooses how the parts look (styles.css); the lesson's words are the same in every band.
+    <div className="page lesson" {...(band ? { "data-band": band } : {})}>
       {reading && (
         <div className="panel reading">
           <h3>Read first</h3>
@@ -134,6 +145,21 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         </p>
       )}
       <MathText text={lesson.intro} className="lede" />
+      {/* Written for a grade: what the app measured, so whoever is in charge can see it wasn't left to the model's say-so. */}
+      {lesson.reading && (
+        <p className="hint reading-level">
+          Written for {api.gradeLabel(lesson.reading.for)}.{" "}
+          {lesson.reading.grade !== null ? (Math.round(lesson.reading.grade) < 1 ? "It reads below grade 1" : `It reads at about grade ${Math.round(lesson.reading.grade)}`) : `Its sentences average ${Math.round(lesson.reading.sentenceWords)} words`}
+          {lesson.reading.rewritten ? " (after being asked for again, simpler)" : ""}; the subject's own terms can raise that.
+        </p>
+      )}
+      {/* Something to do before reading on: the explanation then answers what was just met. */}
+      {(lesson.explore?.length ?? 0) > 0 && (
+        <section className="lesson-block explore">
+          <h2 className="block-banner">{names.explore}</h2>
+          <ul className="explore-steps">{lesson.explore!.map((x, i) => <li key={i}><MathText text={x} /></li>)}</ul>
+        </section>
+      )}
       {lesson.sections.map((s, i) => (
         <section key={s.heading} className="lesson-section">
           <h2>{s.heading}</h2>
@@ -153,12 +179,18 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
               ))}
             </div>
           )}
-          <MathText text={s.body} />
+          {/* The text, with its margin note beside it where there is room. */}
+          <div className={`section-body${s.note ? " has-note" : ""}`}>
+            <MathText text={s.body} />
+            {s.note && <aside className="margin-note"><MathText text={s.note} /></aside>}
+          </div>
+          {/* The rule the section arrives at, apart from the reasoning that led to it. */}
+          {s.rule && <div className="rule-box"><MathText text={s.rule} /></div>}
         </section>
       ))}
       {lesson.workedExamples.length > 0 && (
-        <section className="lesson-section">
-          <h2>Worked examples</h2>
+        <section className="lesson-section examples">
+          <h2 className="block-banner">{names.examples}</h2>
           {lesson.workedExamples.map((ex, i) => (
             <div key={i} className="panel example">
               <div className="head-row">
@@ -176,13 +208,13 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
         </section>
       )}
       <div className="grid-2">
-        <div className="panel">
-          <h2>Key ideas</h2>
+        <div className="panel roundup">
+          <h2 className="block-banner">{names.roundup}</h2>
           <ul className="rubric">{lesson.keyIdeas.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
         </div>
         {lesson.commonMistakes.length > 0 && (
-          <div className="panel">
-            <h2>Common mistakes</h2>
+          <div className="panel mistakes">
+            <h2 className="block-banner">{names.mistakes}</h2>
             <ul className="rubric">{lesson.commonMistakes.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
           </div>
         )}
@@ -193,13 +225,14 @@ function LessonView({ lesson, sources = [], reading = null }: { lesson: NonNulla
 
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, problem = false, initial }: { sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null }: { /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
   const [rubric, setRubric] = useState<string[] | null>(null);
   /** A problem's final answer, shown once it is graded. */
   const [solution, setSolution] = useState<string | null>(null);
+  const [key, setKey] = useState<number | undefined>(correctIndex);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [appealing, setAppealing] = useState(false);
@@ -235,6 +268,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, initial }:
       setResult(r.result);
       setRubric(r.rubric);
       setSolution(r.answer ?? null);
+      setKey(r.correctIndex);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -243,24 +277,46 @@ function CheckQuestion({ sessionId, index, question, problem = false, initial }:
   }
 
   return (
-    <div className={`panel check-question ${problem ? "problem" : ""}`}>
+    <div className={`panel check-question ${problem ? "problem" : ""}`} {...(band ? { "data-band": band } : {})}>
       {problem && <span className="badge soft">Problem</span>}
       <MathText text={question} />
-      <textarea
-        rows={problem ? 7 : 4}
-        value={answer}
-        maxLength={6000}
-        placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
-        aria-label={problem ? "Your working and answer" : "Your answer"}
-        onChange={(e) => setAnswer(e.target.value)}
-      />
-      {!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} />}
+      {options ? (
+        <div className="options" role="radiogroup" aria-label="Choose one">
+          {options.map((o, i) => {
+            // Right and wrong are marked for the answer that was graded, not for a pick made since.
+            // The key comes with the grade, or with the lesson when it was graded elsewhere (the phone, an earlier visit).
+            const right = key ?? correctIndex;
+            const state = result && right !== undefined ? (i === right ? "right" : String(i) === result.answer ? "wrong" : "") : "";
+            return (
+              <label key={i} className={`option ${String(i) === answer ? "selected" : ""} ${state}`}>
+                <input type="radio" name={`check-${sessionId}-${index}`} checked={String(i) === answer} disabled={!!result} onChange={() => setAnswer(String(i))} />
+                <span className="dot" aria-hidden="true" />
+                <span className="option-label"><MathText text={o} /></span>
+              </label>
+            );
+          })}
+        </div>
+      ) : (
+        <textarea
+          rows={problem ? 7 : 4}
+          value={answer}
+          maxLength={6000}
+          placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
+          aria-label={problem ? "Your working and answer" : "Your answer"}
+          onChange={(e) => setAnswer(e.target.value)}
+        />
+      )}
+      {!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : {})} />}
       <div className="actions">
-        <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
-          {busy ? "Reading your answer…" : result ? "Submit again" : "Submit"}
-        </button>
-        <span className="hint">{problem ? "Graded on your steps and on reaching the right answer." : "Graded by your grader model against a rubric."}</span>
-        <ActionCost estimate={costs?.grade} />
+        {/* A multiple-choice question is answered once: its key shows with the result. */}
+        {!(options && result) && (
+          <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
+            {busy ? (options ? "Checking…" : "Reading your answer…") : result ? "Submit again" : "Submit"}
+          </button>
+        )}
+        <span className="hint">{options ? "Checked against the answer key. It counts half as much as a worked answer." : problem ? "Graded on your steps and on reaching the right answer." : "Graded by your grader model against a rubric."}</span>
+        {/* A multiple-choice answer is checked by code: no model is called, so there is nothing to estimate. */}
+        {!options && <ActionCost estimate={costs?.grade} />}
       </div>
       {result && (
         <div className={`fit ${result.score >= 0.8 ? "ok" : result.score >= 0.5 ? "warn" : "error"}`}>
@@ -276,7 +332,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, initial }:
           )}
         </div>
       )}
-      {result && !result.appeal && !result.resubmitted && !appealing && (
+      {result && !options && !result.appeal && !result.resubmitted && !appealing && (
         <button type="button" className="btn ghost small appeal" onClick={() => setAppealing(true)}>This grade looks wrong</button>
       )}
       {appealing && (
@@ -939,7 +995,12 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             if (!fresh) return;
             // Only the saved results change: each check question takes its own new one (see CheckQuestion), and the
             // problems their new attempts. Nothing being written here is touched, and the step stays.
-            setSession((now) => (now && now.id === fresh.id ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks } } : now));
+            // (A multiple-choice question's key comes with the lesson once it is answered: the questions are taken too.)
+            setSession((now) =>
+              now && now.id === fresh.id
+                ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks }, lesson: now.lesson && fresh.lesson && fresh.lesson.checkQuestions.length === now.lesson.checkQuestions.length ? { ...now.lesson, checkQuestions: fresh.lesson.checkQuestions } : now.lesson }
+                : now,
+            );
             setItems((now) => (now.length && fresh.items.length && now[0]!.id === fresh.items[0]!.id ? fresh.items : now));
             setReviewItems((now) => (fresh.reviewItems && now.length && fresh.reviewItems.length && now[0]!.id === fresh.reviewItems[0]!.id ? fresh.reviewItems : now));
           })
@@ -1223,7 +1284,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "learn" && session!.lesson ? (
         <>
           <div ref={lessonText}>
-            <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} />
+            <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} band={session!.band ?? null} />
           </div>
           {marks.missing.length > 0 && (
             <p className="hint">
@@ -1254,7 +1315,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} initial={session!.progress.checks.find((c) => c.index === i)} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (

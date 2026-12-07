@@ -58,6 +58,12 @@ export const estimateVetting = (ctx: EstimateContext): Promise<Estimate> => esti
 
 /** "5 more problems": up to three rounds of writing (some problems fail the checker and are written again). */
 export const estimatePractice = (ctx: EstimateContext): Promise<Estimate> => estimateCalls(ctx, [{ purpose: "practice", calls: [1, 3] }]);
+/** A worksheet (D103): its problems are written a few at a time, each time as a practice set is (one to three calls), and multiple choice has its key checked after each call at most. `writes`: how many times a writer is asked. */
+export const estimateWorksheet = (ctx: EstimateContext, writes: number): Promise<Estimate> =>
+  estimateCalls(ctx, [
+    { purpose: "practice", calls: [writes, writes * 3] },
+    { purpose: "answer_check", calls: [0, writes * 3] },
+  ]);
 
 /**
  * A starting-point check or checkpoint: one or two rounds of writing questions per concept tested, and

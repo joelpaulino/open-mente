@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api.ts";
-import type { Profile, Slot } from "./api.ts";
+import { GRADES, type Profile, type SchoolGrade, type Slot } from "./api.ts";
 
 // Monday-first for display; values are JS weekdays (0 = Sunday).
 const DAYS = [
@@ -41,14 +41,17 @@ interface Props {
   initial: Profile | null;
   onSaved: (p: Profile) => void;
   onCancel?: () => void;
+  /** Adding another learner (D99): a student of yours, with their own goals, progress and study times. */
+  adding?: boolean;
 }
 
 /** Onboarding step 2 (and later, settings): language, time zone, and when you can study. */
-export function ProfileForm({ initial, onSaved, onCancel }: Props) {
+export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Props) {
   const browserLang = navigator.language.split("-")[0] ?? "en";
   const [name, setName] = useState(initial?.name ?? "");
   const [language, setLanguage] = useState(initial?.language ?? (LANGUAGES.some(([c]) => c === browserLang) ? browserLang : "en"));
   const [timezone, setTimezone] = useState(initial?.timezone ?? browserZone);
+  const [grade, setGrade] = useState<SchoolGrade | "">(initial?.grade ?? "");
   const [slots, setSlots] = useState<Slot[]>(
     initial?.slots.length ? initial.slots : [{ weekday: 2, start: "19:00", minutes: 60 }, { weekday: 4, start: "19:00", minutes: 60 }],
   );
@@ -63,7 +66,11 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.saveProfile({ name: name.trim() || null, language, timezone, slots }));
+      const profile: Profile = { name: name.trim() || null, language, timezone, slots, grade: grade || null };
+      if (adding) {
+        await api.addLearner(profile);
+        onSaved(profile);
+      } else onSaved(await api.saveProfile(profile));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -74,16 +81,20 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
   return (
     <form className="page" onSubmit={(e) => void submit(e)}>
       <div className="page-head">
-        <h1>{initial ? "Study times & language" : "Tell us about you"}</h1>
-        <p className="lede">Your tutor plans lessons around the times you can actually study.</p>
+        <h1>{adding ? "Add a learner" : initial ? "Study times & language" : "Tell us about you"}</h1>
+        <p className="lede">
+          {adding
+            ? "Someone you teach: a child, a student. They get their own goals, progress, notebooks and study times; you switch between learners at the top of the sidebar."
+            : "Your tutor plans lessons around the times you can actually study."}
+        </p>
       </div>
 
       <div className="section">
-        <h2>You</h2>
+        <h2>{adding ? "The learner" : "You"}</h2>
         <div className="grid-2">
           <label className="field">
-            <span>What should we call you? <em>optional</em></span>
-            <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
+            <span>{adding ? "Their name" : <>What should we call you? <em>optional</em></>}</span>
+            <input value={name} maxLength={80} required={adding} onChange={(e) => setName(e.target.value)} autoComplete={adding ? "off" : "given-name"} />
           </label>
           <label className="field">
             <span>Language for teaching</span>
@@ -95,6 +106,15 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
           </label>
         </div>
         <label className="field">
+          <span>School grade <em>optional</em></span>
+          <select value={grade} onChange={(e) => setGrade(e.target.value as SchoolGrade | "")}>
+            <option value="">No grade</option>
+            {GRADES.map((g) => (
+              <option key={g} value={g}>{g === "K" ? "Kindergarten" : `Grade ${g}`}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
           <span>Time zone</span>
           <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
             {zones.map((z) => (
@@ -105,7 +125,7 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
       </div>
 
       <div className="section">
-        <h2>When you can study</h2>
+        <h2>{adding ? "When they can study" : "When you can study"}</h2>
         <ul className="slots" role="list">
           {slots.map((s, i) => (
             <li key={i}>
@@ -139,7 +159,7 @@ export function ProfileForm({ initial, onSaved, onCancel }: Props) {
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
         <button type="submit" className="btn" disabled={busy || slots.length === 0}>
-          {busy ? "Saving…" : initial ? "Save" : "Save and continue"}
+          {busy ? "Saving…" : adding ? "Add learner" : initial ? "Save" : "Save and continue"}
         </button>
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>

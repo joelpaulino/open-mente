@@ -101,12 +101,30 @@ export interface Slot {
   minutes: number;
 }
 
+/** School grades, kindergarten to 12 (D100). */
+export const GRADES = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
+export type SchoolGrade = (typeof GRADES)[number];
+
 export interface Profile {
   name: string | null;
   language: string;
   timezone: string;
   slots: Slot[];
+  /** A school grade, or none. */
+  grade?: SchoolGrade | null;
 }
+
+/** One of the people who learn with this app (D99); `current` is the one it is showing. */
+export interface LearnerRef {
+  id: string;
+  name: string | null;
+  grade: SchoolGrade | null;
+  current: boolean;
+}
+/** How a learner is named on the page: the one who hasn't given a name is "You". */
+export const learnerName = (l: { name: string | null }) => l.name?.trim() || "You";
+/** "kindergarten", "grade 4". */
+export const gradeLabel = (g: SchoolGrade) => (g === "K" ? "kindergarten" : `grade ${g}`);
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 
@@ -146,9 +164,14 @@ export interface GoalInput {
   mode: "relaxed" | "strict";
   integrity?: "feedback" | "no_outside_help";
   sourceText?: string | null;
+  /** The grade this goal is taught at, when it isn't the learner's (D100). Null: the learner's. */
+  grade?: SchoolGrade | null;
 }
 
-export interface Goal extends Required<GoalInput> {
+export interface Goal extends Required<Omit<GoalInput, "grade">> {
+  grade?: SchoolGrade | null;
+  /** The grade it is taught at: its own, else its learner's. */
+  audienceGrade?: SchoolGrade | null;
   id: string;
   slug: string;
   /** A topic's own goal (H2): the concept of the goal above that it expands. */
@@ -372,6 +395,11 @@ export interface ReminderSettings {
 export const getReminders = () => call<{ reminders: ReminderSettings }>("/api/settings/reminders").then((r) => r.reminders);
 export const saveReminders = (r: Partial<ReminderSettings>) => send<{ reminders: ReminderSettings }>("PUT", "/api/settings/reminders", r).then((x) => x.reminders);
 export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);
+export const listLearners = () => call<{ learners: LearnerRef[] }>("/api/learners").then((r) => r.learners);
+/** Add a learner; the app then shows them. */
+export const addLearner = (p: Profile) => send<{ learners: LearnerRef[] }>("POST", "/api/learners", p).then((r) => r.learners);
+/** Show another learner: the goals, standing, notebooks and study times on the page become theirs. */
+export const showLearner = (id: string) => send<{ learners: LearnerRef[] }>("POST", `/api/learners/${id}/show`, {}).then((r) => r.learners);
 export const listGoals = () => call<{ goals: (Goal & { parentSlug?: string | null })[] }>("/api/goals").then((r) => r.goals);
 /** Whether a concept is a big topic (H3); off, it's studied in ordinary sessions. */
 export const setConceptSize = (conceptId: string, big: boolean) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/size`, { big });
@@ -662,6 +690,62 @@ export async function generatePractice(
   });
 }
 
+// ---------- worksheets (D103) ----------
+
+/** A worksheet in a goal's list: how far it is done, by first answers. */
+export interface WorksheetSummary {
+  id: string;
+  code: string;
+  title: string;
+  createdAt: string;
+  problems: number;
+  answered: number;
+  right: number;
+}
+/** A worksheet: a fixed, ordered set of practice problems of one goal. */
+export interface Worksheet {
+  id: string;
+  /** Short, to find it again (printed on the sheet later). */
+  code: string;
+  title: string;
+  createdAt: string;
+  goal: { slug: string; statement: string };
+  band: Band | null;
+  /** How many problems were asked for, when the checker let fewer through. */
+  asked?: number;
+  concepts: { id: string; title: string }[];
+  items: (PracticeItem & { concept: string })[];
+  result: { problems: number; answered: number; right: number };
+}
+export type WorksheetProgress = (PracticeProgress | { stage: "concept"; done: number; total: number }) & { concept?: string };
+export const listWorksheets = (slug: string) => call<{ worksheets: WorksheetSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/worksheets`).then((r) => r.worksheets);
+export const getWorksheet = (id: string) => call<{ worksheet: Worksheet }>(`/api/worksheets/${encodeURIComponent(id)}`).then((r) => r.worksheet);
+export const deleteWorksheet = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/worksheets/${encodeURIComponent(id)}`, {});
+/** The worksheet as a PDF (WS2): typeset, saved in the goal's folder, and that folder shown. No model is called. */
+export const saveWorksheetPdf = (id: string) => send<{ file: string; folder: string; shown: boolean; /** Its formulas are shown as typed: the sheet couldn't be typeset with them drawn. */ plainMath: boolean }>("POST", `/api/worksheets/${encodeURIComponent(id)}/pdf`, {});
+/** A mark made by hand on a paper worksheet. */
+export type PaperMark = "right" | "partly" | "wrong";
+/** Results from paper (WS3): each mark becomes that problem's first answer. Problems answered already are skipped. No model is called. */
+export const saveWorksheetMarks = (id: string, marks: { itemId: string; mark: PaperMark }[]) =>
+  send<{ worksheet: Worksheet; recorded: number; skipped: number }>("POST", `/api/worksheets/${encodeURIComponent(id)}/marks`, { marks });
+/** What making a worksheet over this many concepts would take. */
+export const worksheetEstimate = (slug: string, concepts: number, count: number) =>
+  call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/worksheets/estimate?concepts=${concepts}&count=${count}`).then((r) => r.estimate);
+export async function makeWorksheet(
+  slug: string,
+  body: { conceptIds: string[]; count: number; title: string | null },
+  onEvent: (e: { type: "progress"; progress: WorksheetProgress } | { type: "done"; worksheet: Worksheet; asked: number; rejected: number } | { type: "error"; message: string }) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/worksheets`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `Couldn't make the worksheet (${res.status}).`);
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as WorksheetProgress });
+    else if (name === "done") onEvent({ type: "done", ...(data as { worksheet: Worksheet; asked: number; rejected: number }) });
+    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
+  });
+}
+
 // ---------- study sessions (M5) ----------
 
 export interface WorkedExample {
@@ -676,7 +760,11 @@ export interface WorkedExample {
 export interface Lesson {
   title: string;
   intro: string;
-  sections: { heading: string; body: string; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
+  /** Written for a grade (D100): how it reads, measured by the app. */
+  reading?: { grade: number | null; sentenceWords: number; for: SchoolGrade; rewritten: boolean };
+  /** Something to try before the explanation (D101): the steps of one short activity. */
+  explore?: string[];
+  sections: { heading: string; body: string; /** The one rule the section teaches, shown in a box of its own. */ rule?: string | null; /** A margin note: a hint or a side fact. */ note?: string | null; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
   workedExamples: WorkedExample[];
   keyIdeas: string[];
   /** The concept was too broad for one session: what this lesson left out (H3). */
@@ -684,7 +772,7 @@ export interface Lesson {
   commonMistakes: string[];
   cards: { front: string; back: string }[];
   /** A check question; "problem": worked out by hand (math and the sciences). Its rubric and answer come once it is answered. */
-  checkQuestions: { question: string; kind?: "problem" | "explain"; rubric?: string[]; answer?: string | null }[];
+  checkQuestions: { question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number }[];
 }
 
 export interface CheckResult {
@@ -706,8 +794,13 @@ export const appealCheck = (sessionId: string, index: number, reason: string | n
 
 export type SessionStep = "warmup" | "learn" | "check" | "practice" | "wrapup";
 
+/** An age band (D100): what the page is laid out for. */
+export type Band = "k2" | "35" | "68" | "912";
+
 export interface SessionView {
   id: string;
+  /** The band of the goal's grade; null or absent: no grade. */
+  band?: Band | null;
   status: "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
   fresh: boolean;
   error: string | null;
@@ -828,7 +921,7 @@ export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("PO
 /** More check questions while checking: written and (in math) proved, then added after the lesson's own. One model call. */
 export const moreChecks = (id: string, count = 2) => send<{ session: SessionView; added: number }>("POST", `/api/sessions/${id}/more-checks`, { count });
 export const checkAnswer = (id: string, index: number, answer: string) =>
-  send<{ result: CheckResult; counted: boolean; rubric: string[]; /** A problem's final answer, once answered. */ answer?: string | null }>("POST", `/api/sessions/${id}/check`, { index, answer });
+  send<{ result: CheckResult; counted: boolean; rubric: string[]; /** A problem's final answer, once answered. */ answer?: string | null; /** A multiple-choice question's key. */ correctIndex?: number }>("POST", `/api/sessions/${id}/check`, { index, answer });
 export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary; usage: UsageTotals }>("POST", `/api/sessions/${id}/complete`, { reflection });
 export const reviewCard = (slug: string, cardId: string, rating: 1 | 2 | 3 | 4) =>
   send<{ due: string; dueCards: DueCard[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/reviews`, { cardId, rating });
@@ -943,6 +1036,7 @@ export interface UsageReport {
   byFeature: UsageGroup[];
   byModel: UsageGroup[];
   byGoal: UsageGroup[];
+  byLearner: UsageGroup[];
   recent: ModelCall[];
 }
 

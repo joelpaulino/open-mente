@@ -8,7 +8,7 @@ import { ExtensionSchema, mergeExtension, type Extension } from "../planner/exte
 import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
 import { packFor } from "../packs/registry.ts";
-import { computeMastery, conceptStatus, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
+import { computeMastery, conceptStatus, itemWeight, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 export type SelfEstimate = "new" | "some" | "rusty" | "comfortable";
@@ -20,11 +20,30 @@ export interface Slot {
   minutes: number;
 }
 
+/** SQL for the id of the learner the app is showing (D99): pages that look across goals look across that learner's. */
+export const SHOWN_LEARNER = "(SELECT id FROM learners WHERE current = 1)";
+/** SQL for the ids of the concepts of the learner the app is showing. */
+export const SHOWN_CONCEPTS = `(SELECT c.id FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE g.learner_id = ${SHOWN_LEARNER})`;
+
+/** A school grade, kindergarten to 12 (D100). Null: no grade (an adult, or not said). */
+export const GRADES = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
+export type SchoolGrade = (typeof GRADES)[number];
+
+/** What a learner tells the app about themselves: who they are and when they can study. */
 export interface Profile {
   name: string | null;
   language: string;
   timezone: string;
   slots: Slot[];
+  grade?: SchoolGrade | null | undefined;
+}
+
+/** One of the people who learn with this app (D99): its owner, or a student they added. */
+export interface Learner extends Profile {
+  id: string;
+  grade: SchoolGrade | null;
+  /** The learner the app is showing. */
+  current: boolean;
 }
 
 export interface GoalInput {
@@ -40,10 +59,15 @@ export interface GoalInput {
   mode: "relaxed" | "strict";
   integrity?: "feedback" | "no_outside_help" | undefined;
   language: string;
+  /** Whose goal it is (D99). Left out: the learner being shown. */
+  learnerId?: string | undefined;
+  /** The grade this goal is taught at, when it isn't its learner's (D100). Null or left out: the learner's. */
+  grade?: SchoolGrade | null | undefined;
 }
 
 /** Fields a learner can change after creating a goal. Kind is fixed: it changes what the goal means. */
-export type GoalPatch = Partial<Omit<GoalInput, "kind" | "language">>;
+/** (Nor whose it is: a goal doesn't change hands.) */
+export type GoalPatch = Partial<Omit<GoalInput, "kind" | "language" | "learnerId">>;
 
 const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
   statement: "statement",
@@ -56,6 +80,7 @@ const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
   targetNote: "target_note",
   mode: "mode",
   integrity: "integrity",
+  grade: "grade",
 };
 
 /** What a roadmap is planned from: once one is approved, changing these needs a new roadmap. */
@@ -72,9 +97,14 @@ const PATCH_LABELS: Record<keyof GoalPatch, string> = {
   targetNote: "target note",
   mode: "mode",
   integrity: "graded-work setting",
+  grade: "grade",
 };
 
-export interface Goal extends Required<Omit<GoalInput, "integrity">> {
+export interface Goal extends Required<Omit<GoalInput, "integrity" | "grade">> {
+  /** The goal's own grade, if it has one (D100). */
+  grade?: SchoolGrade | null;
+  /** The grade it is taught at: its own, else its learner's; null when neither has one. Read by everything that writes for the learner. */
+  audienceGrade?: SchoolGrade | null;
   id: string;
   slug: string;
   integrity: "feedback" | "no_outside_help";
@@ -238,8 +268,36 @@ export interface JournalEntry {
   text: string;
 }
 
+/** A worksheet (D103): a named, ordered set of practice items of one goal. */
+export interface WorksheetRow {
+  id: string;
+  goalId: string;
+  /** Short, printed on the sheet. */
+  code: string;
+  title: string;
+  /** How many problems were asked for. */
+  asked: number | null;
+  createdAt: string;
+  itemIds: string[];
+}
+
+interface LearnerRow {
+  id: string;
+  name: string | null;
+  language: string;
+  timezone: string;
+  grade: SchoolGrade | null;
+  current: number;
+}
+
+/** Goals with the grade they are taught at (their own, else their learner's). */
+const GOALS = "SELECT g.*, COALESCE(g.grade, l.grade) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
+
 interface GoalRow {
   id: string;
+  learner_id: string;
+  grade: SchoolGrade | null;
+  audience_grade: SchoolGrade | null;
   slug: string;
   kind: GoalKind;
   statement: string;
@@ -265,6 +323,9 @@ interface GoalRow {
 
 const toGoal = (r: GoalRow): Goal => ({
   id: r.id,
+  learnerId: r.learner_id,
+  grade: r.grade,
+  audienceGrade: r.audience_grade,
   slug: r.slug,
   kind: r.kind,
   statement: r.statement,
@@ -332,30 +393,118 @@ export class Store {
 
   // ---------- profile ----------
 
-  getProfile(): Profile | null {
-    const row = this.db.get<{ name: string | null; language: string; timezone: string }>(
-      "SELECT name, language, timezone FROM profile WHERE id = 1",
-    );
-    if (!row) return null;
-    const slots = this.db.all<Slot>("SELECT weekday, start, minutes FROM slots ORDER BY weekday, start");
-    return { name: row.name, language: row.language, timezone: row.timezone, slots };
+  // Learners (D99): any number of them, one shown at a time (`current`). "The profile" is the
+  // current learner's; code that works for a goal reads that goal's learner (`learnerOf`), since
+  // work goes on in the background for learners the app isn't showing.
+
+  #learner(row: LearnerRow): Learner {
+    const slots = this.db.all<Slot>("SELECT weekday, start, minutes FROM slots WHERE learner_id = ? ORDER BY weekday, start", row.id);
+    return { id: row.id, name: row.name, language: row.language, timezone: row.timezone, grade: row.grade, current: row.current === 1, slots };
   }
 
-  saveProfile(p: Profile): Profile {
-    this.db.tx(() => {
-      this.db.run(
-        `INSERT INTO profile (id, name, language, timezone, updated_at) VALUES (1, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, language = excluded.language,
-           timezone = excluded.timezone, updated_at = excluded.updated_at`,
-        p.name,
-        p.language,
-        p.timezone,
-        this.iso(),
-      );
-      this.db.run("DELETE FROM slots");
-      for (const s of p.slots) this.db.run("INSERT INTO slots (weekday, start, minutes) VALUES (?, ?, ?)", s.weekday, s.start, s.minutes);
+  /** Every learner, the first one added first. */
+  listLearners(): Learner[] {
+    return this.db.all<LearnerRow>("SELECT * FROM learners ORDER BY created_at, rowid").map((r) => this.#learner(r));
+  }
+
+  getLearner(id: string): Learner {
+    const row = this.db.get<LearnerRow>("SELECT * FROM learners WHERE id = ?", id);
+    if (!row) throw new StateError("not_found", "Learner not found.");
+    return this.#learner(row);
+  }
+
+  /** The learner the app is showing, or null before anyone has been set up. */
+  currentLearner(): Learner | null {
+    const row = this.db.get<LearnerRow>("SELECT * FROM learners WHERE current = 1");
+    return row ? this.#learner(row) : null;
+  }
+
+  /** The id of the learner the app is showing; refuses when nobody has been set up. */
+  currentLearnerId(): string {
+    const row = this.db.get<{ id: string }>("SELECT id FROM learners WHERE current = 1");
+    if (!row) throw new StateError("conflict", "Set up a learner first.");
+    return row.id;
+  }
+
+  /**
+   * The learner being shown, for a goal made without naming one. The app asks for a profile before
+   * a goal (`POST /api/goals`), so with nobody set up this is a script or a test working on the
+   * store directly: the goal goes to a first learner made with defaults, as the workspace files
+   * already assume when there is no profile.
+   */
+  #firstLearnerId(language: string): string {
+    const current = this.db.get<{ id: string }>("SELECT id FROM learners WHERE current = 1");
+    return current?.id ?? this.addLearner({ name: null, language, timezone: "UTC", slots: [] }).id;
+  }
+
+  /** The id of the learner a concept is studied by (its goal's learner). */
+  learnerOfConcept(conceptId: string): string {
+    const row = this.db.get<{ learner_id: string }>("SELECT g.learner_id FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.id = ?", conceptId);
+    if (!row) throw new StateError("not_found", "Concept not found.");
+    return row.learner_id;
+  }
+
+  /** The learner a goal belongs to. */
+  learnerOf(goalId: string): Learner {
+    const row = this.db.get<{ learner_id: string }>("SELECT learner_id FROM goals WHERE id = ? OR slug = ?", goalId, goalId);
+    if (!row) throw new StateError("not_found", "Goal not found.");
+    return this.getLearner(row.learner_id);
+  }
+
+  /** Add a learner and show them. */
+  addLearner(p: Profile): Learner {
+    return this.db.tx(() => {
+      const id = randomUUID();
+      const now = this.iso();
+      this.db.run("UPDATE learners SET current = 0 WHERE current = 1");
+      this.db.run("INSERT INTO learners (id, name, language, timezone, grade, current, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)", id, p.name, p.language, p.timezone, p.grade ?? null, now, now);
+      for (const s of p.slots) this.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", id, s.weekday, s.start, s.minutes);
+      return this.getLearner(id);
     });
-    return this.getProfile()!;
+  }
+
+  /** Change a learner's details and study times. */
+  updateLearner(id: string, p: Profile): Learner {
+    return this.db.tx(() => {
+      this.getLearner(id);
+      // The grade is kept when the caller doesn't speak of it (the study-times form before LR2, tests).
+      this.db.run(
+        `UPDATE learners SET name = ?, language = ?, timezone = ?, grade = ${p.grade === undefined ? "grade" : "?"}, updated_at = ? WHERE id = ?`,
+        ...[p.name, p.language, p.timezone, ...(p.grade === undefined ? [] : [p.grade]), this.iso(), id],
+      );
+      this.db.run("DELETE FROM slots WHERE learner_id = ?", id);
+      for (const s of p.slots) this.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", id, s.weekday, s.start, s.minutes);
+      return this.getLearner(id);
+    });
+  }
+
+  /** Show another learner. */
+  switchLearner(id: string): Learner {
+    return this.db.tx(() => {
+      this.getLearner(id);
+      this.db.run("UPDATE learners SET current = 0 WHERE current = 1");
+      this.db.run("UPDATE learners SET current = 1 WHERE id = ?", id);
+      return this.getLearner(id);
+    });
+  }
+
+  /**
+   * The time zone the shared monthly budget is counted in: the first learner's (whoever set the app
+   * up), so the month doesn't move when another learner is shown.
+   */
+  budgetTimezone(): string {
+    return this.db.get<{ timezone: string }>("SELECT timezone FROM learners ORDER BY created_at, rowid LIMIT 1")?.timezone ?? "UTC";
+  }
+
+  /** The current learner's profile (null before anyone has been set up). */
+  getProfile(): Profile | null {
+    return this.currentLearner();
+  }
+
+  /** Save the current learner's profile; the first save sets up the first learner. */
+  saveProfile(p: Profile): Profile {
+    const current = this.currentLearner();
+    return current ? this.updateLearner(current.id, p) : this.addLearner(p);
   }
 
   // ---------- goals ----------
@@ -368,10 +517,12 @@ export class Store {
       const id = randomUUID();
       const now = this.iso();
       this.db.run(
-        `INSERT INTO goals (id, slug, kind, statement, why, deadline, weekly_hours, self_estimate, self_estimate_note,
-           target_level, target_note, mode, integrity, language, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO goals (id, learner_id, slug, kind, statement, why, deadline, weekly_hours, self_estimate, self_estimate_note,
+           target_level, target_note, mode, integrity, language, created_at, updated_at, grade)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
+        // The learner it is for: named (a goal made from another goal is that goal's learner's), else the one being shown.
+        input.learnerId ?? this.#firstLearnerId(input.language),
         slug,
         input.kind,
         input.statement,
@@ -387,6 +538,7 @@ export class Store {
         input.language,
         now,
         now,
+        input.grade ?? null,
       );
       this.addJournal(id, "goal", `Goal set: ${input.statement}`);
       return this.getGoal(id);
@@ -394,7 +546,7 @@ export class Store {
   }
 
   getGoal(id: string): Goal {
-    const row = this.db.get<GoalRow>("SELECT * FROM goals WHERE id = ? OR slug = ?", id, id);
+    const row = this.db.get<GoalRow>(`${GOALS} WHERE g.id = ? OR g.slug = ?`, id, id);
     if (!row) throw new StateError("not_found", "Goal not found.");
     return toGoal(row);
   }
@@ -424,6 +576,12 @@ export class Store {
       const sets = changed.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
       const values = changed.map((k) => (patch[k] ?? null) as string | number | null);
       this.db.run(`UPDATE goals SET ${sets}, updated_at = ? WHERE id = ?`, ...values, this.iso(), before.id);
+      // The roadmaps made from this goal are taught at its grade (D100): they follow a change, unless one was given a grade of its own since.
+      if (changed.includes("grade")) {
+        for (const g of this.descendants(before.id)) {
+          if ((g.grade ?? null) === (before.grade ?? null)) this.db.run("UPDATE goals SET grade = ?, updated_at = ? WHERE id = ?", patch.grade ?? null, this.iso(), g.id);
+        }
+      }
       const after = this.getGoal(before.id);
       const describe = (k: keyof GoalPatch) => {
         if (k === "weeklyHours") return `hours per week ${before.weeklyHours} → ${after.weeklyHours}`;
@@ -492,7 +650,7 @@ export class Store {
     const called = words(c.title);
     const topic = words(`${c.title} ${c.mastery_criteria} ${context}`);
     const out = [];
-    for (const g of this.db.all<{ id: string; slug: string; statement: string; space: number | null }>("SELECT id, slug, statement, space FROM goals WHERE id != ? ORDER BY created_at DESC", c.goal_id)) {
+    for (const g of this.db.all<{ id: string; slug: string; statement: string; space: number | null }>("SELECT id, slug, statement, space FROM goals WHERE id != ? AND learner_id = (SELECT learner_id FROM goals WHERE id = ?) ORDER BY created_at DESC", c.goal_id, c.goal_id)) {
       if (g.space || this.family(g.id) === mine) continue;
       if ([...this.restsOn(g.id)].some((x) => this.family(x) === mine)) continue;
       const concepts = this.concepts(g.id);
@@ -578,7 +736,7 @@ export class Store {
   descendants(goalId: string): Goal[] {
     const out: Goal[] = [];
     const walk = (id: string) => {
-      for (const r of this.db.all<GoalRow>("SELECT * FROM goals WHERE parent_goal_id = ? ORDER BY created_at", id)) {
+      for (const r of this.db.all<GoalRow>(`${GOALS} WHERE g.parent_goal_id = ? ORDER BY g.created_at`, id)) {
         out.push(toGoal(r));
         walk(r.id);
       }
@@ -604,6 +762,8 @@ export class Store {
       }
       const goal = this.createGoal({
         kind: parent.kind === "maintenance" ? "maintenance" : parent.kind === "skill" ? "skill" : "competence",
+        learnerId: parent.learnerId,
+        grade: parent.grade ?? null,
         statement: concept.title,
         why: `Part of "${parent.statement}".`,
         deadline: null, // time is the top goal's (D57)
@@ -621,8 +781,19 @@ export class Store {
     });
   }
 
+  /** The goals of the learner being shown (none before anyone is set up). */
   listGoals(): Goal[] {
-    return this.db.all<GoalRow>("SELECT * FROM goals ORDER BY created_at").map(toGoal);
+    return this.db.all<GoalRow>(`${GOALS} WHERE g.learner_id = (SELECT id FROM learners WHERE current = 1) ORDER BY g.created_at`).map(toGoal);
+  }
+
+  /** One learner's goals. */
+  goalsOf(learnerId: string): Goal[] {
+    return this.db.all<GoalRow>(`${GOALS} WHERE g.learner_id = ? ORDER BY g.created_at`, learnerId).map(toGoal);
+  }
+
+  /** Every learner's goals: for work that goes on whoever is being shown (preparing lessons, reminders, upkeep). */
+  allGoals(): Goal[] {
+    return this.db.all<GoalRow>(`${GOALS} ORDER BY g.created_at`).map(toGoal);
   }
 
   // ---------- concepts & prerequisites ----------
@@ -893,7 +1064,7 @@ export class Store {
   sameAsCandidates(goalId: string): { goal: { slug: string; statement: string }; concepts: { id: string; title: string; status: ConceptStatus; estimate: number | null }[] }[] {
     const out = [];
     const mine = this.family(goalId);
-    for (const g of this.db.all<{ id: string; slug: string; statement: string }>("SELECT id, slug, statement FROM goals WHERE id != ? ORDER BY created_at DESC", goalId)) {
+    for (const g of this.db.all<{ id: string; slug: string; statement: string }>("SELECT id, slug, statement FROM goals WHERE id != ? AND learner_id = (SELECT learner_id FROM goals WHERE id = ?) ORDER BY created_at DESC", goalId, goalId)) {
       // Not the goals above this one or its topics' roadmaps: they are one plan, whose parts already depend on each other.
       if (this.family(g.id) === mine) continue;
       const concepts = this.concepts(g.id).filter((c) => !c.sameAs && !c.subgoal && !c.big).map((c) => ({ id: c.id, title: c.title, status: c.status, estimate: c.mastery.estimate }));
@@ -916,6 +1087,8 @@ export class Store {
       if (other?.same_as) other = find(other.same_as);
       if (!here || !other) throw new StateError("not_found", "Concept not found.");
       if (here.goal_id === other.goal_id) throw new StateError("invalid", "Those are two concepts of the same goal.");
+      // One learner's work never stands for another's (D99).
+      if (this.learnerOfConcept(here.id) !== this.learnerOfConcept(other.id)) throw new StateError("not_found", "Concept not found.");
       if (here.big === 1 || other.big === 1) throw new StateError("conflict", "A big topic has its own roadmap: it can't stand for a concept of another goal.");
       if (this.hasOwnRoadmap(here.id) || this.hasOwnRoadmap(other.id)) throw new StateError("conflict", "A concept with its own roadmap can't be shared this way.");
       // One goal's family (a goal, the goals above it and its topics' roadmaps) is one plan: its concepts depend on each other already.
@@ -1004,13 +1177,13 @@ export class Store {
 
   // ---------- evidence → mastery ----------
 
-  recordEvidence(asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string }): MasteryEstimate {
+  recordEvidence(asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
     return this.db.tx(() => {
       if (!this.db.get("SELECT 1 FROM concepts WHERE id = ?", asked)) throw new StateError("not_found", "Concept not found.");
       // Work on a concept studied in another goal (D93) is that goal's concept's: one place for all of it.
       const conceptId = this.studiedAs(asked);
       this.db.run(
-        "INSERT INTO evidence (concept_id, kind, score, grader, note, artifact_ref, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO evidence (concept_id, kind, score, grader, note, artifact_ref, ts, weight) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         conceptId,
         e.kind,
         e.score,
@@ -1018,6 +1191,7 @@ export class Store {
         e.note ?? null,
         e.artifactRef ?? null,
         this.iso(),
+        e.weight ?? 1,
       );
       this.resolveOutgrownMisconceptions(conceptId);
       return this.recomputeMastery(conceptId);
@@ -1082,8 +1256,8 @@ export class Store {
 
   /** The only writer of the mastery table. */
   recomputeMastery(conceptId: string): MasteryEstimate {
-    const evidence = this.db.all<{ score: number; grader: Grader; ts: string }>(
-      "SELECT score, grader, ts FROM evidence WHERE concept_id = ? ORDER BY ts, id",
+    const evidence = this.db.all<{ score: number; grader: Grader; ts: string; weight: number }>(
+      "SELECT score, grader, ts, weight FROM evidence WHERE concept_id = ? ORDER BY ts, id",
       conceptId,
     );
     const m = computeMastery(evidence, this.#now());
@@ -1281,7 +1455,7 @@ export class Store {
     const view = row ? this.plan(row.id) : undefined;
     if (!view) return undefined;
     const goal = this.getGoal(goalId);
-    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots")?.m ?? 0;
+    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots WHERE learner_id = ?", goal.learnerId)?.m ?? 0;
     const optional = this.optionalTitles(goalId);
     // A concept broken down into a sub-goal counts with that roadmap's hours once it's approved (H2).
     const expanded = new Map<string, number>();
@@ -1341,7 +1515,7 @@ export class Store {
     const goal = this.getGoal(goalId);
     const base = this.currentPlan(goalId)?.plan.draft;
     const addedHours = extension.concepts.reduce((sum, c) => sum + c.estHours, 0);
-    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots")?.m ?? 0;
+    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots WHERE learner_id = ?", goal.learnerId)?.m ?? 0;
     return {
       id: row.id,
       status: row.status,
@@ -1480,7 +1654,7 @@ export class Store {
           const target = other?.same_as ?? other?.id;
           const own = target ? this.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
           // (As when linking by hand: never within one goal's family, and one concept of this roadmap per concept there.)
-          if (target && own && this.family(own.goal_id) !== this.family(goalId) && !linked.has(target) && own.big !== 1 && !this.hasOwnRoadmap(target)) {
+          if (target && own && this.learnerOf(own.goal_id).id === this.learnerOf(goalId).id && this.family(own.goal_id) !== this.family(goalId) && !linked.has(target) && own.big !== 1 && !this.hasOwnRoadmap(target)) {
             this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
             linked.add(target);
           }
@@ -1667,6 +1841,58 @@ export class Store {
     return this.toItem(r);
   }
 
+  // ---------- worksheets (D103) ----------
+
+  /** A worksheet from items already made for it, in order. Its code is short enough to print and type. */
+  createWorksheet(goalId: string, title: string, itemIds: readonly string[], asked: number | null = null): WorksheetRow {
+    return this.db.tx(() => {
+      const id = randomUUID();
+      // Letters and digits that aren't mistaken for each other on paper.
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      let code = "";
+      do code = Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+      while (this.db.get("SELECT 1 FROM worksheets WHERE code = ?", code));
+      this.db.run("INSERT INTO worksheets (id, goal_id, code, title, asked, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, goalId, code, title, asked, this.iso());
+      itemIds.forEach((itemId, i) => this.db.run("INSERT INTO worksheet_items (worksheet_id, item_id, position) VALUES (?, ?, ?)", id, itemId, i));
+      this.addJournal(goalId, "practice", `Worksheet "${title}" made: ${itemIds.length} problem${itemIds.length === 1 ? "" : "s"}.`);
+      return this.worksheet(id);
+    });
+  }
+
+  worksheet(id: string): WorksheetRow {
+    const r = this.db.get<{ id: string; goal_id: string; code: string; title: string; asked: number | null; created_at: string }>("SELECT * FROM worksheets WHERE id = ? OR code = ?", id, id.toUpperCase());
+    if (!r) throw new StateError("not_found", "Worksheet not found.");
+    const itemIds = this.db.all<{ item_id: string }>("SELECT item_id FROM worksheet_items WHERE worksheet_id = ? ORDER BY position", r.id).map((x) => x.item_id);
+    return { id: r.id, goalId: r.goal_id, code: r.code, title: r.title, asked: r.asked, createdAt: r.created_at, itemIds };
+  }
+
+  /** A goal's worksheets, newest first, with how far each is done (by first answers, which are the ones that count). */
+  worksheets(goalId: string): (Omit<WorksheetRow, "itemIds" | "asked"> & { problems: number; answered: number; right: number })[] {
+    // One whose problems are all gone (their concepts were removed, or the roadmap was rebuilt) is gone with them.
+    this.db.run("DELETE FROM worksheets WHERE goal_id = ? AND NOT EXISTS (SELECT 1 FROM worksheet_items wi WHERE wi.worksheet_id = worksheets.id)", goalId);
+    return this.db
+      .all<{ id: string; goal_id: string; code: string; title: string; created_at: string; problems: number; answered: number; right: number }>(
+        `SELECT w.*, COUNT(wi.item_id) AS problems,
+           COALESCE(SUM((SELECT 1 FROM attempts a WHERE a.item_id = wi.item_id LIMIT 1)), 0) AS answered,
+           COALESCE(SUM((SELECT a.correct FROM attempts a WHERE a.item_id = wi.item_id ORDER BY a.ts, a.id LIMIT 1)), 0) AS right
+         FROM worksheets w LEFT JOIN worksheet_items wi ON wi.worksheet_id = w.id WHERE w.goal_id = ? GROUP BY w.id ORDER BY w.created_at DESC, w.rowid DESC`,
+        goalId,
+      )
+      .map((r) => ({ id: r.id, goalId: r.goal_id, code: r.code, title: r.title, createdAt: r.created_at, problems: r.problems, answered: r.answered, right: r.right }));
+  }
+
+  /** Remove a worksheet. Its problems stay with their concepts, as practice problems (answers given count as they did). */
+  deleteWorksheet(id: string): void {
+    const w = this.worksheet(id);
+    this.db.run("DELETE FROM worksheets WHERE id = ?", w.id);
+    this.addJournal(w.goalId, "practice", `Worksheet "${w.title}" removed; its problems stay as practice.`);
+  }
+
+  /** The ids of a concept's items that belong to a worksheet: they are answered there, not on the practice page. */
+  worksheetItemIds(conceptId: string): Set<string> {
+    return new Set(this.db.all<{ id: string }>("SELECT i.id FROM items i JOIN worksheet_items w ON w.item_id = i.id WHERE i.concept_id = ?", conceptId).map((r) => r.id));
+  }
+
   items(conceptId: string): ItemRow[] {
     return this.db
       .all<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
@@ -1706,7 +1932,7 @@ export class Store {
    */
   recordAttempt(
     itemId: string,
-    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null },
+    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null; /** A mark made by hand from paper (WS3): the person marking saw the work, so it counts in full whatever the problem's type, and the evidence says so. */ byHand?: boolean },
   ): {
     counted: boolean;
     mastery: MasteryEstimate | null;
@@ -1732,6 +1958,8 @@ export class Store {
         score: a.score,
         grader: a.grader ?? "deterministic",
         artifactRef: `item:${itemId}`,
+        weight: a.byHand ? 1 : itemWeight(item.type),
+        ...(a.byHand ? { note: "marked by hand" } : {}),
       });
       return { counted: true, mastery };
     });

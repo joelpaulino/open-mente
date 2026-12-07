@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model } from "@openclaw/ai";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../../config.ts";
 import type { StreamEvent, Streamer } from "../../models/runtime.ts";
 import { createGateway, listen } from "../../server.ts";
@@ -11,6 +11,9 @@ import { statePath } from "../../state/db.ts";
 import { Store } from "../../state/store.ts";
 import { Verifier } from "../../verify/verifier.ts";
 import { isTrivialQuantityCheck } from "./items.ts";
+
+// Multiple-choice options keep the order they were written in here: the shuffle (choice.test.ts) would move the keys these tests script.
+beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
 
 const ITEMS = [
   // ✓ quantity

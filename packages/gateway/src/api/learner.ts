@@ -7,13 +7,13 @@ import { loadConfig, openmenteHome, saveConfig } from "../config.ts";
 import { documentInfo, removeFigureFiles } from "../goal/document.ts";
 import { judgeTopicFit, topicCandidates } from "../goal/fit.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
-import { StateError, type Store } from "../state/store.ts";
+import { GRADES, StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { planBuildsFor } from "../planner/builds.ts";
-import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
+import { goalDir, scheduleStandingWrite, writeGoalWorkspace } from "../workspace/write.ts";
 import { join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { packFor } from "../packs/registry.ts";
@@ -64,6 +64,8 @@ const optionalText = (max: number) =>
 
 const ProfileSchema = z.strictObject({
   name: optionalText(80),
+  /** A school grade (D100); null: none. Left out when saving a profile: kept as it is. */
+  grade: z.enum(GRADES).nullish(),
   language: z.string().refine(isLanguageTag, "Unknown language code."),
   timezone: z.string().refine(isTimeZone, "Unknown time zone."),
   slots: z
@@ -89,6 +91,8 @@ const GoalFields = {
     targetNote: optionalText(500),
     mode: z.enum(["relaxed", "strict"]),
     integrity: z.enum(["feedback", "no_outside_help"]).optional(),
+    /** The grade this goal is taught at, when it isn't the learner's (D100); null: the learner's. */
+    grade: z.enum(GRADES).nullish(),
     language: z.string().refine(isLanguageTag, "Unknown language code.").optional(),
     /** Course syllabus or exam spec, pasted as text. */
     sourceText: z.string().trim().max(60_000).optional().nullable(),
@@ -151,6 +155,39 @@ function goalSummary(store: Store, goalId: string, workspace: string) {
 export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+
+  // Learners (D99): everyone who learns with this app, and which one it is showing.
+  if (path === "/api/learners") {
+    const store = requireStore(deps);
+    const list = () => store.listLearners().map((l) => ({ id: l.id, name: l.name, grade: l.grade, current: l.current }));
+    if (method === "GET") {
+      sendJson(res, 200, { learners: list() });
+      return true;
+    }
+    if (method === "POST") {
+      // Another learner is added once someone is set up (the first one is the profile's own form).
+      if (!store.currentLearner()) throw new HttpError(409, "profile_required", "Set up your profile first.");
+      const body = ProfileSchema.parse(await readJsonBody(req));
+      if (!body.name) throw new HttpError(400, "invalid", "Give the learner a name.");
+      const learner = store.addLearner(body);
+      scheduleStandingWrite(store, home);
+      sendJson(res, 201, { learner: { id: learner.id, name: learner.name, grade: learner.grade, current: true }, learners: list() });
+      return true;
+    }
+  }
+  const show = /^\/api\/learners\/([A-Za-z0-9-]+)\/show$/.exec(path);
+  if (show && method === "POST") {
+    const store = requireStore(deps);
+    await readJsonBody(req);
+    try {
+      store.switchLearner(show[1]!);
+    } catch (err) {
+      if (err instanceof StateError) throw new HttpError(404, "not_found", err.message);
+      throw err;
+    }
+    sendJson(res, 200, { learners: store.listLearners().map((l) => ({ id: l.id, name: l.name, grade: l.grade, current: l.current })) });
+    return true;
+  }
 
   if (path === "/api/profile") {
     const store = requireStore(deps);
