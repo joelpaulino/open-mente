@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertAt } from "./WorkedAnswer.tsx";
+import { formulaPiece, insertAt } from "./WorkedAnswer.tsx";
 
 describe("putting a formula or a symbol into a worked answer", () => {
   it("goes where the caret was, or replaces what was selected", () => {
@@ -7,5 +7,18 @@ describe("putting a formula or a symbol into a worked answer", () => {
     expect(insertAt("a to b", "→", 2, 4)).toEqual({ text: "a → b", caret: 3 });
     // A caret past the end (the text changed since) is the end.
     expect(insertAt("ab", "×", 9, 9)).toEqual({ text: "ab×", caret: 3 });
+  });
+
+  it("keeps a formula apart from the text on either side, and from the next formula", () => {
+    expect(formulaPiece("x^2", "", "")).toBe("$x^2$ ");
+    expect(formulaPiece("x^2", "so ", " is")).toBe("$x^2$");
+    expect(formulaPiece("b", "$a$", "")).toBe(" $b$ ");
+    expect(formulaPiece("3 + 4 =", "so", "7")).toBe(" $3 + 4 =$ ");
+  });
+
+  it("leaves out a slot left empty in the editor, and an empty formula altogether", () => {
+    expect(formulaPiece("\\frac{1}{\\placeholder{}}", "", "")).toBe("$\\frac{1}{}$ ");
+    expect(formulaPiece("\\placeholder{}", "x", "y")).toBe("");
+    expect(formulaPiece("  ", "", "")).toBe("");
   });
 });
