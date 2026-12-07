@@ -36,13 +36,18 @@ export async function gradeOpenAnswer(
     q.kind === "problem"
       ? [
           // A young child is asked for the answer only (LR5): a right answer is right without working or a sentence.
-          bandOf(goal.audienceGrade)?.id === "k2"
-            ? "This is a problem for a young child, who is asked for the answer only. A right answer is fully right with no working and no sentence, however it is written (a digit, a number word, with or without the sum). Never ask for steps or an explanation; if it is wrong, say so kindly in one or two very short sentences with a hint."
-            : "This is a problem the learner works out. Grade the working (the rubric's steps) and the final result.",
-          // Only an answer the math checker proved is held to: one the lesson writer merely stated could be wrong.
-          q.answer && q.verified
-            ? `The correct final answer (computed independently and checked): ${q.answer}. A final result that isn't equivalent to it is wrong, however good the working; an equivalent form (another arrangement, an exact value or a sensible rounding) is right. Don't reveal it in the feedback if the learner didn't reach it: point at the step that went wrong.`
-            : null,
+          ...(bandOf(goal.audienceGrade)?.id === "k2"
+            ? [
+                "This is a problem for a young child, who is asked for the answer only. A right answer is fully right with no working and no sentence, however it is written (a digit, a number word, with or without the sum). Never ask for steps or an explanation. Feedback is one or two very short sentences; if the answer is wrong, say so kindly with a hint, without giving the answer.",
+                q.answer && q.verified ? `The correct answer (computed independently and checked): ${q.answer}. An answer equal to it is right; any other is wrong.` : null,
+              ]
+            : [
+                "This is a problem the learner works out. Grade the working (the rubric's steps) and the final result.",
+                // Only an answer the math checker proved is held to: one the lesson writer merely stated could be wrong.
+                q.answer && q.verified
+                  ? `The correct final answer (computed independently and checked): ${q.answer}. A final result that isn't equivalent to it is wrong, however good the working; an equivalent form (another arrangement, an exact value or a sensible rounding) is right. Don't reveal it in the feedback if the learner didn't reach it: point at the step that went wrong.`
+                  : null,
+              ]),
         ]
           .filter(Boolean)
           .join(" ")

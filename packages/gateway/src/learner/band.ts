@@ -107,7 +107,7 @@ export function youngChecksLine(goal: { audienceGrade?: SchoolGrade | null | und
   return (
     `Check questions for this young student (this takes the place of the general rules about check questions): each is answered with a number or a word or two${choice ? ", or by picking an option" : ""}; never ask them to show steps, to explain, or to write a sentence. ` +
     'Kind "problem", whose question asks only for the answer ("What is 8 + 4?"), with a rubric of just the correct answer. ' +
-    (choice ? 'Where picking is the natural way to answer, and outside math: kind "choice"; for this student every check question may be a "choice". ' : "") +
+    (choice ? 'Where picking is the natural way to answer: kind "choice"; for this student more than one may be a "choice", but at least one check question is of kind "problem". ' : "") +
     'None of kind "explain".'
   );
 }

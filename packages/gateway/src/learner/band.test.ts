@@ -182,6 +182,8 @@ describe("a lesson written for a grade", () => {
     await gradeOpenAnswer(deps, goal("1"), { question: "What is 8 + 4?", rubric: ["12"], kind: "problem", answer: "12", verified: true }, "12", []);
     expect(prompts[0]).toContain("for a young child, who is asked for the answer only");
     expect(prompts[0]).not.toContain("Grade the working");
+    expect(prompts[0]).not.toContain("the step that went wrong");
+    expect(prompts[0]).toContain("The correct answer (computed independently and checked): 12.");
     prompts.length = 0;
     await gradeOpenAnswer(deps, goal("6"), { question: "What is 8 + 4?", rubric: ["12"], kind: "problem", answer: "12", verified: true }, "12", []);
     expect(prompts[0]).toContain("Grade the working");
