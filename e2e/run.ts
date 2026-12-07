@@ -1707,7 +1707,10 @@ try {
         await beside.getByRole("button", { name: "Send" }).click();
         await beside.locator(".bubble.assistant").last().waitFor({ timeout: 60_000 });
         await page.waitForFunction(() => (Array.from(document.querySelectorAll("aside.tutor .bubble.assistant")).at(-1)?.textContent ?? "").trim().length > 20, undefined, { timeout: 120_000 });
-        await beside.getByRole("button", { name: "Send" }).waitFor({ state: "visible", timeout: 120_000 });
+        // (The reply has finished once the question box takes a new question: Send is enabled only then, with text in the box.)
+        await beside.locator("textarea").fill("thanks");
+        await page.waitForFunction(() => !(document.querySelector("aside.tutor .tutor-input button") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 120_000 });
+        await beside.locator("textarea").fill("");
         if (await beside.getByText("This is for graded work").count()) throw new Error("the tutor beside a worksheet offers the graded-work switch, which is the lesson tutor's");
         await shot(page, "16e-worksheet-tutor");
         await beside.getByRole("button", { name: "Close" }).click();

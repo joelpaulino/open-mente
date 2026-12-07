@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuMessageCircleQuestion } from "react-icons/lu";
 import * as api from "./api.ts";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
@@ -27,6 +27,13 @@ export function usePracticeTutor({
   const [quote, setQuote] = useState<string | null>(null);
   const [isProblem, setIsProblem] = useState(false);
   const panel = useLessonPanel(open);
+  // A reply still being written when the page is left is stopped: it would be paid for and thrown away.
+  const leaving = useRef(new AbortController());
+  useEffect(() => {
+    const ctrl = new AbortController();
+    leaving.current = ctrl;
+    return () => ctrl.abort();
+  }, []);
   const askAbout = (text: string) => {
     // (As long as the tutor's request takes; a longer problem is put to it from its start.)
     setQuote(text.slice(0, 6000));
@@ -45,6 +52,7 @@ export function usePracticeTutor({
         history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
       },
       onDelta,
+      leaving.current.signal,
     );
   const node = (
     <>

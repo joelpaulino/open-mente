@@ -363,14 +363,6 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
   );
 }
 
-// ---------- ask the tutor ----------
-
-
-/**
- * The text of a selection as the learner would write it: a rendered formula becomes its TeX
- * ("$x^2$"), not KaTeX's hidden and visible copies run together, and blocks keep their line breaks.
- */
-
 // ---------- the session ----------
 
 interface Props {

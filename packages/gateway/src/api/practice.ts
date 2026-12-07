@@ -122,6 +122,8 @@ async function practiceAsk(deps: PracticeDeps, store: Store, home: string, slug:
   } catch (err) {
     toHttp(err);
   }
+  // A starting-point check or a checkpoint is closed-book: while one of this goal is open, this tutor waits.
+  if (store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal!.id)) throw new HttpError(409, "exam_open", "A check of this goal is open, and it is closed-book: the tutor is here again once it is finished.");
   const config = await loadConfig(home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   const { question: asked, quote, about } = body;
