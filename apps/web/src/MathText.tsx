@@ -1,6 +1,7 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { closesAt, mathEnd, plainDollars } from "./inlineMath.ts";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 import { parseVectors } from "./vectors.ts";
 
@@ -47,7 +48,8 @@ function inline(text: string, keyBase: string): ReactNode[] {
   // $...$ math, `code`, **bold** — in order of appearance.
   // Bold may contain math with a "*" in it ("**Minimize $x^*$**").
   // Then *italic* (not a lone star: it needs text right inside both stars).
-  const re = /\$([^$\n]+?)\$|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
+  // Which "$" opens a formula and which is a price is `mathEnd`'s to say.
+  const re = /(\$)|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -57,16 +59,28 @@ function inline(text: string, keyBase: string): ReactNode[] {
       re.lastIndex = m.index + 1;
       continue;
     }
-    if (m.index > last) out.push(text.slice(last, m.index));
+    const end = m[1] !== undefined ? mathEnd(text, m.index) : -1;
+    if (m[1] !== undefined && end < 0) continue;
+    if (m.index > last) out.push(plainDollars(text.slice(last, m.index)));
     const key = `${keyBase}-${i++}`;
-    if (m[1] !== undefined) out.push(renderMath(m[1], false, key));
-    else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
-    // Bold can hold math or code ("**What does $\lim f(x)$ mean?**"): parse inside it too.
-    else if (m[3] !== undefined) out.push(<strong key={key}>{inline(m[3], key)}</strong>);
-    else out.push(<em key={key}>{inline(m[4]!, key)}</em>);
+    if (m[1] !== undefined) {
+      out.push(renderMath(text.slice(m.index + 1, end), false, key));
+      re.lastIndex = end + 1;
+    } else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
+    else {
+      // Bold can hold math or code ("**What does $\lim f(x)$ mean?**"): parse inside it too. The pattern lets a run
+      // go on past its closing stars when a "$" follows ("**Sale: $5** and **only $6**"): it ends at the first
+      // stars that aren't inside a formula.
+      const mark = m[3] !== undefined ? "**" : "*";
+      const whole = m[3] ?? m[4]!;
+      const cut = closesAt(whole, mark);
+      const inner = cut < 0 ? whole : whole.slice(0, cut);
+      if (cut >= 0) re.lastIndex = m.index + mark.length + cut + mark.length;
+      out.push(m[3] !== undefined ? <strong key={key}>{inline(inner, key)}</strong> : <em key={key}>{inline(inner, key)}</em>);
+    }
     last = re.lastIndex;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(plainDollars(text.slice(last)));
   return out;
 }
 
@@ -75,36 +89,31 @@ const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 /** Is `rule` the separator row for `header`? It needs a pipe (a bare "---" is a rule, not a table) and as many columns. */
 const separates = (header: string, rule: string) => rule.includes("|") && TABLE_RULE.test(rule) && tableCells(rule).length === tableCells(header).length && tableCells(header).length >= 2;
 
-/** A table row's cells. A "|" inside $math$ or `code` is part of the cell (|x| in a formula). */
+/** A table row's cells. A "|" inside $math$ or `code` is part of the cell (|x| in a formula); a price's "$" opens nothing. */
 export function tableCells(row: string): string[] {
-  const split = cellsOf(row, true);
-  // A "$" that never closes (a price: "cost $5") isn't math: split on every pipe.
-  return split ?? cellsOf(row, false)!;
-}
-
-function cellsOf(row: string, math: boolean): string[] | null {
   const cells: string[] = [];
   let cell = "";
-  let inside: "$" | "`" | null = null;
+  let code = false;
   const t = row.trim().replace(/^\|/, "").replace(/\|$/, "");
   for (let i = 0; i < t.length; i++) {
     const ch = t[i]!;
+    const end = ch === "$" && !code ? mathEnd(t, i) : -1;
     if (ch === "\\" && i + 1 < t.length) {
       // An escaped pipe is a pipe; any other escape stays as written.
       cell += t[i + 1] === "|" ? "|" : ch + t[i + 1];
       i++;
-    } else if (inside) {
-      cell += ch;
-      if (ch === inside) inside = null;
-    } else if ((ch === "$" && math) || ch === "`") {
-      inside = ch;
-      cell += ch;
-    } else if (ch === "|") {
+    } else if (end >= 0) {
+      // (An escaped pipe is a pipe inside a formula too, as it always was here.)
+      cell += t.slice(i, end + 1).replace(/\\\|/g, "|");
+      i = end;
+    } else if (ch === "|" && !code) {
       cells.push(cell.trim());
       cell = "";
-    } else cell += ch;
+    } else {
+      if (ch === "`") code = !code;
+      cell += ch;
+    }
   }
-  if (inside === "$") return null;
   cells.push(cell.trim());
   return cells;
 }

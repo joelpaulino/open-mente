@@ -3,6 +3,26 @@ import { describe, expect, it } from "vitest";
 import { displayTex, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("MathText", () => {
+  it("reads prices as text, not as a formula between two dollar signs", () => {
+    const html = renderToStaticMarkup(<MathText text={"Grapes cost $2.40 per pound. You buy 3.5 pounds and pay with a \\$20 bill. Solve $x + 1 = 2$."} />);
+    expect(html).toContain("Grapes cost $2.40 per pound. You buy 3.5 pounds and pay with a $20 bill. Solve ");
+    expect(html.match(/class="math-inline"/g)).toHaveLength(1);
+  });
+
+  it("keeps prices apart in a table row and in bold", () => {
+    expect(tableCells("| Apples | $5 | $10 |")).toEqual(["Apples", "$5", "$10"]);
+    expect(tableCells("| $|x|$ | $2.40 | `a|b` |")).toEqual(["$|x|$", "$2.40", "`a|b`"]);
+    expect(tableCells("|$5|$x$|")).toEqual(["$5", "$x$"]);
+    expect(tableCells("| $\\|x\\|$ | norm |")).toEqual(["$|x|$", "norm"]);
+    // A star that is a product sign doesn't end italics.
+    const product = renderToStaticMarkup(<MathText text={"*Total: $5 * 2 = $10* and *was $5* now *only $6*"} />);
+    expect(product).toContain("<em>Total: $5 * 2 = $10</em> and <em>was $5</em> now <em>only $6</em>");
+    const html = renderToStaticMarkup(<MathText text={"**Sale: $5** and **only $6**, or **$x^*$ each**"} />);
+    expect(html.match(/<strong>/g)).toHaveLength(3);
+    expect(html).toContain("<strong>Sale: $5</strong> and <strong>only $6</strong>");
+    expect(html.match(/class="math-inline"/g)).toHaveLength(1);
+  });
+
   it("undoes a model's double escaping of commands, but keeps real line breaks", () => {
     expect(unescapeTex("\\\\lim_{x\\\\to a} f(x)")).toBe("\\lim_{x\\to a} f(x)");
     expect(unescapeTex("\\frac{1}{2}")).toBe("\\frac{1}{2}");
