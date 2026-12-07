@@ -548,6 +548,19 @@ try {
   await drawer.locator(".bubble.assistant .math-text").first().waitFor({ timeout: 120_000 });
   await shot(page, "05d-asked-about-highlight");
   log("asked the tutor about a highlighted passage");
+  // A drawing made by code (LR4), as the app shows one wherever lesson or problem text goes: a draw block in a message
+  // is drawn by the gateway and shown as a picture, with what it shows in words for a screen reader.
+  await drawer.locator("textarea").fill("What number does this show?\n\n```draw\nten-frame 7\nnumber-line 0 10 7\n```");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  const drawing = drawer.locator(".bubble.user img.drawing");
+  await drawing.first().waitFor({ timeout: 15_000 });
+  if ((await drawing.count()) !== 2 || (await drawing.first().getAttribute("alt")) !== "A ten-frame with 7 counters.") throw new Error("a draw block isn't shown as its drawings");
+  if (!(await drawing.first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 100))) throw new Error("a drawing didn't load as a picture");
+  await drawing.first().scrollIntoViewIfNeeded();
+  await shot(page, "05e-drawing");
+  // (Until its reply has finished, so the next step finds the conversation still.)
+  await drawer.locator(".bubble.assistant .keep-reply").nth(1).waitFor({ timeout: 120_000 });
+  log("drawings: a ten-frame and a number line asked for in a draw block are shown as pictures");
   // What the tutor said can be noted too: select part of its reply, Add note, your own words under the quote.
   // (Once the reply has finished: while it is being written the conversation scrolls under the selection.)
   await drawer.locator(".bubble.assistant .keep-reply").first().waitFor({ timeout: 120_000 });

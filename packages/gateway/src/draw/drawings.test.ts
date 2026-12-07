@@ -27,6 +27,8 @@ describe("drawings made by code (LR4, D101)", () => {
       "ten-frame 7.5",
       "number-line 10 0",
       "number-line 0 5000",
+      "number-line 0 1000",
+      `hundred-chart ${"7 ".repeat(250)}`,
       "number-line 0 10 11",
       "number-line 0 10 1 2 3 4 5 6 7 8 9 10 0",
       "fraction-bars 5/4",
@@ -49,7 +51,7 @@ describe("drawings made by code (LR4, D101)", () => {
   });
 
   it("draws from the numbers alone: a picture with nothing in it but shapes and numbers", () => {
-    const all = ["ten-frame 0", "ten-frame 7", "ten-frame 20", "number-line 0 10 3 7", "number-line -20 20", "number-line 0 1000 250", "fraction-bars 3/4 2/3 0/1 12/12", "hundred-chart 5 10 15", "algebra-tiles 4 8 12", "algebra-tiles -2 -3 -5", "algebra-tiles 0 0 1"];
+    const all = ["ten-frame 0", "ten-frame 7", "ten-frame 20", "number-line 0 10 3 7", "number-line -20 20", "number-line 0 900 250", "number-line -999 999 -998 -997 5", "fraction-bars 3/4 2/3 0/1 12/12", "hundred-chart 5 10 15", "algebra-tiles 4 8 12", "algebra-tiles -2 -3 -5", "algebra-tiles 0 0 1"];
     for (const line of all) {
       const d = drawingSvg(parseDrawing(line)!);
       expect(d.svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ')).toBe(true);
@@ -70,10 +72,25 @@ describe("drawings made by code (LR4, D101)", () => {
     expect(drawingSvg(parseDrawing("algebra-tiles 1 3 -2")!).alt).toBe("Algebra tiles: 1 x-squared tile, 3 x tiles, 2 negative unit tiles.");
   });
 
+  it("a number line's numbers never touch, whatever its ends", () => {
+    for (const line of ["number-line 0 10", "number-line -20 20", "number-line 100 200", "number-line -999 -899", "number-line -999 999", "number-line 3 47", "number-line 0 999", "number-line 990 999"]) {
+      const svg = drawingSvg(parseDrawing(line)!).svg;
+      const labels = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="13"[^>]*>(-?\d+)<\/text>/g)].map((m) => ({ x: Number(m[1]), chars: m[3]!.length }));
+      expect(labels.length, line).toBeGreaterThanOrEqual(2);
+      expect(labels.length, line).toBeLessThanOrEqual(21);
+      for (let i = 1; i < labels.length; i++) expect(labels[i]!.x - labels[i - 1]!.x, line).toBeGreaterThanOrEqual(((labels[i]!.chars + labels[i - 1]!.chars) / 2) * 7.5);
+    }
+    // Marks next to each other: the second's number is set a line higher.
+    const ys = [...drawingSvg(parseDrawing("number-line 0 100 50 51")!).svg.matchAll(/y="([\d.]+)" font-size="14"/g)].map((m) => Number(m[1]));
+    expect(new Set(ys).size).toBe(2);
+  });
+
   it("a block gives its drawings in order, at most four, without the lines that aren't drawings", () => {
     expect(drawingsIn("ten-frame 3\nnot a drawing\nfraction-bars 1/2").map((d) => d.alt)).toEqual(["A ten-frame with 3 counters.", "Fraction bars: 1 of 2 equal parts shaded."]);
     expect(drawingsIn(Array.from({ length: 9 }, (_, i) => `ten-frame ${i}`).join("\n"))).toHaveLength(4);
     expect(drawingsIn("#read(\"/etc/passwd\")")).toEqual([]);
+    expect(drawingsIn("ten-frame 1\nten-frame 2\nten-frame 3", 2)).toHaveLength(2);
+    expect(drawingsIn("ten-frame 1", 0)).toEqual([]);
   });
 
   it("on paper a draw block is its pictures, and nothing of the block's text reaches the page", async () => {
@@ -84,6 +101,12 @@ describe("drawings made by code (LR4, D101)", () => {
     expect((typst.match(/#image\(/g) ?? []).length).toBe(1);
     // A block with no drawing in it is left out, not shown as code.
     expect(markdownToTypst("Look.\n\n```draw\npie 3\n```\n\nDone.")).not.toMatch(/raw|pie/);
+    // Spaces after the language, as the screen also reads it.
+    expect(markdownToTypst("```draw  \nten-frame 7\n```")).toMatch(/^#image\(/);
+    // A text has at most four drawings, however many blocks it has: the rest are left out.
+    const many = markdownToTypst(Array.from({ length: 300 }, () => "```draw\nhundred-chart 1 2\nhundred-chart 3 4\n```").join("\n"));
+    expect((many.match(/#image\(/g) ?? []).length).toBe(4);
+    expect(many.length).toBeLessThan(150_000);
     // Other fenced code is still code.
     expect(markdownToTypst("```python\nprint(1)\n```")).toContain("#raw(");
     const pdf = await compileTypst(typst);

@@ -38,6 +38,9 @@ describe("gateway", () => {
     const { drawings } = (await res.json()) as { drawings: { svg: string; alt: string; width: number; height: number }[] };
     expect(drawings.map((d) => d.alt)).toEqual(["A ten-frame with 7 counters.", "Fraction bars: 1 of 2 equal parts shaded."]);
     expect(drawings[0]!.svg.startsWith("<svg ")).toBe(true);
+    // A text has four drawings at most: the ones in its earlier blocks count.
+    const later = await fetch(`${base}/api/drawings?block=${encodeURIComponent("ten-frame 1\nten-frame 2")}&before=${encodeURIComponent("ten-frame 3\nten-frame 4\nten-frame 5")}`);
+    expect(((await later.json()) as { drawings: unknown[] }).drawings).toHaveLength(1);
     expect(((await (await fetch(`${base}/api/drawings`)).json()) as { drawings: unknown[] }).drawings).toEqual([]);
   });
 

@@ -29,15 +29,20 @@ export interface Drawn {
 /** For the writers' prompts: what can be asked for, and how. */
 export const DRAWINGS_HELP =
   'The app can draw these for you, exactly, from numbers: put a fenced block with the language "draw" on lines of its own, one drawing a line, where the drawing should appear (in a section\'s body, an explore step, a worked example or a problem\'s prompt): ' +
-  "`ten-frame 7` (counters in a frame of ten; up to 20 fills two frames) · `number-line 0 10 3 7` (from, to, then the numbers to mark; whole numbers) · `fraction-bars 3/4 2/3` (one bar a fraction, up to 4, denominators up to 12) · " +
-  "`hundred-chart 5 10 15` (the chart from 1 to 100 with those numbers coloured) · `algebra-tiles 1 3 -2` (how many x² tiles, x tiles and unit tiles; a negative count is drawn in the other colour). " +
-  "Use one where seeing it helps (counting, place value, fractions, skip counting, combining like terms), write the text around it, and never describe a picture the app can't draw as if it were shown. Nothing else can go in a draw block.";
+  "`ten-frame 7` (counters in a frame of ten; 0 to 20, where more than 10 fills two frames) · `number-line 0 10 3 7` (from, to, then up to 10 numbers to mark; whole numbers between -999 and 999) · `fraction-bars 3/4 2/3` (one bar a fraction, up to 4; denominators up to 12, and no fraction above 1) · " +
+  "`hundred-chart 5 10 15` (the chart from 1 to 100 with those numbers coloured) · `algebra-tiles 1 3 -2` (how many x² tiles, x tiles and unit tiles: up to 4, 8 and 12; a negative count is drawn in the other colour). " +
+  "A line outside these limits is not drawn at all, and a text has at most 4 drawings. Use one where seeing it helps (counting, place value, fractions, skip counting, combining like terms), write the text around it, and never describe a picture the app can't draw as if it were shown. Nothing else can go in a draw block.";
 
-const INT = /^-?\d{1,4}$/;
+const INT = /^-?\d{1,3}$/;
+/** A text's drawings, over all its draw blocks: more are left out (each is up to 30 KB of picture). */
+export const DRAWINGS_MAX = 4;
+/** The longest line that can be a drawing (a hundred chart with every number named). */
+const LINE_MAX = 420;
 const ints = (words: string[]): number[] | null => (words.every((w) => INT.test(w)) ? words.map(Number) : null);
 
 /** One line of a draw block, or null when it isn't a drawing the app makes. */
 export function parseDrawing(line: string): Drawing | null {
+  if (line.length > LINE_MAX) return null;
   const [name, ...rest] = line.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
   if (!name || rest.length > 100) return null;
   if (name === "fraction-bars") {
@@ -51,7 +56,7 @@ export function parseDrawing(line: string): Drawing | null {
   if (name === "ten-frame") return n.length === 1 && n[0]! >= 0 && n[0]! <= 20 ? { kind: "ten-frame", count: n[0]! } : null;
   if (name === "number-line") {
     const [from, to, ...marks] = n;
-    if (from === undefined || to === undefined || to <= from || to - from > 1000 || marks.length > 10 || marks.some((m) => m < from || m > to)) return null;
+    if (from === undefined || to === undefined || to <= from || marks.length > 10 || marks.some((m) => m < from || m > to)) return null;
     return { kind: "number-line", from, to, marks: [...new Set(marks)] };
   }
   if (name === "hundred-chart") return n.every((x) => x >= 1 && x <= 100) ? { kind: "hundred-chart", marked: [...new Set(n)] } : null;
@@ -106,13 +111,14 @@ function tenFrame(count: number): Drawn {
 
 function numberLine(from: number, to: number, marks: number[]): Drawn {
   const span = to - from;
-  // At most about 20 numbered ticks: 1, 2, 5, 10, … apart.
-  const step = [1, 2, 5, 10, 20, 50, 100].find((s) => span / s <= 20) ?? 100;
   const width = 560;
-  const height = marks.length ? 96 : 70;
+  // Numbered ticks 1, 2, 5, 10, … apart: at most about 20, and far enough apart that their numbers don't touch.
+  const widest = Math.max(String(from).length, String(to).length) * 8 + 8;
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => span / s <= 20 && ((width - 68) * s) / span >= widest) ?? 1000;
+  const height = marks.length ? 104 : 70;
   const x0 = 34;
   const x1 = width - 34;
-  const y = marks.length ? 50 : 26;
+  const y = marks.length ? 58 : 26;
   const at = (v: number) => x0 + ((v - from) / span) * (x1 - x0);
   let body = `<line x1="${x0 - 16}" y1="${y}" x2="${x1 + 16}" y2="${y}" stroke="${INK}" stroke-width="2"/>`;
   body += `<path d="M${x0 - 22} ${y} l8 -5 v10 z M${x1 + 22} ${y} l-8 -5 v10 z" fill="${INK}"/>`;
@@ -121,11 +127,16 @@ function numberLine(from: number, to: number, marks: number[]): Drawn {
     body += `<line x1="${r1(at(v))}" y1="${y - 7}" x2="${r1(at(v))}" y2="${y + 7}" stroke="${INK}" stroke-width="1.5"/>`;
     body += label(at(v), y + 25, v, 13);
   }
-  for (const m of marks) {
-    body += `<circle cx="${r1(at(m))}" cy="${y}" r="7" fill="${FILL}"/>`;
-    body += label(at(m), y - 16, m, 14, 700, FILL);
-  }
   const sorted = [...marks].sort((a, b) => a - b);
+  // A mark's number sits above it; one too close to the mark before it sits a line higher.
+  let last = -Infinity;
+  let raised = false;
+  for (const m of sorted) {
+    raised = at(m) - last < String(m).length * 9 + 6 && !raised;
+    last = at(m);
+    body += `<circle cx="${r1(at(m))}" cy="${y}" r="7" fill="${FILL}"/>`;
+    body += label(at(m), y - (raised ? 31 : 16), m, 14, 700, FILL);
+  }
   return wrap(width, height, body, `A number line from ${from} to ${to}${sorted.length ? `, with ${sorted.join(", ")} marked` : ""}.`);
 }
 
@@ -201,12 +212,13 @@ export function drawingSvg(d: Drawing): Drawn {
   return algebraTiles(d.squares, d.xs, d.units);
 }
 
-/** The drawings of a draw block's text, in order; lines that aren't drawings are left out. At most 4 a block. */
-export function drawingsIn(block: string): Drawn[] {
-  return block
-    .split("\n")
-    .map((l) => parseDrawing(l))
-    .filter((d): d is Drawing => d !== null)
-    .slice(0, 4)
-    .map(drawingSvg);
+/** The drawings of a draw block's text, in order; lines that aren't drawings are left out. At most `max` (4 a text). */
+export function drawingsIn(block: string, max = DRAWINGS_MAX): Drawn[] {
+  const out: Drawn[] = [];
+  for (const line of block.split("\n")) {
+    if (out.length >= max) break;
+    const d = parseDrawing(line);
+    if (d) out.push(drawingSvg(d));
+  }
+  return out;
 }
