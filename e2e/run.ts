@@ -895,7 +895,7 @@ try {
       await typeMath(page, worked, "x^2");
       await worked.getByRole("button", { name: "Insert", exact: true }).click();
       const typed = await worked.locator("textarea").inputValue();
-      if (!/^\$x\^\{?2\}?\$$/.test(typed)) throw new Error(`a formula written in the editor went into the answer as ${JSON.stringify(typed)}`);
+      if (!/^\$x\^\{?2\}?\$ $/.test(typed)) throw new Error(`a formula written in the editor went into the answer as ${JSON.stringify(typed)}`);
       await worked.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
       await worked.getByRole("button", { name: "Insert →" }).click();
       if (!(await worked.locator("textarea").inputValue()).endsWith("→")) throw new Error("the arrow symbol didn't go into the answer");
