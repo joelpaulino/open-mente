@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import { displayTex, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("MathText", () => {
+  it("reads prices as text, not as a formula between two dollar signs", () => {
+    const html = renderToStaticMarkup(<MathText text={"Grapes cost $2.40 per pound. You buy 3.5 pounds and pay with a \\$20 bill. Solve $x + 1 = 2$."} />);
+    expect(html).toContain("Grapes cost $2.40 per pound. You buy 3.5 pounds and pay with a $20 bill. Solve ");
+    expect(html.match(/class="math-inline"/g)).toHaveLength(1);
+  });
+
   it("undoes a model's double escaping of commands, but keeps real line breaks", () => {
     expect(unescapeTex("\\\\lim_{x\\\\to a} f(x)")).toBe("\\lim_{x\\to a} f(x)");
     expect(unescapeTex("\\frac{1}{2}")).toBe("\\frac{1}{2}");

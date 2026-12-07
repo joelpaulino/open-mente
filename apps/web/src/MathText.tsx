@@ -1,6 +1,7 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { mathEnd, plainDollars } from "./inlineMath.ts";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 import { parseVectors } from "./vectors.ts";
 
@@ -47,7 +48,8 @@ function inline(text: string, keyBase: string): ReactNode[] {
   // $...$ math, `code`, **bold** — in order of appearance.
   // Bold may contain math with a "*" in it ("**Minimize $x^*$**").
   // Then *italic* (not a lone star: it needs text right inside both stars).
-  const re = /\$([^$\n]+?)\$|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
+  // Which "$" opens a formula and which is a price is `mathEnd`'s to say.
+  const re = /(\$)|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -57,16 +59,20 @@ function inline(text: string, keyBase: string): ReactNode[] {
       re.lastIndex = m.index + 1;
       continue;
     }
-    if (m.index > last) out.push(text.slice(last, m.index));
+    const end = m[1] !== undefined ? mathEnd(text, m.index) : -1;
+    if (m[1] !== undefined && end < 0) continue;
+    if (m.index > last) out.push(plainDollars(text.slice(last, m.index)));
     const key = `${keyBase}-${i++}`;
-    if (m[1] !== undefined) out.push(renderMath(m[1], false, key));
-    else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
+    if (m[1] !== undefined) {
+      out.push(renderMath(text.slice(m.index + 1, end), false, key));
+      re.lastIndex = end + 1;
+    } else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
     // Bold can hold math or code ("**What does $\lim f(x)$ mean?**"): parse inside it too.
     else if (m[3] !== undefined) out.push(<strong key={key}>{inline(m[3], key)}</strong>);
     else out.push(<em key={key}>{inline(m[4]!, key)}</em>);
     last = re.lastIndex;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(plainDollars(text.slice(last)));
   return out;
 }
 
