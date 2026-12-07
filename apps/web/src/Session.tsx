@@ -11,6 +11,7 @@ import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import { standing } from "./GoalHome.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
 import { ProblemTools } from "./ProblemTools.tsx";
+import { WorkedAnswer } from "./WorkedAnswer.tsx";
 import { WorksheetMaker } from "./Worksheets.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
@@ -227,7 +228,7 @@ function LessonView({ lesson, sources = [], reading = null, band = null }: { les
 
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk }: { /** Put this question to the tutor. */ onAsk: (text: string) => void; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false }: { /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question: the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
@@ -301,6 +302,9 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
             );
           })}
         </div>
+      ) : formulas ? (
+        // Math and science: formulas written in the math editor, and the symbols a keyboard lacks.
+        <WorkedAnswer rows={problem ? 7 : 4} value={answer} onChange={setAnswer} placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"} label={problem ? "Your working and answer" : "Your answer"} />
       ) : (
         <textarea
           rows={problem ? 7 : 4}
@@ -1356,7 +1360,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "")} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (

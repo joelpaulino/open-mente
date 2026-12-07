@@ -885,6 +885,26 @@ try {
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
+    // The answer box of a math or science check has a formula editor and symbols: a formula written in the editor goes
+    // into the answer between dollar signs and is drawn under the box; a symbol goes in as it is. Cleared afterwards.
+    if (!history && !writing && !programming && !artGoal && !skill) {
+      const worked = page.locator(".check-question .worked-answer").first();
+      await worked.getByRole("button", { name: "∑ Formula" }).click();
+      const field = worked.locator("math-field");
+      await field.waitFor({ timeout: 30_000 });
+      await field.click();
+      await page.keyboard.type("x^2");
+      await worked.getByRole("button", { name: "Insert", exact: true }).click();
+      const typed = await worked.locator("textarea").inputValue();
+      if (!/^\$x\^\{?2\}?\$$/.test(typed)) throw new Error(`a formula written in the editor went into the answer as ${JSON.stringify(typed)}`);
+      await worked.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
+      await worked.getByRole("button", { name: "Insert →" }).click();
+      if (!(await worked.locator("textarea").inputValue()).endsWith("→")) throw new Error("the arrow symbol didn't go into the answer");
+      await worked.scrollIntoViewIfNeeded();
+      await shot(page, "06a-check-formula-editor");
+      await worked.locator("textarea").fill("");
+      log("check: a formula from the editor and a symbol went into the answer; the formula is drawn under the box");
+    }
     // A multiple-choice check (MC2), when the lesson has one: picked, checked against its key at once (no cost by
     // its button), and the option that was right is marked.
     const choice = page.locator(".check-question:has(.options)").first();
