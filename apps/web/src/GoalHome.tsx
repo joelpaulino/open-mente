@@ -7,7 +7,7 @@ import { CostHint, RoadmapCost, useGoalEstimate, roadmapCostShort } from "./Cost
 import { FitBanner, fitHeadline, PlanBuilder } from "./PlanBuilder.tsx";
 import { GoalTutor } from "./GoalTutor.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
-import { LuMessageCircleQuestion } from "react-icons/lu";
+import { LuClipboardList, LuMessageCircleQuestion } from "react-icons/lu";
 import { Library } from "./Library.tsx";
 import { SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
@@ -16,7 +16,7 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
 import { RowMenu } from "./RowMenu.tsx";
-import { WorksheetsPanel } from "./Worksheets.tsx";
+import { WorksheetMaker, WorksheetsPanel } from "./Worksheets.tsx";
 
 /**
  * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
@@ -310,6 +310,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const hasTutor = plan?.status === "approved" && !goal.space && concepts.length > 0;
   const [tutorOpen, setTutorOpen] = useState(false);
   const tutorPanel = useLessonPanel(hasTutor && tutorOpen);
+  // Concepts that can be on a worksheet (D103): they have practice of their own.
+  const sheetConcepts = hasTutor ? concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
+  const [makingSheet, setMakingSheet] = useState(false);
   // The plan's facts in a line each (the detail opens under it).
   const tf = plan?.status === "approved" ? plan.plan.timeFit : null;
   const fitFlag = !tf ? null : tf.fit === "infeasible" ? "Needs a decision" : tf.fit === "tight" ? "Little slack" : tf.overcommitted ? "Study times fall short" : null;
@@ -360,7 +363,14 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <LuMessageCircleQuestion aria-hidden="true" />
               <span>Ask the tutor</span>
             </button>
+            {sheetConcepts.length > 0 && (
+              <button type="button" onClick={() => setMakingSheet(true)}>
+                <LuClipboardList aria-hidden="true" />
+                <span>Worksheet</span>
+              </button>
+            )}
           </nav>
+          {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />}
           {tutorOpen && <PanelResizer {...tutorPanel} />}
           {/* Hidden, not removed, when closed: a question half typed stays as it was. */}
           <aside className="tutor" hidden={!tutorOpen} aria-label="Ask the tutor">
@@ -911,10 +921,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {goal.space && plan?.status === "approved" && <SpaceSummary slug={goal.slug} version={summary.concepts.map((c) => c.status).join()} onNotebooks={onNotebooks} />}
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
 
-      {/* Worksheets (D103): for concepts with practice of their own, once the roadmap is approved. */}
-      {plan?.status === "approved" && !goal.space && (
-        <WorksheetsPanel slug={goal.slug} concepts={concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title }))} onOpen={onWorksheet} />
-      )}
+      {/* Worksheets (D103) made for this goal; one is made from the strip at the right. */}
+      {plan?.status === "approved" && !goal.space && <WorksheetsPanel slug={goal.slug} onOpen={onWorksheet} />}
 
       <div className="panel">
         <div>

@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { Estimate, PaperMark, Worksheet, WorksheetProgress, WorksheetSummary } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
+import { Modal } from "./Modal.tsx";
 import { ItemCard } from "./Practice.tsx";
 
 /** How many problems a worksheet can have, and over how many concepts (the gateway's limits). */
@@ -22,35 +23,47 @@ function progressText(p: WorksheetProgress | null): string {
 }
 
 /**
- * A goal's worksheets, and making one (D103): choose the concepts and how many problems; they are
- * written and proved like practice problems, then kept together as a set to do on screen.
+ * Making a worksheet (D103), in a dialog opened from the strip at the right of a goal's page or of a
+ * lesson: choose the concepts and how many problems; they are written and proved like practice
+ * problems, then kept together as a set. With one concept to choose from (a lesson's), it is the one.
  */
-export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** Concepts that can be on a worksheet (they have practice of their own). */ concepts: { id: string; title: string }[]; onOpen: (id: string) => void }) {
-  const [list, setList] = useState<WorksheetSummary[] | null>(null);
-  const [making, setMaking] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
+export function WorksheetMaker({
+  slug,
+  concepts,
+  stay = false,
+  onOpen,
+  onClose,
+}: {
+  slug: string;
+  /** Concepts that can be on a worksheet (they have practice of their own). */
+  concepts: { id: string; title: string }[];
+  /** Made from a lesson: say it is ready and let the learner choose to open it, instead of leaving the lesson at once. */
+  stay?: boolean;
+  onOpen: (id: string) => void;
+  onClose: () => void;
+}) {
+  const only = concepts.length === 1 ? concepts[0]! : null;
+  const [picked, setPicked] = useState<string[]>(only ? [only.id] : []);
   const [count, setCount] = useState(10);
   const [title, setTitle] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<WorksheetProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [made, setMade] = useState<Worksheet | null>(null);
   const abort = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    api.listWorksheets(slug).then(setList).catch(() => setList([]));
-    return () => abort.current?.abort();
-  }, [slug]);
+  useEffect(() => () => abort.current?.abort(), []);
 
   // What it would take, on the button: it depends on how many concepts are written for, and how many problems.
   useEffect(() => {
-    if (!making || picked.length === 0) return setEstimate(null);
+    if (picked.length === 0) return setEstimate(null);
     let stale = false;
     api.worksheetEstimate(slug, picked.length, Math.max(count, picked.length)).then((e) => !stale && setEstimate(e)).catch(() => {});
     return () => {
       stale = true;
     };
-  }, [slug, making, picked.length, count]);
+  }, [slug, picked.length, count]);
 
   async function make() {
     const ctrl = new AbortController();
@@ -64,7 +77,7 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
         { conceptIds: picked, count: problems, title: title.trim() || null },
         (e) => {
           if (e.type === "progress") setProgress(e.progress);
-          else if (e.type === "done") onOpen(e.worksheet.id);
+          else if (e.type === "done") stay ? setMade(e.worksheet) : onOpen(e.worksheet.id);
           else setError(e.message);
         },
         ctrl.signal,
@@ -76,22 +89,26 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
     }
   }
 
-  if (concepts.length === 0) return null;
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < CONCEPTS_MAX ? [...p, id] : p));
   // Each concept chosen gets at least one problem.
   const problems = Math.max(count, COUNTS.find((n) => n >= picked.length) ?? count);
-  return (
-    <div className="panel worksheets">
-      <div className="head-row">
-        <div>
-          <h2>Worksheets</h2>
-          <p className="muted">A set of problems to do in one sitting, checked like practice.</p>
+  if (made)
+    return (
+      <Modal title="Your worksheet is ready" onClose={onClose}>
+        <p>“{made.title}”: {made.items.length} problem{made.items.length === 1 ? "" : "s"}. It is kept on the goal's page. Opening it leaves this lesson, which you can come back to from the goal's page; finish what you were answering first.</p>
+        <div className="actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Back to the lesson</button>
+          <button type="button" className="btn" onClick={() => onOpen(made.id)}>Open worksheet</button>
         </div>
-        {!making && <button type="button" className="btn secondary small" onClick={() => setMaking(true)}>Make a worksheet</button>}
-      </div>
-
-      {making && (
-        <div className="worksheet-maker">
+      </Modal>
+    );
+  return (
+    <Modal title="Make a worksheet" onClose={onClose} busy={busy}>
+      <div className="worksheet-maker">
+        <p className="muted">A set of problems to do in one sitting, on screen or on paper, checked like practice.</p>
+        {only ? (
+          <p>Problems on “{only.title}”.</p>
+        ) : (
           <fieldset className="field">
             <legend>What it covers <em>— up to {CONCEPTS_MAX} concepts</em></legend>
             <div className="worksheet-concepts">
@@ -103,43 +120,57 @@ export function WorksheetsPanel({ slug, concepts, onOpen }: { slug: string; /** 
               ))}
             </div>
           </fieldset>
-          <div className="grid-2">
-            <label className="field">
-              <span>Problems</span>
-              <select value={problems} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
-                {COUNTS.map((n) => <option key={n} value={n} disabled={n < picked.length}>{n}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span>Title <em>optional</em></span>
-              <input value={title} maxLength={120} disabled={busy} placeholder="e.g. Friday review" onChange={(e) => setTitle(e.target.value)} />
-            </label>
-          </div>
-          <div className="actions">
-            <button type="button" className="btn" disabled={busy || picked.length === 0} onClick={() => void make()}>{busy ? "Making it…" : "Make worksheet"}</button>
-            {!busy && <ActionCost estimate={estimate} />}
-            {busy ? (
-              <button type="button" className="btn ghost small" onClick={() => abort.current?.abort()}>Cancel</button>
-            ) : (
-              <button type="button" className="btn ghost small" onClick={() => setMaking(false)}>Close</button>
-            )}
-            {busy && <span className="hint" role="status">{progressText(progress)}</span>}
-          </div>
-          {picked.length === 0 && <p className="hint">Choose at least one concept.</p>}
-          {error && <p className="alert error">{error}</p>}
+        )}
+        <div className="grid-2">
+          <label className="field">
+            <span>Problems</span>
+            <select value={problems} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
+              {COUNTS.map((n) => <option key={n} value={n} disabled={n < picked.length}>{n}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span>Title <em>optional</em></span>
+            <input value={title} maxLength={120} disabled={busy} placeholder="e.g. Friday review" onChange={(e) => setTitle(e.target.value)} />
+          </label>
         </div>
-      )}
+        {picked.length === 0 && <p className="hint">Choose at least one concept.</p>}
+        {busy && <p className="hint" role="status">{progressText(progress)}</p>}
+        {error && <p className="alert error">{error}</p>}
+        <div className="actions">
+          {busy ? (
+            <button type="button" className="btn ghost" onClick={() => abort.current?.abort()}>Cancel</button>
+          ) : (
+            <button type="button" className="btn ghost" onClick={onClose}>Close</button>
+          )}
+          {!busy && <ActionCost estimate={estimate} />}
+          <button type="button" className="btn" disabled={busy || picked.length === 0} onClick={() => void make()}>{busy ? "Making it…" : "Make worksheet"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
-      {list && list.length > 0 && (
-        <ul className="worksheet-list" role="list">
-          {list.map((w) => (
-            <li key={w.id}>
-              <button type="button" className="link" onClick={() => onOpen(w.id)}>{w.title}</button>
-              <span className="hint">{result(w)} · {w.code}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+/** A goal's worksheets (D103), on its page: each with how far it is done. Made from the strip at the right. */
+export function WorksheetsPanel({ slug, onOpen }: { slug: string; onOpen: (id: string) => void }) {
+  const [list, setList] = useState<WorksheetSummary[] | null>(null);
+  useEffect(() => {
+    api.listWorksheets(slug).then(setList).catch(() => setList([]));
+  }, [slug]);
+  if (!list || list.length === 0) return null;
+  return (
+    <div className="panel worksheets">
+      <div>
+        <h2>Worksheets</h2>
+        <p className="muted">Sets of problems to do in one sitting, checked like practice.</p>
+      </div>
+      <ul className="worksheet-list" role="list">
+        {list.map((w) => (
+          <li key={w.id}>
+            <button type="button" className="link" onClick={() => onOpen(w.id)}>{w.title}</button>
+            <span className="hint">{result(w)} · {w.code}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

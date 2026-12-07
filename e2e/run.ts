@@ -789,6 +789,23 @@ try {
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
+  // A worksheet on this lesson's concept (WS4): from the strip, a dialog with the concept already chosen and the cost by its
+  // button. Closed without making one (the goal's page makes one further on). A math lesson has practice, so the tool must be there.
+  {
+    const tool = page.locator(".lesson-rail").getByRole("button", { name: "Worksheet" });
+    if (await tool.isVisible()) {
+      await tool.click();
+      const maker = page.getByRole("dialog", { name: "Make a worksheet" });
+      await maker.getByText(/^Problems on “/).waitFor({ timeout: 10_000 });
+      await maker.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
+      await shot(page, "05f-lesson-worksheet");
+      await maker.getByRole("button", { name: "Close" }).click();
+      await maker.waitFor({ state: "detached", timeout: 5_000 });
+      log("lesson: the Worksheet tool opens a dialog on the lesson's concept, with its cost");
+    } else if (!science && !history && !writing && !programming && !artGoal && !skill) throw new Error("a math lesson has no Worksheet tool in its strip");
+    else log("lesson: no Worksheet tool (this lesson's concept has no practice)");
+  }
+
   // Graphs (GR1): from the side menu, drawn here from what is typed: a curve, then a surface. No model is called.
   await page.locator(".lesson-rail").getByRole("button", { name: "Graph" }).click();
   const graphBox = page.getByLabel("What to graph");
@@ -1568,17 +1585,19 @@ try {
   // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
   // Worksheets (WS1, D103), while the first goal still has its roadmap: from its page, a worksheet of five problems on one concept is made (its cost
   // by the button), opens, and a problem answered there shows in its result. Skipped where the goal's concepts have no
-  // practice of their own (the panel isn't shown then).
+  // practice of their own (the tool isn't shown then).
   {
     await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
-    const panel = page.locator(".panel.worksheets");
-    const shown = await panel.waitFor({ timeout: 15_000 }).then(() => true, () => false);
-    // A math goal's concepts have practice of their own: there the panel must be there.
-    if (!shown && !science && !history && !writing && !programming && !artGoal && !skill) throw new Error("the goal's page has no Worksheets panel");
+    // Made from the strip at the right of the goal's page (WS4), in a dialog.
+    const tool = page.locator("nav.lesson-rail").getByRole("button", { name: "Worksheet" });
+    const shown = await tool.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    // A math goal's concepts have practice of their own: there the tool must be there.
+    if (!shown && !science && !history && !writing && !programming && !artGoal && !skill) throw new Error("the goal's page has no Worksheet tool in its strip");
     if (shown) {
-      await panel.scrollIntoViewIfNeeded();
-      await panel.getByRole("button", { name: "Make a worksheet" }).click();
-      await panel.locator(".worksheet-concepts input").first().check();
+      await tool.click();
+      const panel = page.getByRole("dialog", { name: "Make a worksheet" });
+      // (A goal with one such concept has it chosen already, and no list to choose from.)
+      if (await panel.locator(".worksheet-concepts input").count()) await panel.locator(".worksheet-concepts input").first().check();
       await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");

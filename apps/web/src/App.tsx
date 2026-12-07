@@ -584,6 +584,10 @@ export function App() {
             onExit={() => void load(goal.goal.slug)}
             onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
             onOpenGoal={(slug) => void load(slug)}
+            onWorksheet={(id) => {
+              setWorksheetId(id);
+              setView("worksheet");
+            }}
           />
         ) : null;
       case "worksheet":
