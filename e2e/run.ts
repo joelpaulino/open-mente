@@ -892,8 +892,7 @@ try {
       await worked.getByRole("button", { name: "∑ Formula" }).click();
       const field = worked.locator("math-field");
       await field.waitFor({ timeout: 30_000 });
-      await field.click();
-      await page.keyboard.type("x^2");
+      await typeMath(page, worked, "x^2");
       await worked.getByRole("button", { name: "Insert", exact: true }).click();
       const typed = await worked.locator("textarea").inputValue();
       if (!/^\$x\^\{?2\}?\$$/.test(typed)) throw new Error(`a formula written in the editor went into the answer as ${JSON.stringify(typed)}`);
