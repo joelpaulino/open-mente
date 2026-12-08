@@ -63,6 +63,8 @@ export class SessionScheduler {
       .filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0 && !this.#preparer.isPreparing(g.id))
       .filter((g) => {
         const s = this.#store.currentSession(g.id);
+        // The next lesson is waiting in the lesson queue (QU1): nothing to prepare ahead.
+        if ((!s || (s.status === "ready" && !this.#preparer.isFresh(s))) && this.#preparer.shelvedNext?.(g.id)) return false;
         if (!s) return true;
         if (s.status === "active" || s.status === "preparing") return false;
         if (s.status === "failed") return now.getTime() - new Date(s.createdAt).getTime() > 3600_000; // retry hourly
@@ -89,6 +91,7 @@ export class SessionScheduler {
     setTimeout(async () => {
       try {
         if (!(await this.#allowed())) return;
+        if (!this.#store.currentSession(goalId) && this.#preparer.shelvedNext?.(goalId)) return; // waiting in the lesson queue (QU1)
         await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
       } catch (err) {
         if (!(err instanceof CancelledError)) console.error(`[scheduler] ${(err as Error).message}`);

@@ -9,6 +9,7 @@ import { handlePlan } from "./api/plan.ts";
 import { handlePractice, type PracticeDeps } from "./api/practice.ts";
 import { handleWorksheets } from "./api/worksheets.ts";
 import { handleSession, type SessionDeps } from "./api/session.ts";
+import { handleQueue } from "./api/queue.ts";
 import { handleSetup, type SetupDeps } from "./api/setup.ts";
 import { handleUsage, type UsageDeps } from "./api/usage.ts";
 import { handleArt, type ArtDeps } from "./api/art.ts";
@@ -123,6 +124,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleWorksheets(opts, req, res, url.pathname)) return;
     if (await handlePhone(opts, req, res, url.pathname)) return;
     if (await handleSession(opts, req, res, url.pathname)) return;
+    if (await handleQueue(opts, req, res, url.pathname)) return;
     if (await handleUsage(opts, req, res, url)) return;
     if (await handleArt(opts, req, res, url.pathname)) return;
     if (await handleAssessments(opts, req, res, url.pathname)) return;

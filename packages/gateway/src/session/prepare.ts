@@ -99,6 +99,8 @@ export class SessionPreparer {
   isFresh(session: SessionRow): boolean {
     // A session on a concept the learner picked stays about that concept.
     const prepared = session.blueprint as Blueprint;
+    // A lesson the learner queued (QU1) was asked for ahead: what they did meanwhile doesn't make it out of date.
+    if (prepared.queued) return true;
     const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now(), prepared.chosen ? prepared.focus?.conceptId : null, prepared.context ?? null);
     // The estimate may have moved since, a little: flashcards rated before the lesson is started
     // (while it was being written, say) are evidence for the very concept it is about, and must not
@@ -124,6 +126,17 @@ export class SessionPreparer {
     // What was asked for: a concept ("Study"), a focus in the learner's words (H1), or both. A part
     // left out matches anything, so "Study X" keeps a session on X that was given a focus.
     const asked = (bp: Blueprint | undefined) => (!chosenId || bp?.focus?.conceptId === chosenId) && (!context || bp?.context === context);
+    // A lesson the queue built for this concept (QU1) is taken off the shelf, unless the current lesson is already
+    // about it (then "regenerate" means a different one): what was asked for was made ahead, so it isn't remade.
+    const shelved = chosenId ? this.#deps.store.shelvedSession(goalId, chosenId, context) : undefined;
+    if (shelved && !(current && current.status !== "done" && asked(current.blueprint as Blueprint) && regenerate)) {
+      if (current?.status === "active" && asked(current.blueprint as Blueprint) && !regenerate) return current;
+      if (this.#inflight.has(goalId)) this.cancel(goalId);
+      await this.#inflight.get(goalId)?.promise.catch(() => {});
+      const now = this.#deps.store.currentSession(goalId);
+      if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
+      return this.#handOver(shelved);
+    }
     if ((chosenId || context) && !regenerate) {
       if (current && asked(current.blueprint as Blueprint) && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       // Already being made for this request (a second click, a remount): join it, with progress.
@@ -147,6 +160,12 @@ export class SessionPreparer {
     }
     if (current?.status === "active") return current;
     if (current?.status === "ready" && this.isFresh(current)) return current;
+    // The next lesson is one the learner queued (QU1): taken off the shelf rather than written again.
+    const queued = this.#inflight.has(goalId) ? undefined : this.shelvedNext(goalId);
+    if (queued) {
+      this.#deps.store.discardUnstartedSessions(goalId);
+      return this.#handOver(queued);
+    }
     const prepared = await this.prepare(goalId, onProgress);
     // Joining a preparation that started earlier (e.g. the background scheduler's) can return a
     // session that went out of date while it was being made (the learner answered something
@@ -155,12 +174,45 @@ export class SessionPreparer {
     return prepared;
   }
 
+  /**
+   * Build a lesson for the queue (QU1): about the concept asked for, and kept on the shelf, apart from the goal's
+   * current lesson, until it is started. Not shared with "Study" in progress for the same goal, and it doesn't
+   * discard anything: the queue builds lessons ahead, one after another.
+   */
+  build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
+    return this.#run(goalId, onProgress, signal, conceptId, context, true);
+  }
+
+  /** A queued lesson (QU1) taken off the shelf: up to date as of now, and judged like any other lesson from here on. */
+  #handOver(session: SessionRow): SessionRow {
+    const bp = session.blueprint as Blueprint;
+    const now = buildBlueprint(this.#deps.store, session.goalId, this.#now(), bp.chosen ? bp.focus?.conceptId : null, bp.context ?? null);
+    return this.#deps.store.unshelveSession(session.id, inputsHash(this.#deps.store, now));
+  }
+
+  /** A queued lesson (QU1) on the concept the roadmap would teach next: what "the next lesson" should be, as built. */
+  shelvedNext(goalId: string): SessionRow | undefined {
+    const next = buildBlueprint(this.#deps.store, goalId, this.#now(), null, null).focus?.conceptId;
+    return next ? this.#deps.store.shelvedSession(goalId, next, null) : undefined;
+  }
+
   /** Stop an in-flight preparation: model calls are aborted and the half-made session discarded. */
   cancel(goalId: string): boolean {
     const running = this.#inflight.get(goalId);
     if (!running) return false;
     running.abort.abort();
     return true;
+  }
+
+  /** The goals a lesson is being prepared for now (not the lesson queue's). */
+  preparing(): string[] {
+    return [...this.#inflight].filter(([, r]) => !r.abort.signal.aborted).map(([id]) => id);
+  }
+
+  /** Stop every preparation (the models were changed: D107). */
+  cancelAll(): number {
+    for (const r of this.#inflight.values()) r.abort.abort();
+    return this.#inflight.size;
   }
 
   /** Resolves once any in-flight preparation for the goal has finished (or been cancelled). */
@@ -190,15 +242,16 @@ export class SessionPreparer {
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null, shelved = false): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
     if (!config.models.primary) throw new Error("Connect a model first.");
     const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now(), chosenId, context);
     const hash = inputsHash(store, blueprint);
-    store.discardUnstartedSessions(goalId);
-    const id = store.createSession(goalId, hash, blueprint);
+    if (shelved) blueprint.queued = true;
+    else store.discardUnstartedSessions(goalId);
+    const id = store.createSession(goalId, hash, blueprint, shelved);
     const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
 
     // Every model call below is billed to this goal and session (usage ledger).

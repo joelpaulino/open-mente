@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
+import { InProgressWarning } from "./InProgressWarning.tsx";
 import type { AvailableModel, Estimate, Role } from "./api.ts";
 import { costText, invalidateActionEstimates, modelsText } from "./CostEstimate.tsx";
 
@@ -80,6 +81,7 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
     <section className="page">
       <div className="page-head">
         <h1>Models</h1>
+        <InProgressWarning />
         <p className="lede">Your main model does everything by default. You can give a job to a different model, like a strong one for planning and a cheap one for drills.</p>
       </div>
 

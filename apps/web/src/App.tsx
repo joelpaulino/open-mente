@@ -14,6 +14,7 @@ import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
 import { Notebooks } from "./Notebooks.tsx";
+import { LessonQueue } from "./LessonQueue.tsx";
 import { Reader } from "./Reader.tsx";
 import { SpaceNew } from "./Space.tsx";
 import { SpaceRoom } from "./SpaceRoom.tsx";
@@ -22,7 +23,7 @@ import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 import { WorksheetPage } from "./Worksheets.tsx";
 
-type View = "loading" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
+type View = "loading" | "queue" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -84,6 +85,9 @@ interface ShellProps {
   onStanding: () => void;
   onMap: () => void;
   onNotebooks: () => void;
+  onQueue: () => void;
+  /** Lessons in the queue (waiting, being built, ready, or failed), for the count beside its link. */
+  queued: number;
   children: ReactNode;
 }
 
@@ -103,7 +107,7 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
   return out;
 }
 
-function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, children }: ShellProps) {
+function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, queued, children }: ShellProps) {
   // A research space, or a topic broken down from one (it belongs with its space).
   const bySlug = new Map(goals.map((g) => [g.slug, g as Goal & { parentSlug?: string | null }]));
   const inSpace = (g: Goal & { parentSlug?: string | null }): boolean => {
@@ -165,6 +169,9 @@ function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, acti
           <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
           <button type="button" className="btn ghost small" onClick={onMap}>Map</button>
           <button type="button" className="btn ghost small" onClick={onNotebooks}>Notebooks</button>
+          <button type="button" className="btn ghost small" onClick={onQueue}>
+            Queue{queued > 0 && <span className="nav-count" title={`${queued} in the queue`}>{queued}</span>}
+          </button>
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
           <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
           <button type="button" className="model-chip" onClick={onModel} title="Change model">
@@ -243,6 +250,31 @@ export function App() {
   const resumed = useRef(false);
   // How to open what a finished job made, and how to run it again.
   const jobActions = useRef<{ open: () => void; retry: () => void; cancel: () => void }>({ open: () => {}, retry: () => {}, cancel: () => {} });
+  // The lesson queue (QU1): how many lessons it holds, for the count beside its link.
+  const [queued, setQueued] = useState(0);
+  const readQueue = () =>
+    api
+      .getLessonQueue()
+      .then((q) => setQueued(q.items.length))
+      .catch(() => {});
+  useEffect(() => {
+    if (view === "loading") return;
+    void readQueue();
+    const timer = setInterval(() => void readQueue(), 10_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view === "loading"]);
+  // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
+  const changingModels = view === "models" || view === "connect";
+  useEffect(() => {
+    if (!changingModels) return;
+    void api.holdLessonQueue(true).catch(() => {});
+    const timer = setInterval(() => void api.holdLessonQueue(true).catch(() => {}), 20_000);
+    return () => {
+      clearInterval(timer);
+      void api.holdLessonQueue(false).catch(() => {});
+    };
+  }, [changingModels]);
   /** Something is running: say "one at a time" on its toast instead of starting another. */
   const busy = () => {
     if (jobRef.current?.state !== "running") return false;
@@ -600,6 +632,16 @@ export function App() {
         ) : null;
       case "map":
         return <LearningMap />;
+      case "queue":
+        return (
+          <LessonQueue
+            learners={learners}
+            onChanged={() => void readQueue()}
+            onOpenGoal={(slug) => void openGoal(slug)}
+            // The lesson is ready: its page takes it off the shelf (asking first if another lesson is under way).
+            onStart={(item) => void openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context)}
+          />
+        );
       case "reader":
         return reading ? (
           <Reader
@@ -682,6 +724,7 @@ export function App() {
             onOpenGoal={(slug) => void load(slug)}
             onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
             onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
+            onQueued={() => void readQueue()}
             onRead={(id, passage) => {
               setReading(id);
               setReadingAt({ passage: passage ?? null, from: "goal" });
@@ -728,6 +771,8 @@ export function App() {
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
         onNotebooks={() => setView("notebooks")}
+        onQueue={() => setView("queue")}
+        queued={queued}
       >
         {job && (
           <JobToast

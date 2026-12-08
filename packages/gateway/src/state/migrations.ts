@@ -850,4 +850,23 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (worksheet_id, item_id)
   );
   `,
+  // 46 — the lesson queue (QU1): lessons the learner asked to have built, one after another, while they do
+  // anything else. A lesson the queue built waits "on the shelf" (sessions.shelved): ready, but not the goal's
+  // current lesson and never discarded as stale or superseded, until the learner starts it.
+  `
+  ALTER TABLE sessions ADD COLUMN shelved INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE lesson_queue (
+    id          TEXT PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    context     TEXT,             -- what the learner asked the lesson to focus on
+    position    REAL NOT NULL,    -- the order lessons are built in
+    state       TEXT NOT NULL CHECK (state IN ('waiting','building','ready','failed')),
+    stage       TEXT,             -- while building: planning, lesson, practice
+    message     TEXT,             -- why it failed
+    session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX lesson_queue_order ON lesson_queue (position);
+  `,
 ];

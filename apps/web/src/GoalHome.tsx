@@ -3,7 +3,7 @@ import type { AssessmentStart } from "./Assessment.tsx";
 import * as api from "./api.ts";
 import type { ConceptView, GoalSummary } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
-import { CostHint, RoadmapCost, useGoalEstimate, roadmapCostShort } from "./CostEstimate.tsx";
+import { CostHint, costText, RoadmapCost, useGoalEstimate, roadmapCostShort } from "./CostEstimate.tsx";
 import { FitBanner, fitHeadline, PlanBuilder } from "./PlanBuilder.tsx";
 import { GoalTutor } from "./GoalTutor.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
@@ -104,6 +104,8 @@ interface Props {
   onOpenGoal: (slug: string) => void;
   /** Start a session about this concept: a lesson, a check and practice, on the spot. */
   onStudy: (concept: { id: string; title: string }) => void;
+  /** A lesson was added to the lesson queue (QU1). */
+  onQueued?: () => void;
   /** Start the next session, optionally with what it should focus on (H1). */
   onSession: (context?: string) => void;
   onAssessment: (start: AssessmentStart) => void;
@@ -112,7 +114,7 @@ interface Props {
   onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -292,6 +294,34 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     }
   }
   const estimate = useGoalEstimate(goal.slug, summary);
+  // Concepts whose lesson is in the lesson queue (QU1): their Queue button says so.
+  const [inQueue, setInQueue] = useState<Set<string>>(new Set());
+  const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void api
+      .getLessonQueue()
+      .then((q) => live && setInQueue(new Set(q.items.filter((i) => i.goalSlug === goal.slug && i.state !== "failed").map((i) => i.conceptId))))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [goal.slug]);
+  const queue = (c: { id: string }) => {
+    setQueueError(null);
+    setInQueue((s) => new Set(s).add(c.id));
+    api
+      .queueLesson(goal.slug, c.id)
+      .then(() => onQueued?.())
+      .catch((e: Error) => {
+        setInQueue((s) => {
+          const t = new Set(s);
+          t.delete(c.id);
+          return t;
+        });
+        setQueueError({ id: c.id, message: e.message });
+      });
+  };
   const [assess, setAssess] = useState<Awaited<ReturnType<typeof api.listAssessments>> | null>(null);
   useEffect(() => {
     if (concepts.length) api.listAssessments(goal.slug).then(setAssess).catch(() => setAssess(null));
@@ -655,7 +685,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <RoadmapCost estimate={estimate} remaining />
               {estimate && concepts.length > 0 && (
                 <p className="hint">
-                  <strong>Study</strong> any concept for a lesson about it on the spot: <CostHint estimate={estimate.session} per="a lesson" />.
+                  <strong>Study</strong> any concept for a lesson about it on the spot, or <strong>Queue</strong> it to have it built in the background: <CostHint estimate={estimate.session} per="a lesson" />.
                 </p>
               )}
               </details>
@@ -751,6 +781,17 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           Study
                         </button>
                       )}
+                      {!c.subgoal && !c.big && !c.sameAs && (c.status !== "locked" || goal.mode === "relaxed") && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          disabled={inQueue.has(c.id)}
+                          title={`${inQueue.has(c.id) ? "In the lesson queue" : "Build this lesson in the background, after the others in your queue"}${estimate ? ` (${costText(estimate.session, "a lesson")})` : ""}`}
+                          onClick={() => queue(c)}
+                        >
+                          {inQueue.has(c.id) ? "Queued" : "Queue"}
+                        </button>
+                      )}
                       {!c.subgoal && !c.big && !c.sameAs && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
                       )}
@@ -771,6 +812,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                       />
                     </span>
                     {rowError?.id === c.id && <p className="error-text break-down" role="alert">{rowError.message}</p>}
+                    {queueError?.id === c.id && <p className="error-text break-down" role="alert">{queueError.message}</p>}
                     {linking?.id === c.id && (
                       <div className="break-down">
                         <p className="muted">
