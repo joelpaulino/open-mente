@@ -4,7 +4,7 @@ import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, withEquation,
 import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
-const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
+const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
 
 type PlotlyLib = {
   react: (el: HTMLElement, data: unknown[], layout: Record<string, unknown>, config: Record<string, unknown>) => Promise<unknown>;
@@ -90,7 +90,33 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const r3 = range3(range);
     let data: unknown[];
     let layout: Record<string, unknown>;
-    if (g.kind === "curve") {
+    if (g.kind === "curve" && g.limit) {
+      // A limit: the curve around the point approached (or far out, for an infinity), a dashed line at the point,
+      // and an open circle at each value the curve approaches there.
+      const lim = g.limit;
+      const width = range.max - range.min;
+      const window = !Number.isFinite(lim.at)
+        ? lim.at > 0
+          ? { min: 0, max: Math.max(50, width * 5) }
+          : { min: -Math.max(50, width * 5), max: 0 }
+        : lim.at > range.min && lim.at < range.max
+          ? range
+          : { min: lim.at - width / 2, max: lim.at + width / 2 };
+      const s = sampleCurve(g.f, window);
+      const ends = [...new Set([lim.side === "+" ? null : lim.left, lim.side === "-" ? null : lim.right])].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      // Open where the function has no such value at the point (a hole, a jump); filled where it does.
+      const here = Number.isFinite(lim.at) ? g.f(lim.at) : NaN;
+      const reached = (y: number) => Number.isFinite(here) && Math.abs(here - y) <= 1e-6 * (1 + Math.abs(y));
+      const dashed = { color: ink, width: 1.2, dash: "dash" };
+      data = [{ type: "scatter", mode: "lines", x: s.t, y: s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
+      if (Number.isFinite(lim.at)) data.push({ type: "scatter", mode: "markers", x: ends.map(() => lim.at), y: ends, marker: { symbol: ends.map((y) => (reached(y) ? "circle" : "circle-open")), size: 11, color: ink, line: { width: 2 } }, hoverinfo: "x+y" });
+      const shapes = Number.isFinite(lim.at)
+        ? [{ type: "line", xref: "x", yref: "paper", x0: lim.at, x1: lim.at, y0: 0, y1: 1, line: dashed }]
+        : ends.map((y) => ({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: y, y1: y, line: dashed }));
+      const low = Math.min(s.low, ...ends.map((y) => y - 1));
+      const high = Math.max(s.high, ...ends.map((y) => y + 1));
+      layout = { ...base, xaxis: axis(g.x, [window.min, window.max]), yaxis: axis(g.y, [low, high]), shapes };
+    } else if (g.kind === "curve") {
       const s = sampleCurve(g.f, range);
       data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
       layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? [s.low, s.high] : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
@@ -154,9 +180,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       {/* The equation as it reads, typeset, then what is drawn of it in words. */}
       {!error && parsed?.tex && <div className="graph-equation" aria-label="The equation, as it reads"><MathText text={`$$${parsed.tex}$$`} /></div>}
       {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status"><InlineText text={parsed.says} />{drawing ? " Drawing…" : ""}</p>}
+      {!error && parsed?.basis && <p className="hint graph-basis">{parsed.basis}</p>}
       {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
       <div ref={plot} className="graph-plot" hidden={!!error} />
-      <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). Drag a 3D graph to turn it.</p>
+      <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it.</p>
     </div>
   );
 }

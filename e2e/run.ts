@@ -889,6 +889,22 @@ try {
   await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });
   await page.waitForTimeout(800);
   await shot(page, "05j-graph-sphere");
+  // A limit: the curve of what is inside it, with the point approached marked and what the values approach said in words.
+  {
+    const graphPanel = page.locator(".graph-drawer");
+    await graphBox.fill("lim x->2 (x^2 - 4)/(x - 2)");
+    await graphPanel.getByRole("status").filter({ hasText: "As x → 2, y approaches 4" }).waitFor({ timeout: 5_000 });
+    await page.waitForFunction(() => (document.querySelector(".graph-drawer .graph-equation annotation")?.textContent ?? "").includes("\\lim_{x \\to 2}"), undefined, { timeout: 10_000 });
+    await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });
+    // The open circle at the value approached, and the dashed line at the point.
+    await graphPanel.locator(".graph-plot .scatterlayer .trace").nth(1).locator(".point").first().waitFor({ timeout: 20_000 });
+    if (!(await graphPanel.locator(".graph-plot .shapelayer path").count())) throw new Error("the limit's graph has no line at the point approached");
+    await page.waitForTimeout(500);
+    await shot(page, "05k-graph-limit");
+    await graphBox.fill("lim x->0 abs(x)/x");
+    await graphPanel.getByRole("status").filter({ hasText: "the two sides differ, so there is no limit" }).waitFor({ timeout: 5_000 });
+    log("graph: a limit is drawn with the point approached marked; a limit whose sides differ says so");
+  }
   await graphBox.fill("y = x +");
   await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
   await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();
