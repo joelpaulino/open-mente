@@ -162,7 +162,28 @@ const POINTS = 33;
  * point are right even for a difference that small to its sixth power. Numbers are told apart to sixty figures (the
  * library's usual allowance, twelve, would call a point this close to a whole number that whole number).
  */
-const exact = create(all!, { number: "BigNumber", precision: 100, relTol: 1e-60, absTol: 1e-63 });
+function longArithmetic(figures: number) {
+  const math = create(all!, { number: "BigNumber", precision: figures, relTol: 1e-60, absTol: 1e-63 });
+  // The hyperbolic functions by the exponential, which is quick at any size (the library's own take seconds far out).
+  // Anything that isn't one of its long numbers goes to the library's own.
+  const own = { sinh: math.sinh, cosh: math.cosh, tanh: math.tanh, coth: math.coth, sech: math.sech, csch: math.csch } as Record<string, (x: unknown) => unknown>;
+  const by = (name: string, of: (up: BigNumber, down: BigNumber) => BigNumber) => (x: unknown) => (math.isBigNumber(x) ? of(x.exp(), x.neg().exp()) : own[name]!(x));
+  math.import(
+    {
+      sinh: by("sinh", (up, down) => up.minus(down).div(2)),
+      cosh: by("cosh", (up, down) => up.plus(down).div(2)),
+      tanh: by("tanh", (up, down) => up.minus(down).div(up.plus(down))),
+      coth: by("coth", (up, down) => up.plus(down).div(up.minus(down))),
+      sech: by("sech", (up, down) => math.bignumber(2).div(up.plus(down))),
+      csch: by("csch", (up, down) => math.bignumber(2).div(up.minus(down))),
+    },
+    { override: true },
+  );
+  return math;
+}
+const exact = longArithmetic(100);
+/** The same with two hundred figures: the closest value is worked out again with it, and must come out the same. */
+const exacter = longArithmetic(200);
 
 /** What a list of values shows: a number with how far off it may be, an infinity, "none" (no values), or null (can't be read off them). */
 type Reading = { to: number; unsure: number } | number | "none" | null;
@@ -170,11 +191,13 @@ type Reading = { to: number; unsure: number } | number | "none" | null;
 /**
  * What a list of values taken ever closer shows (the last is the closest). `steps[k]` is values[k] − values[k − 1],
  * worked out before rounding to sixteen figures where that was possible. `tiny`: beside the values on the way, a
- * number smaller than this share of them is rounding, not a value. Cautious on purpose: a number only when the
+ * number smaller than this share of them is rounding, not a value. `guarded`: the closest values were left out, not
+ * because the function has none there but because working them out was not attempted (see `approachesExactly`), so
+ * their absence says nothing. Cautious on purpose: a number only when the
  * values close in on it in a way that says where they end, an infinity only when they grow steadily without
  * slowing, and anything else is "can't be read off them".
  */
-function reading(values: number[], steps: number[], tiny: number): Reading {
+function reading(values: number[], steps: number[], tiny: number, guarded = false): Reading {
   let end = values.length;
   while (end > 0 && !Number.isFinite(values[end - 1]!)) end--;
   const kept = values.map((_, k) => k).filter((k) => k < end && Number.isFinite(values[k]!));
@@ -190,6 +213,7 @@ function reading(values: number[], steps: number[], tiny: number): Reading {
     // Closer in, the values stop being numbers (too large to hold, or not defined). Shooting up by a thousandfold a
     // step is growth without bound; a value that had stopped moving is that value; anything else can't be told.
     const [x, y, z] = [Math.abs(v[n - 3] ?? NaN), Math.abs(v[n - 2] ?? NaN), Math.abs(a)];
+    if (guarded) return n >= 6 && a !== 0 && d.slice(-5).every((x2) => Math.abs(x2) <= 1e-12 * (1 + Math.abs(a))) ? { to: a, unsure: 0 } : null;
     if (x > 0 && z >= 1000 * y && y >= 1000 * x && Math.sign(a) === Math.sign(v[n - 2]!)) return up;
     // (Or by thirty figures in one step, when only two values could be held at all: e^(x²).)
     if (n >= 2 && y > 0 && z >= 1e30 * y && Math.sign(a) === Math.sign(v[n - 2]!)) return up;
@@ -197,15 +221,26 @@ function reading(values: number[], steps: number[], tiny: number): Reading {
     return null;
   }
   if (n < 8) return null;
-  const big = Math.max(...v.map(Math.abs));
-  const number = (to: number, unsure: number): Reading => ({ to: Math.abs(to) <= tiny * big ? 0 : to, unsure });
+  // (The values nearby: the last ten. Where the reading began, the function may have been of another size altogether.)
+  const big = Math.max(...v.slice(-10).map(Math.abs));
+  // (With a hundred figures, what is left after the sixtieth is rounding whatever the values around it.)
+  const number = (to: number, unsure: number): Reading => ({ to: Math.abs(to) <= tiny * big || (tiny < 1e-20 && Math.abs(to) <= 1e-60) ? 0 : to, unsure });
   const sizes = v.slice(-6).map(Math.abs);
   // The values themselves a fixed share of the one before, each time (a power of the distance, and nothing added): zero.
   const shares = sizes.slice(1).map((x, k) => x / sizes[k]!);
   if (shares.every((q) => q <= 0.9) && spread(shares) <= 1e-6) return { to: 0, unsure: 0 };
   const last = d.slice(-5);
-  // Not changing at all: that is the value.
-  if (last.every((x) => Math.abs(x) <= 1e-12 * (1 + Math.abs(a)))) return number(a, Math.max(...last.map(Math.abs)));
+  // Not changing at all: that is the value. Unless it is exactly nothing, reached in one leap after standing still
+  // or creeping: a difference of numbers too large for even a hundred figures collapses like that (cosh²x − sinh²x,
+  // far out, is 1, then all at once 0), and what it collapses to is not the limit.
+  const still = (x: number) => Math.abs(x) <= 1e-12 * (1 + Math.abs(a));
+  if (last.every(still)) {
+    let from = n - 1;
+    while (from > 0 && still(d[from]!)) from--;
+    const before = Math.max(...[1, 2, 3].map((k) => Math.abs(d[from - k] ?? 0)));
+    if (a === 0 && d.slice(from + 1).every((x) => x === 0) && from >= 2 && Math.abs(d[from]!) > 100 * before) return null;
+    return number(a, Math.max(...last.map(Math.abs)));
+  }
   // Closing in with each step a fixed share of the one before (how a power of the distance closes in): where it ends
   // can be worked out. A share that drifts, or is near one, is closing in too slowly to say where.
   const [d3, d2, d1, d0] = last.slice(-4) as [number, number, number, number];
@@ -250,7 +285,7 @@ export function settles(values: number[]): Approach {
 }
 
 /** The values of a function at a list of points, closest last, and the step into each. */
-type Sampled = { values: number[]; steps: number[] };
+type Sampled = { values: number[]; steps: number[]; /** The closest values were left out unworked (not for want of a value). */ guarded?: boolean; /** The closest value came out differently with more figures: a hundred were not enough, and nothing can be read. */ lost?: boolean };
 
 /**
  * What a function's values approach at a point, from each side: from values ever closer to it (or ever further out,
@@ -260,11 +295,12 @@ type Sampled = { values: number[]; steps: number[] };
  * a tenth away.
  */
 function approach(finite: boolean, sample: (dir: 1 | -1, shift: number) => Sampled, here: number, around: number, tiny: number): { left: Approach; right: Approach } {
-  const close = (x: { to: number; unsure: number }, y: { to: number; unsure: number }) => Math.abs(x.to - y.to) <= 3 * (x.unsure + y.unsure) + 1e-9 * (1 + Math.abs(x.to));
+  const close = (x: { to: number; unsure: number }, y: { to: number; unsure: number }) => Math.abs(x.to - y.to) <= 3 * (x.unsure + y.unsure) + 1e-12 * (1 + Math.abs(x.to));
   const agreed = (dir: 1 | -1): Reading => {
     const [first, second] = [sample(dir, 1), sample(dir, 0.77)];
-    const one = reading(first.values, first.steps, tiny);
-    const two = reading(second.values, second.steps, tiny);
+    if (first.lost || second.lost) return null;
+    const one = reading(first.values, first.steps, tiny, first.guarded);
+    const two = reading(second.values, second.steps, tiny, second.guarded);
     if (one === "none" || two === "none") return one === two ? "none" : null;
     if (one === null || two === null) return null;
     if (typeof one === "number" || typeof two === "number") return one === two ? one : null;
@@ -284,7 +320,7 @@ function approach(finite: boolean, sample: (dir: 1 | -1, shift: number) => Sampl
   // (Its value there, when that is nothing beside the values around it, is zero: rounding in the arithmetic. And only
   // when they are the same to a part in a million: a value set apart from the rest by a little is not the limit.)
   const at = Number.isFinite(here) && Math.abs(here) <= tiny * around ? 0 : here;
-  const snap = (r: Reading): Reading => (numbers(r) && Number.isFinite(at) && Math.abs(r.to - at) <= Math.min(3 * r.unsure + 1e-9 * (1 + Math.abs(at)), 1e-6 * (1 + Math.abs(at))) ? { to: at, unsure: 0 } : r);
+  const snap = (r: Reading): Reading => (numbers(r) && Number.isFinite(at) && Math.abs(r.to - at) <= Math.min(3 * r.unsure + 1e-12 * (1 + Math.abs(at)), 1e-6 * (1 + Math.abs(at))) ? { to: at, unsure: 0 } : r);
   return { left: shown(snap(left)), right: shown(snap(right)) };
 }
 
@@ -309,22 +345,44 @@ class TooSlow extends Error {}
  * (worked out to a hundred figures too: a = pi is π, not its first sixteen figures); `to` the point, as mathjs reads
  * it, or an infinity. `reach` is how close the closest values were (how far out, for an infinity): what the function
  * does nearer than that isn't seen. Arithmetic on numbers with millions of figures (e^x far out, inside a sine) can
- * take minutes, and can't be stopped once begun. So a value is worked out only where `usual`, the same function in
- * a computer's usual arithmetic, has one (where that overflows, the numbers inside are the astronomic ones), and
- * past a time limit this throws `TooSlow`.
+ * take minutes, and can't be stopped once begun. So for an expression with a function that is slow on such numbers
+ * (the trigonometric ones, and a few more), a value is worked out only where `usual`, the same
+ * function in a computer's usual arithmetic, has one: where that overflows, the numbers inside are the astronomic
+ * ones. Values left out that way prove nothing (`guarded`). Powers, roots, exponentials and logarithms are quick
+ * at any size and are always worked out. Past a time limit this throws `TooSlow`.
  */
 export function approachesExactly(text: string, name: string, given: [string, string][], to: string | number, usual: (x: number) => number): { left: Approach; right: Approach; reach: number } {
   const code = exact.compile(text);
   const scope: Record<string, unknown> = {};
   for (const [letter, value] of given) scope[letter] = exact.evaluate(value, { ...scope });
+  // The same with two hundred figures, for the check of the closest value.
+  const again = exacter.compile(text);
+  const scope2: Record<string, unknown> = {};
+  for (const [letter, value] of given) scope2[letter] = exacter.evaluate(value, { ...scope2 });
+  /** Does the value at this point come out the same with two hundred figures (to thirty)? */
+  const holds = (x: BigNumber, y: BigNumber): boolean => {
+    try {
+      const z = again.evaluate({ ...scope2, [name]: exacter.bignumber(x.toString()) }) as unknown;
+      if (!exacter.isBigNumber(z) || !z.isFinite()) return true;
+      const y2 = exacter.bignumber(y.toString());
+      return z.minus(y2).abs().lte(z.abs().plus(y2.abs()).times("1e-30").plus("1e-60"));
+    } catch {
+      return true;
+    }
+  };
   // The time limit: for any one value (the next, further out, takes longer still: a value that takes a hundred times
   // the usual is the sign of numbers with millions of figures), and, generously, for the whole reading.
   const started = performance.now();
+  const slowOnHuge = /\b(sin|cos|tan|sec|csc|cot|asin|acos|atan|acot|asec|acsc|asinh|acosh|atanh|zeta|gamma|lgamma|erf|factorial|mod)\b|[!%]/.test(text);
+  let leftOut = false;
   // The function's value at a point: a number to a hundred figures, or nothing where it has none (or isn't real).
   const f = (x: BigNumber): BigNumber | null => {
     const before = performance.now();
     if (before - started > 3000) throw new TooSlow();
-    if (!Number.isFinite(usual(x.toNumber()))) return null;
+    if (slowOnHuge && !Number.isFinite(usual(x.toNumber()))) {
+      leftOut = true;
+      return null;
+    }
     let b: unknown;
     try {
       const y = code.evaluate({ ...scope, [name]: x }) as unknown;
@@ -343,13 +401,20 @@ export function approachesExactly(text: string, name: string, given: [string, st
   const count = at ? Math.min(80, Math.ceil(Math.log((0.1 * size) / 1e-8) / Math.log(1 / CLOSER)) + 1) : POINTS;
   const sample = (dir: 1 | -1, shift: number): Sampled => {
     const ys: (BigNumber | null)[] = [];
+    const xs: BigNumber[] = [];
+    leftOut = false;
     let h = exact.bignumber(at ? 0.1 * size * shift : 10 * shift);
     for (let k = 0; k < count; k++) {
-      ys.push(f(at ? (dir > 0 ? at.plus(h) : at.minus(h)) : h.times(outward)));
+      xs.push(at ? (dir > 0 ? at.plus(h) : at.minus(h)) : h.times(outward));
+      ys.push(f(xs[k]!));
       h = at ? h.times(closer) : h.div(closer);
     }
+    // The closest value that was worked out, worked out again with twice the figures.
+    let closest = ys.length - 1;
+    while (closest >= 0 && !ys[closest]) closest--;
+    const lost = closest >= 0 && !holds(xs[closest]!, ys[closest]!);
     const values = ys.map((y) => (y ? y.toNumber() : NaN));
-    return { values, steps: ys.map((y, k) => (k && y && ys[k - 1] ? y.minus(ys[k - 1]!).toNumber() : NaN)) };
+    return { values, steps: ys.map((y, k) => (k && y && ys[k - 1] ? y.minus(ys[k - 1]!).toNumber() : NaN)), guarded: leftOut, lost };
   };
   const tenth = at ? [f(at.minus(0.1 * size)), f(at.plus(0.1 * size))].flatMap((y) => (y ? [Math.abs(y.toNumber())] : [])) : [];
   const here = at ? f(at) : null;
@@ -590,7 +655,7 @@ export function readGraph(input: string): Parsed {
       at = value;
     }
     const f = fn(body, [v], scope);
-    const near = Number.isFinite(at) ? [0.3, 0.1, 0.01, -0.01, -0.1, -0.3].map((h) => [at + h * Math.max(1, Math.abs(at))]) : [10, 100, 1000].map((x) => [at > 0 ? x : -x]);
+    const near = Number.isFinite(at) ? [0.3, 0.1, 0.01, -0.01, -0.1, -0.3].map((h) => [at + h * Math.max(1, Math.abs(at))]) : [1, 2, 5, 10, 100, 1000].map((x) => [at > 0 ? x : -x]);
     drawable(f, near);
     let left: Approach;
     let right: Approach;
@@ -630,6 +695,7 @@ export function readGraph(input: string): Parsed {
       says = definite(a) ? `As ${where} ${from}, ${out} ${one(a)}.` : a === "none" ? `As ${where} ${from}: no values were found on that side.` : `As ${where} ${from}, ${unread}.`;
     } else if (definite(left) && left === right) says = `As ${where}, ${out} ${one(left)}${Number.isFinite(left) && !Number.isFinite(f(at)) ? ` (the function has no value at ${v} = ${said(at)} itself)` : ""}.`;
     else if (definite(left) && definite(right)) says = `As ${where}, ${out} ${one(left)} from the left and ${one(right)} from the right: the two sides differ, so there is no limit.`;
+    else if (left === "none" && right === "none") says = `As ${where}: no values of the function could be worked out near ${v} = ${said(at)} (they may be too large to hold).`;
     else if (left === "none" || right === "none") {
       const a = left === "none" ? right : left;
       const has = left === "none" ? "right" : "left";
