@@ -50,11 +50,20 @@ function inline(text: string, keyBase: string): ReactNode[] {
   // single star inside it is not its end.
   // Then *italic* (not a lone star: it needs text right inside both stars).
   // Which "$" opens a formula and which is a price is `mathEnd`'s to say.
-  const re = /(\$)|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|\*(?!\*)|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
+  // (Each way of taking a character inside bold or italics is the only way for that character: a "$…$" pair, a "$"
+  // with no partner on the line, a lone star, anything else. So a run that never closes, as while a reply is still
+  // arriving, is given up in one pass; with overlapping ways it took twice as long for every formula on the line.)
+  const re = /(\$)|`([^`\n]+)`|\*\*((?:\$[^$\n]*\$|\$(?![^$\n]*\$)|\*(?!\*)|[^*$\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]*\$|\$(?![^$\n]*\$)|[^*$\n])*?[^\s*])\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
   while ((m = re.exec(text))) {
+    // "x**2" and "(x - 1)**2" are powers as a program writes them, not the start of bold: two stars with a letter,
+    // digit or closing bracket right before them and no space after.
+    if (m[3] !== undefined && /[\p{L}\p{N})\]]/u.test(text[m.index - 1] ?? "") && /\S/.test(text[m.index + 2] ?? "")) {
+      re.lastIndex = m.index + 2;
+      continue;
+    }
     // "2*x*y" and "f*g*h" are products, not italics: a star touching a letter or digit on its outer side stays a star.
     if (m[4] !== undefined && (/[\p{L}\p{N}]/u.test(text[m.index - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[re.lastIndex] ?? ""))) {
       re.lastIndex = m.index + 1;
@@ -82,10 +91,11 @@ function inline(text: string, keyBase: string): ReactNode[] {
       const cut = closesAt(whole, mark);
       const inner = cut < 0 ? whole : whole.slice(0, cut);
       if (cut >= 0) re.lastIndex = m.index + mark.length + cut + mark.length;
-      // Three stars each side ("***both***") is bold and italic at once: the pattern stops a star short of its end.
-      if (mark === "**" && cut < 0 && whole.startsWith("*") && text[re.lastIndex] === "*") {
+      // Bold that ends in italics ("**Step *one***", "***both***") ends in three stars: the pattern stops at the first
+      // two, a star short. With an italic still open inside it and a star waiting after it, that star is its end.
+      if (mark === "**" && cut < 0 && (whole.match(/\*/g) ?? []).length % 2 === 1 && text[re.lastIndex] === "*") {
         re.lastIndex++;
-        out.push(<strong key={key}><em>{inline(whole.slice(1), key)}</em></strong>);
+        out.push(<strong key={key}>{inline(`${whole}*`, key)}</strong>);
       } else out.push(m[3] !== undefined ? <strong key={key}>{inline(inner, key)}</strong> : <em key={key}>{inline(inner, key)}</em>);
     }
     last = re.lastIndex;
@@ -138,9 +148,11 @@ const bullet = (line: string) => {
   return m && !(line.trimStart().startsWith("-") && MATHS.test(m[1]!)) ? m[1]! : null;
 };
 /** "## A heading": one to six hashes, a space, the words (hashes closing it are left out). */
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
-/** A line of three or more dashes, stars or underscores and nothing else: a rule across the text. */
-const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
+/** "# of students = 30" is a count, not a heading: one hash before "of …" or before an equation is left as written. */
+const COUNT = /^(?:of\b|[^=]*=)/;
+/** A line of three or more dashes or stars and nothing else: a rule across the text. (Underscores are a blank to fill in.) */
+const RULE = /^\s{0,3}([-*])(?:\s*\1){2,}\s*$/;
 type Segment = { table: string[][] } | { lines: string[] } | { list: "ol" | "ul"; start: number; items: string[][] } | { heading: string; level: number } | { rule: true };
 
 function segments(lines: string[]): Segment[] {
@@ -154,7 +166,7 @@ function segments(lines: string[]): Segment[] {
     const line = lines[i]!;
     const numbered = NUMBERED.exec(line);
     const heading = HEADING.exec(line);
-    if (heading && heading[2]) {
+    if (heading && heading[2] && !(heading[1] === "#" && COUNT.test(heading[2]))) {
       flush();
       out.push({ heading: heading[2], level: heading[1]!.length });
     } else if (RULE.test(line)) {
@@ -273,7 +285,7 @@ export function MathText({ text, className }: { text: string; className?: string
             } else if ("heading" in seg) {
               // A heading inside a text: one size up for the first two levels, bold for the rest. (Not the page's own
               // headings: a reply or a lesson's section is read under those.)
-              blocks.push(<p key={key} className={`md-heading ${seg.level <= 2 ? "major" : ""}`} role="heading" aria-level={Math.min(6, seg.level + 3)}>{inline(seg.heading, key)}</p>);
+              blocks.push(<p key={key} className={seg.level <= 2 ? "md-heading major" : "md-heading"} role="heading" aria-level={Math.min(6, seg.level + 3)}>{inline(seg.heading, key)}</p>);
             } else if ("rule" in seg) {
               blocks.push(<hr key={key} className="md-rule" />);
             } else if ("list" in seg) {
