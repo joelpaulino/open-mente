@@ -789,6 +789,26 @@ export class Store {
     return out;
   }
 
+  /**
+   * What the class a goal belongs to says of itself (CK6, CK7): the goal's and its parents' statements and notes,
+   * their syllabus, exam spec and notes, the course document they were built from, and their roadmaps (each
+   * concept's title and what mastering it means; a concept taught as programming says "programming"). Read to
+   * know whether the class has programming in it.
+   */
+  classSays(goalId: string): { statement: string; targetNote: string | null }[] {
+    const family = [...this.ancestors(goalId), this.getGoal(goalId)];
+    const out: { statement: string; targetNote: string | null }[] = family.map((g) => ({ statement: g.statement, targetNote: g.targetNote ?? null }));
+    for (const g of family) {
+      for (const s of this.sources(g.id)) out.push({ statement: s.title, targetNote: s.text.slice(0, 100_000) });
+      const pages = this.db.all<{ text: string }>("SELECT text FROM document_pages WHERE goal_id = ? ORDER BY page LIMIT 400", g.id);
+      if (pages.length) out.push({ statement: "", targetNote: pages.map((p) => p.text).join("\n").slice(0, 200_000) });
+      for (const c of this.db.all<{ title: string; mastery_criteria: string; pack: string }>("SELECT title, mastery_criteria, pack FROM concepts WHERE goal_id = ?", g.id)) {
+        out.push({ statement: c.pack === "programming" ? `${c.title} (programming)` : c.title, targetNote: c.mastery_criteria });
+      }
+    }
+    return out;
+  }
+
   /** Every goal below this one, at any depth. */
   descendants(goalId: string): Goal[] {
     const out: Goal[] = [];
