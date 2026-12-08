@@ -781,6 +781,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .panel.next.stacked .cta { border-top: 1px solid var(--line); padding-top: 14px; }
 .panel.next.stacked .cta .push-end { margin-left: auto; }
 /* Lists in lessons and worked solutions: one step per item, with room between them */
+/* A formula and the punctuation after it, kept on one line. */
+.math-keep { white-space: nowrap; }
 /* A heading or a rule written inside a text (a tutor's reply, a lesson's section). */
 .math-text .md-heading { font-weight: 700; margin: 0.9em 0 0.3em; }
 .math-text .md-heading.major { font-size: 1.12em; }

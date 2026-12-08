@@ -3,6 +3,21 @@ import { describe, expect, it } from "vitest";
 import { displayTex, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("MathText", () => {
+  it("keeps the punctuation after a formula on the formula's line", () => {
+    const html = renderToStaticMarkup(<MathText text={"for any real $n$. Then ($x$), and \"$y$\"; but $z$ alone and $w$ - not a dash."} />);
+    // The full stop, the bracket and comma, the quote and semicolon: each inside the same unbreakable run as its formula.
+    expect(html.match(/<span class="math-keep">/g)).toHaveLength(3);
+    expect(html).toMatch(/<span class="math-keep"><span class="math-inline">.*?<\/span>\.<\/span> Then \(/);
+    expect(html).toMatch(/<\/span>\),<\/span> and/);
+    expect(html).toMatch(/<\/span>&quot;;<\/span> but/);
+    // Nothing after it, or a space first: the formula as it was.
+    expect(html).toMatch(/but <span class="math-inline">/);
+    expect(html).toContain("</span> - not a dash.");
+    // A space left before the full stop is not shown; an ellipsis or a decimal after a formula is not taken for one.
+    expect(renderToStaticMarkup(<MathText text={"for any real $n$ ."} />)).toMatch(/<\/span>\.<\/span><\/p>/);
+    expect(renderToStaticMarkup(<MathText text={"so $x$ ... and $y$ .5"} />)).not.toContain("math-keep");
+  });
+
   it("reads bold that holds italics, and both at once", () => {
     const html = renderToStaticMarkup(<MathText text={"**Step 3 (if you want to see *why* the rule works):**\nThen ***both*** and **a*b** and 2*x*y."} />);
     expect(html).toContain("<strong>Step 3 (if you want to see <em>why</em> the rule works):</strong>");

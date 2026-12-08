@@ -65,8 +65,13 @@ function inline(text: string, keyBase: string): ReactNode[] {
     if (m.index > last) out.push(plainDollars(text.slice(last, m.index)));
     const key = `${keyBase}-${i++}`;
     if (m[1] !== undefined) {
-      out.push(renderMath(text.slice(m.index + 1, end), false, key));
-      re.lastIndex = end + 1;
+      // Punctuation right after a formula stays on its line: a full stop alone at the start of the next line reads as a
+      // stray mark ("…for any real n" / "."). Closing brackets and quotes go with it.
+      // (A space a writer left before the full stop, "$n$ .", is not shown.)
+      const after = /^(?:[ \t]*[.,;:!?](?![.\d])|[)\]}”’"'])+/.exec(text.slice(end + 1))?.[0] ?? "";
+      const math = renderMath(text.slice(m.index + 1, end), false, key);
+      out.push(after ? <span key={`${key}k`} className="math-keep">{math}{after.replace(/[ \t]+/g, "")}</span> : math);
+      re.lastIndex = end + 1 + after.length;
     } else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
     else {
       // Bold can hold math or code ("**What does $\lim f(x)$ mean?**"): parse inside it too. The pattern lets a run
