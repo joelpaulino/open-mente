@@ -179,56 +179,51 @@ function reading(values: number[]): Reading {
     return null;
   }
   if (n < 8) return null;
-  // Heading for zero: each value at most nine tenths of the one before.
+  // Next to the values the function takes on the way, a number this small is nothing: rounding in the arithmetic, not a value.
+  const big = Math.max(...v.map(Math.abs));
+  const number = (to: number, unsure: number): Reading => ({ to: Math.abs(to) <= 1e-9 * big ? 0 : to, unsure });
   const sizes = v.slice(-6).map(Math.abs);
-  if (sizes.every((x, k) => k === 0 || x <= 0.9 * sizes[k - 1]!)) return { to: 0, unsure: 0 };
-  const grows = () => {
-    const sign = Math.sign(a);
-    if (!v.slice(-6).every((x) => Math.sign(x) === sign)) return false;
-    for (let k = 1; k < sizes.length; k++) if (!(sizes[k]! > sizes[k - 1]!)) return false;
-    // Not slowing down at all (a value closing in on a number rises ever more slowly), and well past where it began.
-    return sizes[5]! - sizes[4]! >= 0.999 * (sizes[2]! - sizes[1]!) && sizes[5]! >= 3 * Math.abs(v[0]!);
-  };
+  // The values themselves a fixed share of the one before, each time (a power of the distance, and nothing added): zero.
+  const shares = sizes.slice(1).map((x, k) => x / sizes[k]!);
+  if (shares.every((q) => q <= 0.9) && spread(shares) <= 1e-6) return { to: 0, unsure: 0 };
+  // Not changing at all: that is the value.
+  if (spread(v.slice(-6)) <= 1e-9 * (1 + Math.abs(a))) return number(a, spread(v.slice(-6)));
+  // Closing in with each step a fixed share of the one before (how a power of the distance closes in): where it ends
+  // can be worked out. Looked for at the closest values first, then a little further off: rounding in the arithmetic
+  // grows as the point is neared (a difference of nearly equal numbers), so the closest values can be the worst.
+  // A share that drifts, or is near one, is closing in too slowly to say where.
+  for (let back = 0; back <= Math.min(14, n - 6); back++) {
+    const at = n - 1 - back;
+    const x = v[at]!;
+    const d = [x - v[at - 1]!, v[at - 1]! - v[at - 2]!, v[at - 2]! - v[at - 3]!, v[at - 3]! - v[at - 4]!];
+    if (!(d.every((y) => y > 0) || d.every((y) => y < 0))) continue;
+    const r1 = d[0]! / d[1]!;
+    const r2 = d[1]! / d[2]!;
+    const r3 = d[2]! / d[3]!;
+    const drifts = Math.max(Math.abs(r1 - r2), Math.abs(r2 - r3));
+    if (r1 > 0.9 || drifts > 0.05 * (1 - r1) ** 2) continue;
+    const ends = (y: number, step: number, share: number) => y + (step * share) / (1 - share);
+    const to = ends(x, d[0]!, r1);
+    // How far off: how much the answer moved in one step, and how much the drift in the share could move it.
+    const unsure = Math.max(Math.abs(to - ends(v[at - 1]!, d[1]!, r2)), (Math.abs(d[0]!) * drifts) / (1 - r1) ** 2, back > 0 ? 1e-7 * (1 + Math.abs(to)) : 0);
+    if (unsure > 5e-4 * (1 + Math.abs(to))) continue;
+    // The values nearer than these must bear it out: no further from that end than these were, but for rounding.
+    if (!v.slice(at + 1).every((y) => Math.abs(y - to) <= Math.abs(x - to) + 1e-5 * (1 + Math.abs(to)))) continue;
+    return number(Math.abs(to) <= 3 * unsure + 1e-12 ? 0 : to, unsure);
+  }
+  // Swinging about a value, ever less: the value is within the last swings.
   const w = Math.min(8, Math.floor(n / 2));
-  const tail = spread(v.slice(-w));
-  const before = spread(v.slice(-2 * w, -w));
-  // Not changing at all: that is the value (nothing, when it is nothing beside what the values were).
-  if (tail <= 1e-9 * (1 + Math.abs(a))) return { to: Math.abs(a) <= 1e-9 * Math.max(...v.map(Math.abs)) ? 0 : a, unsure: tail };
-  if (tail <= 0.5 * before) {
-    // Closing in. The steps between the last values, closest first.
-    const d = [a - v[n - 2]!, v[n - 2]! - v[n - 3]!, v[n - 3]! - v[n - 4]!, v[n - 4]! - v[n - 5]!];
-    if (d.every((x) => x > 0) || d.every((x) => x < 0)) {
-      // Each step a fixed share of the one before (how a power of the distance closes in): then where it ends can be
-      // worked out. A share that drifts, or is near one, is closing in too slowly to say where.
-      const r1 = d[0]! / d[1]!;
-      const r2 = d[1]! / d[2]!;
-      const r3 = d[2]! / d[3]!;
-      const drifts = Math.max(Math.abs(r1 - r2), Math.abs(r2 - r3));
-      if (r1 <= 0.9 && drifts <= 0.05 * (1 - r1) ** 2) {
-        const ends = (x: number, step: number, share: number) => x + (step * share) / (1 - share);
-        const to = ends(a, d[0]!, r1);
-        // How far off: how much the answer moved in one step, and how much the drift in the share could move it.
-        const unsure = Math.max(Math.abs(to - ends(v[n - 2]!, d[1]!, r2)), (Math.abs(d[0]!) * drifts) / (1 - r1) ** 2);
-        if (unsure <= 5e-4 * (1 + Math.abs(to))) return { to: Math.abs(to) <= 3 * unsure + 1e-12 ? 0 : to, unsure };
-      }
-    } else {
-      // Swinging about a value, ever less: the value is within the last swings.
-      const unsure = spread(v.slice(-6));
-      if (unsure <= 5e-4 * (1 + Math.abs(a))) return { to: Math.abs(a) <= 3 * unsure + 1e-12 ? 0 : a, unsure };
-    }
-    // Steps too small to tell apart from rounding in the arithmetic: the last values agree to the places shown.
+  if (spread(v.slice(-w)) <= 0.5 * spread(v.slice(-2 * w, -w))) {
     const unsure = spread(v.slice(-6));
-    if (unsure <= 1e-5 * (1 + Math.abs(a))) return { to: a, unsure };
+    const last = v.slice(-9).map((y, k, xs) => (k ? y - xs[k - 1]! : 0)).slice(1);
+    const oneWay = last.every((y) => y > 0) || last.every((y) => y < 0);
+    if (!oneWay && unsure <= 5e-4 * (1 + Math.abs(a))) return number(Math.abs(a) <= 3 * unsure + 1e-12 ? 0 : a, unsure);
   }
-  // Rounding in the arithmetic grows as the point is neared (a difference of nearly equal numbers), so the closest
-  // values can be the worst. A run of six values, a little further off, that agree to seven places, with nothing
-  // nearer straying from them by more than that rounding could: that value.
-  for (let k = n - 6; k >= Math.max(0, n - 16); k--) {
-    const run = v.slice(k, k + 6);
-    const mean = run.reduce((x, y) => x + y, 0) / 6;
-    if (spread(run) <= 1e-7 * (1 + Math.abs(mean)) && v.slice(k + 6).every((x) => Math.abs(x - mean) <= 1e-4 * (1 + Math.abs(mean)))) return { to: mean, unsure: 1e-7 * (1 + Math.abs(mean)) };
-  }
-  return grows() ? up : null;
+  // Growing without bound: every one of the last values larger than the one before, with one sign, not slowing down
+  // at all (a value closing in on a number rises ever more slowly), and well past where it began.
+  const sign = Math.sign(a);
+  const rising = v.slice(-6).every((y) => Math.sign(y) === sign) && sizes.every((y, k) => k === 0 || y > sizes[k - 1]!);
+  return rising && sizes[5]! - sizes[4]! >= 0.999 * (sizes[2]! - sizes[1]!) && sizes[5]! >= 3 * Math.abs(v[0]!) ? up : null;
 }
 
 /** A number read off values, to the places that can be trusted: four decimal places (four figures, below one), fewer when it may be further off than that. */
@@ -277,8 +272,12 @@ export function approaches(f: (v: number) => number, at: number): { left: Approa
   // The two sides at the same value, as far as either can be trusted: one value.
   if (numbers(left) && numbers(right) && close(left, right)) left = right = { to: left.unsure <= right.unsure ? left.to : right.to, unsure: Math.max(left.unsure, right.unsure) };
   // The function's own value at the point, when it has one and the values close in on it: the limit is that value.
-  const here = f(at);
-  const snap = (r: Reading): Reading => (numbers(r) && Number.isFinite(here) && Math.abs(r.to - here) <= 3 * r.unsure + 1e-9 * (1 + Math.abs(here)) ? { to: here, unsure: 0 } : r);
+  // (Its value there, when that is nothing beside the values around it, is zero: rounding in the arithmetic.)
+  const around = [f(at - far), f(at + far)].filter((x) => Number.isFinite(x)).map(Math.abs);
+  const there = f(at);
+  const here = Number.isFinite(there) && Math.abs(there) <= 1e-9 * Math.max(0, ...around) ? 0 : there;
+  // (Only when they are the same to a part in a million: a value set apart from the rest by a little is not the limit.)
+  const snap = (r: Reading): Reading => (numbers(r) && Number.isFinite(here) && Math.abs(r.to - here) <= Math.min(3 * r.unsure + 1e-9 * (1 + Math.abs(here)), 1e-6 * (1 + Math.abs(here))) ? { to: here, unsure: 0 } : r);
   left = snap(left);
   right = snap(right);
   return { left: shown(left), right: shown(right), reach: far * CLOSER ** (count - 1) };

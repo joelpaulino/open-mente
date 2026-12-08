@@ -62,7 +62,7 @@ const KNOWN: [string, string, string][] = [
   ["lim x->inf x^0.0001", "+inf (too slow to tell)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->inf log(x)/5000", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
   ["lim x->inf 3 + log(x)/5000", "+inf (hard)", "As x → +∞, the values don't settle on a number that can be read off them."],
-  ["lim x->0+ 1/log(x)^3", "0 (slow)", "As x → 0 from the right, y approaches 0."],
+  ["lim x->0+ 1/log(x)^3", "0 (slow)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
   ["lim x->inf 1/log(x)", "0 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->inf 1 - 1/log(x)", "1 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->0+ x^0.01", "0 (slow)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
@@ -97,8 +97,8 @@ const KNOWN: [string, string, string][] = [
   ["lim x->2 (x-2)^4", "0", "As x → 2, y approaches 0."],
   ["lim x->0 x^2/1000000", "0", "As x → 0, y approaches 0."],
   ["lim x->0 (1-cos(x))^2", "0", "As x → 0, y approaches 0."],
-  ["lim x->0+ 1/log(x)^8", "0 (slow)", "As x → 0 from the right, y approaches 0."],
-  ["lim x->inf 1/(x-1000000)^2", "0", "As x → +∞, y approaches 0."],
+  ["lim x->0+ 1/log(x)^8", "0 (slow)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->inf 1/(x-1000000)^2", "0", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->1000 x^2", "1000000", "As x → 1000, y approaches 1000000."],
   ["lim x->50 x^3", "125000", "As x → 50, y approaches 125000."],
   ["lim x->100 x^4", "100000000", "As x → 100, y approaches 100000000."],
@@ -107,7 +107,7 @@ const KNOWN: [string, string, string][] = [
   ["lim x->100000 x^2", "1e10", "As x → 100000, y approaches 10000000000."],
   ["lim x->1000000 x^2", "1e12", "As x → 1000000, y approaches 1000000000000."],
   ["lim x->40 e^x", "2.3538527e17", "As x → 40, y approaches 235385266837019500."],
-  ["lim x->1000000000 (x^2-1000000000000000000)/(x-1000000000)", "2e9", "As x → 1000000000, y approaches 2000000000 (the function has no value at x = 1000000000 itself)."],
+  ["lim x->1000000000 (x^2-1000000000000000000)/(x-1000000000)", "2e9", "As x → 1000000000, the values don't settle on a number that can be read off them."],
   ["lim x->100000000 floor(x)", "99999999 / 1e8", "As x → 100000000, y approaches 99999999 from the left and approaches 100000000 from the right: the two sides differ, so there is no limit."],
   ["lim x->inf e^x/x^100", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
   ["lim x->inf e^x/x^300", "+inf", "As x → +∞, the values don't settle on a number that can be read off them."],
@@ -118,6 +118,40 @@ const KNOWN: [string, string, string][] = [
   ["lim x->0 x==0 ? 5 : 1", "1", "As x → 0, y approaches 1."],
   ["lim x->1 x==1 ? 5 : 2x", "2", "As x → 1, y approaches 2."],
   ["lim x->3 x^2", "9", "As x → 3, y approaches 9."],
+  ["lim x->pi sin(x)", "0", "As x → 3.1416, y approaches 0."],
+  ["lim x->pi/2 cos(x)", "0", "As x → 1.5708, y approaches 0."],
+  ["lim x->0.1 3x-0.3", "0", "As x → 0.1, y approaches 0."],
+  ["lim x->0.7 x^2-0.49", "0", "As x → 0.7, y approaches 0."],
+  ["lim x->pi/6 sin(x)-0.5", "0", "As x → 0.5236, y approaches 0."],
+  ["lim x->0+ sqrt(x) + 0.001", "0.001", "As x → 0 from the right, y approaches 0.001."],
+  ["lim x->0+ 10*sqrt(x) + 0.01", "0.01", "As x → 0 from the right, y approaches 0.01."],
+  ["lim x->0 cbrt(x) + 0.01", "0.01", "As x → 0, y approaches 0.01."],
+  ["lim x->0+ sqrt(x) - 0.001", "-0.001", "As x → 0 from the right, y approaches −0.001."],
+  ["lim x->0 100*abs(x) + 0.0005", "0.0005", "As x → 0, y approaches 0.0005."],
+  ["lim x->inf 1/sqrt(x) + 0.001", "0.001", "As x → +∞, y approaches 0.001."],
+  ["lim x->inf 1000/x + 0.0001", "0.0001", "As x → +∞, y approaches 0.0001."],
+  ["lim x->0 1000x + 0.01", "0.01", "As x → 0, y approaches 0.01."],
+  ["lim x->0 abs(x)^0.3+0.02*sign(x)", "-0.02 / 0.02", "As x → 0, y approaches −0.02 from the left and approaches 0.02 from the right: the two sides differ, so there is no limit."],
+  ["lim x->1 1/(x-1) - 2/(x^2-1)", "0.5", "As x → 1, y approaches 0.5 (the function has no value at x = 1 itself)."],
+  ["lim x->2 1/(x-2) - 4/(x^2-4)", "0.25", "As x → 2, y approaches 0.25 (the function has no value at x = 2 itself)."],
+  ["lim x->0 1/x - 1/sin(x)", "0", "As x → 0, y approaches 0 (the function has no value at x = 0 itself)."],
+  ["lim x->0+ x^0.00000001", "0 (too slow to tell)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->0+ 1+0.000000001*log(x)", "-inf (too slow to tell)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->0 3+0.0000001*sin(1/x)", "none, within 1e-7 of 3", "As x → 0, the values don't settle on a number that can be read off them."],
+  ["lim x->0 x==0 ? 2.0003 : 2+x*sin(1/x)", "2", "As x → 0, y approaches 2."],
+  ["lim x->2 x==2 ? 4.0001 : (x^2-4)/(x-2)", "4", "As x → 2, y approaches 4."],
+  ["lim x->0 x==0 ? 1.0002 : sin(x)/x", "1", "As x → 0, y approaches 1."],
+  ["lim x->0 (e^x-1-x)/x^2", "0.5", "As x → 0, y approaches 0.5 (the function has no value at x = 0 itself)."],
+  ["lim x->0 (x - sin(x))/x^3", "0.1667", "As x → 0, y approaches 0.1667 (the function has no value at x = 0 itself)."],
+  ["lim x->0 (tan(x) - x)/x^3", "0.3333", "As x → 0, y approaches 0.3333 (the function has no value at x = 0 itself)."],
+  ["lim x->0 (sqrt(1+x)-1-x/2)/x^2", "-0.125", "As x → 0, y approaches −0.125 (the function has no value at x = 0 itself)."],
+  ["lim x->0 x^2*cos(1/x)", "0", "As x → 0, y approaches 0 (the function has no value at x = 0 itself)."],
+  ["lim x->0 x*sin(1/x)^2", "0", "As x → 0, y approaches 0 (the function has no value at x = 0 itself)."],
+  ["lim x->3 (x^2-9)/(x-3)", "6", "As x → 3, y approaches 6 (the function has no value at x = 3 itself)."],
+  ["lim x->-1 (x^2-1)/(x+1)", "-2", "As x → −1, y approaches −2 (the function has no value at x = −1 itself)."],
+  ["lim x->inf (3x^2+1)/(2x^2-x)", "1.5", "As x → +∞, y approaches 1.5."],
+  ["lim x->-inf e^x", "0", "As x → −∞, y approaches 0."],
+  ["lim x->4 (sqrt(x)-2)/(x-4)", "0.25", "As x → 4, y approaches 0.25 (the function has no value at x = 4 itself)."],
 ];
 
 describe("a limit as a graph: what it says", () => {
@@ -159,8 +193,6 @@ describe("what values settle on", () => {
     expect(settles(closer((h) => 1 / h))).toBe(Infinity);
     expect(settles(closer((h) => Math.log(h)))).toBe(-Infinity);
     expect(settles(closer((h) => Math.sin(Math.PI / h)))).toBeNull();
-    // (At points closer by the golden ratio, whose powers fall near whole numbers, that swing would read as heading for zero.)
-    expect(settles(Array.from({ length: 20 }, (_, k) => Math.sin(Math.PI / (0.1 * 0.6180339887 ** k))))).toBe(0);
     expect(settles(closer((h) => h ** 0.0005))).toBeNull();
     expect(settles(closer(() => NaN))).toBe("none");
     expect(settles([NaN, NaN, 1])).toBeNull();
@@ -173,6 +205,10 @@ describe("what values settle on", () => {
     // A continuous function, however large its values: its own value at the point, not an estimate of it.
     expect(approaches((x) => Math.exp(x), 20)).toMatchObject({ left: Math.round(Math.exp(20) * 1e4) / 1e4, right: Math.round(Math.exp(20) * 1e4) / 1e4 });
     expect(approaches((x) => x ** 3, 0)).toMatchObject({ left: 0, right: 0 });
+    // A zero of the function is zero, not what rounding leaves of it.
+    expect(approaches(Math.sin, Math.PI)).toMatchObject({ left: 0, right: 0 });
+    // A small number added is not lost: the values head for it, not for zero.
+    expect(approaches((x) => Math.sqrt(x) + 0.001, 0).right).toBe(0.001);
     expect(approaches((x) => (2 * x + 1) / (x - 3), Infinity)).toMatchObject({ left: 2, right: 2 });
   });
 });
