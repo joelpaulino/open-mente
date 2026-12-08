@@ -7,6 +7,7 @@ import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
+import { hasProgramming } from "../packs/math/pack.ts";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -283,6 +284,7 @@ export class SessionPreparer {
         assets.reading = own.reading ? forSession(own.reading) : null;
         const fromDocument = documentForConcept(store, goal.id, concept);
         const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
+          programming: hasProgramming(goal, concept, store.classSays(goal.id)),
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
           refresh: blueprint.refresh ?? false,
@@ -305,7 +307,7 @@ export class SessionPreparer {
           emit({ stage: "practice" });
           const r = await generateItems(
             pack,
-            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, ancestors: store.ancestors(goal.id), sourceTexts: sourceTextsFor(store, concept.id) },
+            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, ancestors: store.classSays(goal.id), sourceTexts: sourceTextsFor(store, concept.id) },
             {
               concept,
               count: blueprint.practiceCount,
@@ -328,7 +330,7 @@ export class SessionPreparer {
             emit({ stage: "practice", detail: `a review of ${earlier.title}` });
             const rr = await generateItems(
               earlierPack,
-              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, ancestors: store.ancestors(goal.id), sourceTexts: sourceTextsFor(store, earlier.id) },
+              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, ancestors: store.classSays(goal.id), sourceTexts: sourceTextsFor(store, earlier.id) },
               { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
             ).catch(() => null);
             stopIfCancelled();

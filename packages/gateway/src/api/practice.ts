@@ -202,7 +202,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         // Assessment questions stay with their assessment while it's open.
         // (Nor a worksheet's problems: those are answered on the worksheet.)
         // (Nor a programming problem written for a math class that has no programming in it: still kept, not shown.)
-        items: ((onSheet, ancestors) => store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id) && shownInPractice(i, goal, c, ancestors)).map(publicItem))(store.worksheetItemIds(c.id), store.ancestors(goal.id)),
+        items: ((onSheet, ancestors) => store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id) && shownInPractice(i, goal, c, ancestors)).map(publicItem))(store.worksheetItemIds(c.id), store.classSays(goal.id)),
       });
     } catch (err) {
       toHttp(err);
@@ -232,7 +232,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     try {
-      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, ancestors: store.ancestors(ctx.goal.id), signal: abort.signal, sourceTexts: sourceTextsFor(store, ctx.concept.id) };
+      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, ancestors: store.classSays(ctx.goal.id), signal: abort.signal, sourceTexts: sourceTextsFor(store, ctx.concept.id) };
       const existing = store.items(ctx.concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
       const result = await generateItems(pack, packCtx, {
         concept: ctx.concept,
