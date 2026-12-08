@@ -46,6 +46,8 @@ describe("text into Typst (D103, WS2)", () => {
     expect(markdownToTypst("- one\n- two")).toBe('#list([#"one"], [#"two"])');
     // Bold may hold italics: a single star inside it is not its end.
     expect(markdownToTypst("**Step 3 (to see *why*):**")).toBe('#strong[#"Step 3 (to see "#emph[#"why"]#"):"]');
+    expect(markdownToTypst("**Step *one***")).toBe('#strong[#"Step "#emph[#"one"]]');
+    expect(markdownToTypst("a**2 + 2*a*b + b**2")).toBe('#"a**2 + 2*a*b + b**2"');
     // Prices are text, not a formula between two dollar signs; "\$" is a dollar sign.
     expect(markdownToTypst("Grapes cost $2.40 per pound and you pay with a \\$20 bill. Solve $x$.", { draw: fake })).toBe(`#"Grapes cost $2.40 per pound and you pay with a $20 bill. Solve "#box(baseline: 0.3em, image(bytes(${typstString('<svg data-tex="x"/>')}), format: "svg", height: 1.2em))#"."`);
     expect(markdownToTypst("1. first\n2. second")).toBe('#enum([#"first"], [#"second"])');

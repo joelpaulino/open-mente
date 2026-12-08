@@ -11,10 +11,37 @@ describe("MathText", () => {
     expect(html).toContain("<strong>a*b</strong> and 2*x*y.");
     expect(html).not.toContain("**");
   });
+  it("leaves powers written with two stars alone, and ends bold where its italics end", () => {
+    const plain = (t: string) => renderToStaticMarkup(<MathText text={t} />);
+    for (const code of ["a**2 + 2*a*b + b**2", "x**2 * y**2", "x**2 - 2*x + 1 = (x - 1)**2", "In Python, 2**3 * 5 gives 40 and 3**2 gives 9."]) expect(plain(code)).toBe(`<div class="math-text "><p>${code}</p></div>`);
+    expect(plain("**Step *one***")).toContain("<strong>Step <em>one</em></strong></p>");
+    expect(plain("**a *b* c *d***")).toContain("<strong>a <em>b</em> c <em>d</em></strong></p>");
+    expect(plain("**a** * **b**")).toContain("<strong>a</strong> * <strong>b</strong>");
+  });
+  it("gives up an unclosed bold on a line of formulas at once (a reply still arriving)", () => {
+    const line = `**Step 1: multiply ${Array.from({ length: 40 }, (_, i) => `$a_{${i}}$`).join(" * ")}.`;
+    const started = performance.now();
+    const html = renderToStaticMarkup(<MathText text={line} />);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(html.match(/class="math-inline"/g)).toHaveLength(40);
+    const italic = `*note ${Array.from({ length: 40 }, (_, i) => `$b_{${i}}$`).join(", ")}`;
+    const again = performance.now();
+    renderToStaticMarkup(<MathText text={italic} />);
+    expect(performance.now() - again).toBeLessThan(1000);
+  });
+  it("takes a hash for a heading only where it is one", () => {
+    const plain = (t: string) => renderToStaticMarkup(<MathText text={t} />);
+    expect(plain("## Learning C#")).toContain(">Learning C#</p>");
+    expect(plain("# of students = 30")).not.toContain("md-heading");
+    expect(plain("# of apples")).not.toContain("md-heading");
+    expect(plain("# Limits")).toContain("md-heading major");
+    // A line of underscores is a blank to fill in, not a rule.
+    expect(plain("Answer:\n________")).not.toContain("md-rule");
+  });
   it("reads headings and rules written inside a text", () => {
     const html = renderToStaticMarkup(<MathText text={"## What \"multiply by the conjugate\" means\nFor $f(x) = \\sqrt{x}$, the quotient is\n\n### A *smaller* one ###\n\n---\n\nAfter the rule. #1 is not a heading, nor is a # in a line."} />);
     expect(html).toContain('<p class="md-heading major" role="heading" aria-level="5">What &quot;multiply by the conjugate&quot; means</p>');
-    expect(html).toContain('<p class="md-heading " role="heading" aria-level="6">A <em>smaller</em> one</p>');
+    expect(html).toContain('<p class="md-heading" role="heading" aria-level="6">A <em>smaller</em> one</p>');
     expect(html).toContain('<hr class="md-rule"/>');
     expect(html).toContain("#1 is not a heading, nor is a # in a line.");
     expect(html).not.toContain("##");
