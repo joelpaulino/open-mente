@@ -592,8 +592,9 @@ function normalize(line: string): string {
       .replace(new RegExp(`\\b(${FN})\\s+([0-9.]*[A-Za-z_]\\w*|[0-9.]+)`, "g"), "$1($2)")
       // f(x) = … is y = …; r(θ) = … is r = …; x(t) = … is x = ….
       .replace(/^([A-Za-z])\s*\(\s*([A-Za-z]\w*)\s*\)\s*=/, (_m, f: string) => (/[fghFGH]/.test(f) ? "y =" : `${f} =`))
-      // A single letter before brackets is a product, as written by hand: x(x + 1).
-      .replace(/(^|[^A-Za-z0-9_.])([A-Za-z])\s*\(/g, "$1$2*(")
+      // A single letter before brackets is a product, as written by hand: x(x + 1), 2x(x + 1). (Not the last
+      // letter of a name: sin(, log1p(.)
+      .replace(/([A-Za-z_]?)([0-9.]*)([A-Za-z])\s*\(/g, (m, name: string, n: string, letter: string) => (name ? m : `${n}${letter}*(`))
   );
 }
 

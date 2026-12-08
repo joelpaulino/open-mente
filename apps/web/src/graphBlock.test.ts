@@ -31,12 +31,24 @@ describe("a graph a tutor asks for", () => {
     const polar = readGraphBlock("r = 1 + cos(theta)\nr = 2\ny = x")!;
     expect(polar.kind).toBe("polar");
     expect(polar.items).toHaveLength(2);
-    expect(readGraphBlock("y = x\nz = x*y")!.items.map((i) => i.text)).toEqual(["y = x"]);
+    // A surface anywhere in the block puts it in space, whichever line came first; what isn't one is said to be left out.
+    const mixed = readGraphBlock("y = x\nz = x*y")!;
+    expect(mixed).toMatchObject({ kind: "space", left: ["y = x"] });
+    expect(readGraphBlock("z = 4 - x\nz = x^2 + y^2")!.items.map((i) => i.parsed.graph.kind)).toEqual(["surface", "surface"]);
     // Where an equation in three letters holds is a whole volume worked out: two at most.
     expect(readGraphBlock("x^2 + y^2 + z^2 = 4\nx^2 + y^2 + z^2 = 9\nx^2 + y^2 + z^2 = 16")!.items).toHaveLength(2);
   });
   it("is nothing when there is nothing to draw", () => {
-    for (const none of ["", "title: only a title", "y = ", "from 3 to 1", "a = 2", "lim x->2 x^2"]) expect(readGraphBlock(none)).toBeNull();
+    for (const none of ["", "title: only a title", "y = ", "from 3 to 1", "a = 2", "lim x->2 x^2", "y = a*x^2", "y = m*x + b"]) expect(readGraphBlock(none)).toBeNull();
+    // Values are arithmetic too, hold wherever they are written, and never replace e.
+    const valued = readGraphBlock("y = a*x + k\na = pi\nk = 1/2\ne = 2\ny = e^x\ny = 2x(x + 1)\ny = q*x")!;
+    expect(valued).toMatchObject({ kind: "plane", left: ["e = 2", "y = q*x"] });
+    const [line, exp, cubic] = valued.items.map((i) => i.parsed.graph);
+    if (line!.kind === "curve" && exp!.kind === "curve" && cubic!.kind === "curve") {
+      expect(line!.f(1)).toBeCloseTo(Math.PI + 0.5);
+      expect(exp!.f(1)).toBeCloseTo(Math.E);
+      expect(cubic!.f(2)).toBe(12);
+    } else throw new Error("not three curves");
     // A range that isn't one is ignored, not obeyed.
     expect(readGraphBlock("y = x\nfrom 5 to 1")!.range).toEqual({ min: -10, max: 10 });
     expect(readGraphBlock("y = x\nfrom -1e9 to 1e9")!.range).toEqual({ min: -10, max: 10 });
@@ -66,6 +78,11 @@ describe("what a block's line may be (a model wrote it, and it is worked out her
       "y = x^99999", // a power meant to be slow
       "y = x^(99999)",
       "y = 1e999",
+      "y = 2.e5*x", // e-notation by another door
+      "y = x^2.e3",
+      "y = x^+9999",
+      "y = sqrt(-1).abs()", // a method of a value
+      "y = x^x^x^x^x^x^x^x", // a tower
       "y = 1234567890123456",
       "y = \\frac{1}{x}", // not plain
       "y = $x$",

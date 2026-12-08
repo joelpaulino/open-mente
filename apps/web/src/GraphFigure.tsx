@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { range3, sampleCurve, sampleGrid, sampleVolume } from "./graph.ts";
 import { readGraphBlock } from "./graphBlock.ts";
 import { InlineText } from "./MathText.tsx";
@@ -17,6 +17,31 @@ const loadPlotly = () =>
       throw err;
     },
   ));
+
+/** How long one figure's functions may take to work out, all told: past it the block is shown as written instead. */
+const BUDGET_MS = 400;
+/** Pictures in space each hold a graphics context, and a browser keeps only so many: the most drawn at once. */
+const SPACE_MAX = 8;
+let inSpace = 0;
+
+/**
+ * A stop-watch over a figure's functions: a block's lines are a model's (or pasted) text, and plain arithmetic can
+ * still be slow (a tower of powers at every point of a grid). Once the time is up every further value is NaN at once.
+ */
+function budget(ms: number) {
+  const end = performance.now() + ms;
+  let n = 0;
+  const state = { over: false };
+  const timed = <A extends number[]>(f: (...a: A) => number) => (...a: A): number => {
+    if (state.over) return NaN;
+    if ((++n & 127) === 0 && performance.now() > end) {
+      state.over = true;
+      return NaN;
+    }
+    return f(...a);
+  };
+  return { state, timed };
+}
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -41,9 +66,32 @@ export default function GraphFigure({ block }: { block: string }) {
     return () => scheme.removeEventListener("change", changed);
   }, []);
 
+  // Drawn when it comes into view, not when the text it is in is opened: a text can hold many.
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
     const el = plot.current;
-    if (!spec || !el) return;
+    if (seen || !el) return;
+    const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setSeen(true), { rootMargin: "200px" });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [seen]);
+  // A picture in space counts against the few a browser keeps, from when it is first drawn until it goes.
+  const counted = useRef(false);
+  useEffect(
+    () => () => {
+      if (counted.current) inSpace--;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const el = plot.current;
+    if (!spec || !el || !seen) return;
+    if (spec.kind === "space" && !counted.current) {
+      if (inSpace >= SPACE_MAX) return setFailed(true);
+      counted.current = true;
+      inSpace++;
+    }
     let live = true;
     void loadPlotly()
       .then((P) => {
@@ -54,10 +102,13 @@ export default function GraphFigure({ block }: { block: string }) {
         const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin: { l: 44, r: 12, t: 12, b: 40 }, showlegend: false };
         const data: unknown[] = [];
         let layout: Record<string, unknown>;
+        const { state, timed } = budget(BUDGET_MS);
+        // Where an equation holds is a whole grid worked out: coarser when there are several.
+        const mesh = spec.items.filter((i) => i.parsed.graph.kind === "implicit2").length > 2 ? 120 : 200;
         if (spec.kind === "polar") {
           spec.items.forEach(({ parsed: { graph: g } }, i) => {
             if (g.kind !== "polar") return;
-            const s = sampleCurve(g.f, { min: 0, max: 2 * Math.PI }, 720);
+            const s = sampleCurve(timed(g.f), { min: 0, max: 2 * Math.PI }, 720);
             data.push({ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: COLOURS[i], width: 2.5 } });
           });
           layout = { ...base, polar: { bgcolor: "rgba(0,0,0,0)", radialaxis: { color: ink, gridcolor: grid }, angularaxis: { color: ink, gridcolor: grid } } };
@@ -68,7 +119,7 @@ export default function GraphFigure({ block }: { block: string }) {
           let square = false;
           spec.items.forEach(({ parsed: { graph: g } }, i) => {
             if (g.kind === "curve") {
-              const s = sampleCurve(g.f, spec.range);
+              const s = sampleCurve(timed(g.f), spec.range);
               data.push({ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: COLOURS[i], width: 2.5 }, connectgaps: false, hoverinfo: "x+y" });
               if (!g.swap) {
                 low = Math.min(low, s.low);
@@ -76,7 +127,7 @@ export default function GraphFigure({ block }: { block: string }) {
                 names = [g.x, g.y];
               }
             } else if (g.kind === "implicit2") {
-              const s = sampleGrid(g.f, spec.range, spec.range, 200);
+              const s = sampleGrid(timed(g.f), spec.range, spec.range, mesh);
               data.push({ type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, COLOURS[i]], [1, COLOURS[i]]], showscale: false, hoverinfo: "skip" });
               square = true;
               low = Math.min(low, spec.range.min);
@@ -93,23 +144,24 @@ export default function GraphFigure({ block }: { block: string }) {
           spec.items.forEach(({ parsed: { graph: g } }, i) => {
             const colour = [[0, COLOURS[i]], [1, COLOURS[i]]];
             if (g.kind === "surface") {
-              const s = sampleGrid(g.f, r3, r3, fine);
+              const s = sampleGrid(timed(g.f), r3, r3, fine);
               data.push({ type: "surface", x: s.a, y: s.b, z: s.z, colorscale: colour, showscale: false, opacity: spec.items.length > 1 ? 0.8 : 1, hoverinfo: "x+y+z" });
               names = [g.x, g.y, g.z];
             } else if (g.kind === "implicit3") {
-              const s = sampleVolume(g.f, r3);
+              const s = sampleVolume(timed(g.f), r3);
               data.push({ type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: colour, showscale: false, opacity: 0.8, hoverinfo: "skip" });
             }
           });
           layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(names[0]), yaxis: axis(names[1]), zaxis: axis(names[2]) } };
         }
+        if (state.over) return void setFailed(true);
         return P.react(el, data, layout, { displayModeBar: false, responsive: true });
       })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [spec, dark]);
+  }, [spec, dark, seen]);
 
   // The plot's listeners (and, in space, its WebGL context) are let go when the text it is in goes.
   useEffect(() => {
@@ -134,6 +186,17 @@ export default function GraphFigure({ block }: { block: string }) {
           ))}
         </ul>
         {spec.kind === "space" && <span className="hint">Drag the picture to turn it.</span>}
+        {spec.left.length > 0 && (
+          <span className="hint">
+            Not drawn:{" "}
+            {spec.left.map((l, k) => (
+              <Fragment key={k}>
+                {k > 0 && ", "}
+                <code>{l}</code>
+              </Fragment>
+            ))}
+          </span>
+        )}
       </figcaption>
     </figure>
   );
