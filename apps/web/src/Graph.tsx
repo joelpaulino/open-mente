@@ -39,6 +39,14 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   const [writing, setWriting] = useState(false);
   const [noEditor, setNoEditor] = useState(false);
   const plot = useRef<HTMLDivElement | null>(null);
+  // Light or dark: when the computer changes over, the graph is drawn again in the new colours.
+  const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
+  useEffect(() => {
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const changed = () => setDark(scheme.matches);
+    scheme.addEventListener("change", changed);
+    return () => scheme.removeEventListener("change", changed);
+  }, []);
   /** The kind last drawn: a different kind starts from a clean plot, not the last one's camera and axis ranges. */
   const drawn = useRef<string | null>(null);
 
@@ -66,7 +74,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       live = false;
       clearTimeout(t);
     };
-  }, [text, range.min, range.max]);
+  }, [text, range.min, range.max, dark]);
 
   // The plot's WebGL context and listeners are let go when the panel closes (the element, read now: React clears the ref first).
   useEffect(() => {
@@ -81,9 +89,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     if (!el) return;
     setDrawing(true);
     const P = await loadPlotly();
-    const ink = css("--text", "#222");
+    // The theme's own colours, light or dark: the text colour for numbers, names and axes, the stronger line for the grid.
+    const ink = css("--fg", "#1f1a12");
     const line = css("--accent", "#f5a524");
-    const grid = css("--line", "#ddd");
+    const grid = css("--line-strong", "#d6cdbf");
     const axis = (title: string, r?: [number, number]) => ({ title: { text: title }, gridcolor: grid, zerolinecolor: ink, color: ink, ...(r ? { range: r } : {}) });
     const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin: { l: 48, r: 16, t: 16, b: 44 }, showlegend: false };
     const g = p.graph;
