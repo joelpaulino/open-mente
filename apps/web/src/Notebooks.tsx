@@ -1,3 +1,4 @@
+import { MathText } from "./MathText.tsx";
 import { ConfirmButton } from "./Confirm.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -9,7 +10,7 @@ const NoteEditor = lazy(() => import("./NoteEditor.tsx"));
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** A note in a list: its title, else how it starts, else what it quotes. */
-const nameOf = (n: Pick<Note, "title" | "text" | "quote">) => n.title.trim() || n.text.split("\n")[0]?.slice(0, 80) || (n.quote ? `“${n.quote.slice(0, 70)}${n.quote.length > 70 ? "…" : ""}”` : "Empty note");
+const nameOf = (n: Pick<Note, "title" | "text" | "quote">) => n.title.trim() || n.text.split("\n")[0]?.slice(0, 80) || (n.quote ? `“${n.quote.replace(/\s+/g, " ").slice(0, 70)}${n.quote.length > 70 ? "…" : ""}”` : "Empty note");
 
 /** What a notebook's notes can link to with `@`: its goal's concepts and resources. */
 function useLinks(goalSlug: string | null): NoteLink[] {
@@ -250,7 +251,7 @@ export function NotebookPane({
           />
           {note.quote && (
             <figure className="quote-card">
-              <blockquote>{note.quote}</blockquote>
+              <blockquote><MathText text={note.quote} /></blockquote>
               {note.origin && (
                 <figcaption className="muted">
                   Highlighted in {note.origin.kind === "session" ? "a lesson on " : ""}{note.origin.label}

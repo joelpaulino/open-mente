@@ -84,7 +84,7 @@ export function ReportProblem({
       }}
     >
       <figure className="quote-card">
-        <blockquote>{quote.length > 260 ? `${quote.slice(0, 260)}…` : quote}</blockquote>
+        <blockquote><MathText text={quote} /></blockquote>
       </figure>
       {report ? (
         <>

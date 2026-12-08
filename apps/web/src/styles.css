@@ -818,7 +818,12 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .note-title { font-size: 20px; font-weight: 650; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 0; background: transparent; color: inherit; }
 .note-title:focus { outline: none; border-bottom-color: var(--accent); }
 .quote-card { margin: 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--radius) var(--radius) 0; display: grid; gap: 6px; }
-.quote-card blockquote { margin: 0; white-space: pre-wrap; }
+.quote-card blockquote { margin: 0; }
+/* A quoted passage is read as the page shows it (formulas drawn); a long one is cut short by its box, not in mid-formula. */
+.quote-card blockquote .math-text > :first-child, .quoted .math-text > :first-child { margin-top: 0; }
+.quote-card blockquote .math-text > :last-child, .quoted .math-text > :last-child { margin-bottom: 0; }
+.quote-card blockquote .math-text, .quoted .math-text { font-size: inherit; }
+.report-problem .quote-card blockquote, .lesson-report .quoted { max-height: 7.5em; overflow: hidden; }
 .quote-card figcaption { font-size: 13px; }
 .note-editor { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); min-width: 0; }
 .note-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }

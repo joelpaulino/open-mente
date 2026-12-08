@@ -1128,7 +1128,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               </summary>
               {session!.reports!.map((r) => (
                 <div key={r.ts} className="lesson-report">
-                  <blockquote>{r.quote.length > 200 ? `${r.quote.slice(0, 200)}…` : r.quote}</blockquote>
+                  <blockquote className="quoted"><MathText text={r.quote} /></blockquote>
                   <p className="muted">You said: {r.problem}</p>
                   <ReportOutcome report={r} />
                 </div>
