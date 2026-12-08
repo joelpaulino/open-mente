@@ -69,9 +69,20 @@ export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, Mat
   return r.ok ? null : (r.reason ?? "answer and check disagree");
 }
 
+/**
+ * Does this math class explicitly have programming in it? Said in the goal's own words or the concept's: "numerical
+ * methods in Python", "implement the algorithm in code". Only then may a problem ask for a function to be written.
+ * (The same words, as SQL, decide which old problems migration 46 leaves in practice.)
+ */
+export function hasProgramming(goal: Pick<Goal, "statement" | "targetNote">, concept: Pick<ConceptView, "title" | "masteryCriteria">): boolean {
+  return /\b(?:program\w*|coding|code|python|computer science|numerical methods|scientific computing)\b/i.test(`${goal.statement} ${goal.targetNote ?? ""} ${concept.title} ${concept.masteryCriteria}`);
+}
+
 export const mathPack: Pack<MathItem> = {
   id: "math",
   types: ["numeric", "expression", "code", "choice"],
+  // No programming in mathematics, unless the class explicitly has it (Joel, 2026-12-07).
+  typesFor: (goal, concept) => (hasProgramming(goal, concept) ? ["numeric", "expression", "code", "choice"] : ["numeric", "expression", "choice"]),
   schema: MathItemSchema,
   system: MATH_SYSTEM,
   userPrompt: (o) => mathUserPrompt({ ...o, types: o.types as MathItemType[] }),

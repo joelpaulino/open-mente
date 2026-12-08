@@ -10,6 +10,8 @@ import { statePath } from "../../state/db.ts";
 import { Store } from "../../state/store.ts";
 import { Verifier } from "../../verify/verifier.ts";
 import { isTrivialCheck, MathItemSchema } from "./items.ts";
+import { hasProgramming, mathPack } from "./pack.ts";
+import { MATH_SYSTEM } from "./prompt.ts";
 
 const ITEMS = [
   // valid numeric
@@ -79,6 +81,21 @@ describe("items", () => {
   });
 });
 
+describe("programming in a math class", () => {
+  it("is only where the goal or the concept explicitly has it", () => {
+    const concept = { title: "Dividing fractions", masteryCriteria: "Divides two fractions and simplifies." };
+    expect(hasProgramming({ statement: "Grade 6 fractions", targetNote: null }, concept)).toBe(false);
+    expect(mathPack.typesFor!({ statement: "Grade 6 fractions", targetNote: null } as never, concept as never)).toEqual(["numeric", "expression", "choice"]);
+    expect(hasProgramming({ statement: "Linear algebra", targetNote: "computational methods" }, { title: "Decoding matrices", masteryCriteria: "Computes a determinant." })).toBe(false);
+    for (const said of ["Numerical methods in Python", "Discrete math for programmers", "Linear algebra with coding exercises"]) expect(hasProgramming({ statement: said, targetNote: null }, concept)).toBe(true);
+    expect(hasProgramming({ statement: "Number theory", targetNote: null }, { title: "Euclid's algorithm", masteryCriteria: "Implements it in code." })).toBe(true);
+    expect(mathPack.typesFor!({ statement: "Numerical methods in Python", targetNote: null } as never, concept as never)).toContain("code");
+    // The writer is told how to write one only then.
+    expect(MATH_SYSTEM).not.toContain('"type": "code"');
+    expect(MATH_SYSTEM).toMatch(/Never ask the learner to write a program/);
+  });
+});
+
 describe("math practice", { timeout: 180_000 }, () => {
   let items: { id: string; type: string; answer?: string; solution?: string }[];
 
@@ -86,19 +103,19 @@ describe("math practice", { timeout: 180_000 }, () => {
     const sse = await (await post(`/api/concepts/${conceptId}/practice`, { count: 5 })).text();
     const done = JSON.parse(/event: done\ndata: (.*)\n/.exec(sse)![1]!);
     items = done.items;
-    expect(items.map((i) => i.type)).toEqual(["numeric", "expression", "code"]);
+    // No programming in mathematics: a "write a function" problem the model offers anyway is not kept.
+    expect(items.map((i) => i.type)).toEqual(["numeric", "expression"]);
     expect(done.rejected).toBeGreaterThanOrEqual(4);
     expect(sse).toContain("event: progress");
     expect(sse).toMatch(/stated answer 4 != computed 8\/3/);
     expect(sse).toMatch(/restates the answer/);
-    expect(sse).toMatch(/reference solution fails/);
     // Nothing that would give the answer away is sent before an attempt.
     const raw = JSON.stringify(items);
     for (const secret of ['"answer"', '"check"', '"reference"', '"tests"', '"solution"']) expect(raw).not.toContain(secret);
   });
 
   it("grades answers deterministically and records the first attempt as evidence", async () => {
-    const [numeric, expression, code] = items;
+    const [numeric, expression] = items;
     const wrong = await (await post(`/api/items/${numeric!.id}/attempt`, { response: "27" })).json();
     expect(wrong).toMatchObject({ correct: false, score: 0, counted: true });
     expect(wrong.item.solution).toContain("$x^3/3$");
@@ -109,15 +126,10 @@ describe("math practice", { timeout: 180_000 }, () => {
     const expr = await (await post(`/api/items/${expression!.id}/attempt`, { response: "2x cos(x^2)" })).json();
     expect(expr).toMatchObject({ correct: true, score: 1, counted: true });
 
-    const half = await (await post(`/api/items/${code!.id}/attempt`, { response: "def det2(m):\n    return -2" })).json();
-    expect(half).toMatchObject({ correct: false, score: 0.5 });
-    expect(half.failures[0].test).toContain("det2([[2,0],[0,3]])");
-
     const evidence = store.db.all<{ kind: string; score: number; grader: string }>("SELECT kind, score, grader FROM evidence ORDER BY id");
     expect(evidence).toEqual([
       { kind: "problem", score: 0, grader: "deterministic" },
       { kind: "problem", score: 1, grader: "deterministic" },
-      { kind: "code", score: 0.5, grader: "deterministic" },
     ]);
   });
 

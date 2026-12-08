@@ -46,6 +46,8 @@ export interface BaseItem {
 export interface Pack<I extends BaseItem = BaseItem> {
   id: string;
   types: readonly string[];
+  /** The kinds of problem this goal and concept get, when not all of them (math: no programming unless the class has it). */
+  typesFor?(goal: Goal, concept: ConceptView): readonly string[];
   schema: z.ZodType<I>;
   system: string;
   userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[]; material?: string }): string;
