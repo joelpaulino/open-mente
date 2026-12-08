@@ -54,7 +54,6 @@ function budget(ms: number) {
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
-
 /**
  * A graph written into a text (a tutor's reply, a lesson): up to ten functions on one set of axes, in the plane or
  * in space (a surface can be turned). Drawn on this computer from the block's lines, each read by the Graph tool's

@@ -64,11 +64,8 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const t = setTimeout(() => {
       try {
         const all = readGraphs(text);
-        const p = all[0]!;
-        const lines = all.length > 1 ? text.split("\n").map((l) => l.trim()).filter(Boolean) : [];
-        // (Each function's own line, for the colour key: the lines that aren't values, in order.)
-        const own = all.length > 1 ? lines.filter((l) => !/^([A-Za-z]\w*)\s*=/.test(l) || /^(?:[xyzrt]|theta)\s*=/i.test(l) || /[xyzrt]|theta/i.test(l.split("=").slice(1).join("="))) : [];
-        const many = all.length > 1 ? all.map((q, i) => ({ text: own[i] ?? "", parsed: q })) : null;
+        const p = all[0]!.parsed;
+        const many = all.length > 1 ? all : null;
         setParsed(p);
         setSeveral(many);
         setError(null);
