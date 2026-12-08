@@ -141,7 +141,7 @@ def om_grade(kind, response, expected, variables, rel, abs_):
     try:
         got = _parse(response, _symbols(variables))
     except Exception as err:
-        return {"correct": False, "parsed": None, "feedback": "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."}
+        return {"correct": False, "parsed": None, "unreadable": True, "feedback": "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."}
     want = _parse(expected, _symbols(variables))
     try:
         ok = _equal(got, want, rel, abs_)

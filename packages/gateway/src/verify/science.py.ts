@@ -228,7 +228,7 @@ def om_grade_quantity(response, expected, rel, sig=None):
     try:
         got = _parse_quantity(response, scale)
     except Exception:
-        return {"correct": False, "score": 0, "feedback": "I couldn't read that. Write a number and a unit, like 9.8 m/s^2 or 2.0 kJ/mol."}
+        return {"correct": False, "score": 0, "unreadable": True, "feedback": "I couldn't read that. Write a number and a unit, like 9.8 m/s^2 or 2.0 kJ/mol."}
     want = _parse_quantity(expected)
     if _has_units(want) and not _has_units(got):
         coeff, unit = _unit_part(want)
@@ -275,10 +275,10 @@ def om_grade_balance(reactants, products, response):
     want = om_balance(reactants, products)["coefficients"]
     nums = _re.findall(r"\d+", response or "")
     if len(nums) != len(want):
-        return {"correct": False, "score": 0, "feedback": f"Give {len(want)} coefficients, one per substance, like {', '.join('1' for _ in want)}."}
+        return {"correct": False, "score": 0, "unreadable": True, "feedback": f"Give {len(want)} coefficients, one per substance, like {', '.join('1' for _ in want)}."}
     got = [int(n) for n in nums]
     if any(n <= 0 for n in got):
-        return {"correct": False, "score": 0, "feedback": "Coefficients must be positive whole numbers."}
+        return {"correct": False, "score": 0, "unreadable": True, "feedback": "Coefficients must be positive whole numbers."}
     # Proportional to the minimal solution: balanced. Minimal is preferred.
     k = sp.Rational(got[0], want[0])
     if all(sp.Rational(g, w) == k for g, w in zip(got, want)):
