@@ -7,6 +7,7 @@ import type { Config } from "../config.ts";
 import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
+import { hasProgramming } from "../packs/math/pack.ts";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, SessionRow, Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -283,6 +284,7 @@ export class SessionPreparer {
         assets.reading = own.reading ? forSession(own.reading) : null;
         const fromDocument = documentForConcept(store, goal.id, concept);
         const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
+          programming: hasProgramming(goal, concept, store.ancestors(goal.id)),
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
           refresh: blueprint.refresh ?? false,

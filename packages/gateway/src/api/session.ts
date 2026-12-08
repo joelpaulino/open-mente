@@ -7,6 +7,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { practicePack } from "../packs/registry.ts";
+import { hasProgramming } from "../packs/math/pack.ts";
 import { answerText, gradeChoice } from "../packs/choice.ts";
 import { itemWeight } from "../state/mastery.ts";
 import { diagnoseMistakes, gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
@@ -405,7 +406,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const room = MAX_CHECKS - lesson.checkQuestions.length;
     if (room <= 0) throw new HttpError(409, "conflict", "This lesson has as many check questions as it holds.");
     const concept = store.conceptWithGoal(bp.focus.conceptId).concept;
-    const made = await withUsage({ goalId: goal.id, sessionId: s.id }, () => moreChecks({ ...llm, ...(deps.verifier ? { verifier: deps.verifier } : {}) }, goal, concept, lesson, Math.min(count, room))).catch(modelError);
+    const made = await withUsage({ goalId: goal.id, sessionId: s.id }, () => moreChecks({ ...llm, ...(deps.verifier ? { verifier: deps.verifier } : {}) }, goal, concept, lesson, Math.min(count, room), hasProgramming(goal, concept, store.ancestors(goal.id)))).catch(modelError);
     if (made.checks.length === 0) throw new HttpError(502, "model", "No new check questions could be made just now. Try again.");
     // The lesson as it is now: added after whatever it holds (another request may have added some),
     // and only while it is still under way (it may have been finished or replaced meanwhile).

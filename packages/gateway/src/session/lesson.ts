@@ -156,11 +156,21 @@ Rules:
 - Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.
 - Write everything in the learner's language. Keep the whole explanation readable in about the time given.`;
 
+/**
+ * No programming in a math lesson unless the class has it (CK6, CK7): what the writer is told, and how a check
+ * question that asks for a program anyway is known and left out.
+ */
+const NO_PROGRAMMING =
+  "Never ask the learner to write a program, a function or any code, in any language, in a check question, a worked example or a step to try: this is mathematics, done by hand. An algorithm or a recurrence is practised by carrying it out on given numbers.";
+const ASKS_FOR_CODE = /\b(?:write|writes|writing|implement\w*|code)\b[^.?!\n]{0,60}\b(?:functions?|programs?|code|python|script)\b|\bdef\s+\w+\s*\(|```/i;
+/** Is this a math concept in a class without programming (so no code may be asked for)? */
+const noCodeHere = (concept: ConceptView, programming: boolean | undefined) => concept.pack === "math" && !programming;
+
 export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
   concept: ConceptView,
-  opts: { minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null; /** Figures of the learner's course document offered to this lesson (D97), each under the code the prompt gave it. */ figures?: readonly (LessonFigure & { code: string })[] },
+  opts: { /** The class explicitly has programming in it (CK6): only then may a math lesson ask for code. */ programming?: boolean; minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null; /** Figures of the learner's course document offered to this lesson (D97), each under the code the prompt gave it. */ figures?: readonly (LessonFigure & { code: string })[] },
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
   const band = bandOf(goal.audienceGrade);
   const user = [
@@ -179,7 +189,7 @@ export async function generateLesson(
       ? "This is a REFRESHER: the learner has learned this before. Keep the explanation short (a compact recap of the key ideas and the common traps), and spend the effort on worked examples and questions that make them retrieve it."
       : null,
     concept.pack === "math"
-      ? "This is a math concept: its check questions are mainly problems to solve by hand (see the rules)."
+      ? `This is a math concept: its check questions are mainly problems to solve by hand (see the rules).${noCodeHere(concept, opts.programming) ? ` ${NO_PROGRAMMING}` : ""}`
       : concept.pack === "science"
         ? "If this concept is worked with numbers (as in physics or chemistry), its check questions are mainly problems to solve by hand (see the rules); if it is descriptive (as much of biology is), they are of kind \"explain\"."
         : null,
@@ -256,7 +266,10 @@ export async function generateLesson(
       workedExamples.push({ ...ex, verified: false });
     }
   }
-  const checks = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions, { ...deps, goal }));
+  const written = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions, { ...deps, goal }));
+  // A program asked for anyway, in a math class without programming, is left out (unless nothing would be left).
+  const plain = noCodeHere(concept, opts.programming) ? written.filter((q) => !ASKS_FOR_CODE.test(q.question)) : written;
+  const checks = plain.length ? plain : written;
   // (A multiple-choice question that wasn't proved is never asked: its key would grade the learner.)
   const checkQuestions = checks.length ? checks : value.checkQuestions.filter((q) => q.kind !== "choice").map((q) => ({ ...q, answer: null, check: null, verified: false }));
   // Figures: only ones that were offered, by their codes, each once; what the page needs to show them.
@@ -386,6 +399,8 @@ export async function moreChecks(
   concept: ConceptView,
   lesson: VerifiedLesson,
   count: number,
+  /** The class explicitly has programming in it (CK6): only then may a math check ask for code. */
+  programming = false,
 ): Promise<{ checks: CheckQuestion[]; model: string }> {
   const math = concept.pack === "math" || concept.pack === "science";
   const user = [
@@ -395,15 +410,20 @@ export async function moreChecks(
     `Concept: ${concept.title}`,
     `Mastery means: ${concept.masteryCriteria}`,
     youngChecksLine(goal, false) ?? (math ? "This is a math or science concept: write problems to solve by hand." : "Write explain questions."),
+    noCodeHere(concept, programming) ? NO_PROGRAMMING : null,
     `Key ideas of the lesson:\n${lesson.keyIdeas.map((k) => `- ${k.replace(/[<>]{3,}/g, " ").slice(0, 400)}`).join("\n")}`,
     `Already asked:\n${lesson.checkQuestions.map((q) => `- ${q.question.replace(/[<>]{3,}/g, " ").slice(0, 400)}`).join("\n")}`,
     `Write ${count} new check question${count === 1 ? "" : "s"}. JSON only.`,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const { value, model } = await jsonCall(deps, "tutor", "checks", MORE_SYSTEM, user, MoreSchema, { maxTokens: 6000 });
   const proved = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions.slice(0, count)));
   // Not asked twice, nor twice in this reply.
   const asked = new Set(lesson.checkQuestions.map((q) => q.question.trim().toLowerCase()));
   const checks = proved.filter((q) => {
+    // A program asked for anyway, in a math class without programming: left out.
+    if (noCodeHere(concept, programming) && ASKS_FOR_CODE.test(q.question)) return false;
     const key = q.question.trim().toLowerCase();
     if (asked.has(key)) return false;
     asked.add(key);

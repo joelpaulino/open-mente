@@ -185,6 +185,27 @@ describe("more check questions while checking (CK2)", () => {
     expect(checks.map((q) => [q.question, q.verified, q.extra])).toEqual([["Differentiate $x^4$.", true, true]]);
     reply = lesson;
   });
+
+  it("asks for no program in a math class without programming, and leaves out one asked for anyway (CK7)", { timeout: 180_000 }, async () => {
+    const asked = { ...lesson, workedExamples: [], checkQuestions: [] };
+    reply = {
+      checkQuestions: [
+        { kind: "explain", question: "Write a Python function divide_fractions(a, b) that divides two fractions.", rubric: ["works"] },
+        { kind: "explain", question: "Why do we flip the second fraction when dividing?", rubric: ["reciprocal"] },
+      ],
+    };
+    const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
+    const goal = { statement: "Grade 6 fractions", targetLevel: "working", language: "en" } as Goal;
+    const fractions = { title: "Dividing fractions", pack: "math", masteryCriteria: "Divides fractions", prereqs: [] } as unknown as ConceptView;
+    const { checks } = await moreChecks(deps, goal, fractions, asked as never, 2);
+    expect(seen).toContain("Never ask the learner to write a program");
+    expect(checks.map((q) => q.question)).toEqual(["Why do we flip the second fraction when dividing?"]);
+    // A class that has programming in it may ask for one.
+    const coded = await moreChecks(deps, goal, fractions, asked as never, 2, true);
+    expect(seen).not.toContain("Never ask the learner to write a program");
+    expect(coded.checks).toHaveLength(2);
+    reply = lesson;
+  });
 });
 
 describe("a multiple-choice check question (MC2, D102)", () => {
