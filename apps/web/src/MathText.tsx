@@ -1,7 +1,7 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { closesAt, mathEnd, plainDollars } from "./inlineMath.ts";
+import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 import { parseVectors } from "./vectors.ts";
 
@@ -167,6 +167,24 @@ function segments(lines: string[]): Segment[] {
   }
   flush();
   return out;
+}
+
+/**
+ * A passage someone selected, shown as they selected it, with its formulas drawn: a quote on a note's card, by a
+ * highlight, in a report. Only the formulas are read ("$…$", and "$$…$$" on a line of its own); everything else is
+ * the passage's own characters, spaces and line breaks included (the element it is put in keeps them). A quote may
+ * be code, or a page from the web, where a star or a hash is just that, so it isn't read as Markdown.
+ */
+export function FormulaText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\$\$[^$]+\$\$)/g).flatMap((part, i) =>
+        /^\$\$[^$]+\$\$$/.test(part)
+          ? [renderMath(part.slice(2, -2).trim(), true, `d${i}`)]
+          : mathParts(part).map((p, k) => ("tex" in p ? renderMath(p.tex, false, `m${i}-${k}`) : <Fragment key={`t${i}-${k}`}>{p.text}</Fragment>)),
+      )}
+    </>
+  );
 }
 
 /** A run of text within a line: bold, code and formulas between $…$, with no paragraph of its own. */

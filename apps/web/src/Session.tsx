@@ -4,7 +4,7 @@ import { TeachBack } from "./TeachBack.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
-import { MathText } from "./MathText.tsx";
+import { FormulaText, MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
@@ -1128,7 +1128,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               </summary>
               {session!.reports!.map((r) => (
                 <div key={r.ts} className="lesson-report">
-                  <blockquote className="quoted"><MathText text={r.quote} /></blockquote>
+                  <blockquote className="quoted"><FormulaText text={r.quote} /></blockquote>
                   <p className="muted">You said: {r.problem}</p>
                   <ReportOutcome report={r} />
                 </div>

@@ -1,6 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { displayTex, MathText, tableCells, unescapeTex } from "./MathText.tsx";
+import { displayTex, FormulaText, MathText, tableCells, unescapeTex } from "./MathText.tsx";
+
+describe("a quoted passage (FormulaText)", () => {
+  const shown = (t: string) => renderToStaticMarkup(<FormulaText text={t} />);
+  it("draws its formulas and leaves everything else as it was selected", () => {
+    const html = shown("power rule $\\frac{d}{dx}x^n = n x^{n-1}$");
+    expect(html.startsWith("power rule <span class=\"math-inline\">")).toBe(true);
+    expect(html).not.toContain("$");
+    expect(shown("first\n$$x^2$$\nlast")).toContain("class=\"math-display\"");
+  });
+  it("is not read as Markdown: code, stars, hashes and list marks are the passage's own", () => {
+    for (const own of ["x**2 + y**2", "def f(x):\n    return x * 2", "a *b* c", "# of users", "- 5 apples\n3) third", "| a | b |", "costs $5 and $10"]) expect(shown(own)).toBe(own.replace(/&/g, "&amp;"));
+  });
+});
 
 describe("MathText", () => {
   it("reads prices as text, not as a formula between two dollar signs", () => {
