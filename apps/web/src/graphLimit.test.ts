@@ -108,7 +108,7 @@ const KNOWN: [string, string, string][] = [
   ["lim x->1000000 x^2", "1e12", "As x → 1000000, y approaches 1000000000000."],
   ["lim x->40 e^x", "2.3538527e17", "As x → 40, y approaches 235385266837020000."],
   ["lim x->1000000000 (x^2-1000000000000000000)/(x-1000000000)", "2e9", "As x → 1000000000, y approaches 2000000000 (the function has no value at x = 1000000000 itself)."],
-  ["lim x->100000000 floor(x)", "99999999 / 1e8", "As x → 100000000, the values don't settle on a number that can be read off them."],
+  ["lim x->100000000 floor(x)", "99999999 / 1e8", "As x → 100000000, y approaches 99999999 from the left and approaches 100000000 from the right: the two sides differ, so there is no limit."],
   ["lim x->inf e^x/x^100", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
   ["lim x->inf e^x/x^300", "+inf", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->0+ e^(1/x)*x^300", "+inf", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
@@ -180,6 +180,25 @@ const KNOWN: [string, string, string][] = [
   ["lim x->0 2 + 0.0001*sin(1/x)", "none", "As x → 0, the values don't settle on a number that can be read off them."],
   ["lim x->0 2 + x*sin(1/x)", "2", "As x → 0, y approaches 2 (the function has no value at x = 0 itself)."],
   ["lim x->0+ sqrt(x) + (x<0.0005 ? 0.01 : 0)", "0.01", "As x → 0 from the right, y approaches 0.01."],
+  ["lim x->inf tanh(x)", "1", "As x → +∞, y approaches 1."],
+  ["lim x->-inf tanh(x)", "-1", "As x → −∞, y approaches −1."],
+  ["lim x->inf sinh(x)/cosh(x)", "1", "As x → +∞, y approaches 1."],
+  ["lim x->inf cosh(x)", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
+  ["lim x->inf 1/cosh(x)", "0", "As x → +∞, y approaches 0."],
+  ["lim x->0 tanh(1/x)", "-1 / 1", "As x → 0, y approaches −1 from the left and approaches 1 from the right: the two sides differ, so there is no limit."],
+  ["lim x->inf sin(e^x)/x", "0 (hard)", "As x → +∞, the values don't settle on a number that can be read off them."],
+  ["a = pi; lim x->a sin(x)", "0", "As x → 3.1416, y approaches 0."],
+  ["a = pi; lim x->a sin(x)/(x-a)", "-1", "As x → 3.1416, y approaches −1 (the function has no value at x = 3.1416 itself)."],
+  ["a = e; lim x->a (log(x)-1)/(x-a)", "0.3679", "As x → 2.7183, y approaches 0.3679 (the function has no value at x = 2.7183 itself)."],
+  ["a = sqrt(2); lim x->a (x^2-2)/(x-a)", "2.8284", "As x → 1.4142, y approaches 2.8284 (the function has no value at x = 1.4142 itself)."],
+  ["lim x->10000000 floor(x)", "9999999 / 10000000", "As x → 10000000, y approaches 9999999 from the left and approaches 10000000 from the right: the two sides differ, so there is no limit."],
+  ["lim x->10000000 ceil(x)", "10000000 / 10000001", "As x → 10000000, y approaches 10000000 from the left and approaches 10000001 from the right: the two sides differ, so there is no limit."],
+  ["lim x->0 gamma(x+1)", "1", "As x → 0, y approaches 1."],
+  ["lim x->0 erf(x)/x", "1.1284", "As x → 0, y approaches 1.1284 (the function has no value at x = 0 itself)."],
+  ["lim x->inf (2x+cos(x))/(x+1)", "2", "As x → +∞, y approaches 2."],
+  ["lim x->inf e^(x^2)", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
+  ["lim x->0+ e^(1/x^2)", "+inf", "As x → 0 from the right, y grows without bound (→ +∞)."],
+  ["lim x->inf log(x)/x^0.3", "0 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
 ];
 
 describe("a limit as a graph: what it says", () => {
@@ -265,6 +284,13 @@ describe("a limit as a graph: what is drawn", () => {
     expect(readGraph("lim x->inf 1/x").basis).toBe("Read from values of the function ever further out, to about x = 10⁸, not proved: anything it does beyond that isn't seen.");
     expect(readGraph("lim x->-inf e^x").basis).toContain("to about x = −10⁸");
     expect(readGraph("y = x^2").basis).toBeUndefined();
+    // A function the long arithmetic doesn't have, or one it would take minutes over, is read with sixteen figures, and says so.
+    expect(readGraph("lim x->0 gamma(x+1)").basis).toContain("(with a computer's usual sixteen figures");
+    expect(readGraph("lim x->inf tanh(x)").says).toBe("As x → +∞, y approaches 1.");
+  });
+  it("takes a value given on an earlier line as what was written, not its first sixteen figures", () => {
+    expect(readGraph("a = pi\nlim x->a sin(x)").says).toBe("As x → 3.1416, y approaches 0.");
+    expect(readGraph("a = sqrt(2)\nlim x->a (x^2-2)/(x-a)").says).toBe("As x → 1.4142, y approaches 2.8284 (the function has no value at x = 1.4142 itself).");
   });
   it("is worked out to a hundred figures, so a difference of nearly equal numbers isn't lost to rounding", () => {
     // With sixteen figures 1 − cos(x²) is exactly 0 this close to 0, and the limit reads as 0.
