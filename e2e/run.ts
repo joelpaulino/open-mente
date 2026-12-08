@@ -1402,6 +1402,13 @@ try {
         await row.getByRole("button", { name: "Queue", exact: true }).click();
         await row.getByRole("button", { name: "Queued", exact: true }).waitFor({ timeout: 10_000 });
       }
+      // QU2: a toast says what is queued and how it's going, wherever you are, with Cancel.
+      const queueToast = page.locator(".queue-toast");
+      await queueToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
+      await queueToast.getByText(titles[0]!, { exact: true }).waitFor({ timeout: 15_000 });
+      await queueToast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
+      await queueToast.getByText("1 more in the queue").waitFor({ timeout: 15_000 });
+      await shot(page, "08a2c-queue-toast");
       const queueLink = page.locator(".sidebar-foot").getByRole("button", { name: /^Queue/ });
       await queueLink.locator(".nav-count", { hasText: "2" }).waitFor({ timeout: 15_000 });
       await queueLink.click();
@@ -1445,6 +1452,8 @@ try {
       // Back to the goal's page.
       await page.getByRole("button", { name: /^← / }).first().click();
       await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+      // Started and taken out: the toast has nothing more to say.
+      if (await queueToast.count()) throw new Error(`the queue's toast stayed with nothing queued: ${await queueToast.innerText()}`);
     } else {
       log("lesson queue: skipped (fewer than two concepts not yet studied)");
     }
