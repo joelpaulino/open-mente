@@ -22,8 +22,10 @@ export type Graph =
 
 export interface Parsed {
   graph: Graph;
-  /** In words, what is drawn: shown above the graph. */
+  /** In words, what is drawn: shown above the graph. A formula in it is between "$". */
   says: string;
+  /** The equation or expression drawn, as TeX, to show it typeset. */
+  tex: string;
   /** Values given for letters (a = 2). */
   scope: Record<string, number>;
 }
@@ -139,7 +141,7 @@ function expand(s: string): string {
         j = close < 0 ? s.length : close + 1;
       }
       const a = readGroup(s, j);
-      out += n ? `nthRoot(${expand(a.text)}, ${expand(n)})` : `sqrt(${expand(a.text)})`;
+      out += n ? ` nthRoot(${expand(a.text)}, ${expand(n)})` : ` sqrt(${expand(a.text)})`;
       i = a.end;
       continue;
     }
@@ -191,7 +193,7 @@ function expand(s: string): string {
 
 /** Typeset math (TeX) as mathjs reads it: enough for the formulas a lesson writes. */
 export function fromTex(tex: string): string {
-  let s = tex.trim().replace(/^\${1,2}|\${1,2}$/g, "");
+  let s = tex.trim().replace(/(?<!\\)\$/g, "");
   s = s
     .replace(/\\left|\\right/g, "")
     .replace(/\\(quad|qquad)\b/g, " ")
@@ -210,10 +212,29 @@ export function fromTex(tex: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+/** A function written without brackets before a root ("sin sqrt(x)", as typeset math reads) takes the whole root: sin(sqrt(x)). */
+function rootArguments(line: string): string {
+  const before = new RegExp(`\\b(${FN})\\s+(?=(sqrt|nthRoot)\\()`, "g");
+  let out = line;
+  for (let m = before.exec(out); m; m = before.exec(out)) {
+    const open = out.indexOf("(", m.index + m[0].length);
+    let depth = 0;
+    let k = open;
+    for (; k < out.length; k++) {
+      if (out[k] === "(") depth++;
+      else if (out[k] === ")" && --depth === 0) break;
+    }
+    if (k >= out.length) break;
+    out = `${out.slice(0, m.index)}${m[1]}(${out.slice(m.index + m[0].length, k + 1)})${out.slice(k + 1)}`;
+    before.lastIndex = m.index + m[1]!.length + 1;
+  }
+  return out;
+}
+
 /** What is written by hand, as mathjs reads it: ln, sin^2 x, sin x, f(x) = …, and a letter before brackets as a product. */
 function normalize(line: string): string {
   return (
-    line
+    rootArguments(line)
       .replace(/\bln\b/g, "log")
       // sin^2 x and sin^(2)(x) are (sin x)^2.
       .replace(new RegExp(`\\b(${FN})\\s*\\^\\s*(\\([^()]*\\)|[0-9.]+)\\s*(\\([^()]*\\)|[0-9.]*[A-Za-z_]\\w*|[0-9.]+)`, "g"), (_m, f: string, p: string, a: string) => `${f}(${a.replace(/^\((.*)\)$/, "$1")})^${p}`)
@@ -224,6 +245,15 @@ function normalize(line: string): string {
       // A single letter before brackets is a product, as written by hand: x(x + 1).
       .replace(/(^|[^A-Za-z0-9_.])([A-Za-z])\s*\(/g, "$1$2*(")
   );
+}
+
+/** What is typed, with its equation (the last part) replaced: the values given before it stay, one a line, however they were separated. */
+export function withEquation(input: string, equation: string): string {
+  const parts = input
+    .split(/\n|(?<!\\);/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return [...parts.slice(0, -1), equation].join("\n");
 }
 
 /** Read what was typed (one or more lines; values first) as a graph. Throws with a plain reason when it can't be drawn. */
@@ -265,7 +295,20 @@ export function readGraph(input: string): Parsed {
   const lhsName = lhs && lhs.type === "SymbolNode" ? (lhs as unknown as { name: string }).name : null;
   const rv = variables(rhs, scope);
   const all = axes([...new Set([...(lhs ? variables(lhs, scope) : []), ...rv])]);
-  const shown = typed.at(-1)!.replace(/\s+/g, " ");
+  const written = typed.at(-1)!.replace(/\s+/g, " ");
+  // As TeX, to show typeset: what was written when it was written as TeX; otherwise what was read, written out.
+  let tex: string;
+  if (/\\[A-Za-z]|\\\(|\$/.test(written)) tex = written.replace(/(?<!\\)\$/g, "").replace(/^\\\(|\\\)$/g, "").trim();
+  else {
+    try {
+      const side = (n: MathNode) => n.toTex({ parenthesis: "auto", implicit: "hide" }).replace(/~/g, " ").replace(/\\mathrm\{([A-Za-z])\}/g, "$1").replace(/\\_/g, "_").replace(/\{\s+/g, "{").replace(/\s+/g, " ").trim();
+      tex = lhs ? `${side(lhs)} = ${side(rhs)}` : side(rhs);
+    } catch {
+      tex = "";
+    }
+  }
+  // In a sentence: typeset where it can be, as written otherwise.
+  const shown = tex ? `$${tex}$` : written;
 
   // Solved for one variable: y = f(x), x = f(y), z = f(x, y), r = f(θ).
   if (lhsName && !CONSTANTS.has(lhsName) && !(lhsName in scope) && !rv.includes(lhsName)) {
@@ -273,19 +316,19 @@ export function readGraph(input: string): Parsed {
       const t = rv[0] ?? "theta";
       const f = fn(rhs, [t], scope);
       drawable(f, span(24, 0, 2 * Math.PI).map((v) => [v]));
-      return { graph: { kind: "polar", f }, says: `A polar curve: r as θ goes round.`, scope };
+      return { graph: { kind: "polar", f }, says: `A polar curve: r as θ goes round.`, tex, scope };
     }
     if (rv.length <= 1) {
       const v = rv[0] ?? (lhsName === "x" ? "y" : "x");
       const f = fn(rhs, [v], scope);
       drawable(f, span(41).map((t) => [t]));
-      return { graph: { kind: "curve", x: v, y: lhsName, f, swap: lhsName === "x" && v === "y" }, says: `${lhsName} as a function of ${v}.`, scope };
+      return { graph: { kind: "curve", x: v, y: lhsName, f, swap: lhsName === "x" && v === "y" }, says: `${lhsName} as a function of ${v}.`, tex, scope };
     }
     if (rv.length === 2) {
       const [a, b] = axes(rv) as [string, string];
       const f = fn(rhs, [a, b], scope);
       drawable(f, grid2);
-      return { graph: { kind: "surface", x: a, y: b, z: lhsName, f }, says: `A surface: ${lhsName} over ${a} and ${b}.`, scope };
+      return { graph: { kind: "surface", x: a, y: b, z: lhsName, f }, says: `A surface: ${lhsName} over ${a} and ${b}.`, tex, scope };
     }
     throw new Error(`${lhsName} depends on ${rv.length} variables (${rv.join(", ")}): a graph can show up to two. Give values for the others first (${axes(rv)[2]} = 1).`);
   }
@@ -296,13 +339,13 @@ export function readGraph(input: string): Parsed {
       const [a, b] = (all.length === 2 ? all : all[0] === "y" ? ["x", "y"] : [all[0] ?? "x", "y"]) as [string, string];
       const f = fn(diff, [a, b], scope);
       drawable(f, grid2);
-      return { graph: { kind: "implicit2", x: a, y: b, f }, says: `The curve where ${shown} holds.`, scope };
+      return { graph: { kind: "implicit2", x: a, y: b, f }, says: `The curve where ${shown} holds.`, tex, scope };
     }
     if (all.length === 3) {
       const [a, b, c] = all as [string, string, string];
       const f = fn(diff, [a, b, c], scope);
       drawable(f, grid3);
-      return { graph: { kind: "implicit3", x: a, y: b, z: c, f }, says: `The surface where ${shown} holds (${all.join(", ")}).`, scope };
+      return { graph: { kind: "implicit3", x: a, y: b, z: c, f }, says: `The surface where ${shown} holds (${all.join(", ")}).`, tex, scope };
     }
     throw new Error(`It has ${all.length} variables (${all.join(", ")}): a graph can show up to three. Give values for the others first, one a line (${all[3]} = 1).`);
   }
@@ -311,15 +354,15 @@ export function readGraph(input: string): Parsed {
     const v = rv[0] ?? "x";
     const f = fn(rhs, [v], scope);
     drawable(f, span(41).map((t) => [t]));
-    return { graph: { kind: "curve", x: v, y: "y", f, swap: false }, says: `y = ${shown} as a function of ${v}.`, scope };
+    return { graph: { kind: "curve", x: v, y: "y", f, swap: false }, says: `y = ${shown} as a function of ${v}.`, tex, scope };
   }
   if (rv.length === 2) {
     const [a, b] = axes(rv) as [string, string];
     const f = fn(rhs, [a, b], scope);
     drawable(f, grid2);
-    return { graph: { kind: "surface", x: a, y: b, z: "z", f }, says: `A surface: z = ${shown} over ${a} and ${b}.`, scope };
+    return { graph: { kind: "surface", x: a, y: b, z: "z", f }, says: `A surface: z = ${shown} over ${a} and ${b}.`, tex, scope };
   }
-  throw new Error(`An expression in three variables (${rv.join(", ")}) is a value in space: write it as an equation, such as ${shown} = 1, to see the surface where it holds.`);
+  throw new Error(`An expression in three variables (${rv.join(", ")}) is a value in space: write it as an equation, such as ${written} = 1, to see the surface where it holds.`);
 }
 
 export interface Range {

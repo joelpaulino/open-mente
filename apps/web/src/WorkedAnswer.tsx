@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { loadMathLive } from "./MathAnswer.tsx";
+import { useRef, useState } from "react";
+import { cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
 import { MathText } from "./MathText.tsx";
-
-type MathField = HTMLElement & { value: string; getValue(format: "latex-expanded"): string; insert(text: string): boolean; focus(): void };
 
 /** Symbols a worked answer in math or science needs and a keyboard doesn't have, each with the name it is read out by. */
 export const SYMBOLS: [string, string][] = [
@@ -48,7 +46,7 @@ export function insertAt(text: string, piece: string, start: number, end: number
  * editor are left out.
  */
 export function formulaPiece(tex: string, before: string, after: string): string {
-  const clean = tex.replace(/\\placeholder(\[[^\]]*\])?\{[^{}]*\}/g, "").trim();
+  const clean = cleanFormula(tex);
   if (!clean) return "";
   return `${before && !/\s$/.test(before) ? " " : ""}$${clean}$${/^\s/.test(after) ? "" : " "}`;
 }
@@ -61,8 +59,7 @@ export function formulaPiece(tex: string, before: string, after: string): string
  */
 export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { value: string; onChange: (text: string) => void; rows: number; placeholder: string; label: string }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
-  const host = useRef<HTMLDivElement | null>(null);
-  const field = useRef<MathField | null>(null);
+  const field = useRef<FormulaField | null>(null);
   const [writing, setWriting] = useState(false);
   const [failed, setFailed] = useState(false);
   // Where the caret was in the box when it last had it, and the text it was in: a formula or a symbol goes
@@ -89,44 +86,6 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
     setWriting(false);
     box.current?.focus();
   };
-  const insertFormula = () => {
-    // Expanded: the editor's own shorthands (the d of dx, an upright e) written out as the page's renderer reads them.
-    const tex = field.current?.getValue("latex-expanded") ?? "";
-    setWriting(false);
-    put((before, after) => formulaPiece(tex, before, after));
-  };
-  const insert = useRef(insertFormula);
-  insert.current = insertFormula;
-
-  useEffect(() => {
-    if (!writing) return;
-    let live = true;
-    loadMathLive()
-      .then((ml) => {
-        if (!live || !host.current) return;
-        const mf = new ml.MathfieldElement() as unknown as MathField;
-        mf.setAttribute("aria-label", "Formula");
-        mf.setAttribute("math-virtual-keyboard-policy", "manual");
-        // Enter puts the formula in the answer. (Escape is the editor's own key, for backing out of a command.)
-        mf.addEventListener("keydown", (e) => {
-          if ((e as KeyboardEvent).key === "Enter") {
-            e.preventDefault();
-            insert.current();
-          }
-        });
-        host.current.replaceChildren(mf);
-        field.current = mf;
-        mf.focus();
-      })
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-      field.current = null;
-      host.current?.replaceChildren();
-      // The editor's on-screen keyboard is its own panel: it goes with the editor.
-      (window as unknown as { mathVirtualKeyboard?: { hide(): void } }).mathVirtualKeyboard?.hide();
-    };
-  }, [writing]);
 
   const remember = () => {
     if (box.current) caret.current = { start: box.current.selectionStart, end: box.current.selectionEnd, text: box.current.value };
@@ -154,14 +113,15 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
         ))}
       </div>
       {writing && !failed && (
-        <div className="worked-formula">
-          <div ref={host} className="math-field-host" />
-          <div className="actions">
-            <button type="button" className="btn small" onClick={insertFormula}>Insert</button>
-            <button type="button" className="btn ghost small" onClick={close}>Cancel</button>
-            <span className="hint">Type as you would write it: / for a fraction, ^ for a power, sqrt for a root. Enter puts it in your answer.</span>
-          </div>
-        </div>
+        <FormulaEditor
+          fieldRef={field}
+          onInsert={(tex) => {
+            setWriting(false);
+            put((before, after) => formulaPiece(tex, before, after));
+          }}
+          onCancel={close}
+          onFailed={() => setFailed(true)}
+        />
       )}
       <textarea ref={box} rows={rows} value={value} maxLength={MAX} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} onSelect={remember} onBlur={remember} />
       {value.includes("$") && (

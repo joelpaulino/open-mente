@@ -855,6 +855,26 @@ try {
   await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
   await shot(page, "05g-graph-curve");
+  // The equation is shown typeset above the graph, and can be written in the formula editor, as an answer can:
+  // what is written there becomes the equation, is drawn, and reads as a formula, not as typed.
+  {
+    const graphPanel = page.locator(".graph-drawer");
+    await graphPanel.locator(".graph-equation .katex").first().waitFor({ timeout: 5_000 });
+    await graphPanel.getByRole("button", { name: "∑ Formula" }).click();
+    await graphPanel.locator("math-field").waitFor({ timeout: 30_000 });
+    await typeMath(page, graphPanel, "y=x^2");
+    await graphPanel.getByRole("button", { name: "Insert", exact: true }).click();
+    const written = await graphBox.inputValue();
+    if (!/^\$y=x\^\{?2\}?\$$/.test(written)) throw new Error(`an equation written in the formula editor went into the graph as ${JSON.stringify(written)}`);
+    // (The equation shown is the new one: what was there before, x^2 - 3x + 1, is typeset too.)
+    await page.waitForFunction(() => /^y=x\^\{?2\}?$/.test((document.querySelector(".graph-drawer .graph-equation annotation")?.textContent ?? "").replace(/\s+/g, "")), undefined, { timeout: 10_000 });
+    await graphPanel.getByRole("status").filter({ hasText: "y as a function of x" }).waitFor({ timeout: 5_000 });
+    await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });
+    if ((await graphPanel.locator(".graph-equation").innerText()).includes("$")) throw new Error("the graph's equation is shown as typed, with its dollar signs");
+    await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
+    await shot(page, "05g2-graph-formula-editor");
+    log("graph: an equation written in the formula editor is drawn, and shown typeset above the graph");
+  }
   await graphBox.fill("z = sin(x) * cos(y)");
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "A surface" }).waitFor({ timeout: 5_000 });
   await page.locator(".graph-plot .gl-container canvas, .graph-plot canvas").first().waitFor({ timeout: 20_000 });
