@@ -180,9 +180,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       {/* The equation as it reads, typeset, then what is drawn of it in words. */}
       {!error && parsed?.tex && <div className="graph-equation" aria-label="The equation, as it reads"><MathText text={`$$${parsed.tex}$$`} /></div>}
       {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status"><InlineText text={parsed.says} />{drawing ? " Drawing…" : ""}</p>}
+      {!error && parsed?.basis && <p className="hint graph-basis">{parsed.basis}</p>}
       {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
       <div ref={plot} className="graph-plot" hidden={!!error} />
-      <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). A limit is written lim x-&gt;2, then the expression: what it approaches is worked out from values close by. Drag a 3D graph to turn it.</p>
+      <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it.</p>
     </div>
   );
 }

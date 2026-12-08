@@ -16,7 +16,7 @@ const KNOWN: [string, string, string][] = [
   ["lim x->0+ x^x", "1", "As x → 0 from the right, y approaches 1."],
   ["lim x->0+ x*log(x)", "0", "As x → 0 from the right, y approaches 0."],
   ["lim x->0+ sqrt(x)", "0", "As x → 0 from the right, y approaches 0."],
-  ["lim x->0 sqrt(x)", "0, right only", "As x → 0, y approaches 0 (the function has values only to the right of x = 0)."],
+  ["lim x->0 sqrt(x)", "0, right only", "As x → 0, y approaches 0 (no values were found to the left of x = 0)."],
   ["lim x->0+ log(x)", "-inf", "As x → 0 from the right, y grows without bound (→ −∞)."],
   ["lim x->0 1/x", "-inf / +inf", "As x → 0, y grows without bound (→ −∞) from the left and grows without bound (→ +∞) from the right: the two sides differ, so there is no limit."],
   ["lim x->0 1/x^2", "+inf", "As x → 0, y grows without bound (→ +∞)."],
@@ -62,14 +62,14 @@ const KNOWN: [string, string, string][] = [
   ["lim x->inf x^0.0001", "+inf (too slow to tell)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->inf log(x)/5000", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
   ["lim x->inf 3 + log(x)/5000", "+inf (hard)", "As x → +∞, the values don't settle on a number that can be read off them."],
-  ["lim x->0+ 1/log(x)^3", "0 (slow)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->0+ 1/log(x)^3", "0 (slow)", "As x → 0 from the right, y approaches 0."],
   ["lim x->inf 1/log(x)", "0 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->inf 1 - 1/log(x)", "1 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->0+ x^0.01", "0 (slow)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
   ["lim x->0.00001 1/(x - 0.00001)", "-inf / +inf at 0.00001", "As x → 0.00001, y grows without bound (→ −∞) from the left and grows without bound (→ +∞) from the right: the two sides differ, so there is no limit."],
   ["lim x->0 x/1000000 + 0.00001", "0.00001", "As x → 0, y approaches 0.00001."],
   ["lim x->10 x^4", "10000", "As x → 10, y approaches 10000."],
-  ["lim x->0 x^x", "1, right only", "As x → 0, y approaches 1 (the function has values only to the right of x = 0)."],
+  ["lim x->0 x^x", "1, right only", "As x → 0, y approaches 1 (no values were found to the left of x = 0)."],
   ["lim y->0 sin(y)/y", "1", "As y → 0, the value approaches 1 (the function has no value at y = 0 itself)."],
   ["\\lim_{x \\to 2} \\frac{x^2-4}{x-2} = 4", "4", "As x → 2, y approaches 4 (the function has no value at x = 2 itself)."],
   ["\\displaystyle\\lim_{x\\to 2} x^2", "4", "As x → 2, y approaches 4."],
@@ -83,6 +83,41 @@ const KNOWN: [string, string, string][] = [
   ["\\lim_{x \\to 0} \\frac{\\sin|x|}{x}", "-1 / 1", "As x → 0, y approaches −1 from the left and approaches 1 from the right: the two sides differ, so there is no limit."],
   ["\\lim_{n \\to \\infty} \\left(1+\\frac{1}{n}\\right)^n", "2.7183", "As n → +∞, y approaches 2.7183."],
   ["\\lim_{\\theta \\to 0} \\frac{\\sin\\theta}{\\theta}", "1", "As theta → 0, y approaches 1 (the function has no value at theta = 0 itself)."],
+  ["lim x->0 x^3", "0", "As x → 0, y approaches 0."],
+  ["lim x->0 x^5", "0", "As x → 0, y approaches 0."],
+  ["lim x->2 (x-2)^3", "0", "As x → 2, y approaches 0."],
+  ["lim x->0 sin(x)^3", "0", "As x → 0, y approaches 0."],
+  ["lim x->0 x-sin(x)", "0", "As x → 0, y approaches 0."],
+  ["lim x->0 x^4*sin(1/x)", "0", "As x → 0, y approaches 0 (the function has no value at x = 0 itself)."],
+  ["lim x->0 x^3*log(abs(x))", "0", "As x → 0, y approaches 0 (the function has no value at x = 0 itself)."],
+  ["lim x->inf 1/x^2", "0", "As x → +∞, y approaches 0."],
+  ["lim x->inf 5/x^4", "0", "As x → +∞, y approaches 0."],
+  ["lim x->inf 1/(x^2+1)", "0", "As x → +∞, y approaches 0."],
+  ["lim x->inf sin(x)/x^2", "0", "As x → +∞, y approaches 0."],
+  ["lim x->2 (x-2)^4", "0", "As x → 2, y approaches 0."],
+  ["lim x->0 x^2/1000000", "0", "As x → 0, y approaches 0."],
+  ["lim x->0 (1-cos(x))^2", "0", "As x → 0, y approaches 0."],
+  ["lim x->0+ 1/log(x)^8", "0 (slow)", "As x → 0 from the right, y approaches 0."],
+  ["lim x->inf 1/(x-1000000)^2", "0", "As x → +∞, y approaches 0."],
+  ["lim x->1000 x^2", "1000000", "As x → 1000, y approaches 1000000."],
+  ["lim x->50 x^3", "125000", "As x → 50, y approaches 125000."],
+  ["lim x->100 x^4", "100000000", "As x → 100, y approaches 100000000."],
+  ["lim x->7777 x^2", "60481729", "As x → 7777, y approaches 60481729."],
+  ["lim x->20 e^x", "485165195.4098", "As x → 20, y approaches 485165195.4098."],
+  ["lim x->100000 x^2", "1e10", "As x → 100000, y approaches 10000000000."],
+  ["lim x->1000000 x^2", "1e12", "As x → 1000000, y approaches 1000000000000."],
+  ["lim x->40 e^x", "2.3538527e17", "As x → 40, y approaches 235385266837019500."],
+  ["lim x->1000000000 (x^2-1000000000000000000)/(x-1000000000)", "2e9", "As x → 1000000000, y approaches 2000000000 (the function has no value at x = 1000000000 itself)."],
+  ["lim x->100000000 floor(x)", "99999999 / 1e8", "As x → 100000000, y approaches 99999999 from the left and approaches 100000000 from the right: the two sides differ, so there is no limit."],
+  ["lim x->inf e^x/x^100", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
+  ["lim x->inf e^x/x^300", "+inf", "As x → +∞, the values don't settle on a number that can be read off them."],
+  ["lim x->0+ e^(1/x)*x^300", "+inf", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->inf log(x)/(1+log(x)/100)", "100 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
+  ["lim x->inf 100*atan(log(x)/100)", "157.08 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
+  ["lim x->0+ sin(log(x)/100)", "none (slow swing)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->0 x==0 ? 5 : 1", "1", "As x → 0, y approaches 1."],
+  ["lim x->1 x==1 ? 5 : 2x", "2", "As x → 1, y approaches 2."],
+  ["lim x->3 x^2", "9", "As x → 3, y approaches 9."],
 ];
 
 describe("a limit as a graph: what it says", () => {
@@ -116,7 +151,7 @@ describe("a limit, as it is written", () => {
 });
 
 describe("what values settle on", () => {
-  const closer = (f: (h: number) => number) => Array.from({ length: 20 }, (_, k) => f(0.1 * 0.6180339887 ** k));
+  const closer = (f: (h: number) => number) => Array.from({ length: 20 }, (_, k) => f(0.1 * 0.6065306597 ** k));
   it("a number, an infinity, nothing, or can't tell", () => {
     expect(settles(closer((h) => 4 + h))).toBe(4);
     expect(settles(closer((h) => 10000 - 200 * h))).toBe(10000);
@@ -124,16 +159,21 @@ describe("what values settle on", () => {
     expect(settles(closer((h) => 1 / h))).toBe(Infinity);
     expect(settles(closer((h) => Math.log(h)))).toBe(-Infinity);
     expect(settles(closer((h) => Math.sin(Math.PI / h)))).toBeNull();
+    // (At points closer by the golden ratio, whose powers fall near whole numbers, that swing would read as heading for zero.)
+    expect(settles(Array.from({ length: 20 }, (_, k) => Math.sin(Math.PI / (0.1 * 0.6180339887 ** k))))).toBe(0);
     expect(settles(closer((h) => h ** 0.0005))).toBeNull();
     expect(settles(closer(() => NaN))).toBe("none");
     expect(settles([NaN, NaN, 1])).toBeNull();
   });
   it("from each side of a point, and far out", () => {
-    expect(approaches((x) => (x * x - 4) / (x - 2), 2)).toEqual({ left: 4, right: 4 });
-    expect(approaches((x) => 1 / x, 0)).toEqual({ left: -Infinity, right: Infinity });
-    expect(approaches((x) => Math.abs(x) / x, 0)).toEqual({ left: -1, right: 1 });
-    expect(approaches((x) => Math.sqrt(x), 0)).toEqual({ left: "none", right: 0 });
-    expect(approaches((x) => (2 * x + 1) / (x - 3), Infinity)).toEqual({ left: 2, right: 2 });
+    expect(approaches((x) => (x * x - 4) / (x - 2), 2)).toMatchObject({ left: 4, right: 4 });
+    expect(approaches((x) => 1 / x, 0)).toMatchObject({ left: -Infinity, right: Infinity });
+    expect(approaches((x) => Math.abs(x) / x, 0)).toMatchObject({ left: -1, right: 1 });
+    expect(approaches((x) => Math.sqrt(x), 0)).toMatchObject({ left: "none", right: 0 });
+    // A continuous function, however large its values: its own value at the point, not an estimate of it.
+    expect(approaches((x) => Math.exp(x), 20)).toMatchObject({ left: Math.round(Math.exp(20) * 1e4) / 1e4, right: Math.round(Math.exp(20) * 1e4) / 1e4 });
+    expect(approaches((x) => x ** 3, 0)).toMatchObject({ left: 0, right: 0 });
+    expect(approaches((x) => (2 * x + 1) / (x - 3), Infinity)).toMatchObject({ left: 2, right: 2 });
   });
 });
 
@@ -153,6 +193,15 @@ describe("a limit as a graph: what is drawn", () => {
     expect(() => readGraph("lim x->2 a*x")).toThrow(/A letter needs a value first/);
     expect(() => readGraph("\\lim_{h \\to 0} \\frac{f(x+h)-f(x)}{h}")).toThrow(/has to be written out/);
     expect(() => readGraph("lim x->b x^2")).toThrow(/isn't a number/);
+    // Written as a limit in a way that isn't read: said, not drawn as something else.
+    for (const unread of ["\\lim_{x \\uparrow 2} x", "\\lim_{x_0 \\to 0} x_0", "\\lim_{x \\to 0}"]) expect(() => readGraph(unread)).toThrow(/That limit can't be read/);
+  });
+  it("says where the values were read from, since nothing nearer (or further out) is seen", () => {
+    expect(readGraph("lim x->2 x^2").basis).toMatch(/^Read from values of the function as close as 0\.00000\d to x = 2, not proved: anything it does closer than that isn't seen\.$/);
+    expect(readGraph("lim x->inf 1/x").basis).toBe("Read from values of the function out to x = 1,000,000, not proved: anything it does beyond that isn't seen.");
+    // What that means: a function that turns only beyond a million is read as it looks before it turns.
+    expect(readGraph("lim x->inf x/(x+1000000)").says).toBe("As x → +∞, y grows without bound (→ +∞).");
+    expect(readGraph("y = x^2").basis).toBeUndefined();
   });
   it("reads bars as an absolute value, also after a function", () => {
     expect(readGraph("y = \\ln|x|").graph.kind).toBe("curve");
