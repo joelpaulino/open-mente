@@ -5,6 +5,7 @@ import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 import { TutorArtworks } from "./TutorArtworks.tsx";
+import { QUESTION_MAX, WorkedAnswer } from "./WorkedAnswer.tsx";
 
 /** A message of a conversation with the tutor. */
 export type TutorMessage = SessionView["messages"][number];
@@ -33,6 +34,7 @@ export function TutorDrawer({
   send,
   concept = null,
   gradedOption = true,
+  formulas = false,
   intro = "Stuck on something in the lesson? Ask. For practice problems, the tutor gives hints, not answers.",
   slug,
   onGoalStarted,
@@ -53,6 +55,8 @@ export function TutorDrawer({
   concept?: string | null;
   /** Offer "This is for graded work" (a lesson's tutor). */
   gradedOption?: boolean;
+  /** A math or science chat: the question box has the formula editor and symbols, and shows the question as it reads. */
+  formulas?: boolean;
   /** What an empty conversation says. */
   intro?: string;
   /** The goal being studied: goals the tutor suggests are started from it. */
@@ -221,20 +225,39 @@ export function TutorDrawer({
           <button type="button" className="link" onClick={onClearQuote}>Remove</button>
         </div>
       )}
-      <div className="tutor-input">
-        <textarea
-          rows={2}
-          ref={inputRef}
-          value={question}
-          placeholder={quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…"}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !busy) {
-              e.preventDefault();
-              void ask();
-            }
-          }}
-        />
+      <div className={`tutor-input ${formulas ? "with-formulas" : ""}`}>
+        {formulas ? (
+          <WorkedAnswer
+            compact
+            rows={2}
+            max={QUESTION_MAX}
+            value={question}
+            onChange={setQuestion}
+            boxRef={inputRef}
+            label="Your question"
+            placeholder={quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…"}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !busy) {
+                e.preventDefault();
+                void ask();
+              }
+            }}
+          />
+        ) : (
+          <textarea
+            rows={2}
+            ref={inputRef}
+            value={question}
+            placeholder={quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…"}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !busy) {
+                e.preventDefault();
+                void ask();
+              }
+            }}
+          />
+        )}
         <button type="button" className="btn small" disabled={busy || (!question.trim() && !quote)} onClick={() => void ask()}>Send</button>
       </div>
       <ActionCost estimate={costs?.tutor} per="a reply" />

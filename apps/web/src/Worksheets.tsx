@@ -223,7 +223,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
   }, [id]);
 
   // The tutor beside the problems (PT2): a problem's Ask the tutor opens it with the problem quoted.
-  const tutor = usePracticeTutor({ slug: sheet?.goal.slug ?? "", onOpenGoal });
+  const tutor = usePracticeTutor({ slug: sheet?.goal.slug ?? "", formulas: (sheet?.items ?? []).some((i) => ["math", "science"].includes(i.pack ?? "")), onOpenGoal });
   if (!sheet) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   // By first answers, which are the ones that count (a solution looked at first counts as not right).
   const first = sheet.items.map((i) => i.attempts[0]);

@@ -443,6 +443,10 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .bubble.assistant { align-self: flex-start; background: var(--surface-2); }
 .tutor-input { display: flex; gap: 8px; align-items: flex-end; }
 .tutor-input textarea { min-height: 44px; }
+/* A math or science chat: the question box with its formula editor above it and the question as it reads under it. */
+.tutor-input.with-formulas .worked-answer { flex: 1; min-width: 0; }
+.worked-answer.compact { gap: 6px; }
+.worked-answer.compact .worked-preview { max-height: 120px; overflow: auto; }
 
 /* --- science pack --- */
 .formula sub { font-size: 0.72em; }
