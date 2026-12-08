@@ -226,6 +226,15 @@ describe("a study session", { timeout: 180_000 }, () => {
     await (await post(`/api/sessions/${sessionId}/ask`, { question: "Can you explain this?", quote: "the inner function\nscales things" })).text();
     expect(store.tutorMessages(sessionId).at(-2)!.text).toBe("Can you explain this?\n\n> the inner function\n> scales things");
 
+    // The tutor beside practice, outside a lesson (PT2): streamed the same way; nothing is kept; a concept of another goal is refused.
+    const keptBefore = store.tutorMessages(sessionId).length;
+    const beside = await (await post(`/api/goals/${goalSlug}/practice/ask`, { question: "Where do I start?", quote: "Differentiate $\\sin(3x)$.", about: "problem", conceptId: chain, history: [{ role: "user", text: "hi" }, { role: "assistant", text: "hello" }] })).text();
+    expect(beside).toContain("event: delta");
+    expect(beside).toContain("event: done");
+    expect(store.tutorMessages(sessionId).length).toBe(keptBefore);
+    expect((await post(`/api/goals/${goalSlug}/practice/ask`, { question: "x", conceptId: "no-such-concept" })).status).toBe(404);
+    expect((await post(`/api/goals/no-such-goal/practice/ask`, { question: "x" })).status).toBe(404);
+
     const evidence = store.db.all<{ kind: string; grader: string }>("SELECT kind, grader FROM evidence WHERE concept_id = ? ORDER BY id", chain);
     expect(evidence[0]).toEqual({ kind: "explain", grader: "llm" });
   });

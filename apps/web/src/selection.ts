@@ -29,3 +29,27 @@ export function selectionText(selected: Range): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/**
+ * Copying text that holds a typeset formula copies the formula as it is written (`$x^2$`), so it
+ * can be pasted into an answer, a note or the tutor's box and still be the formula; a browser's own
+ * copy gives each formula's glyphs twice, run together. Only for a selection inside one text the app
+ * drew (a problem, a paragraph of a lesson, a reply): one that reaches across cards or panels, holds
+ * a block of code, has no formula in it, or is in a box being typed in is left to the browser.
+ */
+export function copyFormulasAsWritten(): void {
+  document.addEventListener("copy", (e) => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !e.clipboardData) return;
+    const range = sel.getRangeAt(0);
+    const within = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement);
+    const around = within(range.commonAncestorContainer);
+    if (!around?.closest(".math-text") || around.closest("input, textarea, math-field, [contenteditable]")) return;
+    const picked = range.cloneContents();
+    if (picked.querySelector("pre")) return;
+    const formula = (n: Node) => !!within(n)?.closest(".katex");
+    if (!formula(range.startContainer) && !formula(range.endContainer) && !picked.querySelector(".katex")) return;
+    e.clipboardData.setData("text/plain", selectionText(range));
+    e.preventDefault();
+  });
+}

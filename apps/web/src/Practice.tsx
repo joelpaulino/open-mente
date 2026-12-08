@@ -7,6 +7,7 @@ import { MathAnswer } from "./MathAnswer.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 import { ProblemTools } from "./ProblemTools.tsx";
+import { usePracticeTutor } from "./PracticeTutor.tsx";
 
 const TYPE_HINT: Record<PracticeItem["type"], string> = {
   numeric: "A number: 3/4, 2^3, sqrt(2), pi/2",
@@ -479,7 +480,7 @@ export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: 
 }
 
 /** Practice a concept: generate verified problems, answer them, see worked solutions. */
-export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () => void }) {
+export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string; onBack: () => void; onOpenGoal: (slug: string) => void }) {
   const [state, setState] = useState<PracticeState | null>(null);
   const [progress, setProgress] = useState<PracticeProgress | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -512,13 +513,16 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
     }
   }
 
+  // The tutor beside the problems (PT2): a problem's Ask the tutor opens it with the problem quoted.
+  const tutor = usePracticeTutor({ slug: state?.goal.slug ?? "", conceptId, concept: state?.concept.title ?? null, onOpenGoal });
   if (!state) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   const { concept } = state;
   const answered = state.items.filter((i) => i.firstScore !== null);
   const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
 
   return (
-    <section className="page">
+    <section className={`page workspace ${tutor.open ? "with-tutor" : ""}`}>
+      {tutor.node}
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onBack}>← {state.goal.statement}</button>
@@ -543,7 +547,7 @@ export function Practice({ conceptId, onBack }: { conceptId: string; onBack: () 
         <>
           {concept.pack === "visual-art" && <ArtUploads slug={state.goal.slug} />}
           {state.items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} />
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} onAsk={tutor.askAbout} />
           ))}
 
           <div className="panel next">
