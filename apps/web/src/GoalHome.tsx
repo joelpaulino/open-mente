@@ -301,7 +301,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     let live = true;
     void api
       .getLessonQueue()
-      .then((q) => live && setInQueue(new Set(q.items.filter((i) => i.goalSlug === goal.slug).map((i) => i.conceptId))))
+      .then((q) => live && setInQueue(new Set(q.items.filter((i) => i.goalSlug === goal.slug && i.state !== "failed").map((i) => i.conceptId))))
       .catch(() => {});
     return () => {
       live = false;

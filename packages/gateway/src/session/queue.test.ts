@@ -10,6 +10,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { SessionPreparer } from "./prepare.ts";
+import { whyNotStudyable } from "../api/session.ts";
 import { LessonQueue } from "./queue.ts";
 
 const LESSON = {
@@ -52,6 +53,9 @@ let base: string;
 let slug: string;
 let goalId: string;
 const concept: Record<string, string> = {};
+/** The models as configured: changed while the queue is held, or not. */
+let models = "a";
+const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c), models: async () => models });
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-queue-"));
@@ -64,7 +68,7 @@ beforeAll(async () => {
   // A non-practice pack keeps these tests to the lesson (no SymPy needed).
   for (const title of ["Photosynthesis", "Respiration", "Osmosis"]) concept[title] = store.addConcept(goal.id, { title, pack: "general", masteryCriteria: `Explain ${title}` });
   preparer = new SessionPreparer({ store, streamer, home });
-  queue = new LessonQueue(store, preparer);
+  queue = new LessonQueue(store, preparer, queueOpts());
   queue.start();
   server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
@@ -76,9 +80,12 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   mode = "answer";
-  queue.hold(false);
+  models = "a";
+  await queue.hold(false);
   await queue.settled();
   for (const q of store.lessonQueue()) store.dequeueLesson(q.id);
+  // Each test starts with no lesson under way or ready for the goal.
+  store.db.run("UPDATE sessions SET status = 'discarded' WHERE goal_id = ? AND status IN ('ready','active','preparing','failed')", goalId);
   written = [];
 });
 
@@ -124,22 +131,61 @@ describe("the lesson queue", () => {
     expect(store.currentSession(goalId)?.id).toBe(done.session.id);
   });
 
-  it("is held while models are changed: the lesson being built is built again afterwards", async () => {
+  it("is held while models are changed: nothing new starts; the lesson being built goes on, and is built again only if they changed", async () => {
     mode = "hang";
     await add("Osmosis");
     await until(async () => (await list()).items[0]?.state === "building");
     const held = (await call("POST", "/api/lesson-queue/hold", { held: true })).body;
     expect(held.held).toBe(true);
-    await queue.settled();
-    expect((await list()).items.map((i) => i.state)).toEqual(["waiting"]);
-    mode = "answer";
-    // Nothing starts while it is held.
-    await add("Photosynthesis");
+    // Just looking at the model settings throws nothing away.
     await new Promise((r) => setTimeout(r, 50));
-    expect((await list()).items.map((i) => i.state)).toEqual(["waiting", "waiting"]);
+    expect((await list()).items.map((i) => i.state)).toEqual(["building"]);
+    await add("Photosynthesis");
+    // The models change; when the change is done, the lesson being built is built again, with them.
+    // (The model answers from now on: only the lesson stopped and built again can finish.)
+    mode = "answer";
+    models = "b";
     await call("POST", "/api/lesson-queue/hold", { held: false });
     await until(async () => (await list()).items.every((i) => i.state === "ready"));
     expect(written).toEqual(["Osmosis", "Photosynthesis"]);
+    // Nothing starts while it is held.
+    await call("POST", "/api/lesson-queue/hold", { held: true });
+    await add("Respiration");
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await list()).items.find((i) => i.conceptTitle === "Respiration")!.state).toBe("waiting");
+    // Let go with the models as they were: it goes on.
+    await call("POST", "/api/lesson-queue/hold", { held: false });
+    await queue.settled();
+    expect((await list()).items.map((i) => i.state)).toEqual(["ready", "ready", "ready"]);
+  });
+
+  it("fails a lesson whose concept can't be studied any more; throws away one whose concept is gone; hands the next one to Start", async () => {
+    await call("POST", "/api/lesson-queue/hold", { held: true });
+    await add("Osmosis");
+    store.db.run("UPDATE concepts SET big = 1 WHERE id = ?", concept.Osmosis!);
+    await call("POST", "/api/lesson-queue/hold", { held: false });
+    await queue.settled();
+    const [failed] = (await list()).items;
+    expect(failed).toMatchObject({ state: "failed" });
+    expect(failed!.message).toMatch(/big topic/);
+    store.db.run("UPDATE concepts SET big = 0 WHERE id = ?", concept.Osmosis!);
+    await call("DELETE", `/api/lesson-queue/${failed!.id}`);
+    // The roadmap's next concept, queued and built: "Start session" (no concept chosen) opens it as built.
+    const next = store.concepts(goalId).find((c) => c.status !== "mastered")!.title;
+    await add(next);
+    await queue.settled();
+    const built = (await list()).items[0]!.sessionId!;
+    const before = written.length;
+    const started = await preparer.ensure(goalId);
+    expect(started.id).toBe(built);
+    expect(written.length).toBe(before);
+    // A queued lesson whose place in the queue went with its concept is thrown away.
+    await add("Osmosis");
+    await queue.settled();
+    const orphan = (await list()).items.find((i) => i.conceptTitle === "Osmosis")!.sessionId!;
+    store.db.run("DELETE FROM lesson_queue WHERE session_id = ?", orphan);
+    await list();
+    expect(store.session(orphan).status).toBe("discarded");
   });
 
   it("takes a lesson out, stopping it if it is being built; says why one failed, and builds it again on retry", async () => {
@@ -177,10 +223,33 @@ describe("the lesson queue", () => {
     await queue.settled();
     const last = store.lessonQueue().find((q) => q.conceptTitle === "Photosynthesis")!;
     store.updateQueueItem(last.id, { state: "building", sessionId: null });
-    const again = new LessonQueue(store, preparer);
+    const again = new LessonQueue(store, preparer, queueOpts());
     again.start();
     await again.settled();
     expect(store.queueItem(last.id).state).toBe("ready");
+  });
+
+  it("keeps a queued lesson as built until it is started; refuses one already ready; lets go of one studied another way", async () => {
+    await add("Osmosis");
+    await queue.settled();
+    const built = (await list()).items[0]!.sessionId!;
+    // What the learner did meanwhile (a flashcard, an answer) doesn't make it out of date.
+    store.db.run("UPDATE sessions SET inputs_hash = 'changed since' WHERE id = ?", built);
+    expect(preparer.isFresh(store.session(built))).toBe(true);
+    // A lesson on a concept that is ready already isn't queued again.
+    await fetch(`${base}/api/goals/${slug}/session/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conceptId: concept.Osmosis }) });
+    const again = await add("Osmosis");
+    expect(again.status).toBe(409);
+    // Queued, then studied another way before it was started: the queued one is let go.
+    await add("Respiration");
+    await queue.settled();
+    const queued = (await list()).items.find((i) => i.conceptTitle === "Respiration")!;
+    store.db.run("UPDATE sessions SET prepared_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", queued.sessionId);
+    const other = store.createSession(goalId, "h", { focus: { conceptId: concept.Respiration } });
+    store.updateSession(other, { status: "active", startedAt: true });
+    expect((await list()).items.map((i) => i.conceptTitle)).not.toContain("Respiration");
+    expect(store.session(queued.sessionId!).status).toBe("discarded");
+    store.updateSession(other, { status: "done" });
   });
 
   it("moves a lesson, and refuses one that can't be studied", async () => {

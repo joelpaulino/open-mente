@@ -39,7 +39,7 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {
       const { held } = HoldSchema.parse(await readJsonBody(req));
-      queue.hold(held);
+      await queue.hold(held);
       return void sendJson(res, 200, queue.view()), true;
     }
     const m = /^\/api\/lesson-queue\/([A-Za-z0-9-]+)(?:\/(retry|move))?$/.exec(path);

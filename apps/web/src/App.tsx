@@ -86,7 +86,7 @@ interface ShellProps {
   onMap: () => void;
   onNotebooks: () => void;
   onQueue: () => void;
-  /** Lessons in the queue not yet started (being built, waiting, or ready), for the count beside its link. */
+  /** Lessons in the queue (waiting, being built, ready, or failed), for the count beside its link. */
   queued: number;
   children: ReactNode;
 }
@@ -170,7 +170,7 @@ function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, acti
           <button type="button" className="btn ghost small" onClick={onMap}>Map</button>
           <button type="button" className="btn ghost small" onClick={onNotebooks}>Notebooks</button>
           <button type="button" className="btn ghost small" onClick={onQueue}>
-            Queue{queued > 0 && <span className="nav-count" aria-label={`${queued} lessons`}>{queued}</span>}
+            Queue{queued > 0 && <span className="nav-count" title={`${queued} in the queue`}>{queued}</span>}
           </button>
           <button type="button" className="btn ghost small" onClick={onProfile}>Study times & language</button>
           <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
@@ -636,6 +636,7 @@ export function App() {
         return (
           <LessonQueue
             learners={learners}
+            onChanged={() => void readQueue()}
             onOpenGoal={(slug) => void openGoal(slug)}
             // The lesson is ready: its page takes it off the shelf (asking first if another lesson is under way).
             onStart={(item) => void openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context)}

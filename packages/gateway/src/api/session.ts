@@ -40,6 +40,16 @@ export interface SessionDeps extends PracticeDeps {
  * Can a lesson be made about this concept of the goal (or, with none, the roadmap's next)? Throws why not.
  * "Study" a concept of your choosing: relaxed goals may skip around; strict goals keep their locks.
  */
+/** Why a lesson can't be made about this concept now (the checks "Study" makes), or null (the lesson queue, QU1). */
+export function whyNotStudyable(store: Store, goalId: string, conceptId: string): string | null {
+  try {
+    checkStudyable(store, store.getGoal(goalId), conceptId);
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
 export function checkStudyable(store: Store, goal: { id: string; mode: string }, conceptId: string | null): void {
   const concepts = store.concepts(goal.id);
   if (concepts.length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");

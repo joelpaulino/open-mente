@@ -9,6 +9,7 @@ import { StandingExams } from "./standing/exams.ts";
 import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
 import { LessonQueue } from "./session/queue.ts";
+import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -56,7 +57,11 @@ Assessments.recoverInterrupted(store);
 StandingExams.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Lessons the learner queued (QU1): built one after another, picked up where they were left.
-const lessonQueue = new LessonQueue(store, preparer);
+const lessonQueue = new LessonQueue(store, preparer, {
+  studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
+  // Changing models pauses the queue; the lesson being built is built again only if they did change.
+  models: async () => JSON.stringify((await loadConfig(home)).models),
+});
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,

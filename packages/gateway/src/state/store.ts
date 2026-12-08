@@ -2103,6 +2103,10 @@ export class Store {
       .map(toQueueRow);
   }
 
+  queueItemExists(id: string): boolean {
+    return !!this.db.get("SELECT 1 FROM lesson_queue WHERE id = ?", id);
+  }
+
   queueItem(id: string): QueueRow {
     const row = this.lessonQueue().find((q) => q.id === id);
     if (!row) throw new StateError("not_found", "That lesson isn't in the queue.");
@@ -2157,11 +2161,25 @@ export class Store {
    * left "building" when the app last stopped waits to be built again.
    */
   tidyLessonQueue(restarting = false): void {
+    // A queued lesson made unneeded by a lesson on the same concept started after it was built (studied another
+    // way): thrown away, and out of the queue.
+    const superseded = `SELECT q.id FROM lesson_queue q JOIN sessions s ON s.id = q.session_id
+       WHERE q.state = 'ready' AND s.shelved = 1 AND EXISTS (
+         SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.shelved = 0 AND o.started_at IS NOT NULL
+           AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at)`;
+    this.db.run(`UPDATE sessions SET status = 'discarded' WHERE id IN (SELECT session_id FROM lesson_queue WHERE id IN (${superseded}))`);
+    this.db.run(`DELETE FROM lesson_queue WHERE id IN (${superseded})`);
     this.db.run(
       `DELETE FROM lesson_queue WHERE state = 'ready'
          AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.shelved = 1 AND s.status = 'ready'))`,
     );
     if (restarting) this.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL WHERE state = 'building'");
+    // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one
+    // left half-built when the app stopped: thrown away.
+    this.db.run(
+      `UPDATE sessions SET status = 'discarded' WHERE shelved = 1 AND (status = 'ready' ${restarting ? "OR status = 'preparing'" : ""})
+         AND id NOT IN (SELECT session_id FROM lesson_queue WHERE session_id IS NOT NULL)`,
+    );
   }
 
   updateSession(

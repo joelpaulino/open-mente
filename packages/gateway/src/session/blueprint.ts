@@ -22,6 +22,8 @@ export interface Blueprint {
   chosen?: boolean;
   /** What the learner asked this session to focus on, in their words (H1). */
   context?: string;
+  /** Built ahead by the lesson queue (QU1): the learner asked for it, so it stays as built until it is started. */
+  queued?: boolean;
   mode: Goal["mode"];
   nextSlot: { start: string; minutes: number } | null;
 }
