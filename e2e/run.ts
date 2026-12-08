@@ -876,7 +876,7 @@ try {
     const tool = page.locator(".lesson-rail").getByRole("button", { name: "Worksheet" });
     if (await tool.isVisible()) {
       await tool.click();
-      const maker = page.getByRole("dialog", { name: "Make a worksheet" });
+      const maker = page.getByRole("dialog", { name: "Worksheets" });
       await maker.getByText(/^Problems on “/).waitFor({ timeout: 10_000 });
       await maker.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "05f-lesson-worksheet");
@@ -1911,7 +1911,7 @@ try {
     if (!shown && !science && !history && !writing && !programming && !artGoal && !skill) throw new Error("the goal's page has no Worksheet tool in its strip");
     if (shown) {
       await tool.click();
-      const panel = page.getByRole("dialog", { name: "Make a worksheet" });
+      const panel = page.getByRole("dialog", { name: "Worksheets" });
       // (A goal with one such concept has it chosen already, and no list to choose from.)
       if (await panel.locator(".worksheet-concepts input").count()) await panel.locator(".worksheet-concepts input").first().check();
       await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
@@ -1968,6 +1968,17 @@ try {
       }
       await sheet.getByRole("button", { name: /←/ }).click();
       await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
+      // WS6: the Worksheet button lists the worksheets made, with how far each is done, and opens one.
+      await tool.click();
+      const again = page.getByRole("dialog", { name: "Worksheets" });
+      const listed = again.getByRole("region", { name: "Your worksheets" }).locator(".worksheet-list li");
+      await listed.first().waitFor({ timeout: 15_000 });
+      await listed.first().getByText(/answered|right/).waitFor({ timeout: 5_000 });
+      await shot(page, "16f-worksheets-listed");
+      await listed.first().getByRole("button").click();
+      await sheet.waitFor({ timeout: 30_000 });
+      await sheet.getByRole("button", { name: /←/ }).click();
+      await page.locator(".panel.worksheets").waitFor({ timeout: 15_000 });
       log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done; its PDF was typeset (${Math.round(pdfBytes.length / 1024)} KB); results from paper: ${paper}`);
     } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
   }
