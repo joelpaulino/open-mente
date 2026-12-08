@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
-import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
+import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
+import { COLOURS, figure } from "./graphPlot.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
-const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
+const EXAMPLES = ["y = x^2 - 3x + 1", "y = x^2\ny = 2x - 1", "y = sin(x) / x", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
 
 type PlotlyLib = {
   react: (el: HTMLElement, data: unknown[], layout: Record<string, unknown>, config: Record<string, unknown>) => Promise<unknown>;
@@ -27,12 +28,15 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
 /**
  * Graphs of equations of one to three variables (GR1, D86): a curve, a polar curve, the curve where an
  * equation in x and y holds, a surface z = f(x, y), or the surface where an equation in x, y and z
- * holds. Drawn on this computer from what is typed; no model is called and nothing is sent.
+ * holds. Drawn on this computer from what is typed; no model is called and nothing is sent. Up to ten functions,
+ * one a line, share one graph, each in its own colour (GR5).
  */
 export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to start from (one selected in the lesson). */ start?: string; /** Changes each time one is chosen, even the same one again. */ startSeq?: number }) {
   const [text, setText] = useState(start || EXAMPLES[0]!);
   const [range, setRange] = useState<Range>({ min: -10, max: 10 });
   const [parsed, setParsed] = useState<Parsed | null>(null);
+  /** Several functions on one graph (GR5): each with the line it was read from. Null for one. */
+  const [several, setSeveral] = useState<{ text: string; parsed: Parsed }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   /** The formula editor is open (and whether it could be loaded at all). */
@@ -59,14 +63,21 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     let live = true;
     const t = setTimeout(() => {
       try {
-        const p = readGraph(text);
+        const all = readGraphs(text);
+        const p = all[0]!;
+        const lines = all.length > 1 ? text.split("\n").map((l) => l.trim()).filter(Boolean) : [];
+        // (Each function's own line, for the colour key: the lines that aren't values, in order.)
+        const own = all.length > 1 ? lines.filter((l) => !/^([A-Za-z]\w*)\s*=/.test(l) || /^(?:[xyzrt]|theta)\s*=/i.test(l) || /[xyzrt]|theta/i.test(l.split("=").slice(1).join("="))) : [];
+        const many = all.length > 1 ? all.map((q, i) => ({ text: own[i] ?? "", parsed: q })) : null;
         setParsed(p);
+        setSeveral(many);
         setError(null);
-        void draw(p)
+        void (many ? drawMany(many) : draw(p))
           .catch((e: Error) => live && setError(e.message))
           .finally(() => setDrawing(false));
       } catch (e) {
         setParsed(null);
+        setSeveral(null);
         setError((e as Error).message);
       }
     }, 300);
@@ -83,6 +94,21 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       if (el && plotly) void plotly.then((P) => P.purge(el)).catch(() => {});
     };
   }, []);
+
+  /** Several functions on one graph (GR5), drawn as the tutor's graphs are, over the range set here. */
+  async function drawMany(items: { text: string; parsed: Parsed }[]) {
+    const el = plot.current;
+    if (!el) return;
+    setDrawing(true);
+    const P = await loadPlotly();
+    const g = items[0]!.parsed.graph;
+    const kind = g.kind === "polar" ? "polar" : g.kind === "surface" || g.kind === "implicit3" ? "space" : "plane";
+    const { data, layout } = figure({ kind, range, ranged: false, items }, (f) => f, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 48, r: 16, t: 16, b: 44 } });
+    const key = `several:${kind}`;
+    if (drawn.current !== key) P.purge(el);
+    drawn.current = key;
+    await P.react(el, data, layout, { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] });
+  }
 
   async function draw(p: Parsed) {
     const el = plot.current;
@@ -155,7 +181,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   return (
     <div className="graph-panel">
       <label className="field">
-        <span>An equation or expression in up to three variables</span>
+        <span>An equation or expression in up to three variables (several, one a line, share one graph)</span>
         <textarea rows={3} value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} aria-label="What to graph" />
       </label>
       {/* The same formula editor as an answer box has: what is written there becomes the equation (the last line; values given before it stay). */}
@@ -187,12 +213,29 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         <input type="number" value={range.max} step={1} aria-label="To" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber > range.min && setRange((r) => ({ ...r, max: e.target.valueAsNumber }))} />
       </div>
       {/* The equation as it reads, typeset, then what is drawn of it in words. */}
-      {!error && parsed?.tex && <div className="graph-equation" aria-label="The equation, as it reads"><MathText text={`$$${parsed.tex}$$`} /></div>}
-      {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status"><InlineText text={parsed.says} />{drawing ? " Drawing…" : ""}</p>}
-      {!error && parsed?.basis && <p className="hint graph-basis">{parsed.basis}</p>}
+      {!error && !several && parsed?.tex && <div className="graph-equation" aria-label="The equation, as it reads"><MathText text={`$$${parsed.tex}$$`} /></div>}
+      {/* Several: each in its colour, as it reads. */}
+      {!error && several && (
+        <ul className="graph-key" role="list" aria-label="The functions, as they read">
+          {several.map((s, k) => (
+            <li key={k}>
+              <span className="swatch" style={{ background: COLOURS[k] }} aria-hidden="true" />
+              <InlineText text={s.parsed.tex ? `$${s.parsed.tex}$` : s.text} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {error ? (
+        <p className="error-text" role="alert">{error}</p>
+      ) : several ? (
+        <p className="hint" role="status">{several.length} functions on one graph.{drawing ? " Drawing…" : ""}</p>
+      ) : (
+        parsed && <p className="hint" role="status"><InlineText text={parsed.says} />{drawing ? " Drawing…" : ""}</p>
+      )}
+      {!error && !several && parsed?.basis && <p className="hint graph-basis">{parsed.basis}</p>}
       {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
       <div ref={plot} className="graph-plot" hidden={!!error} />
-      <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it.</p>
+      <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2), and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it.</p>
     </div>
   );
 }

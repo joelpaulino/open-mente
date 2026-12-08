@@ -609,6 +609,49 @@ export function withEquation(input: string, equation: string): string {
 }
 
 /** Read what was typed (one or more lines; values first) as a graph. Throws with a plain reason when it can't be drawn. */
+/** The most functions on one graph (GR5; the tutor's graphs too, X3). */
+export const GRAPHS_MAX = 10;
+
+/**
+ * Several functions to draw on one graph (GR5): every line that isn't a value for a letter is a function, read
+ * with all the values (a = 2) given anywhere in the text. A value is a letter that isn't an axis (x, y, z, r, theta,
+ * t), given something without an axis in it. One function reads exactly as `readGraph` reads it; several must be
+ * of one kind (curves in the plane, polar curves, or surfaces), and a limit is graphed on its own.
+ */
+export function readGraphs(input: string): Parsed[] {
+  const lines = input.split("\n").map((l) => l.trim()).filter(Boolean);
+  const axis = /^(?:[xyzrt]|theta)$/i;
+  const isValue = (l: string) => {
+    const m = /^([A-Za-z]\w*)\s*=\s*(.+)$/.exec(l);
+    return !!m && !axis.test(m[1]!) && !(m[2]!.match(/[A-Za-z]+/g) ?? []).some((w) => axis.test(w));
+  };
+  const values = lines.filter(isValue);
+  const functions = lines.filter((l) => !isValue(l));
+  // One function (or only values: let the reader say what's missing): exactly as before.
+  if (functions.length <= 1) return [readGraph(input)];
+  if (functions.length > GRAPHS_MAX) throw new Error(`Up to ${GRAPHS_MAX} functions on one graph.`);
+  const read = functions.map((f) => {
+    try {
+      return readGraph([...values, f].join("\n"));
+    } catch (e) {
+      throw new Error(`"${f}": ${(e as Error).message}`);
+    }
+  });
+  if (read.some((p) => p.graph.kind === "curve" && p.graph.limit)) throw new Error("A limit is graphed on its own: one line for it, and nothing else.");
+  // z = … is a surface, though it uses only x or only y.
+  const kinds = read.map((p) => {
+    const g = p.graph;
+    if (g.kind === "curve" && g.y === "z" && !g.swap) {
+      p.graph = { kind: "surface", x: "x", y: "y", z: "z", f: g.x === "y" ? (_x, y) => g.f(y) : (x) => g.f(x) };
+      return "space";
+    }
+    return g.kind === "polar" ? "polar" : g.kind === "surface" || g.kind === "implicit3" ? "space" : "plane";
+  });
+  if (new Set(kinds).size > 1) throw new Error("Functions on one graph are all of one kind: curves (y = …, or an equation in x and y), polar curves (r = …), or surfaces (z = …).");
+  if (read.filter((p) => p.graph.kind === "implicit3").length > 2) throw new Error("At most two equations in x, y and z on one graph.");
+  return read;
+}
+
 export function readGraph(input: string): Parsed {
   // Lines, or parts split by ";" (but not TeX's "\;" space).
   const typed = input
