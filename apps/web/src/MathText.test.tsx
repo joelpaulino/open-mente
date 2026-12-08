@@ -16,6 +16,14 @@ describe("MathText", () => {
     // A space left before the full stop is not shown; an ellipsis or a decimal after a formula is not taken for one.
     expect(renderToStaticMarkup(<MathText text={"for any real $n$ ."} />)).toMatch(/<\/span>\.<\/span><\/p>/);
     expect(renderToStaticMarkup(<MathText text={"so $x$ ... and $y$ .5"} />)).not.toContain("math-keep");
+    // A mark set off by a space is taken only where it ends something: a ratio, a spaced ellipsis and ".NET" are left alone.
+    for (const own of ["ratio $x$ : $y$", "$x$ := 5", "$x$ . . .", "is $x$ .NET"]) expect(renderToStaticMarkup(<MathText text={own} />)).not.toContain("math-keep");
+    // A formula long enough to wrap still wraps (no line-wide keep): its full stop is set as the end of its last piece.
+    const long = renderToStaticMarkup(<MathText text={"so $a + b = c$ . Then"} />);
+    expect(long).not.toContain("math-keep");
+    expect(long).toMatch(/c\.<\/annotation>/);
+    expect(long).toMatch(/<span class="mord">\.<\/span><\/span><\/span><\/span><\/span> Then/);
+    expect(long.split('class="katex-base"')).toHaveLength(4);
   });
 
   it("reads bold that holds italics, and both at once", () => {

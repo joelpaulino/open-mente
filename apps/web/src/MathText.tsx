@@ -38,8 +38,10 @@ export function displayTex(tex: string): string {
   return head.trimEnd();
 }
 
+const texHtml = (tex: string, display: boolean) => katex.renderToString(display ? displayTex(unescapeTex(tex)) : unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
+
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
-  const html = katex.renderToString(display ? displayTex(unescapeTex(tex)) : unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
+  const html = texHtml(tex, display);
   return <span key={key} className={display ? "math-display" : "math-inline"} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -77,9 +79,18 @@ function inline(text: string, keyBase: string): ReactNode[] {
       // Punctuation right after a formula stays on its line: a full stop alone at the start of the next line reads as a
       // stray mark ("…for any real n" / "."). Closing brackets and quotes go with it.
       // (A space a writer left before the full stop, "$n$ .", is not shown.)
-      const after = /^(?:[ \t]*[.,;:!?](?![.\d])|[)\]}”’"'])+/.exec(text.slice(end + 1))?.[0] ?? "";
-      const math = renderMath(text.slice(m.index + 1, end), false, key);
-      out.push(after ? <span key={`${key}k`} className="math-keep">{math}{after.replace(/[ \t]+/g, "")}</span> : math);
+      // (A mark set off by a space, "$x$ .", is taken only where it ends something: "$x$ : $y$" is a ratio.)
+      const after = /^(?:[ \t]+[.,;!?](?=[ \t]*$|[ \t]+[^\s.]|[)\]}”’"'])|[.,;:!?](?![.\d])|[)\]}”’"'])+/.exec(text.slice(end + 1))?.[0] ?? "";
+      const tex = text.slice(m.index + 1, end);
+      const marks = after.replace(/[ \t]+/g, "");
+      // A formula of one piece can't wrap, so it and its marks are simply kept on one line. A longer one wraps
+      // between its pieces (after "=" or "+"), and must go on doing so: there the marks are set as the end of the
+      // formula's last piece, which no engine breaks (a line-wide "nowrap" would push the whole formula off the page).
+      const wraps = marks !== "" && texHtml(tex, false).split('class="katex-base"').length > 2;
+      const tail = wraps && !/[\^_\\]\s*$/.test(tex) ? (/^[.,;!?]+/.exec(marks)?.[0] ?? "") : "";
+      if (!marks) out.push(renderMath(tex, false, key));
+      else if (!wraps) out.push(<span key={`${key}k`} className="math-keep">{renderMath(tex, false, key)}{marks}</span>);
+      else out.push(renderMath(tex + tail, false, key), marks.slice(tail.length));
       re.lastIndex = end + 1 + after.length;
     } else if (m[2] !== undefined) out.push(<code key={key}>{m[2]}</code>);
     else {
