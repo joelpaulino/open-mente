@@ -2070,11 +2070,11 @@ export class Store {
     return id;
   }
 
-  /** A lesson the queue built for this concept, ready and waiting to be started (QU1). */
+  /** A lesson the queue built for this concept (and this focus, or none), ready and waiting to be started (QU1). */
   shelvedSession(goalId: string, conceptId: string, context: string | null): SessionRow | undefined {
     const r = this.db.get<{ id: string }>(
       `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status = 'ready' AND json_extract(blueprint, '$.focus.conceptId') = ?
-         AND coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, coalesce(json_extract(blueprint, '$.context'), ''))
+         AND coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, '')
        ORDER BY created_at LIMIT 1`,
       goalId,
       conceptId,
@@ -2083,9 +2083,12 @@ export class Store {
     return r ? this.session(r.id) : undefined;
   }
 
-  /** Take a queued lesson off the shelf: it becomes the goal's current lesson. */
-  unshelveSession(id: string): SessionRow {
-    this.db.run("UPDATE sessions SET shelved = 0 WHERE id = ?", id);
+  /**
+   * Take a queued lesson off the shelf: it becomes the goal's current lesson, as of now (`inputsHash`: what it is
+   * up to date with from here on), and is judged like any other from then on.
+   */
+  unshelveSession(id: string, inputsHash: string): SessionRow {
+    this.db.run("UPDATE sessions SET shelved = 0, inputs_hash = ?, blueprint = json_remove(blueprint, '$.queued') WHERE id = ?", inputsHash, id);
     return this.session(id);
   }
 
@@ -2166,7 +2169,8 @@ export class Store {
     const superseded = `SELECT q.id FROM lesson_queue q JOIN sessions s ON s.id = q.session_id
        WHERE q.state = 'ready' AND s.shelved = 1 AND EXISTS (
          SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.shelved = 0 AND o.started_at IS NOT NULL
-           AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at)`;
+           AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at
+           AND coalesce(json_extract(o.blueprint, '$.context'), '') = coalesce(q.context, ''))`;
     this.db.run(`UPDATE sessions SET status = 'discarded' WHERE id IN (SELECT session_id FROM lesson_queue WHERE id IN (${superseded}))`);
     this.db.run(`DELETE FROM lesson_queue WHERE id IN (${superseded})`);
     this.db.run(

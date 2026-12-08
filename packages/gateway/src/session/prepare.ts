@@ -135,7 +135,7 @@ export class SessionPreparer {
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       const now = this.#deps.store.currentSession(goalId);
       if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
-      return this.#deps.store.unshelveSession(shelved.id);
+      return this.#handOver(shelved);
     }
     if ((chosenId || context) && !regenerate) {
       if (current && asked(current.blueprint as Blueprint) && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
@@ -164,7 +164,7 @@ export class SessionPreparer {
     const queued = this.#inflight.has(goalId) ? undefined : this.shelvedNext(goalId);
     if (queued) {
       this.#deps.store.discardUnstartedSessions(goalId);
-      return this.#deps.store.unshelveSession(queued.id);
+      return this.#handOver(queued);
     }
     const prepared = await this.prepare(goalId, onProgress);
     // Joining a preparation that started earlier (e.g. the background scheduler's) can return a
@@ -181,6 +181,13 @@ export class SessionPreparer {
    */
   build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
     return this.#run(goalId, onProgress, signal, conceptId, context, true);
+  }
+
+  /** A queued lesson (QU1) taken off the shelf: up to date as of now, and judged like any other lesson from here on. */
+  #handOver(session: SessionRow): SessionRow {
+    const bp = session.blueprint as Blueprint;
+    const now = buildBlueprint(this.#deps.store, session.goalId, this.#now(), bp.chosen ? bp.focus?.conceptId : null, bp.context ?? null);
+    return this.#deps.store.unshelveSession(session.id, inputsHash(this.#deps.store, now));
   }
 
   /** A queued lesson (QU1) on the concept the roadmap would teach next: what "the next lesson" should be, as built. */

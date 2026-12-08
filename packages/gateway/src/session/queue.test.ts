@@ -252,6 +252,24 @@ describe("the lesson queue", () => {
     store.updateSession(other, { status: "done" });
   });
 
+  it("starts the lesson asked for, focus and all; a handed-over lesson is judged like any other from then on", async () => {
+    await call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept.Osmosis, context: "only water potential" });
+    await add("Osmosis");
+    await queue.settled();
+    const rows = (await list()).items;
+    expect(rows).toHaveLength(2);
+    const plain = rows.find((r) => !("context" in r) || !(r as { context?: string | null }).context)!;
+    const started = await preparer.ensure(goalId, undefined, false, concept.Osmosis!, null);
+    expect(started.id).toBe(plain.sessionId);
+    // The lesson with the focus is still in the queue.
+    expect((await list()).items).toHaveLength(1);
+    // Off the shelf, it is the current lesson as of now; later changes can make it out of date like any other.
+    expect((started.blueprint as { queued?: boolean }).queued).toBeUndefined();
+    expect(preparer.isFresh(store.session(started.id))).toBe(true);
+    store.db.run("UPDATE sessions SET inputs_hash = 'changed since' WHERE id = ?", started.id);
+    expect(preparer.isFresh(store.session(started.id))).toBe(false);
+  });
+
   it("moves a lesson, and refuses one that can't be studied", async () => {
     mode = "hang";
     queue.hold(true);

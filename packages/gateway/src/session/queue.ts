@@ -67,16 +67,23 @@ export class LessonQueue {
     this.#store.tidyLessonQueue();
     // The same lesson asked for twice is one lesson: the first stays where it is (one that failed is tried again).
     const same = this.#store.lessonQueue().find((q) => q.goalId === goalId && q.conceptId === conceptId && (q.context ?? null) === context);
-    if (same) return same.state === "failed" ? this.retry(same.id) : same;
+    if (same && same.state !== "failed") return same;
     // A lesson on it is ready (or under way) already: that one is what to open.
-    const current = this.#store.currentSession(goalId);
-    const bp = current?.blueprint as Blueprint | undefined;
-    if (current && (current.status === "ready" || current.status === "active") && bp?.focus?.conceptId === conceptId && (bp.context ?? null) === context) {
-      throw new StateError("conflict", `A lesson on "${bp.focus.title}" is ${current.status === "active" ? "under way" : "ready"} already: Study it.`);
-    }
+    const already = this.#alreadyThere(goalId, conceptId, context);
+    if (already) throw new StateError("conflict", already);
+    if (same) return this.retry(same.id);
     const row = this.#store.enqueueLesson(goalId, conceptId, context);
     this.#kick();
     return row;
+  }
+
+  /** Why this lesson needn't be built: one on the concept (with this focus) is ready or under way already. */
+  #alreadyThere(goalId: string, conceptId: string, context: string | null): string | null {
+    const current = this.#store.currentSession(goalId);
+    const bp = current?.blueprint as Blueprint | undefined;
+    const fresh = current?.status === "active" || (current?.status === "ready" && this.#preparer.isFresh(current));
+    if (!current || !fresh || bp?.focus?.conceptId !== conceptId || (bp.context ?? null) !== context) return null;
+    return `A lesson on "${bp.focus.title}" is ${current.status === "active" ? "under way" : "ready"} already: Study it.`;
   }
 
   remove(id: string): void {
@@ -155,7 +162,8 @@ export class LessonQueue {
     const store = this.#store;
     const gone = () => !store.queueItemExists(item.id);
     // Still something a lesson can be made about: it may have become a big topic, been broken down or linked since.
-    const why = this.#studyable(item.goalId, item.conceptId);
+    // (Or studied another way since it was queued: then there is nothing to build.)
+    const why = this.#studyable(item.goalId, item.conceptId) ?? this.#alreadyThere(item.goalId, item.conceptId, item.context);
     if (why) return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: why });
     store.updateQueueItem(item.id, { state: "building", stage: "planning", message: null });
     try {

@@ -72,7 +72,7 @@ export function LessonQueue({
       </p>
       {view?.held && (
         <p className="queue-held" role="status">
-          Paused while you change models: nothing new starts until you&rsquo;re done. A lesson being built goes on, and is built again with the new model if you change it.
+          Paused while you change models: nothing new starts until you&rsquo;re done. A lesson being built goes on, and is built again with the new model if you change it before it&rsquo;s done.
         </p>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
