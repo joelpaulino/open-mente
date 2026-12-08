@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
 import { MathText } from "./MathText.tsx";
 
@@ -56,9 +56,41 @@ export function formulaPiece(tex: string, before: string, after: string): string
  * visual editor (fractions, powers, roots, Greek letters; MathLive, as for practice answers) and
  * put into the text between "$", and the symbols a keyboard lacks one click away. Under the box
  * the answer is shown as it reads, formulas drawn. What is graded is the text in the box.
+ *
+ * Also a tutor's question box, in a math or science chat (`compact`): the same, with the symbols folded away
+ * behind a button, since the panel is narrow. `boxRef` gives the box to whoever needs to put the caret in it;
+ * `onKeyDown` is the box's own (Enter sends a question); `beside` sits next to the box (Send), with the tools and
+ * the reading at the full width; `onWriting` says while a formula is being written (it isn't in the question yet).
  */
-export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { value: string; onChange: (text: string) => void; rows: number; placeholder: string; label: string }) {
+export function WorkedAnswer({
+  value,
+  onChange,
+  rows,
+  placeholder,
+  label,
+  compact = false,
+  max = MAX,
+  boxRef,
+  onKeyDown,
+  beside,
+  onWriting,
+}: {
+  value: string;
+  onChange: (text: string) => void;
+  rows: number;
+  placeholder: string;
+  label: string;
+  compact?: boolean;
+  max?: number;
+  boxRef?: MutableRefObject<HTMLTextAreaElement | null>;
+  onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  beside?: ReactNode;
+  onWriting?: (writing: boolean) => void;
+}) {
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const [symbols, setSymbols] = useState(!compact);
+  const told = useRef(onWriting);
+  told.current = onWriting;
   const field = useRef<FormulaField | null>(null);
   const [writing, setWriting] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -73,7 +105,7 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
     const at = caret.current && caret.current.text === text ? caret.current : { start: text.length, end: text.length };
     const piece = make(text.slice(0, at.start), text.slice(at.end));
     const next = insertAt(text, piece, at.start, at.end);
-    if (!piece || next.text.length > MAX) return box.current?.focus();
+    if (!piece || next.text.length > max) return box.current?.focus();
     latest.current.onChange(next.text);
     caret.current = { start: next.caret, end: next.caret, text: next.text };
     // After the text is in the box: the caret sits after what was put in.
@@ -87,6 +119,10 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
     box.current?.focus();
   };
 
+  useEffect(() => {
+    told.current?.(writing && !failed);
+    return () => told.current?.(false);
+  }, [writing, failed]);
   const remember = () => {
     if (box.current) caret.current = { start: box.current.selectionStart, end: box.current.selectionEnd, text: box.current.value };
   };
@@ -98,7 +134,7 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
     } else put(() => s);
   };
   return (
-    <div className="worked-answer">
+    <div className={`worked-answer ${compact ? "compact" : ""}`}>
       {/* For the pointer: with the keyboard, the box comes first (Tab), then Formula; symbols are typed in the editor. */}
       <div className="worked-tools">
         {!failed && (
@@ -106,11 +142,26 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
             ∑ Formula
           </button>
         )}
-        {SYMBOLS.map(([s, name]) => (
-          <button key={s} type="button" className="symbol" tabIndex={-1} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
-            {s}
+        {compact && (
+          <button
+            type="button"
+            className="btn secondary small"
+            tabIndex={-1}
+            aria-expanded={symbols}
+            onClick={() => {
+              setSymbols(!symbols);
+              box.current?.focus();
+            }}
+          >
+            Ω Symbols
           </button>
-        ))}
+        )}
+        {symbols &&
+          SYMBOLS.map(([s, name]) => (
+            <button key={s} type="button" className="symbol" tabIndex={-1} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
+              {s}
+            </button>
+          ))}
       </div>
       {writing && !failed && (
         <FormulaEditor
@@ -123,7 +174,24 @@ export function WorkedAnswer({ value, onChange, rows, placeholder, label }: { va
           onFailed={() => setFailed(true)}
         />
       )}
-      <textarea ref={box} rows={rows} value={value} maxLength={MAX} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} onSelect={remember} onBlur={remember} />
+      <div className="worked-box">
+        <textarea
+          ref={(el) => {
+            box.current = el;
+            if (boxRef) boxRef.current = el;
+          }}
+          rows={rows}
+          value={value}
+          maxLength={max}
+          placeholder={placeholder}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value)}
+          onSelect={remember}
+          onBlur={remember}
+          onKeyDown={onKeyDown}
+        />
+        {beside}
+      </div>
       {value.includes("$") && (
         <div className="worked-preview">
           <span className="hint">As it reads:</span>

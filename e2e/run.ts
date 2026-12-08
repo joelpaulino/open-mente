@@ -680,6 +680,26 @@ try {
     log("tutor's worksheet skill: asked for a worksheet, it offered one of 5 problems; the form opened on it with its cost");
   }
   log(`session tutor: suggested goals, "${suggestedName}" started from the reply; the session goes on`);
+  // In a math or science chat the question box has the formula editor an answer box has: a formula written there goes
+  // into the question and is shown as it reads under the box; the symbols are a click away. Cleared afterwards.
+  if (!history && !writing && !programming && !artGoal && !skill) {
+    const ask = drawer.locator(".tutor-input .worked-answer");
+    await ask.getByRole("button", { name: "∑ Formula" }).click();
+    await ask.locator("math-field").waitFor({ timeout: 30_000 });
+    await typeMath(page, ask, "x^2");
+    await ask.getByRole("button", { name: "Insert", exact: true }).click();
+    const asked = await ask.locator("textarea").inputValue();
+    if (!/^\$x\^\{?2\}?\$ $/.test(asked)) throw new Error(`a formula written in the tutor's formula editor went into the question as ${JSON.stringify(asked)}`);
+    await ask.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
+    if (await ask.getByRole("button", { name: "Insert arrow" }).count()) throw new Error("the tutor's question box shows its symbols before they are asked for");
+    await ask.getByRole("button", { name: "Ω Symbols" }).click();
+    await ask.getByRole("button", { name: "Insert arrow" }).click();
+    if (!(await ask.locator("textarea").inputValue()).endsWith("→")) throw new Error("the arrow symbol didn't go into the tutor's question");
+    await ask.scrollIntoViewIfNeeded();
+    await shot(page, "05f5-tutor-formula-input");
+    await ask.locator("textarea").fill("");
+    log("tutor's question box: a formula from the editor and a symbol went into the question; the formula is drawn under the box");
+  }
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.
   await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
