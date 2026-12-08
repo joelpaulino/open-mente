@@ -1205,3 +1205,8 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 .past-line > .muted:first-child { font-size: 12.5px; }
 .past-options { margin: 6px 0; padding-left: 18px; }
 .past-options .right { font-weight: 600; }
+
+/* The goal's worksheets, above the form that makes one (WS6) */
+.worksheet-existing { display: grid; gap: 6px; margin-bottom: 4px; }
+.worksheet-existing h3, .worksheet-maker h3.worksheet-new { margin: 0; font-size: 14px; }
+.worksheet-existing .worksheet-list { max-height: 220px; overflow-y: auto; margin: 0 0 10px; }

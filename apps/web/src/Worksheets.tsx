@@ -56,8 +56,23 @@ export function WorksheetMaker({
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<Worksheet | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // The goal's worksheets (WS6): opened from the same button that makes one. Not when the tutor offered one: then
+  // the form is what was asked for.
+  const listed = !preset;
+  const [sheets, setSheets] = useState<WorksheetSummary[] | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (!listed) return;
+    let live = true;
+    api
+      .listWorksheets(slug)
+      .then((l) => live && setSheets(l))
+      .catch(() => live && setSheets([]));
+    return () => {
+      live = false;
+    };
+  }, [slug, listed]);
 
   // What it would take, on the button: it depends on how many concepts are written for, and how many problems.
   useEffect(() => {
@@ -107,8 +122,23 @@ export function WorksheetMaker({
       </Modal>
     );
   return (
-    <Modal title="Make a worksheet" onClose={onClose} busy={busy}>
+    <Modal title={listed ? "Worksheets" : "Make a worksheet"} onClose={onClose} busy={busy}>
       <div className="worksheet-maker">
+        {listed && sheets && sheets.length > 0 && (
+          <section className="worksheet-existing" aria-label="Your worksheets">
+            <h3>Your worksheets</h3>
+            {stay && <p className="hint">Opening one leaves this lesson; you can come back to it from the goal's page.</p>}
+            <ul className="worksheet-list" role="list">
+              {sheets.map((w) => (
+                <li key={w.id}>
+                  <button type="button" className="link" disabled={busy} onClick={() => onOpen(w.id)}>{w.title}</button>
+                  <span className="hint">{result(w)} · {w.code}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {listed && sheets && sheets.length > 0 && <h3 className="worksheet-new">Make a new one</h3>}
         <p className="muted">A set of problems to do in one sitting, on screen or on paper, checked like practice.</p>
         {only ? (
           <p>Problems on “{only.title}”.</p>
