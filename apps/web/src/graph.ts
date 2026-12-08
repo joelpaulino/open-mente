@@ -112,7 +112,8 @@ const texOf = (n: MathNode): string =>
   n
     .toTex({ parenthesis: "auto", implicit: "hide" })
     .replace(/~/g, " ")
-    .replace(/\\mathrm\{([A-Za-z])\}/g, "$1")
+    // (After a command, "\cdot", the letter keeps a space before it: "\cdott" is no command, and "\cdots" is another.)
+    .replace(/(\\[A-Za-z]+)?\\mathrm\{([A-Za-z])\}/g, (_m, command: string | undefined, letter: string) => (command ? `${command} ${letter}` : letter))
     .replace(/\\_/g, "_")
     .replace(/\{\s+/g, "{")
     .replace(/\s+/g, " ")

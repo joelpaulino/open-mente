@@ -50,8 +50,54 @@ describe("a graph a tutor asks for", () => {
       expect(cubic!.f(2)).toBe(12);
     } else throw new Error("not three curves");
     // A range that isn't one is ignored, not obeyed.
-    expect(readGraphBlock("y = x\nfrom 5 to 1")!.range).toEqual({ min: -10, max: 10 });
+    expect(readGraphBlock("y = x\nfrom 5 to 1")).toMatchObject({ range: { min: -10, max: 10 }, left: ["from 5 to 1"] });
     expect(readGraphBlock("y = x\nfrom -1e9 to 1e9")!.range).toEqual({ min: -10, max: 10 });
+  });
+});
+
+describe("a block a tutor would plausibly write is drawn as meant, or said to be left out", () => {
+  const kinds = (b: string) => readGraphBlock(b)?.items.map((i) => i.parsed.graph.kind);
+  it("gives letters their values: built on e, on a function, on another value; by family; untouched by a bad one", () => {
+    const f = (b: string, k = 0) => {
+      const g = readGraphBlock(b)!.items[k]!.parsed.graph;
+      if (g.kind !== "curve") throw new Error(`${b}: ${g.kind}`);
+      return g.f;
+    };
+    expect(f("a = e\ny = a^x")(1)).toBeCloseTo(Math.E);
+    expect(f("k = log(2)/5\ny = exp(-k*x)")(5)).toBeCloseTo(0.5);
+    expect(f("a = 2\nb = a^2\ny = a*x + b")(1)).toBe(6);
+    expect(f("i = 0.05\ny = 1000*(1 + i)^x")(1)).toBeCloseTo(1050);
+    // A family: each curve takes the value written before it.
+    expect(f("a = 1\ny = a*x^2\na = 2\ny = a*x^2", 0)(3)).toBe(9);
+    expect(f("a = 1\ny = a*x^2\na = 2\ny = a*x^2", 1)(3)).toBe(18);
+    // A value nothing uses doesn't empty the block, whatever it is.
+    expect(readGraphBlock("a = 1/0\ny = x^2\ny = x")!.items).toHaveLength(2);
+  });
+  it("doesn't draw a letter with no value as one more axis", () => {
+    for (const none of ["y = c", "y = a^2 + 1", "x = c", "x^2 + y^2 = a", "x*y = k", "y = sin", "X = 2", "y = i*x"]) expect(readGraphBlock(none)).toBeNull();
+    // r is a number where a line uses it as one: a circle of radius 3, not a cone.
+    expect(readGraphBlock("x^2 + y^2 = r^2\nr = 3\ny = x")).toMatchObject({ kind: "plane", left: [] });
+    expect(kinds("x^2 + y^2 = r^2\nr = 3\ny = x")).toEqual(["implicit2", "curve"]);
+    expect(readGraphBlock("z = x^2 + y^2\nz = c")).toMatchObject({ kind: "space", left: ["z = c"] });
+  });
+  it("takes z = … for a surface even of one letter, and a range in multiples of pi", () => {
+    expect(kinds("z = x^2")).toEqual(["surface"]);
+    expect(kinds("z = x^2\nz = y^2\nz = 5")).toEqual(["surface", "surface", "surface"]);
+    expect(readGraphBlock("y = sin(x)\nfrom -2pi to 2pi")!.range).toEqual({ min: -2 * Math.PI, max: 2 * Math.PI });
+    expect(readGraphBlock("y = sin(x)\nfrom 0 to 3*pi/2")!.range.max).toBeCloseTo(4.712389);
+    expect(readGraphBlock("y = x\nfrom here to there")).toMatchObject({ range: { min: -10, max: 10 }, left: ["from here to there"] });
+    expect(kinds("r = 1 + cos(theta)\nr = 2")).toEqual(["polar", "polar"]);
+  });
+  it("is read quickly whatever it holds", () => {
+    const nested = `y = ${"sin(".repeat(22)}x${")".repeat(22)}`;
+    expect(plainEquation(nested)).toBe(false);
+    const slow = Array.from({ length: 40 }, () => `sqrt(-1)*y*z${"*x".repeat(50)}=z`).join("\n");
+    const t0 = performance.now();
+    readGraphBlock(`${nested}\n${slow}`);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+  it("writes a product with a star so that it can be typeset", () => {
+    expect(readGraphBlock("s = 2\ny = x*s")!.items[0]!.parsed.tex).not.toMatch(/cdots|cdot[a-z]/);
   });
 });
 

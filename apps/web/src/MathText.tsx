@@ -270,7 +270,7 @@ export function MathText({ text, className }: { text: string; className?: string
         const written = <pre key={`g${pi}`}><code>{body}</code></pre>;
         blocks.push(
           <Suspense key={`g${pi}`} fallback={written}>
-            <GraphFigure block={body} />
+            <GraphFigure key={body} block={body} />
           </Suspense>,
         );
       } else if (/^```draw[ \t]*\n/i.test(part)) {

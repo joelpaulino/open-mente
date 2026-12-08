@@ -23,6 +23,8 @@ const BUDGET_MS = 400;
 /** Pictures in space each hold a graphics context, and a browser keeps only so many: the most drawn at once. */
 const SPACE_MAX = 8;
 let inSpace = 0;
+/** The figures waiting to be drawn, in turn. */
+let queue: Promise<void> = Promise.resolve();
 
 /**
  * A stop-watch over a figure's functions: a block's lines are a model's (or pasted) text, and plain arithmetic can
@@ -54,7 +56,6 @@ const COLOURS = ["#f5a524", "#3b82f6", "#10b981", "#ef4444", "#8b5cf6", "#ec4899
  * reader after `plainEquation` has let it through; no model is called. A block with nothing to draw is shown as written.
  */
 export default function GraphFigure({ block }: { block: string }) {
-  const spec = useMemo(() => readGraphBlock(block), [block]);
   const plot = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
   // Light or dark: drawn again in the theme's colours when the computer changes over.
@@ -75,11 +76,14 @@ export default function GraphFigure({ block }: { block: string }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, [seen]);
+  // Read when it is first in view too: reading works the lines out a little, and a text can hold many blocks.
+  const spec = useMemo(() => (seen ? readGraphBlock(block) : undefined), [block, seen]);
   // A picture in space counts against the few a browser keeps, from when it is first drawn until it goes.
   const counted = useRef(false);
   useEffect(
     () => () => {
       if (counted.current) inSpace--;
+      counted.current = false;
     },
     [],
   );
@@ -89,12 +93,20 @@ export default function GraphFigure({ block }: { block: string }) {
     if (!spec || !el || !seen) return;
     if (spec.kind === "space" && !counted.current) {
       if (inSpace >= SPACE_MAX) return setFailed(true);
+      // (Given back if the drawing fails, and when the figure goes.)
       counted.current = true;
       inSpace++;
     }
     let live = true;
-    void loadPlotly()
-      .then((P) => {
+    const fail = () => {
+      if (counted.current) inSpace--;
+      counted.current = false;
+      setFailed(true);
+    };
+    // One figure at a time, with a breath between: several coming into view together don't hold the page.
+    const turn = (queue = queue.then(() => new Promise<void>((go) => setTimeout(go, 0))));
+    void Promise.all([loadPlotly(), turn])
+      .then(([P]) => {
         if (!live) return;
         const ink = css("--fg", "#1f1a12");
         const grid = css("--line-strong", "#d6cdbf");
@@ -154,10 +166,10 @@ export default function GraphFigure({ block }: { block: string }) {
           });
           layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(names[0]), yaxis: axis(names[1]), zaxis: axis(names[2]) } };
         }
-        if (state.over) return void setFailed(true);
+        if (state.over) return void fail();
         return P.react(el, data, layout, { displayModeBar: false, responsive: true });
       })
-      .catch(() => live && setFailed(true));
+      .catch(() => live && fail());
     return () => {
       live = false;
     };
@@ -171,10 +183,11 @@ export default function GraphFigure({ block }: { block: string }) {
     };
   }, []);
 
-  if (!spec || failed) return <pre><code>{block}</code></pre>;
+  if (spec === null || failed) return <pre><code>{block}</code></pre>;
   return (
-    <figure className="graph-figure" data-kind={spec.kind}>
-      <div ref={plot} className="graph-figure-plot" role="img" aria-label={`Graph of ${spec.items.map((i) => i.text).join("; ")}`} />
+    <figure className="graph-figure" data-kind={spec?.kind ?? "plane"}>
+      <div ref={plot} className="graph-figure-plot" role="img" aria-label={spec ? `Graph of ${spec.items.map((i) => i.text).join("; ")}` : "Graph"} />
+      {spec && (
       <figcaption>
         {spec.title && <strong>{spec.title}</strong>}
         <ul role="list">
@@ -198,6 +211,7 @@ export default function GraphFigure({ block }: { block: string }) {
           </span>
         )}
       </figcaption>
+      )}
     </figure>
   );
 }
