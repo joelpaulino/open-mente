@@ -48,19 +48,25 @@ function inline(text: string, opts: TypstOptions): string {
   const out: string[] = [];
   // As the app's own renderer reads it: no `_italic_` (identifiers have underscores), and a star touching a letter or digit is a product.
   // Which "$" opens a formula and which is a price is `mathEnd`'s to say.
-  const pattern = /(\$)|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|((?<![\p{L}\p{N}*])\*[^*\s][^*\n]*\*(?![\p{L}\p{N}*]))/gu;
+  const pattern = /(\$)|(`[^`\n]+`)|(\*\*(?:\*(?!\*)|[^*\n])+?\*\*)|((?<![\p{L}\p{N}*])\*[^*\s][^*\n]*\*(?![\p{L}\p{N}*]))/gu;
   let at = 0;
   let m: RegExpExecArray | null;
   while ((m = pattern.exec(text))) {
     const end = m[1] ? mathEnd(text, m.index) : -1;
     if (m[1] && end < 0) continue;
+    // As on the page: "x**2" is a power, not the start of bold; bold that ends in italics ends in three stars.
+    if (m[3] && /[\p{L}\p{N})\]]/u.test(text[m.index - 1] ?? "") && /\S/.test(text[m.index + 2] ?? "")) {
+      pattern.lastIndex = m.index + 2;
+      continue;
+    }
+    const more = m[3] && (m[3].slice(2, -2).match(/\*/g) ?? []).length % 2 === 1 && text[m.index + m[0].length] === "*" ? "*" : "";
     out.push(plain(plainDollars(text.slice(at, m.index))));
     const token = m[1] ? text.slice(m.index, end + 1) : m[0];
     if (m[1]) out.push(math(token.slice(1, -1), false, opts));
     else if (m[2]) out.push(`#raw(${typstString(token.slice(1, -1))})`);
-    else if (m[3]) out.push(`#strong[${inline(token.slice(2, -2), opts)}]`);
+    else if (m[3]) out.push(`#strong[${inline(token.slice(2, -2) + more, opts)}]`);
     else out.push(`#emph[${inline(token.slice(1, -1), opts)}]`);
-    at = pattern.lastIndex = m.index + token.length;
+    at = pattern.lastIndex = m.index + token.length + more.length;
   }
   out.push(plain(plainDollars(text.slice(at))));
   return out.join("");

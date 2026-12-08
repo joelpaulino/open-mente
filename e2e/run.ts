@@ -875,6 +875,39 @@ try {
   await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
   await shot(page, "05g-graph-curve");
+  // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
+  {
+    await page.emulateMedia({ colorScheme: "dark" });
+    const light = (rgb: string) => {
+      const [r, g, b] = (rgb.match(/[\d.]+/g) ?? []).map(Number) as [number, number, number];
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    };
+    await page.waitForFunction(
+      () => {
+        const tick = document.querySelector(".graph-drawer .graph-plot .xtick text");
+        const m = tick ? getComputedStyle(tick).fill.match(/[\d.]+/g) : null;
+        return !!m && (0.2126 * Number(m[0]) + 0.7152 * Number(m[1]) + 0.0722 * Number(m[2])) / 255 > 0.6;
+      },
+      undefined,
+      { timeout: 10_000 },
+    ).catch(async () => {
+      throw new Error(`in the dark the graph's numbers are drawn in ${await page.locator(".graph-drawer .graph-plot .xtick text").first().evaluate((el) => getComputedStyle(el).fill)}: too dark to read`);
+    });
+    const gridLine = await page.locator(".graph-drawer .graph-plot .xgrid").first().evaluate((el) => getComputedStyle(el).stroke);
+    if (light(gridLine) < 0.15) throw new Error(`in the dark the graph's grid is drawn in ${gridLine}: too dark to see`);
+    await page.waitForTimeout(300);
+    await shot(page, "05g1-graph-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForFunction(
+      () => {
+        const m = getComputedStyle(document.querySelector(".graph-drawer .graph-plot .xtick text")!).fill.match(/[\d.]+/g)!;
+        return (0.2126 * Number(m[0]) + 0.7152 * Number(m[1]) + 0.0722 * Number(m[2])) / 255 < 0.4;
+      },
+      undefined,
+      { timeout: 10_000 },
+    );
+    log("graph: in the dark its numbers and grid are light, and it follows the theme when it changes");
+  }
   // The equation is shown typeset above the graph, and can be written in the formula editor, as an answer can:
   // what is written there becomes the equation, is drawn, and reads as a formula, not as typed.
   {

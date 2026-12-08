@@ -788,6 +788,11 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .panel.next.stacked .cta .push-end { margin-left: auto; }
 /* Lists in lessons and worked solutions: one step per item, with room between them */
 .md-list { margin: 8px 0; padding-left: 26px; display: grid; gap: 8px; }
+/* A heading or a rule written inside a text (a tutor's reply, a lesson's section). The text's own gap is between blocks already. */
+.math-text .md-heading { font-weight: 700; margin: 0.35em 0 0; }
+.math-text .md-heading.major { font-size: 1.12em; }
+.math-text > .md-heading:first-child { margin-top: 0; }
+.math-text .md-rule { border: 0; border-top: 1px solid var(--line); margin: 0.2em 0; width: 100%; }
 .md-list li { padding-left: 2px; }
 /* Ask the tutor about a highlight */
 .ask-selection { position: fixed; z-index: 40; display: flex; gap: 6px; }
