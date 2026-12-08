@@ -14,7 +14,7 @@ import { Usage } from "./Usage.tsx";
 import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
 import { Notebooks } from "./Notebooks.tsx";
-import { LessonQueue } from "./LessonQueue.tsx";
+import { LessonQueue, QueueToast, toastItem } from "./LessonQueue.tsx";
 import { PastLesson } from "./PastLesson.tsx";
 import { Reader } from "./Reader.tsx";
 import { SpaceNew } from "./Space.tsx";
@@ -258,19 +258,39 @@ export function App() {
   // How to open what a finished job made, and how to run it again.
   const jobActions = useRef<{ open: () => void; retry: () => void; cancel: () => void }>({ open: () => {}, retry: () => {}, cancel: () => {} });
   // The lesson queue (QU1): how many lessons it holds, for the count beside its link.
-  const [queued, setQueued] = useState(0);
-  const readQueue = () =>
-    api
+  // Its toast (QU2) follows the learner like the job toast: read often while lessons are being built.
+  const [queue, setQueue] = useState<api.LessonQueueView | null>(null);
+  const queued = queue?.items.length ?? 0;
+  const [queueDismissed, setQueueDismissed] = useState<ReadonlyMap<string, api.QueueItem["state"]>>(new Map());
+  const dismissQueued = (item: api.QueueItem) => setQueueDismissed((d) => new Map(d).set(item.id, item.state));
+  // Only the latest read counts: one sent before a change mustn't land after it and bring a lesson back.
+  const queueReads = useRef(0);
+  const readQueue = () => {
+    const n = ++queueReads.current;
+    return api
       .getLessonQueue()
-      .then((q) => setQueued(q.items.length))
+      .then((q) => n === queueReads.current && setQueue(q))
       .catch(() => {});
+  };
+  const queueChanged = (q: api.LessonQueueView) => {
+    queueReads.current++;
+    setQueue(q);
+  };
+  const queueBusy = !!queue?.items.some((i) => i.state === "waiting" || i.state === "building");
   useEffect(() => {
     if (view === "loading") return;
     void readQueue();
-    const timer = setInterval(() => void readQueue(), 10_000);
+    const timer = setInterval(() => void readQueue(), queueBusy ? 2000 : 10_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view === "loading"]);
+  }, [view === "loading", queueBusy]);
+  // On every page, the queue's own included, and for every learner: it follows the learner (QU2).
+  const queueToast = toastItem(queue, queueDismissed);
+  // Started (from the toast or the Queue page): the toast is done with it; the queue lets it go once it opens.
+  const startQueued = (item: api.QueueItem) => {
+    dismissQueued(item);
+    void openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context).finally(() => void readQueue());
+  };
   // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
   const changingModels = view === "models" || view === "connect";
   useEffect(() => {
@@ -656,7 +676,7 @@ export function App() {
             onChanged={() => void readQueue()}
             onOpenGoal={(slug) => void openGoal(slug)}
             // The lesson is ready: its page takes it off the shelf (asking first if another lesson is under way).
-            onStart={(item) => void openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context)}
+            onStart={startQueued}
           />
         );
       case "reader":
@@ -801,6 +821,7 @@ export function App() {
         onQueue={() => setView("queue")}
         queued={queued}
       >
+        <div className="toasts">
         {job && (
           <JobToast
             job={job}
@@ -817,6 +838,19 @@ export function App() {
             onDismiss={() => setJob(null)}
           />
         )}
+        {queue && queueToast && (
+          <QueueToast
+            key={`${queueToast.id}:${queueToast.state}`}
+            item={queueToast}
+            view={queue}
+            learners={learners}
+            onStart={startQueued}
+            onOpenQueue={() => setView("queue")}
+            onDismiss={dismissQueued}
+            onChanged={queueChanged}
+          />
+        )}
+        </div>
         <div className="page">
           {errors}
           {content}

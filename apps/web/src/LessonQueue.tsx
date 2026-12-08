@@ -135,3 +135,102 @@ export function LessonQueue({
     </section>
   );
 }
+
+/**
+ * Which queued lesson the toast is about (QU2): one that failed or is ready, until dismissed (it needs the
+ * learner); else the one being built; else the next one waiting. Null when there's nothing to say.
+ * `dismissed`: each dismissed lesson's state when it was dismissed (failing again shows it again).
+ */
+export function toastItem(view: LessonQueueView | null, dismissed: ReadonlyMap<string, QueueItem["state"]>): QueueItem | null {
+  const items = view?.items ?? [];
+  const pick = (state: QueueItem["state"]) => items.find((i) => i.state === state && dismissed.get(i.id) !== state) ?? null;
+  return pick("failed") ?? pick("ready") ?? pick("building") ?? pick("waiting");
+}
+
+/**
+ * The lesson queue's toast (QU2): what is queued and how far along it is, wherever the learner is, with Cancel;
+ * then Start when it's ready, or the reason and a retry when it failed.
+ */
+export function QueueToast({
+  item,
+  view,
+  learners,
+  onStart,
+  onOpenQueue,
+  onDismiss,
+  onChanged,
+}: {
+  item: QueueItem;
+  view: LessonQueueView;
+  learners: LearnerRef[];
+  onStart: (item: QueueItem) => void;
+  onOpenQueue: () => void;
+  onDismiss: (item: QueueItem) => void;
+  /** The queue changed from here. */
+  onChanged: (view: LessonQueueView) => void;
+}) {
+  const costs = useActionEstimates();
+  const [error, setError] = useState<string | null>(null);
+  const act = (p: Promise<LessonQueueView>) =>
+    void p.then(
+      (v) => {
+        setError(null);
+        onChanged(v);
+      },
+      (e: Error) => setError(e.message),
+    );
+  const mine = item.learnerId === (learners.find((l) => l.current)?.id ?? null);
+  const others = view.items.filter((i) => i.id !== item.id && i.state !== "failed").length;
+  const ahead = item.state === "waiting" ? view.items.filter((i) => i.state === "building").length + view.items.slice(0, view.items.indexOf(item)).filter((i) => i.state === "waiting").length : 0;
+  const title =
+    item.state === "building"
+      ? "Building a queued lesson"
+      : item.state === "ready"
+        ? "Your queued lesson is ready"
+        : item.state === "failed"
+          ? "Couldn't build a queued lesson"
+          : "Lesson queued";
+  return (
+    <div className={`toast queue-toast${item.state === "failed" ? " failed" : ""}`} role="status">
+      <div className="toast-text">
+        <strong>{title}</strong>
+        <span className="muted toast-what" title={`${item.conceptTitle}: ${item.goalStatement}`}>
+          {item.conceptTitle}
+          {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
+        </span>
+        {item.state !== "ready" && <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
+        {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to start it.</span>}
+        {others > 0 && <span className="hint">{others} more in the queue</span>}
+        {error && <span className="error-text">{error}</span>}
+      </div>
+      <div className="toast-actions">
+        {item.state === "ready" && mine && (
+          <button type="button" className="btn small" onClick={() => onStart(item)}>
+            Start
+          </button>
+        )}
+        {item.state === "failed" && (
+          <>
+            <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
+              Try again
+            </button>
+            <ActionCost estimate={costs?.session} />
+          </>
+        )}
+        {(item.state === "building" || item.state === "waiting") && (
+          <button type="button" className="btn ghost small" onClick={() => act(api.unqueueLesson(item.id))}>
+            Cancel
+          </button>
+        )}
+        <button type="button" className="btn ghost small" onClick={onOpenQueue}>
+          Queue
+        </button>
+        {(item.state === "ready" || item.state === "failed") && (
+          <button type="button" className="btn ghost small" onClick={() => onDismiss(item)}>
+            Dismiss
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
