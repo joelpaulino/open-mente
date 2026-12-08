@@ -37,6 +37,19 @@ describe("PlanBuilds", () => {
     expect(builds.status("g")).toEqual({ building: false, progress: null, last: { state: "done" } });
   });
 
+  it("stops every build at once when the models change (D107), and doesn't list one that is stopping", async () => {
+    const builds = new PlanBuilds();
+    const started = ["g1", "g2"].map((id) =>
+      builds.build(id, () => {}, (signal) => new Promise<BuildEnd>((r) => signal.addEventListener("abort", () => r({ type: "cancelled" }), { once: true }))),
+    );
+    expect(builds.building().sort()).toEqual(["g1", "g2"]);
+    expect(builds.cancelAll()).toBe(2);
+    expect(builds.building()).toEqual([]);
+    await Promise.all(started);
+    expect(builds.status("g1").last).toEqual({ state: "cancelled" });
+    expect(builds.status("g2").last).toEqual({ state: "cancelled" });
+  });
+
   it("goes on after its listener leaves, and remembers a failure until the next build", async () => {
     const builds = new PlanBuilds();
     const d = deferred();

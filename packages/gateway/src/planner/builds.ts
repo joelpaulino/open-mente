@@ -98,7 +98,7 @@ export class PlanBuilds {
 
   /** The goals whose roadmap is being built now. */
   building(): string[] {
-    return [...this.#running.keys()];
+    return [...this.#running].filter(([, r]) => !r.abort.signal.aborted).map(([id]) => id);
   }
 
   /** Stop every build (the models were changed: D107). */

@@ -206,7 +206,7 @@ export class SessionPreparer {
 
   /** The goals a lesson is being prepared for now (not the lesson queue's). */
   preparing(): string[] {
-    return [...this.#inflight.keys()];
+    return [...this.#inflight].filter(([, r]) => !r.abort.signal.aborted).map(([id]) => id);
   }
 
   /** Stop every preparation (the models were changed: D107). */

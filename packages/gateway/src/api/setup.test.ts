@@ -140,6 +140,9 @@ describe("setup API", () => {
     expect(changed).toBe(1);
     await post("/api/setup/save", { provider: "ollama", model: "llama3:8b" });
     expect(changed).toBe(2);
+    // A model given a role changes the models too.
+    await fetch(`${base}/api/setup/roles`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ drill: "ollama/qwen3:8b" }) });
+    expect(changed).toBe(3);
   });
 
   it("validates input", async () => {

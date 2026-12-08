@@ -127,7 +127,8 @@ export class LessonQueue {
 
   /** The lesson being built now, if any. */
   building(): QueueRow | null {
-    return this.#running ? (this.#store.lessonQueue().find((q) => q.id === this.#running!.id) ?? null) : null;
+    if (!this.#running || this.#running.abort.signal.aborted) return null;
+    return this.#store.lessonQueue().find((q) => q.id === this.#running!.id) ?? null;
   }
 
   /** Resolves once nothing is being built (for tests and shutdown). */
