@@ -103,10 +103,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
           ? range
           : { min: lim.at - width / 2, max: lim.at + width / 2 };
       const s = sampleCurve(g.f, window);
-      const ends = [...new Set([lim.side === "+" ? null : lim.left, lim.side === "-" ? null : lim.right])].filter((v): v is number => v !== null && Number.isFinite(v));
+      const ends = [...new Set([lim.side === "+" ? null : lim.left, lim.side === "-" ? null : lim.right])].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      // Open where the function has no such value at the point (a hole, a jump); filled where it does.
+      const here = Number.isFinite(lim.at) ? g.f(lim.at) : NaN;
+      const reached = (y: number) => Number.isFinite(here) && Math.abs(here - y) <= 1e-6 * (1 + Math.abs(y));
       const dashed = { color: ink, width: 1.2, dash: "dash" };
       data = [{ type: "scatter", mode: "lines", x: s.t, y: s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
-      if (Number.isFinite(lim.at)) data.push({ type: "scatter", mode: "markers", x: ends.map(() => lim.at), y: ends, marker: { symbol: "circle-open", size: 11, color: ink, line: { width: 2 } }, hoverinfo: "x+y" });
+      if (Number.isFinite(lim.at)) data.push({ type: "scatter", mode: "markers", x: ends.map(() => lim.at), y: ends, marker: { symbol: ends.map((y) => (reached(y) ? "circle" : "circle-open")), size: 11, color: ink, line: { width: 2 } }, hoverinfo: "x+y" });
       const shapes = Number.isFinite(lim.at)
         ? [{ type: "line", xref: "x", yref: "paper", x0: lim.at, x1: lim.at, y0: 0, y1: 1, line: dashed }]
         : ends.map((y) => ({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: y, y1: y, line: dashed }));
