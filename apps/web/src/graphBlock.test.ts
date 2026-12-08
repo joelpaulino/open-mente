@@ -88,6 +88,23 @@ describe("a block a tutor would plausibly write is drawn as meant, or said to be
     expect(readGraphBlock("y = x\nfrom here to there")).toMatchObject({ range: { min: -10, max: 10 }, left: ["from here to there"] });
     expect(kinds("r = 1 + cos(theta)\nr = 2")).toEqual(["polar", "polar"]);
   });
+  it("takes function notation, values built on values written anywhere, and a polar range", () => {
+    expect(kinds("f(x) = x^2\ng(x) = 2x - 1")).toEqual(["curve", "curve"]);
+    expect(kinds("h(t) = t^2")).toEqual(["curve"]);
+    const f = (b: string, k = 0) => {
+      const g = readGraphBlock(b)!.items[k]!.parsed.graph;
+      if (g.kind !== "curve") throw new Error(`${b}: ${g.kind}`);
+      return g.f;
+    };
+    // What a value is built on is taken where that value was written.
+    expect(f("a = 1\nb = a + 1\na = 5\ny = b*x")(1)).toBe(2);
+    expect(f("a = 1\nb = a + 1\ny = b*x\na = 5\ny = b*x + a", 1)(1)).toBe(7);
+    expect(f("y = b*x\nb = a^2\na = 3")(1)).toBe(9);
+    expect(readGraphBlock("a = b\nb = a\ny = a*x")).toBeNull();
+    expect(readGraphBlock("r = theta\nfrom 0 to 4pi")).toMatchObject({ kind: "polar", ranged: true });
+    // A letter with digits after it would be a name of its own, one more axis.
+    for (const named of ["y = a2*x", "y = x2", "y = 3x2 + 1", "y = theta2", "y = e1"]) expect(plainEquation(named), named).toBe(false);
+  });
   it("is read quickly whatever it holds", () => {
     const nested = `y = ${"sin(".repeat(22)}x${")".repeat(22)}`;
     expect(plainEquation(nested)).toBe(false);

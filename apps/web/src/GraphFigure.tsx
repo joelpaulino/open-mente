@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { range3, sampleCurve, sampleGrid, sampleVolume } from "./graph.ts";
-import { readGraphBlock } from "./graphBlock.ts";
+import { readGraphBlock, type GraphBlock } from "./graphBlock.ts";
 import { InlineText } from "./MathText.tsx";
 
 type PlotlyLib = {
@@ -23,8 +23,15 @@ const BUDGET_MS = 400;
 /** Pictures in space each hold a graphics context, and a browser keeps only so many: the most drawn at once. */
 const SPACE_MAX = 8;
 let inSpace = 0;
-/** The figures waiting to be drawn, in turn. */
+/** The figures' work waiting its turn: reading a block, drawing a figure. */
 let queue: Promise<void> = Promise.resolve();
+/**
+ * One piece of a figure's work at a time, each in a task of its own: several figures coming into view together (or
+ * all at once when the plotting library arrives) don't hold the page for the sum of them.
+ */
+function inTurn(work: () => void | Promise<void>): void {
+  queue = queue.then(() => new Promise<void>((go) => setTimeout(go, 0))).then(work).catch(() => {});
+}
 
 /**
  * A stop-watch over a figure's functions: a block's lines are a model's (or pasted) text, and plain arithmetic can
@@ -76,8 +83,18 @@ export default function GraphFigure({ block }: { block: string }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, [seen]);
-  // Read when it is first in view too: reading works the lines out a little, and a text can hold many blocks.
-  const spec = useMemo(() => (seen ? readGraphBlock(block) : undefined), [block, seen]);
+  // Read when it is first in view too, in turn: reading works the lines out a little, and a text can hold many blocks.
+  const [spec, setSpec] = useState<GraphBlock | null | undefined>(undefined);
+  useEffect(() => {
+    if (!seen) return;
+    let live = true;
+    inTurn(() => {
+      if (live) setSpec(readGraphBlock(block));
+    });
+    return () => {
+      live = false;
+    };
+  }, [block, seen]);
   // A picture in space counts against the few a browser keeps, from when it is first drawn until it goes.
   const counted = useRef(false);
   useEffect(
@@ -103,11 +120,22 @@ export default function GraphFigure({ block }: { block: string }) {
       counted.current = false;
       setFailed(true);
     };
-    // One figure at a time, with a breath between: several coming into view together don't hold the page.
-    const turn = (queue = queue.then(() => new Promise<void>((go) => setTimeout(go, 0))));
-    void Promise.all([loadPlotly(), turn])
-      .then(([P]) => {
-        if (!live) return;
+    // The library first; then the drawing, in its turn.
+    void loadPlotly()
+      .then(
+        (P) =>
+          new Promise<void>((done) =>
+            inTurn(async () => {
+              try {
+                if (live) await draw(P);
+              } finally {
+                done();
+              }
+            }),
+          ),
+      )
+      .catch(() => live && fail());
+    const draw = async (P: PlotlyLib) => {
         const ink = css("--fg", "#1f1a12");
         const grid = css("--line-strong", "#d6cdbf");
         const axis = (title: string, r?: [number, number]) => ({ title: { text: title }, gridcolor: grid, zerolinecolor: ink, color: ink, ...(r ? { range: r } : {}) });
@@ -120,7 +148,8 @@ export default function GraphFigure({ block }: { block: string }) {
         if (spec.kind === "polar") {
           spec.items.forEach(({ parsed: { graph: g } }, i) => {
             if (g.kind !== "polar") return;
-            const s = sampleCurve(timed(g.f), { min: 0, max: 2 * Math.PI }, 720);
+            // One turn, or the range the block gave ("from 0 to 4pi": two turns of a spiral).
+            const s = sampleCurve(timed(g.f), spec.ranged ? spec.range : { min: 0, max: 2 * Math.PI }, 720);
             data.push({ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: COLOURS[i], width: 2.5 } });
           });
           layout = { ...base, polar: { bgcolor: "rgba(0,0,0,0)", radialaxis: { color: ink, gridcolor: grid }, angularaxis: { color: ink, gridcolor: grid } } };
@@ -167,9 +196,12 @@ export default function GraphFigure({ block }: { block: string }) {
           layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(names[0]), yaxis: axis(names[1]), zaxis: axis(names[2]) } };
         }
         if (state.over) return void fail();
-        return P.react(el, data, layout, { displayModeBar: false, responsive: true });
-      })
-      .catch(() => live && fail());
+        try {
+          await P.react(el, data, layout, { displayModeBar: false, responsive: true });
+        } catch {
+          if (live) fail();
+        }
+    };
     return () => {
       live = false;
     };
