@@ -162,7 +162,11 @@ Rules:
  */
 const NO_PROGRAMMING =
   "Never ask the learner to write a program, a function or any code, in any language, in a check question, a worked example or a step to try: this is mathematics, done by hand. An algorithm or a recurrence is practised by carrying it out on given numbers.";
-const ASKS_FOR_CODE = /\b(?:write|writes|writing|implement\w*|code)\b[^.?!\n]{0,60}\b(?:functions?|programs?|code|python|script)\b|\bdef\s+\w+\s*\(|```/i;
+// A program asked for, not mathematics that happens to say "write the function" or "code" (Gray code, code words,
+// an indicator function, a drawing block): a named language, writing code or a program or script, a function to
+// implement, a programmer's function name, or a fenced block of code.
+const ASKS_FOR_CODE =
+  /\b(?:python|javascript|typescript|java|matlab|pseudo-?code|source code|programming language)\b|c\+\+(?!\w)|\b(?:write|writes|writing|implement\w*)\s+(?:(?:a|the|some)\s+)?code\b(?!\s+words?\b)|\b(?:write|writes|writing|implement\w*)\s+(?:(?:a|an|the)\s+)?(?:\w+\s+)?(?:programs?|scripts?)\b(?!\s+of\b)|\b(?:in|as)\s+code\b|\bimplement\w*\b[^.?!\n]{0,60}\bfunctions?\b|\bfunction\s+\w+\s*\([^)]*\)\s+that\s+returns\b|\bdef\s+\w+\s*\(|\b[a-z]+_[a-z_]+\s*\(|```[ \t]*(?:python|py|js|javascript|ts|java|c|cpp|matlab)\b/i;
 /** Is this a math concept in a class without programming (so no code may be asked for)? */
 const noCodeHere = (concept: ConceptView, programming: boolean | undefined) => concept.pack === "math" && !programming;
 
@@ -393,6 +397,9 @@ Rules:
 const MoreSchema = z.object({ checkQuestions: LessonSchema.in.shape.checkQuestions });
 
 /** More check questions while checking (CK2): one call, proved like the lesson's own, at most `count` of them. */
+/** For tests. */
+export const asksForCode = (question: string) => ASKS_FOR_CODE.test(question);
+
 export async function moreChecks(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,

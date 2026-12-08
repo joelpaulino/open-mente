@@ -3,7 +3,7 @@ import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
-import { generateLesson, LessonSchema, moreChecks } from "./lesson.ts";
+import { asksForCode, generateLesson, LessonSchema, moreChecks } from "./lesson.ts";
 
 let verifier: Verifier;
 beforeAll(() => {
@@ -205,6 +205,13 @@ describe("more check questions while checking (CK2)", () => {
     expect(seen).not.toContain("Never ask the learner to write a program");
     expect(coded.checks).toHaveLength(2);
     reply = lesson;
+  });
+
+  it("knows a program asked for from mathematics that says function or code (CK7)", () => {
+    for (const code of ["Write a Python function divide_fractions(a, b) that divides two fractions.", "Write a program that lists the primes below 100.", "Implement the algorithm in code.", "def f(x):\n    return x", "Write code to compute the GCD.", "Implement Euclid's algorithm as a function gcd(a, b).", "Write a JavaScript function isPrime(n).", "Write pseudocode for binary search.", "```python\nprint(1)\n```"])
+      expect(asksForCode(code), code).toBe(true);
+    for (const maths of ["Write the function $f(x)=3x+2$ in slope-intercept form.", "Write a function that models the population after $t$ years.", "Write the inverse function of $f$.", "Write $f$ as a composition of two functions.", "Write the piecewise function for the taxi fare.", "Write the quadratic function with roots 2 and 3.", "Write the probability mass function of $X$.", "Write the Gray code for 5.", "Write the code words for A and B.", "Write the program of steps you would use to solve it.", "How much of the bar is shaded?\n```draw\nfraction-bar 3/4\n```", "Look at the graph:\n```graph\ny = x^2\n```"])
+      expect(asksForCode(maths), maths).toBe(false);
   });
 });
 
