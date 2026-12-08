@@ -443,6 +443,12 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .bubble.assistant { align-self: flex-start; background: var(--surface-2); }
 .tutor-input { display: flex; gap: 8px; align-items: flex-end; }
 .tutor-input textarea { min-height: 44px; }
+/* A math or science chat: the question box with its formula editor above it and the question as it reads under it. */
+.tutor-input.with-formulas { display: block; }
+.worked-box { display: flex; gap: 8px; align-items: flex-end; }
+.worked-box textarea { flex: 1; min-width: 0; }
+.worked-answer.compact { gap: 6px; }
+.worked-answer.compact .worked-preview { max-height: 120px; overflow: auto; }
 
 /* --- science pack --- */
 .formula sub { font-size: 0.72em; }
@@ -790,6 +796,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .panel.next.stacked .cta .push-end { margin-left: auto; }
 /* Lists in lessons and worked solutions: one step per item, with room between them */
 .md-list { margin: 8px 0; padding-left: 26px; display: grid; gap: 8px; }
+/* A formula and the punctuation after it, kept on one line. */
+.math-keep { white-space: nowrap; }
 /* A heading or a rule written inside a text (a tutor's reply, a lesson's section). The text's own gap is between blocks already. */
 .math-text .md-heading { font-weight: 700; margin: 0.35em 0 0; }
 .math-text .md-heading.major { font-size: 1.12em; }
