@@ -894,6 +894,20 @@ try {
   await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
   await shot(page, "05g-graph-curve");
+  // GR5: several functions, one a line, on one graph, each in its colour and named under it as it reads.
+  {
+    const before = await graphBox.inputValue();
+    await graphBox.fill("y = x^2\ny = 2x - 1\ny = -x");
+    await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "3 functions on one graph" }).waitFor({ timeout: 10_000 });
+    await page.locator(".graph-key li .katex").nth(2).waitFor({ timeout: 5_000 });
+    for (let i = 0; i < 25 && (await page.locator(".graph-plot .scatterlayer .trace").count()) < 3; i++) await page.waitForTimeout(200);
+    const traces = await page.locator(".graph-plot .scatterlayer .trace").count();
+    if (traces < 3) throw new Error(`three functions typed in the Graph tab, ${traces} drawn`);
+    await shot(page, "05g0-graph-several");
+    log(`graph tab: 3 functions on one graph, each named under it`);
+    await graphBox.fill(before);
+    await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
+  }
   // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
   {
     await page.emulateMedia({ colorScheme: "dark" });
