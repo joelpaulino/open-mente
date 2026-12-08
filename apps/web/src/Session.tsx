@@ -1357,7 +1357,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           </Suspense>
         </aside>
       )}
-      {session && active && <TutorDrawer formulas={["math", "science"].includes(bp?.focus?.pack ?? "")} initial={session.messages} send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem)} concept={bp?.focus?.title ?? null} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} quoteIsProblem={quoteIsProblem} onClearQuote={() => setQuoteText(null)} onRestoreQuote={setQuoteText} {...(notebookId ? { onKeep: keepReply } : {})} />}
+      {session && active && <TutorDrawer formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session.band !== "k2"} initial={session.messages} send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem)} concept={bp?.focus?.title ?? null} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} quoteIsProblem={quoteIsProblem} onClearQuote={() => setQuoteText(null)} onRestoreQuote={setQuoteText} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
     )}
     </PhoneAnswers>

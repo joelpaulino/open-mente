@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
 import { MathText } from "./MathText.tsx";
 
@@ -31,8 +31,6 @@ export const SYMBOLS: [string, string][] = [
 
 /** The longest answer the gateway takes. */
 const MAX = 6000;
-/** The longest question a tutor takes. */
-export const QUESTION_MAX = 4000;
 
 /** `text` with `piece` put in place of what is selected (from `start` to `end`), and where the caret goes after it. */
 export function insertAt(text: string, piece: string, start: number, end: number): { text: string; caret: number } {
@@ -61,7 +59,8 @@ export function formulaPiece(tex: string, before: string, after: string): string
  *
  * Also a tutor's question box, in a math or science chat (`compact`): the same, with the symbols folded away
  * behind a button, since the panel is narrow. `boxRef` gives the box to whoever needs to put the caret in it;
- * `onKeyDown` is the box's own (Enter sends a question).
+ * `onKeyDown` is the box's own (Enter sends a question); `beside` sits next to the box (Send), with the tools and
+ * the reading at the full width; `onWriting` says while a formula is being written (it isn't in the question yet).
  */
 export function WorkedAnswer({
   value,
@@ -73,6 +72,8 @@ export function WorkedAnswer({
   max = MAX,
   boxRef,
   onKeyDown,
+  beside,
+  onWriting,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -83,9 +84,13 @@ export function WorkedAnswer({
   max?: number;
   boxRef?: MutableRefObject<HTMLTextAreaElement | null>;
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  beside?: ReactNode;
+  onWriting?: (writing: boolean) => void;
 }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
   const [symbols, setSymbols] = useState(!compact);
+  const told = useRef(onWriting);
+  told.current = onWriting;
   const field = useRef<FormulaField | null>(null);
   const [writing, setWriting] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -114,6 +119,10 @@ export function WorkedAnswer({
     box.current?.focus();
   };
 
+  useEffect(() => {
+    told.current?.(writing && !failed);
+    return () => told.current?.(false);
+  }, [writing, failed]);
   const remember = () => {
     if (box.current) caret.current = { start: box.current.selectionStart, end: box.current.selectionEnd, text: box.current.value };
   };
@@ -134,7 +143,16 @@ export function WorkedAnswer({
           </button>
         )}
         {compact && (
-          <button type="button" className="btn secondary small" aria-expanded={symbols} onClick={() => setSymbols(!symbols)}>
+          <button
+            type="button"
+            className="btn secondary small"
+            tabIndex={-1}
+            aria-expanded={symbols}
+            onClick={() => {
+              setSymbols(!symbols);
+              box.current?.focus();
+            }}
+          >
             Ω Symbols
           </button>
         )}
@@ -156,21 +174,24 @@ export function WorkedAnswer({
           onFailed={() => setFailed(true)}
         />
       )}
-      <textarea
-        ref={(el) => {
-          box.current = el;
-          if (boxRef) boxRef.current = el;
-        }}
-        rows={rows}
-        value={value}
-        maxLength={max}
-        placeholder={placeholder}
-        aria-label={label}
-        onChange={(e) => onChange(e.target.value)}
-        onSelect={remember}
-        onBlur={remember}
-        onKeyDown={onKeyDown}
-      />
+      <div className="worked-box">
+        <textarea
+          ref={(el) => {
+            box.current = el;
+            if (boxRef) boxRef.current = el;
+          }}
+          rows={rows}
+          value={value}
+          maxLength={max}
+          placeholder={placeholder}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value)}
+          onSelect={remember}
+          onBlur={remember}
+          onKeyDown={onKeyDown}
+        />
+        {beside}
+      </div>
       {value.includes("$") && (
         <div className="worked-preview">
           <span className="hint">As it reads:</span>

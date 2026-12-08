@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { SessionView } from "./api.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 import { TutorArtworks } from "./TutorArtworks.tsx";
-import { QUESTION_MAX, WorkedAnswer } from "./WorkedAnswer.tsx";
+import { WorkedAnswer } from "./WorkedAnswer.tsx";
+
+/** The longest question a tutor takes. */
+const QUESTION_MAX = 4000;
 
 /** A message of a conversation with the tutor. */
 export type TutorMessage = SessionView["messages"][number];
@@ -84,6 +87,8 @@ export function TutorDrawer({
   const { started, setStarted } = useStartedGoals(slug);
   const [messages, setMessages] = useState(initial);
   const [question, setQuestion] = useState("");
+  /** A formula is being written in the question box's editor. */
+  const [writing, setWriting] = useState(false);
   const [graded, setGraded] = useState(false);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,6 +159,20 @@ export function TutorDrawer({
     }
   }
 
+  const placeholder = quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…";
+  // Enter sends (not while a key is held down: the Enter that put a formula into the box is not also a Send).
+  const sendOnEnter = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.repeat && !busy && !writing) {
+      e.preventDefault();
+      void ask();
+    }
+  };
+  // A formula still being written isn't in the question yet: it is put in, or cancelled, before the question goes.
+  const sendButton = (
+    <button type="button" className="btn small" disabled={busy || writing || (!question.trim() && !quote)} {...(writing ? { title: "Insert the formula into your question first, or cancel it" } : {})} onClick={() => void ask()}>
+      Send
+    </button>
+  );
   if (!open) return null;
   return (
     <aside className="tutor" aria-label="Ask the tutor">
@@ -225,8 +244,9 @@ export function TutorDrawer({
           <button type="button" className="link" onClick={onClearQuote}>Remove</button>
         </div>
       )}
-      <div className={`tutor-input ${formulas ? "with-formulas" : ""}`}>
-        {formulas ? (
+      {formulas ? (
+        // A math or science chat: the box with its formula editor and symbols; Send sits beside the box itself.
+        <div className="tutor-input with-formulas">
           <WorkedAnswer
             compact
             rows={2}
@@ -235,31 +255,18 @@ export function TutorDrawer({
             onChange={setQuestion}
             boxRef={inputRef}
             label="Your question"
-            placeholder={quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…"}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !busy) {
-                e.preventDefault();
-                void ask();
-              }
-            }}
+            placeholder={placeholder}
+            onKeyDown={sendOnEnter}
+            onWriting={setWriting}
+            beside={sendButton}
           />
-        ) : (
-          <textarea
-            rows={2}
-            ref={inputRef}
-            value={question}
-            placeholder={quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…"}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !busy) {
-                e.preventDefault();
-                void ask();
-              }
-            }}
-          />
-        )}
-        <button type="button" className="btn small" disabled={busy || (!question.trim() && !quote)} onClick={() => void ask()}>Send</button>
-      </div>
+        </div>
+      ) : (
+        <div className="tutor-input">
+          <textarea rows={2} ref={inputRef} value={question} maxLength={QUESTION_MAX} placeholder={placeholder} onChange={(e) => setQuestion(e.target.value)} onKeyDown={sendOnEnter} />
+          {sendButton}
+        </div>
+      )}
       <ActionCost estimate={costs?.tutor} per="a reply" />
       {gradedOption && <label className="check graded-switch">
         <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
