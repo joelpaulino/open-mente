@@ -209,6 +209,14 @@ function reading(values: number[], steps: number[], tiny: number, guarded = fals
   const a = v[n - 1]!;
   const up = a > 0 ? Infinity : -Infinity;
   const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+  // Closer in, values too large for a number to hold (worked out, with the long arithmetic, and past 10³⁰⁸): they
+  // say which way it grows, whatever the smaller values before them did (2^x − x^100 is below zero until x is about
+  // a thousand). The closer half of them all one way: growth that way. Both ways there: nothing can be said (e^x sin x).
+  const beyond = values.slice(end);
+  if (!guarded && beyond.length >= 2 && beyond.every((x) => x === Infinity || x === -Infinity)) {
+    const closest = beyond.slice(Math.floor(beyond.length / 2));
+    return closest.every((x) => x === closest[0]) ? closest[0]! : null;
+  }
   if (end < values.length) {
     // Closer in, the values stop being numbers (too large to hold, or not defined). Shooting up by a thousandfold a
     // step is growth without bound; a value that had stopped moving is that value; anything else can't be told.

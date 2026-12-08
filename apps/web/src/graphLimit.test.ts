@@ -111,7 +111,7 @@ const KNOWN: [string, string, string][] = [
   ["lim x->100000000 floor(x)", "99999999 / 1e8", "As x → 100000000, y approaches 99999999 from the left and approaches 100000000 from the right: the two sides differ, so there is no limit."],
   ["lim x->inf e^x/x^100", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
   ["lim x->inf e^x/x^300", "+inf", "As x → +∞, y grows without bound (→ +∞)."],
-  ["lim x->0+ e^(1/x)*x^300", "+inf", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
+  ["lim x->0+ e^(1/x)*x^300", "+inf", "As x → 0 from the right, y grows without bound (→ +∞)."],
   ["lim x->inf log(x)/(1+log(x)/100)", "100 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->inf 100*atan(log(x)/100)", "157.08 (slow)", "As x → +∞, the values don't settle on a number that can be read off them."],
   ["lim x->0+ sin(log(x)/100)", "none (slow swing)", "As x → 0 from the right, the values don't settle on a number that can be read off them."],
@@ -327,5 +327,23 @@ describe("a limit as a graph: what is drawn", () => {
     expect(readGraph("|x| + |y| = 1").graph.kind).toBe("implicit2");
     const g = readGraph("y = 2|x - 1|").graph;
     if (g.kind === "curve") expect(g.f(-2)).toBe(6);
+  });
+});
+
+describe("which of two fast-growing terms wins, written as a difference", () => {
+  // The values pass what a number can hold long before the reading ends; their sign there is what counts, whatever
+  // the smaller values before them did (2^x − x^100 is below zero until x is about a thousand).
+  it.each([
+    ["lim x->inf 2^x - x^100", "+∞"],
+    ["lim x->inf e^x - x^200", "+∞"],
+    ["lim x->inf x^200 - e^x", "−∞"],
+    ["lim x->inf x^x - e^(5x)", "+∞"],
+    ["lim x->inf e^(5x) - x^x", "−∞"],
+    ["lim x->inf x^3 - 2^x", "−∞"],
+  ])("%s grows without bound (→ %s)", (typed, way) => {
+    expect(readGraph(typed).says).toBe(`As x → +∞, y grows without bound (→ ${way}).`);
+  });
+  it("says nothing when the huge values go both ways", () => {
+    expect(readGraph("lim x->inf e^x*sin(x)").says).toBe("As x → +∞, the values don't settle on a number that can be read off them.");
   });
 });
