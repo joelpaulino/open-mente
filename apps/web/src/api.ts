@@ -1818,3 +1818,33 @@ export const createSpace = (input: ({ url: string } | { title: string; text: str
 export const addSpaceMaterial = (slug: string, input: { url: string } | { title: string; text: string }) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
 export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
 export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });
+
+// ---------- the lesson queue (QU1) ----------
+
+export interface QueueItem {
+  id: string;
+  goalSlug: string;
+  goalStatement: string;
+  learnerId: string;
+  learnerName: string | null;
+  conceptId: string;
+  conceptTitle: string;
+  context: string | null;
+  state: "waiting" | "building" | "ready" | "failed";
+  /** While building: what it is doing (planning, lesson, practice). */
+  stage: string | null;
+  /** Why it failed. */
+  message: string | null;
+}
+export interface LessonQueueView {
+  items: QueueItem[];
+  /** Paused while models are being changed. */
+  held: boolean;
+}
+export const getLessonQueue = () => call<LessonQueueView>("/api/lesson-queue");
+export const queueLesson = (goal: string, conceptId: string, context: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context });
+export const unqueueLesson = (id: string) => sendAs<LessonQueueView>("DELETE", `/api/lesson-queue/${encodeURIComponent(id)}`, {});
+export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/retry`, {});
+export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/move`, { by });
+/** Hold the queue while models are changed (said again every 20 s while it lasts), or let it go. */
+export const holdLessonQueue = (held: boolean) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/hold", { held });

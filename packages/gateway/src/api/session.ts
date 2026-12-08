@@ -14,6 +14,7 @@ import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "../session/prepare.ts";
 import type { SessionScheduler } from "../session/scheduler.ts";
+import type { LessonQueue } from "../session/queue.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import { StateError, type SessionRow, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -31,6 +32,26 @@ export interface SessionDeps extends PracticeDeps {
   transcript?: Transcript;
   preparer?: SessionPreparer;
   scheduler?: SessionScheduler;
+  /** Lessons built one after another, whatever page is open (QU1). */
+  lessonQueue?: LessonQueue;
+}
+
+/**
+ * Can a lesson be made about this concept of the goal (or, with none, the roadmap's next)? Throws why not.
+ * "Study" a concept of your choosing: relaxed goals may skip around; strict goals keep their locks.
+ */
+export function checkStudyable(store: Store, goal: { id: string; mode: string }, conceptId: string | null): void {
+  const concepts = store.concepts(goal.id);
+  if (concepts.length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");
+  if (!conceptId) return;
+  const c = concepts.find((x) => x.id === conceptId);
+  if (!c) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
+  if (c.subgoal) throw new HttpError(409, "has_roadmap", `"${c.title}" has its own roadmap: study it there.`);
+  if (c.sameAs) throw new HttpError(409, "elsewhere", `"${c.title}" is the same as "${c.sameAs.title}" in another goal: study it there.`);
+  if (c.big) throw new HttpError(409, "big_topic", `"${c.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
+  if (goal.mode === "strict" && c.status === "locked") {
+    throw new HttpError(409, "locked", c.gatedBy ? `Pass the "${c.gatedBy}" checkpoint first (strict mode).` : "Master what it builds on first (strict mode).");
+  }
 }
 
 const PrepareSchema = z.strictObject({
@@ -235,19 +256,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     // { regenerate: true } throws away the current unfinished session and makes a new one.
     if (goalRoute[2] === "session/prepare" && method === "POST") {
       const { regenerate, conceptId, context } = PrepareSchema.parse(await readJsonBody(req));
-      const concepts = store.concepts(goal.id);
-      if (concepts.length === 0) throw new HttpError(409, "no_roadmap", "Build and approve a roadmap first.");
-      // "Study" a concept of your choosing: relaxed goals may skip around; strict goals keep their locks.
-      if (conceptId) {
-        const c = concepts.find((x) => x.id === conceptId);
-        if (!c) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
-        if (c.subgoal) throw new HttpError(409, "has_roadmap", `"${c.title}" has its own roadmap: study it there.`);
-        if (c.sameAs) throw new HttpError(409, "elsewhere", `"${c.title}" is the same as "${c.sameAs.title}" in another goal: study it there.`);
-        if (c.big) throw new HttpError(409, "big_topic", `"${c.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
-        if (goal.mode === "strict" && c.status === "locked") {
-          throw new HttpError(409, "locked", c.gatedBy ? `Pass the "${c.gatedBy}" checkpoint first (strict mode).` : "Master what it builds on first (strict mode).");
-        }
-      }
+      checkStudyable(store, goal, conceptId ?? null);
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
       const send = (event: string, data: unknown) => {
         if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);

@@ -124,6 +124,17 @@ export class SessionPreparer {
     // What was asked for: a concept ("Study"), a focus in the learner's words (H1), or both. A part
     // left out matches anything, so "Study X" keeps a session on X that was given a focus.
     const asked = (bp: Blueprint | undefined) => (!chosenId || bp?.focus?.conceptId === chosenId) && (!context || bp?.context === context);
+    // A lesson the queue built for this concept (QU1) is taken off the shelf, unless the current lesson is already
+    // about it (then "regenerate" means a different one): what was asked for was made ahead, so it isn't remade.
+    const shelved = chosenId ? this.#deps.store.shelvedSession(goalId, chosenId, context) : undefined;
+    if (shelved && !(current && current.status !== "done" && asked(current.blueprint as Blueprint) && regenerate)) {
+      if (current?.status === "active" && asked(current.blueprint as Blueprint) && !regenerate) return current;
+      if (this.#inflight.has(goalId)) this.cancel(goalId);
+      await this.#inflight.get(goalId)?.promise.catch(() => {});
+      const now = this.#deps.store.currentSession(goalId);
+      if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
+      return this.#deps.store.unshelveSession(shelved.id);
+    }
     if ((chosenId || context) && !regenerate) {
       if (current && asked(current.blueprint as Blueprint) && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       // Already being made for this request (a second click, a remount): join it, with progress.
@@ -153,6 +164,15 @@ export class SessionPreparer {
     // meanwhile). Make a fresh one rather than hand back a session that can't be started.
     if (prepared.status === "ready" && !this.isFresh(prepared)) return this.prepare(goalId, onProgress);
     return prepared;
+  }
+
+  /**
+   * Build a lesson for the queue (QU1): about the concept asked for, and kept on the shelf, apart from the goal's
+   * current lesson, until it is started. Not shared with "Study" in progress for the same goal, and it doesn't
+   * discard anything: the queue builds lessons ahead, one after another.
+   */
+  build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
+    return this.#run(goalId, onProgress, signal, conceptId, context, true);
   }
 
   /** Stop an in-flight preparation: model calls are aborted and the half-made session discarded. */
@@ -190,15 +210,15 @@ export class SessionPreparer {
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null, shelved = false): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
     if (!config.models.primary) throw new Error("Connect a model first.");
     const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now(), chosenId, context);
     const hash = inputsHash(store, blueprint);
-    store.discardUnstartedSessions(goalId);
-    const id = store.createSession(goalId, hash, blueprint);
+    if (!shelved) store.discardUnstartedSessions(goalId);
+    const id = store.createSession(goalId, hash, blueprint, shelved);
     const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
 
     // Every model call below is billed to this goal and session (usage ledger).

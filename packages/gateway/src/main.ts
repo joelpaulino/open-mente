@@ -8,6 +8,7 @@ import { createFields, createTranscript } from "./api/standing.ts";
 import { StandingExams } from "./standing/exams.ts";
 import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
+import { LessonQueue } from "./session/queue.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -54,6 +55,8 @@ const art = new ArtLibrary(store.db, home);
 Assessments.recoverInterrupted(store);
 StandingExams.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
+// Lessons the learner queued (QU1): built one after another, picked up where they were left.
+const lessonQueue = new LessonQueue(store, preparer);
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,
@@ -65,11 +68,12 @@ const exams = new StandingExams({ store, streamer, verifier, art });
 // Grading an answer submitted on the phone (PH4) goes through this gateway's own routes (set once it listens).
 let self = "";
 const phone = new PhoneLinks({ ...phoneGrading(() => self), webDir, questions: (id) => lessonQuestions(store, id), ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 
 scheduler.start();
+lessonQueue.start();
 // Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();

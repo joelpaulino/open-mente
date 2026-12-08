@@ -228,6 +228,17 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .mini-bar > span { display: block; height: 100%; background: var(--accent); }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
 .sidebar-foot button { width: 100%; justify-content: flex-start; }
+/* How many lessons the lesson queue holds (QU1). */
+.nav-count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent-soft, var(--surface-2)); color: var(--fg); font-size: 12px; font-weight: 600; text-align: center; }
+/* The lesson queue (QU1): one row a lesson, what it is doing, and what can be done with it. */
+.lesson-queue { display: grid; gap: 12px; max-width: 760px; }
+.queue-held { padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); }
+.queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.queue-item { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.queue-item.ready { border-color: var(--accent, var(--line-strong)); }
+.queue-what { display: grid; gap: 2px; min-width: 0; }
+.queue-what .link { padding: 0; text-align: left; }
+.queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: none; }
 .model-chip { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: left; color: var(--fg); }
 .model-chip:hover { border-color: var(--accent); }
 .model-chip span { font-size: 11.5px; color: var(--faint); }

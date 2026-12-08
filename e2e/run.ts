@@ -1329,6 +1329,58 @@ try {
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   }
 
+  // QU1: the lesson queue. Two lessons queued from the roadmap are built one after another in the background;
+  // changing models pauses it; a ready one is started from the Queue page without being written again.
+  {
+    type Q = { held: boolean; items: { conceptTitle: string; goalSlug: string; state: string; sessionId: string | null }[] };
+    const readQueue = async () => (await (await fetch(`${url}/api/lesson-queue`)).json()) as Q;
+    const rows = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) });
+    if ((await rows.count()) >= 3) {
+      const titles: string[] = [];
+      for (const k of [0, 1]) {
+        const row = rows.nth(k);
+        titles.push((await row.locator(".title").innerText()).trim());
+        await row.getByRole("button", { name: "Queue", exact: true }).click();
+        await row.getByRole("button", { name: "Queued", exact: true }).waitFor({ timeout: 10_000 });
+      }
+      const queueLink = page.locator(".sidebar-foot").getByRole("button", { name: /^Queue/ });
+      await queueLink.locator(".nav-count", { hasText: "2" }).waitFor({ timeout: 15_000 });
+      await queueLink.click();
+      await page.getByRole("heading", { level: 1, name: "Queue" }).waitFor({ timeout: 10_000 });
+      const items = page.locator(".queue-item");
+      await page.locator('.queue-item[data-state="building"]').first().waitFor({ timeout: 30_000 });
+      if ((await items.nth(1).getAttribute("data-state")) !== "waiting") throw new Error("the queue builds more than one lesson at a time");
+      await shot(page, "08a3-lesson-queue");
+      // Changing models pauses it: the lesson being built waits, and is built again once the change is done.
+      await page.locator(".model-chip").click();
+      for (let i = 0; i < 50 && !(await readQueue()).held; i++) await page.waitForTimeout(200);
+      const held = await readQueue();
+      if (!held.held) throw new Error("opening the model settings didn't pause the lesson queue");
+      for (let i = 0; i < 100 && !(await readQueue()).items.every((q) => q.state === "waiting"); i++) await page.waitForTimeout(200);
+      if (!(await readQueue()).items.every((q) => q.state === "waiting")) throw new Error("a lesson went on being built while models were being changed");
+      await queueLink.click();
+      for (let i = 0; i < 50 && (await readQueue()).held; i++) await page.waitForTimeout(200);
+      if ((await readQueue()).held) throw new Error("the lesson queue stayed paused after leaving the model settings");
+      // The first is ready (built again from the start after the pause); the second is taken out.
+      await page.locator(".queue-item", { hasText: titles[0]! }).and(page.locator('[data-state="ready"]')).waitFor({ timeout: 300_000 });
+      await shot(page, "08a4-lesson-queue-ready");
+      const rest = page.locator(".queue-item", { hasText: titles[1]! });
+      await rest.getByRole("button", { name: /^(Remove|Cancel)$/ }).click();
+      await rest.waitFor({ state: "detached", timeout: 10_000 });
+      // Started from here, it opens without being written again: the lesson shown is the one the queue built.
+      const { sessionId: built, goalSlug } = (await readQueue()).items.find((q) => q.conceptTitle === titles[0])!;
+      await page.locator(".queue-item", { hasText: titles[0]! }).getByRole("button", { name: "Start", exact: true }).click();
+      await page.getByRole("heading", { level: 1, name: titles[0] }).waitFor({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
+      const shown = ((await (await fetch(`${url}/api/goals/${goalSlug}/session`)).json()) as { session: { id: string } | null }).session?.id;
+      if (shown !== built) throw new Error("a queued lesson was written again when it was started");
+      if ((await readQueue()).items.length) throw new Error("a started lesson stayed in the queue");
+      log(`lesson queue: "${titles[0]}" and "${titles[1]}" queued and built one at a time; paused while models were open (${held.items.map((q) => q.state).join(", ")}); the first started as built, the second taken out`);
+      await page.getByRole("button", { name: /^← / }).first().click();
+      await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+    }
+  }
+
   // H2: break a concept down into its own roadmap (a sub-goal), plan it there, and see it on the parent.
   const big = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
   if (await big.count()) {
