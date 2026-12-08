@@ -850,20 +850,4 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (worksheet_id, item_id)
   );
   `,
-  // 46 — no programming in mathematics, unless the class explicitly has it: the math pack used to write "write
-  // a Python function" problems for any computational concept. It no longer does, and the ones already written
-  // leave practice (retired, not deleted: their attempts and what they showed stay). They stay where the goal or
-  // the concept speaks of programming (the words of `hasProgramming`, packs/math/pack.ts), on a worksheet, or in
-  // an assessment.
-  `
-  UPDATE items SET retired_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-   WHERE pack = 'math' AND type = 'code' AND retired_at IS NULL AND assessment_id IS NULL
-     AND id NOT IN (SELECT item_id FROM worksheet_items)
-     AND NOT EXISTS (
-       SELECT 1 FROM (SELECT lower(' ' || g.statement || ' ' || coalesce(g.target_note, '') || ' ' || c.title || ' ' || c.mastery_criteria) AS said
-                        FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.id = items.concept_id)
-        WHERE said LIKE '% program%' OR said LIKE '% coding%' OR said LIKE '% code%' OR said LIKE '% python%'
-           OR said LIKE '% computer science%' OR said LIKE '% numerical methods%' OR said LIKE '% scientific computing%'
-     );
-  `,
 ];

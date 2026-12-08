@@ -273,7 +273,7 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
     for (const [i, concept] of concepts.entries()) {
       send("progress", { stage: "concept", concept: concept.title, done: i, total: concepts.length });
       const pack = packFor(concept)!;
-      const ctx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, concept.id) };
+      const ctx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, ancestors: store.ancestors(goal.id), signal: abort.signal, sourceTexts: sourceTextsFor(store, concept.id) };
       // New problems, not ones already made for this concept (in practice, a lesson or another worksheet).
       const avoid = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
       // A concept's share is written a few at a time (a writer is asked for half as many again, and a reply holds 20 at most).

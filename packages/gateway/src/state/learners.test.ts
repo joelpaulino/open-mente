@@ -195,40 +195,6 @@ describe("/api/learners", () => {
   });
 });
 
-describe("a database with programming problems in mathematics", () => {
-  it("retires them from practice, keeping any on a worksheet, in a class with programming, and every other problem", async () => {
-    const path = join(home, "code.sqlite");
-    const raw = new DatabaseSync(path);
-    raw.exec("PRAGMA foreign_keys = ON;");
-    for (const sql of MIGRATIONS.slice(0, 45)) raw.exec(sql);
-    const body = JSON.stringify({ type: "code", prompt: "Write f.", starter: "", reference: "", tests: "", solution: "", hints: [], difficulty: 1 });
-    raw.exec(`PRAGMA user_version = 45;
-      INSERT INTO learners (id, name, language, timezone, created_at, updated_at) VALUES ('l1', 'Ada', 'en', 'UTC', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z');
-      INSERT INTO goals (id, learner_id, slug, kind, statement, weekly_hours, target_level, mode, language, created_at, updated_at)
-        VALUES ('g1', 'l1', 'fractions', 'competence', 'Fractions', 3, 'working', 'relaxed', 'en', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z');
-      INSERT INTO concepts (id, goal_id, title, pack, mastery_criteria, position) VALUES ('c1', 'g1', 'Dividing', 'math', 'x', 0), ('c2', 'g1', 'Loops', 'programming', 'x', 1), ('c3', 'g1', 'Euclid in Python', 'math', 'x', 2);
-      INSERT INTO items (id, concept_id, pack, type, body, difficulty, created_at) VALUES
-        ('code', 'c1', 'math', 'code', '${body}', 1, '2026-11-30T00:00:00Z'),
-        ('sheet', 'c1', 'math', 'code', '${body}', 1, '2026-11-30T00:00:01Z'),
-        ('number', 'c1', 'math', 'numeric', '${body}', 1, '2026-11-30T00:00:02Z'),
-        ('program', 'c2', 'programming', 'code', '${body}', 1, '2026-11-30T00:00:03Z'),
-        ('asked', 'c3', 'math', 'code', '${body}', 1, '2026-11-30T00:00:04Z');
-      INSERT INTO worksheets (id, goal_id, code, title, asked, created_at) VALUES ('w1', 'g1', 'ABC', 'Sheet', 1, '2026-11-30T00:00:00Z');
-      INSERT INTO worksheet_items (worksheet_id, item_id, position) VALUES ('w1', 'sheet', 0);`);
-    raw.close();
-    const old = new Store(path, () => NOW);
-    try {
-      expect(old.items("c1").map((i) => i.id)).toEqual(["sheet", "number"]);
-      expect(old.items("c2").map((i) => i.id)).toEqual(["program"]);
-      // A math class that explicitly has programming in it keeps its own.
-      expect(old.items("c3").map((i) => i.id)).toEqual(["asked"]);
-      expect(old.db.get<{ n: number }>("SELECT count(*) AS n FROM items")!.n).toBe(5); // retired, not deleted
-    } finally {
-      old.close();
-    }
-  });
-});
-
 describe("a database from before learners", () => {
   it("becomes one learner who has everything: profile, study times, goals, standing, facts, notebooks, model calls", async () => {
     const path = join(home, "old.sqlite");

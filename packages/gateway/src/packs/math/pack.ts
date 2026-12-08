@@ -70,19 +70,30 @@ export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, Mat
 }
 
 /**
- * Does this math class explicitly have programming in it? Said in the goal's own words or the concept's: "numerical
- * methods in Python", "implement the algorithm in code". Only then may a problem ask for a function to be written.
- * (The same words, as SQL, decide which old problems migration 46 leaves in practice.)
+ * Does this math class explicitly have programming in it? Said in the class's own words: the goal's statement or note,
+ * a goal it is part of, or the concept's title or mastery criteria ("numerical methods in Python", "implement it in
+ * code", "for programmers"). Only then may a problem ask for a function to be written. The words are strict on
+ * purpose: "IB program", "linear programming", "coding theory" and "Morse code" are mathematics, and a class with
+ * programming in it usually has its coding concepts in the programming pack anyway.
  */
-export function hasProgramming(goal: Pick<Goal, "statement" | "targetNote">, concept: Pick<ConceptView, "title" | "masteryCriteria">): boolean {
-  return /\b(?:program\w*|coding|code|python|computer science|numerical methods|scientific computing)\b/i.test(`${goal.statement} ${goal.targetNote ?? ""} ${concept.title} ${concept.masteryCriteria}`);
+const PROGRAMMING =
+  /\b(?:python|coding(?!\s+theory)|programmers?|(?<!\b(?:linear|dynamic|integer|quadratic|convex|nonlinear|non-linear|mathematical|stochastic|geometric|semidefinite)\s+)programming|computer\s+programs?|(?:write|writes|writing|implement\w*)\b[^.;\n]{0,40}?\b(?:code|programs?|functions? in)|in code|computer science|scientific computing)\b/i;
+
+type Said = Pick<Goal, "statement" | "targetNote">;
+export function hasProgramming(goal: Said, concept: Pick<ConceptView, "title" | "masteryCriteria">, ancestors: readonly Said[] = []): boolean {
+  return [goal, ...ancestors].some((g) => PROGRAMMING.test(`${g.statement}\n${g.targetNote ?? ""}`)) || PROGRAMMING.test(`${concept.title}\n${concept.masteryCriteria}`);
+}
+
+/** A stored problem this class's practice shows: no programming problem in mathematics, unless the class has it. */
+export function shownInPractice(item: { pack: string; type: string }, goal: Said, concept: Pick<ConceptView, "title" | "masteryCriteria">, ancestors: readonly Said[]): boolean {
+  return !(item.pack === "math" && item.type === "code") || hasProgramming(goal, concept, ancestors);
 }
 
 export const mathPack: Pack<MathItem> = {
   id: "math",
   types: ["numeric", "expression", "code", "choice"],
   // No programming in mathematics, unless the class explicitly has it (Joel, 2026-12-07).
-  typesFor: (goal, concept) => (hasProgramming(goal, concept) ? ["numeric", "expression", "code", "choice"] : ["numeric", "expression", "choice"]),
+  typesFor: (goal, concept, ancestors) => (hasProgramming(goal, concept, ancestors) ? ["numeric", "expression", "code", "choice"] : ["numeric", "expression", "choice"]),
   schema: MathItemSchema,
   system: MATH_SYSTEM,
   userPrompt: (o) => mathUserPrompt({ ...o, types: o.types as MathItemType[] }),
