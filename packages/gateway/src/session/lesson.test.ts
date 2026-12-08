@@ -3,7 +3,7 @@ import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
-import { generateLesson, LessonSchema, moreChecks } from "./lesson.ts";
+import { asksForCode, generateLesson, LessonSchema, moreChecks } from "./lesson.ts";
 
 let verifier: Verifier;
 beforeAll(() => {
@@ -184,6 +184,34 @@ describe("more check questions while checking (CK2)", () => {
     // x^4 is new and proved; x^3 was asked already; x^5's stated answer is wrong, so it is left out.
     expect(checks.map((q) => [q.question, q.verified, q.extra])).toEqual([["Differentiate $x^4$.", true, true]]);
     reply = lesson;
+  });
+
+  it("asks for no program in a math class without programming, and leaves out one asked for anyway (CK7)", { timeout: 180_000 }, async () => {
+    const asked = { ...lesson, workedExamples: [], checkQuestions: [] };
+    reply = {
+      checkQuestions: [
+        { kind: "explain", question: "Write a Python function divide_fractions(a, b) that divides two fractions.", rubric: ["works"] },
+        { kind: "explain", question: "Why do we flip the second fraction when dividing?", rubric: ["reciprocal"] },
+      ],
+    };
+    const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
+    const goal = { statement: "Grade 6 fractions", targetLevel: "working", language: "en" } as Goal;
+    const fractions = { title: "Dividing fractions", pack: "math", masteryCriteria: "Divides fractions", prereqs: [] } as unknown as ConceptView;
+    const { checks } = await moreChecks(deps, goal, fractions, asked as never, 2);
+    expect(seen).toContain("Never ask the learner to write a program");
+    expect(checks.map((q) => q.question)).toEqual(["Why do we flip the second fraction when dividing?"]);
+    // A class that has programming in it may ask for one.
+    const coded = await moreChecks(deps, goal, fractions, asked as never, 2, true);
+    expect(seen).not.toContain("Never ask the learner to write a program");
+    expect(coded.checks).toHaveLength(2);
+    reply = lesson;
+  });
+
+  it("knows a program asked for from mathematics that says function or code (CK7)", () => {
+    for (const code of ["Write a Python function divide_fractions(a, b) that divides two fractions.", "Write a program that lists the primes below 100.", "Implement the algorithm in code.", "def f(x):\n    return x", "Write code to compute the GCD.", "Implement Euclid's algorithm as a function gcd(a, b).", "Write a JavaScript function isPrime(n).", "Write pseudocode for binary search.", "```python\nprint(1)\n```"])
+      expect(asksForCode(code), code).toBe(true);
+    for (const maths of ["Write the function $f(x)=3x+2$ in slope-intercept form.", "Write a function that models the population after $t$ years.", "Write the inverse function of $f$.", "Write $f$ as a composition of two functions.", "Write the piecewise function for the taxi fare.", "Write the quadratic function with roots 2 and 3.", "Write the probability mass function of $X$.", "Write the Gray code for 5.", "Write the code words for A and B.", "Write the program of steps you would use to solve it.", "How much of the bar is shaded?\n```draw\nfraction-bar 3/4\n```", "Look at the graph:\n```graph\ny = x^2\n```"])
+      expect(asksForCode(maths), maths).toBe(false);
   });
 });
 

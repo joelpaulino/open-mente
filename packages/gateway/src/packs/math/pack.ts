@@ -71,7 +71,8 @@ export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, Mat
 
 /**
  * Does this math class explicitly have programming in it? Said in the class's own words: the goal's statement or note,
- * a goal it is part of, or the concept's title or mastery criteria ("numerical methods in Python", "implement it in
+ * and what `Store.classSays` gathers (the goals it is part of, the syllabus and course document, the roadmap's
+ * concepts, any of them taught as programming), or the concept's title or mastery criteria ("numerical methods in Python", "implement it in
  * code", "for programmers"). Only then may a problem ask for a function to be written. The words are strict on
  * purpose: "IB program", "linear programming", "coding theory" and "Morse code" are mathematics, and a class with
  * programming in it usually has its coding concepts in the programming pack anyway.
