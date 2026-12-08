@@ -1256,11 +1256,14 @@ try {
     await first.getByRole("button", { name: /^Check/ }).click();
     // CK8: an answer the checker can't read (here "2x" for a problem whose answer is a number) isn't counted: it is
     // asked for again, and the next answer is graded as the first.
-    const unread = first.locator(".error-text", { hasText: /couldn't read/ });
+    const unread = first.locator(".alert.error, .error-text", { hasText: /couldn't read/ });
     await first.locator(".fit").or(unread).first().waitFor({ timeout: 180_000 });
     if (await unread.count()) {
       if (!/isn't counted: write it again/.test(await unread.innerText())) throw new Error("an unreadable answer doesn't say it isn't counted");
       if ((await first.locator(".attempt, .attempts li").count()) > 0) throw new Error("an unreadable answer was recorded");
+      // (Written again by typing: the math editor's box is switched to a plain one, which keeps what was there.)
+      const typeIt = first.getByRole("button", { name: "Type it instead" });
+      if (await typeIt.count()) await typeIt.click();
       await text.first().fill(science ? "2 s" : "2");
       await first.getByRole("button", { name: /^Check/ }).click();
       await first.locator(".fit").waitFor({ timeout: 180_000 });
