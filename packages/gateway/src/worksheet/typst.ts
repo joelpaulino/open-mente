@@ -48,7 +48,7 @@ function inline(text: string, opts: TypstOptions): string {
   const out: string[] = [];
   // As the app's own renderer reads it: no `_italic_` (identifiers have underscores), and a star touching a letter or digit is a product.
   // Which "$" opens a formula and which is a price is `mathEnd`'s to say.
-  const pattern = /(\$)|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|((?<![\p{L}\p{N}*])\*[^*\s][^*\n]*\*(?![\p{L}\p{N}*]))/gu;
+  const pattern = /(\$)|(`[^`\n]+`)|(\*\*(?:\*(?!\*)|[^*\n])+?\*\*)|((?<![\p{L}\p{N}*])\*[^*\s][^*\n]*\*(?![\p{L}\p{N}*]))/gu;
   let at = 0;
   let m: RegExpExecArray | null;
   while ((m = pattern.exec(text))) {

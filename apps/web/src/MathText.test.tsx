@@ -3,6 +3,26 @@ import { describe, expect, it } from "vitest";
 import { displayTex, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("MathText", () => {
+  it("reads bold that holds italics, and both at once", () => {
+    const html = renderToStaticMarkup(<MathText text={"**Step 3 (if you want to see *why* the rule works):**\nThen ***both*** and **a*b** and 2*x*y."} />);
+    expect(html).toContain("<strong>Step 3 (if you want to see <em>why</em> the rule works):</strong>");
+    expect(html).toContain("<strong><em>both</em></strong>");
+    // A star that is a product stays a star, in bold or out of it.
+    expect(html).toContain("<strong>a*b</strong> and 2*x*y.");
+    expect(html).not.toContain("**");
+  });
+  it("reads headings and rules written inside a text", () => {
+    const html = renderToStaticMarkup(<MathText text={"## What \"multiply by the conjugate\" means\nFor $f(x) = \\sqrt{x}$, the quotient is\n\n### A *smaller* one ###\n\n---\n\nAfter the rule. #1 is not a heading, nor is a # in a line."} />);
+    expect(html).toContain('<p class="md-heading major" role="heading" aria-level="5">What &quot;multiply by the conjugate&quot; means</p>');
+    expect(html).toContain('<p class="md-heading " role="heading" aria-level="6">A <em>smaller</em> one</p>');
+    expect(html).toContain('<hr class="md-rule"/>');
+    expect(html).toContain("#1 is not a heading, nor is a # in a line.");
+    expect(html).not.toContain("##");
+    // A minus sign in front of maths is still not a rule, and a table's separator row is still a table's.
+    expect(renderToStaticMarkup(<MathText text={"- 3x = 6\n- x = 2"} />)).not.toContain("md-rule");
+    expect(renderToStaticMarkup(<MathText text={"| a | b |\n|---|---|\n| 1 | 2 |"} />)).toContain("md-table");
+  });
+
   it("reads prices as text, not as a formula between two dollar signs", () => {
     const html = renderToStaticMarkup(<MathText text={"Grapes cost $2.40 per pound. You buy 3.5 pounds and pay with a \\$20 bill. Solve $x + 1 = 2$."} />);
     expect(html).toContain("Grapes cost $2.40 per pound. You buy 3.5 pounds and pay with a $20 bill. Solve ");

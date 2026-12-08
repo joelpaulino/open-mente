@@ -46,10 +46,11 @@ function renderMath(tex: string, display: boolean, key: string): ReactNode {
 function inline(text: string, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
   // $...$ math, `code`, **bold** — in order of appearance.
-  // Bold may contain math with a "*" in it ("**Minimize $x^*$**").
+  // Bold may contain math with a "*" in it ("**Minimize $x^*$**"), and italics ("**Step 3 (to see *why*):**"): a
+  // single star inside it is not its end.
   // Then *italic* (not a lone star: it needs text right inside both stars).
   // Which "$" opens a formula and which is a price is `mathEnd`'s to say.
-  const re = /(\$)|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
+  const re = /(\$)|`([^`\n]+)`|\*\*((?:\$[^$\n]+\$|\*(?!\*)|[^*\n])+?)\*\*|\*(?=\S)((?:\$[^$\n]+\$|[^*\n])*?[^\s*])\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -76,7 +77,11 @@ function inline(text: string, keyBase: string): ReactNode[] {
       const cut = closesAt(whole, mark);
       const inner = cut < 0 ? whole : whole.slice(0, cut);
       if (cut >= 0) re.lastIndex = m.index + mark.length + cut + mark.length;
-      out.push(m[3] !== undefined ? <strong key={key}>{inline(inner, key)}</strong> : <em key={key}>{inline(inner, key)}</em>);
+      // Three stars each side ("***both***") is bold and italic at once: the pattern stops a star short of its end.
+      if (mark === "**" && cut < 0 && whole.startsWith("*") && text[re.lastIndex] === "*") {
+        re.lastIndex++;
+        out.push(<strong key={key}><em>{inline(whole.slice(1), key)}</em></strong>);
+      } else out.push(m[3] !== undefined ? <strong key={key}>{inline(inner, key)}</strong> : <em key={key}>{inline(inner, key)}</em>);
     }
     last = re.lastIndex;
   }
@@ -127,7 +132,11 @@ const bullet = (line: string) => {
   const m = BULLET.exec(line);
   return m && !(line.trimStart().startsWith("-") && MATHS.test(m[1]!)) ? m[1]! : null;
 };
-type Segment = { table: string[][] } | { lines: string[] } | { list: "ol" | "ul"; start: number; items: string[][] };
+/** "## A heading": one to six hashes, a space, the words (hashes closing it are left out). */
+const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+/** A line of three or more dashes, stars or underscores and nothing else: a rule across the text. */
+const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+type Segment = { table: string[][] } | { lines: string[] } | { list: "ol" | "ul"; start: number; items: string[][] } | { heading: string; level: number } | { rule: true };
 
 function segments(lines: string[]): Segment[] {
   const out: Segment[] = [];
@@ -139,7 +148,14 @@ function segments(lines: string[]): Segment[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const numbered = NUMBERED.exec(line);
-    if (line.includes("|") && i + 1 < lines.length && separates(line, lines[i + 1]!)) {
+    const heading = HEADING.exec(line);
+    if (heading && heading[2]) {
+      flush();
+      out.push({ heading: heading[2], level: heading[1]!.length });
+    } else if (RULE.test(line)) {
+      flush();
+      out.push({ rule: true });
+    } else if (line.includes("|") && i + 1 < lines.length && separates(line, lines[i + 1]!)) {
       const piped = line.trimStart().startsWith("|");
       const rows = [tableCells(line)];
       let j = i + 2;
@@ -249,6 +265,12 @@ export function MathText({ text, className }: { text: string; className?: string
                   </table>
                 </div>,
               );
+            } else if ("heading" in seg) {
+              // A heading inside a text: one size up for the first two levels, bold for the rest. (Not the page's own
+              // headings: a reply or a lesson's section is read under those.)
+              blocks.push(<p key={key} className={`md-heading ${seg.level <= 2 ? "major" : ""}`} role="heading" aria-level={Math.min(6, seg.level + 3)}>{inline(seg.heading, key)}</p>);
+            } else if ("rule" in seg) {
+              blocks.push(<hr key={key} className="md-rule" />);
             } else if ("list" in seg) {
               const List = seg.list;
               blocks.push(
