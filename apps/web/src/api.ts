@@ -1548,9 +1548,9 @@ export function textToDoc(text: string): Record<string, unknown> {
         continue;
       }
       const part = found.text;
-      for (const piece of part.split(/(\*\*[^*\n]+\*\*)/g)) {
+      for (const piece of part.split(/(\*\*(?:\*(?!\*)|[^*\n])+?\*\*)/g)) {
         if (!piece) continue;
-        const bold = /^\*\*[^*\n]+\*\*$/.test(piece);
+        const bold = /^\*\*(?:\*(?!\*)|[^*\n])+?\*\*$/.test(piece);
         out.push({ type: "text", text: bold ? piece.slice(2, -2) : piece, ...(bold ? { marks: [{ type: "bold" }] } : {}) });
       }
     }
