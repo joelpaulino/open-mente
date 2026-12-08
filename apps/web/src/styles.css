@@ -855,6 +855,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .notes-drawer-body { flex: 1; overflow-y: auto; padding-right: 4px; }
 .graph-drawer { width: min(520px, calc(100vw - 32px)); overflow-y: auto; }
 .graph-panel { display: grid; gap: 10px; }
+.graph-equation { overflow-x: auto; }
+.graph-equation .math-display { margin: 2px 0; }
 .graph-panel textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 14px; }
 .graph-examples { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
 .graph-examples .link { font-family: var(--mono, ui-monospace, monospace); }

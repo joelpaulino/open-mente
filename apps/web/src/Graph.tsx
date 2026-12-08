@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, type Parsed, type Range } from "./graph.ts";
+import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
 const EXAMPLES = ["y = x^2 - 3x + 1", "y = sin(x) / x", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
@@ -33,6 +35,9 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
+  /** The formula editor is open (and whether it could be loaded at all). */
+  const [writing, setWriting] = useState(false);
+  const [noEditor, setNoEditor] = useState(false);
   const plot = useRef<HTMLDivElement | null>(null);
   /** The kind last drawn: a different kind starts from a clean plot, not the last one's camera and axis ranges. */
   const drawn = useRef<string | null>(null);
@@ -118,6 +123,23 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         <span>An equation or expression in up to three variables</span>
         <textarea rows={3} value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} aria-label="What to graph" />
       </label>
+      {/* The same formula editor as an answer box has: what is written there becomes the equation (the last line; values given before it stay). */}
+      {!noEditor && (
+        <div className="worked-tools">
+          <button type="button" className="btn secondary small" aria-expanded={writing} onClick={() => setWriting(!writing)}>∑ Formula</button>
+          <span className="hint">Write the equation as you would on paper.</span>
+        </div>
+      )}
+      {writing && !noEditor && (
+        <FormulaEditor
+          onInsert={(tex) => {
+            setWriting(false);
+            if (tex) setText((t) => [...t.split("\n").slice(0, -1), `$${tex}$`].join("\n"));
+          }}
+          onCancel={() => setWriting(false)}
+          onFailed={() => setNoEditor(true)}
+        />
+      )}
       <div className="graph-examples">
         {EXAMPLES.map((ex) => (
           <button key={ex} type="button" className="link" onClick={() => setText(ex)}>{ex.replace("\n", "; ")}</button>
@@ -129,7 +151,9 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         <span className="hint">to</span>
         <input type="number" value={range.max} step={1} aria-label="To" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber > range.min && setRange((r) => ({ ...r, max: e.target.valueAsNumber }))} />
       </div>
-      {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status">{parsed.says}{drawing ? " Drawing…" : ""}</p>}
+      {/* The equation as it reads, typeset, then what is drawn of it in words. */}
+      {!error && parsed?.tex && <div className="graph-equation" aria-label="The equation, as it reads"><MathText text={`$$${parsed.tex}$$`} /></div>}
+      {error ? <p className="error-text" role="alert">{error}</p> : parsed && <p className="hint" role="status"><InlineText text={parsed.says} />{drawing ? " Drawing…" : ""}</p>}
       {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
       <div ref={plot} className="graph-plot" hidden={!!error} />
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), and give other letters a value on a line before (a = 2). Drag a 3D graph to turn it.</p>
