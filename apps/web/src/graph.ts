@@ -212,10 +212,29 @@ export function fromTex(tex: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+/** A function written without brackets before a root ("sin sqrt(x)", as typeset math reads) takes the whole root: sin(sqrt(x)). */
+function rootArguments(line: string): string {
+  const before = new RegExp(`\\b(${FN})\\s+(?=(sqrt|nthRoot)\\()`, "g");
+  let out = line;
+  for (let m = before.exec(out); m; m = before.exec(out)) {
+    const open = out.indexOf("(", m.index + m[0].length);
+    let depth = 0;
+    let k = open;
+    for (; k < out.length; k++) {
+      if (out[k] === "(") depth++;
+      else if (out[k] === ")" && --depth === 0) break;
+    }
+    if (k >= out.length) break;
+    out = `${out.slice(0, m.index)}${m[1]}(${out.slice(m.index + m[0].length, k + 1)})${out.slice(k + 1)}`;
+    before.lastIndex = m.index + m[1]!.length + 1;
+  }
+  return out;
+}
+
 /** What is written by hand, as mathjs reads it: ln, sin^2 x, sin x, f(x) = …, and a letter before brackets as a product. */
 function normalize(line: string): string {
   return (
-    line
+    rootArguments(line)
       .replace(/\bln\b/g, "log")
       // sin^2 x and sin^(2)(x) are (sin x)^2.
       .replace(new RegExp(`\\b(${FN})\\s*\\^\\s*(\\([^()]*\\)|[0-9.]+)\\s*(\\([^()]*\\)|[0-9.]*[A-Za-z_]\\w*|[0-9.]+)`, "g"), (_m, f: string, p: string, a: string) => `${f}(${a.replace(/^\((.*)\)$/, "$1")})^${p}`)
@@ -226,6 +245,15 @@ function normalize(line: string): string {
       // A single letter before brackets is a product, as written by hand: x(x + 1).
       .replace(/(^|[^A-Za-z0-9_.])([A-Za-z])\s*\(/g, "$1$2*(")
   );
+}
+
+/** What is typed, with its equation (the last part) replaced: the values given before it stay, one a line, however they were separated. */
+export function withEquation(input: string, equation: string): string {
+  const parts = input
+    .split(/\n|(?<!\\);/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return [...parts.slice(0, -1), equation].join("\n");
 }
 
 /** Read what was typed (one or more lines; values first) as a graph. Throws with a plain reason when it can't be drawn. */
@@ -273,7 +301,7 @@ export function readGraph(input: string): Parsed {
   if (/\\[A-Za-z]|\\\(|\$/.test(written)) tex = written.replace(/(?<!\\)\$/g, "").replace(/^\\\(|\\\)$/g, "").trim();
   else {
     try {
-      const side = (n: MathNode) => n.toTex({ parenthesis: "auto", implicit: "hide" }).replace(/~/g, " ").replace(/\{\s+/g, "{").replace(/\s+/g, " ").trim();
+      const side = (n: MathNode) => n.toTex({ parenthesis: "auto", implicit: "hide" }).replace(/~/g, " ").replace(/\\mathrm\{([A-Za-z])\}/g, "$1").replace(/\\_/g, "_").replace(/\{\s+/g, "{").replace(/\s+/g, " ").trim();
       tex = lhs ? `${side(lhs)} = ${side(rhs)}` : side(rhs);
     } catch {
       tex = "";

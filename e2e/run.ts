@@ -866,8 +866,10 @@ try {
     await graphPanel.getByRole("button", { name: "Insert", exact: true }).click();
     const written = await graphBox.inputValue();
     if (!/^\$y=x\^\{?2\}?\$$/.test(written)) throw new Error(`an equation written in the formula editor went into the graph as ${JSON.stringify(written)}`);
-    await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
-    await graphPanel.locator(".graph-equation .katex").first().waitFor({ timeout: 5_000 });
+    // (The equation shown is the new one: what was there before, x^2 - 3x + 1, is typeset too.)
+    await page.waitForFunction(() => /^y=x\^\{?2\}?$/.test((document.querySelector(".graph-drawer .graph-equation annotation")?.textContent ?? "").replace(/\s+/g, "")), undefined, { timeout: 10_000 });
+    await graphPanel.getByRole("status").filter({ hasText: "y as a function of x" }).waitFor({ timeout: 5_000 });
+    await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });
     if ((await graphPanel.locator(".graph-equation").innerText()).includes("$")) throw new Error("the graph's equation is shown as typed, with its dollar signs");
     await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
     await shot(page, "05g2-graph-formula-editor");

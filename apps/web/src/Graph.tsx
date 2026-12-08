@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
-import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, type Parsed, type Range } from "./graph.ts";
+import { range3, readGraph, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
@@ -134,7 +134,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         <FormulaEditor
           onInsert={(tex) => {
             setWriting(false);
-            if (tex) setText((t) => [...t.split("\n").slice(0, -1), `$${tex}$`].join("\n"));
+            if (tex) setText((t) => withEquation(t, `$${tex}$`));
           }}
           onCancel={() => setWriting(false)}
           onFailed={() => setNoEditor(true)}
