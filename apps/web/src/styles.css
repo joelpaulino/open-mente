@@ -1190,3 +1190,14 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 .more-checks .btn svg { width: 16px; height: 16px; }
 .phone-result { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
 .phone-result p { margin: 0; }
+
+/* A finished lesson, read again (LS1) */
+.past-lesson .back { margin-bottom: 6px; }
+.past-lesson-meta { margin-top: 6px; }
+.past-lesson-pick { display: inline-flex; gap: 8px; align-items: center; margin: 4px 0 12px; }
+.past-check-list { display: grid; gap: 16px; padding-left: 20px; }
+.past-answer { display: grid; gap: 6px; margin-top: 6px; padding: 10px 12px; border-left: 3px solid var(--line-strong); background: var(--surface-2); border-radius: 6px; }
+.past-line { display: grid; gap: 2px; }
+.past-line > .muted:first-child { font-size: 12.5px; }
+.past-options { margin: 6px 0; padding-left: 18px; }
+.past-options .right { font-weight: 600; }

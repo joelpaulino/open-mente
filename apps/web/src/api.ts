@@ -874,6 +874,21 @@ export interface SessionState {
 export type PrepareProgress = { stage: "planning" } | { stage: "lesson" } | { stage: "practice"; detail?: string } | { stage: "ready" };
 
 export const getSession = (slug: string) => call<SessionState>(`/api/goals/${encodeURIComponent(slug)}/session`);
+/** A lesson finished on a goal (LS1). */
+export interface FinishedLesson {
+  id: string;
+  conceptId: string;
+  title: string;
+  endedAt: string | null;
+}
+/** A finished lesson, to read again as it was taken (LS1). */
+export interface PastLessonView {
+  session: SessionView;
+  goal: { slug: string; statement: string };
+  endedAt: string | null;
+}
+export const getFinishedLessons = (slug: string) => call<{ lessons: FinishedLesson[] }>(`/api/goals/${encodeURIComponent(slug)}/lessons`);
+export const getPastLesson = (id: string) => call<PastLessonView>(`/api/sessions/${encodeURIComponent(id)}`);
 /** A problem reported in a lesson: the tutor's verdict, its answer, and what it changed. */
 export interface LessonReport {
   ts: string;

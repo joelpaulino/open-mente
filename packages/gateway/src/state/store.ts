@@ -2265,6 +2265,17 @@ export class Store {
     ).changes;
   }
 
+  /** The lessons finished on a goal, newest first (LS1): each can be read again as it was taken, at no cost. */
+  finishedLessons(goalId: string): { id: string; conceptId: string; title: string; endedAt: string | null }[] {
+    return this.db.all<{ id: string; conceptId: string; title: string; endedAt: string | null }>(
+      `SELECT id, json_extract(blueprint, '$.focus.conceptId') AS conceptId, json_extract(blueprint, '$.focus.title') AS title, ended_at AS endedAt
+         FROM sessions
+        WHERE goal_id = ? AND status = 'done' AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL AND json_extract(assets, '$.lesson') IS NOT NULL
+        ORDER BY coalesce(ended_at, created_at) DESC, rowid DESC`,
+      goalId,
+    );
+  }
+
   doneSessions(goalId: string): number {
     return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE goal_id = ? AND status = 'done'", goalId)!.n;
   }

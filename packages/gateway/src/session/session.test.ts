@@ -259,6 +259,21 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(journal).toMatch(/Lesson on The chain rule/);
   });
 
+  it("is read again as it was taken once finished, at no cost (LS1)", async () => {
+    const before = calls.length;
+    const list = await (await fetch(`${base}/api/goals/${goalSlug}/lessons`)).json();
+    expect(list.lessons).toEqual([expect.objectContaining({ id: sessionId, conceptId: chain, title: "The chain rule" })]);
+    const r = await (await fetch(`${base}/api/sessions/${sessionId}`)).json();
+    expect(r.session.status).toBe("done");
+    expect(r.session.lesson.workedExamples.length).toBeGreaterThan(0);
+    // The answers given, and each question's answer now that it was answered.
+    expect(r.session.progress.checks.length).toBeGreaterThan(0);
+    expect(r.goal).toEqual({ slug: goalSlug, statement: expect.any(String) });
+    expect(calls.length).toBe(before);
+    // Not a lesson under way, nor one that doesn't exist.
+    expect((await fetch(`${base}/api/sessions/nope`)).status).toBe(404);
+  });
+
   it("bills every model call of the session to its goal and session", async () => {
     await ledger.flush();
     const calls = ledger.calls({ sessionId }, 100);

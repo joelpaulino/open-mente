@@ -15,6 +15,7 @@ import { Standing } from "./Standing.tsx";
 import { LearningMap } from "./LearningMap.tsx";
 import { Notebooks } from "./Notebooks.tsx";
 import { LessonQueue } from "./LessonQueue.tsx";
+import { PastLesson } from "./PastLesson.tsx";
 import { Reader } from "./Reader.tsx";
 import { SpaceNew } from "./Space.tsx";
 import { SpaceRoom } from "./SpaceRoom.tsx";
@@ -23,7 +24,7 @@ import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 import { WorksheetPage } from "./Worksheets.tsx";
 
-type View = "loading" | "queue" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
+type View = "loading" | "queue" | "past-lesson" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -240,6 +241,12 @@ export function App() {
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
   const [sessionContext, setSessionContext] = useState<string | null>(null);
+  /** A finished lesson being read again (LS1), and the page to go back to. */
+  const [pastLesson, setPastLesson] = useState<{ id: string; back: "goal" | "notebooks" } | null>(null);
+  const readLesson = (id: string, back: "goal" | "notebooks") => {
+    setPastLesson({ id, back });
+    setView("past-lesson");
+  };
   /** A note to show in the lesson it was made in, once that lesson is open (NB6b). */
   const [showNote, setShowNote] = useState<{ noteId: number; sessionId: string; seq: number } | null>(null);
   // One background job at a time (D59): preparing a session or building a roadmap, shown in a toast that follows you.
@@ -622,6 +629,16 @@ export function App() {
             }}
           />
         ) : null;
+      case "past-lesson":
+        return pastLesson ? (
+          <PastLesson
+            key={pastLesson.id}
+            sessionId={pastLesson.id}
+            backTo={pastLesson.back === "notebooks" ? "Notebooks" : null}
+            onBack={() => (pastLesson.back === "notebooks" ? setView("notebooks") : void load(goal?.goal.slug))}
+            onOpen={(id) => setPastLesson({ ...pastLesson, id })}
+          />
+        ) : null;
       case "worksheet":
         return worksheetId ? <WorksheetPage key={worksheetId} id={worksheetId} onBack={() => void load(goal?.goal.slug)} onOpenGoal={(slug) => void load(slug)} /> : null;
       case "practice":
@@ -664,11 +681,20 @@ export function App() {
                 setView("reader");
                 return;
               }
-              // A note made in a lesson: that lesson is opened at the passage, if it is the one under way.
-              // Opening it never prepares a lesson (that would spend model calls for a look at a note).
+              // A note made in a lesson: that lesson is opened at the passage, if it is the one under way; a finished
+              // one is opened to read again, as it was taken (LS1). Opening it never prepares a lesson (that would
+              // spend model calls for a look at a note).
               if (!goalSlug || !o?.sessionId) return "This note's lesson can't be opened from here.";
               const now = await api.getSession(goalSlug).catch(() => null);
-              if (now?.session?.id !== o.sessionId || now.session.status !== "active") return "That lesson is finished, so it can't be opened again. The passage is kept in the note.";
+              if (now?.session?.id !== o.sessionId || now.session.status !== "active") {
+                // The gateway says why it can't be read (not finished, or gone); the passage is kept in the note.
+                const why = await api.getPastLesson(o.sessionId).then(
+                  () => null,
+                  (e: Error) => e.message,
+                );
+                if (why) return why;
+                return void readLesson(o.sessionId, "notebooks");
+              }
               setShowNote({ noteId: note.id, sessionId: o.sessionId, seq: Date.now() });
               await openSession(goalSlug, null, null);
             }}
@@ -724,6 +750,7 @@ export function App() {
             onOpenGoal={(slug) => void load(slug)}
             onSession={(context) => void startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
             onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
+            onReadLesson={(id) => readLesson(id, "goal")}
             onQueued={() => void readQueue()}
             onRead={(id, passage) => {
               setReading(id);

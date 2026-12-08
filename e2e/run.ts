@@ -1360,6 +1360,20 @@ try {
     log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept mastered"})`);
   }
 
+  // LS1: a finished lesson is read again from its row, as it was taken, at no cost; back to the goal.
+  if (!artGoal) {
+    const row = page.locator("ol.concepts > li", { has: page.getByRole("button", { name: "Read lesson" }) }).first();
+    await row.waitFor({ timeout: 15_000 });
+    await row.getByRole("button", { name: "Read lesson" }).click();
+    await page.getByText(/^The lesson you took on .*, as it was\./).waitFor({ timeout: 15_000 });
+    await page.locator(".past-lesson .page.lesson").waitFor({ timeout: 10_000 });
+    await page.locator(".past-check .past-answer").first().waitFor({ timeout: 10_000 });
+    await shot(page, "08a0b-read-lesson");
+    await page.locator(".past-lesson").getByRole("button", { name: /^← / }).click();
+    await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+    log("read the finished lesson again from its row, with its check answers");
+  }
+
   // Relaxed mode: skip around. "Study" on a concept that isn't up next makes a session about it on the spot.
   const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
   /** The concept studied out of order: its lesson is ready, so it isn't one to queue (QU1). */

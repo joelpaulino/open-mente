@@ -120,7 +120,7 @@ const BLOCK_NAMES: Record<api.Band | "none", { explore: string; examples: string
   none: { explore: "Try it first", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
 };
 
-function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
+export function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
   const others = sources.filter((s) => s.id !== reading?.id);
   const names = BLOCK_NAMES[band ?? "none"];
   return (

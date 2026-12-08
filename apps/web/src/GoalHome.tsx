@@ -106,6 +106,8 @@ interface Props {
   onStudy: (concept: { id: string; title: string }) => void;
   /** A lesson was added to the lesson queue (QU1). */
   onQueued?: () => void;
+  /** Read a finished lesson again, as it was taken (LS1). */
+  onReadLesson?: (sessionId: string) => void;
   /** Start the next session, optionally with what it should focus on (H1). */
   onSession: (context?: string) => void;
   onAssessment: (start: AssessmentStart) => void;
@@ -114,7 +116,7 @@ interface Props {
   onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -294,6 +296,23 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     }
   }
   const estimate = useGoalEstimate(goal.slug, summary);
+  // The latest finished lesson on each concept (LS1): read again from its row, at no cost.
+  const [lastLesson, setLastLesson] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let live = true;
+    api
+      .getFinishedLessons(goal.slug)
+      .then((r) => {
+        if (!live) return;
+        const latest = new Map<string, string>();
+        for (const l of r.lessons) if (!latest.has(l.conceptId)) latest.set(l.conceptId, l.id);
+        setLastLesson(latest);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [goal.slug, summary]);
   // Concepts whose lesson is in the lesson queue (QU1): their Queue button says so.
   const [inQueue, setInQueue] = useState<Set<string>>(new Set());
   const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
@@ -771,11 +790,16 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           Plan this topic
                         </button>
                       )}
+                      {!c.subgoal && !c.sameAs && onReadLesson && lastLesson.has(c.id) && (
+                        <button type="button" className="btn ghost small" title="The lesson you took, as it was: free, nothing is written again" onClick={() => onReadLesson(lastLesson.get(c.id)!)}>
+                          Read lesson
+                        </button>
+                      )}
                       {!c.subgoal && !c.big && !c.sameAs && (c.status !== "locked" || goal.mode === "relaxed") && (
                         <button
                           type="button"
                           className="btn ghost small"
-                          title={c.status === "mastered" ? "A refresher lesson on this concept" : "A lesson on this concept now: explanation, check and practice"}
+                          title={c.status === "mastered" ? `A new refresher lesson on this concept${estimate ? ` (${costText(estimate.session, "a lesson")})` : ""}` : "A lesson on this concept now: explanation, check and practice"}
                           onClick={() => onStudy({ id: c.id, title: c.title })}
                         >
                           Study

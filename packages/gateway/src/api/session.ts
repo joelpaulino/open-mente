@@ -224,16 +224,32 @@ function toHttp(err: unknown): never {
   throw err;
 }
 
-/** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/sessions/:id/*`. */
+/** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/goals/:id/lessons`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews)$/.exec(path);
+  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews|lessons)$/.exec(path);
   const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|more-checks|complete)$/.exec(path);
-  if (!goalRoute && !sessionRoute) return false;
+  const finishedRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)$/.exec(path);
+  if (!goalRoute && !sessionRoute && !finishedRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
   if (!store || !preparer) throw new HttpError(503, "state_unavailable", "Lessons aren't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
+
+  // GET /api/sessions/:id — a finished lesson, read again as it was taken (LS1): nothing is written or asked of a model.
+  if (finishedRoute) {
+    if (method !== "GET") return false;
+    let s: SessionRow;
+    try {
+      s = store.session(finishedRoute[1]!);
+    } catch (err) {
+      toHttp(err);
+    }
+    if (s.status !== "done" || !assetsOf(s).lesson) throw new HttpError(404, "not_found", "That lesson isn't finished, so it can't be read here.");
+    const goal = store.getGoal(s.goalId);
+    sendJson(res, 200, { session: sessionView(store, s, false), goal: { slug: goal.slug, statement: goal.statement }, endedAt: s.endedAt });
+    return true;
+  }
 
   if (goalRoute) {
     let goal;
@@ -283,6 +299,12 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         }
       }
       res.end();
+      return true;
+    }
+
+    // GET /api/goals/:id/lessons — the lessons finished on this goal, newest first (LS1).
+    if (goalRoute[2] === "lessons" && method === "GET") {
+      sendJson(res, 200, { lessons: store.finishedLessons(goal.id) });
       return true;
     }
 
