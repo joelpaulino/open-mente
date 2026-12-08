@@ -53,9 +53,7 @@ let base: string;
 let slug: string;
 let goalId: string;
 const concept: Record<string, string> = {};
-/** The models as configured: changed while the queue is held, or not. */
-let models = "a";
-const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c), models: async () => models });
+const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c) });
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-queue-"));
@@ -80,8 +78,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   mode = "answer";
-  models = "a";
-  await queue.hold(false);
+  queue.hold(false);
   await queue.settled();
   for (const q of store.lessonQueue()) store.dequeueLesson(q.id);
   // Each test starts with no lesson under way or ready for the goal.
@@ -131,20 +128,22 @@ describe("the lesson queue", () => {
     expect(store.currentSession(goalId)?.id).toBe(done.session.id);
   });
 
-  it("is held while models are changed: nothing new starts; the lesson being built goes on, and is built again only if they changed", async () => {
+  it("is held while models are changed: nothing new starts; changing them cancels the lesson being built, which is built again afterwards", async () => {
     mode = "hang";
     await add("Osmosis");
     await until(async () => (await list()).items[0]?.state === "building");
     const held = (await call("POST", "/api/lesson-queue/hold", { held: true })).body;
     expect(held.held).toBe(true);
-    // Just looking at the model settings throws nothing away.
+    // Just opening the model settings throws nothing away.
     await new Promise((r) => setTimeout(r, 50));
     expect((await list()).items.map((i) => i.state)).toEqual(["building"]);
     await add("Photosynthesis");
-    // The models change; when the change is done, the lesson being built is built again, with them.
+    // The models change: the lesson being built is cancelled, and waits; when the change is done, it is built with them.
     // (The model answers from now on: only the lesson stopped and built again can finish.)
     mode = "answer";
-    models = "b";
+    queue.modelsChanged();
+    await until(async () => (await list()).items[0]?.state === "waiting");
+    expect((await list()).items.map((i) => i.state)).toEqual(["waiting", "waiting"]);
     await call("POST", "/api/lesson-queue/hold", { held: false });
     await until(async () => (await list()).items.every((i) => i.state === "ready"));
     expect(written).toEqual(["Osmosis", "Photosynthesis"]);
@@ -153,7 +152,7 @@ describe("the lesson queue", () => {
     await add("Respiration");
     await new Promise((r) => setTimeout(r, 50));
     expect((await list()).items.find((i) => i.conceptTitle === "Respiration")!.state).toBe("waiting");
-    // Let go with the models as they were: it goes on.
+    // Let go without changing them: it goes on.
     await call("POST", "/api/lesson-queue/hold", { held: false });
     await queue.settled();
     expect((await list()).items.map((i) => i.state)).toEqual(["ready", "ready", "ready"]);

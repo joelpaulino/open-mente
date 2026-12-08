@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
+import { InProgressWarning } from "./InProgressWarning.tsx";
 import type { Detection, ModelOption, ProviderSummary, SetupState } from "./api.ts";
 
 type TestState =
@@ -117,6 +118,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     <section className="page">
       <div className="page-head">
         <h1>{state.configured ? "Change model" : "Connect a model"}</h1>
+        {state.configured && <InProgressWarning />}
         <p className="lede">
           OpenMente works with the AI you choose: an API key, or a model running on this computer.
           {detected === null && " Looking for what you already have…"}

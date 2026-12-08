@@ -204,6 +204,17 @@ export class SessionPreparer {
     return true;
   }
 
+  /** The goals a lesson is being prepared for now (not the lesson queue's). */
+  preparing(): string[] {
+    return [...this.#inflight.keys()];
+  }
+
+  /** Stop every preparation (the models were changed: D107). */
+  cancelAll(): number {
+    for (const r of this.#inflight.values()) r.abort.abort();
+    return this.#inflight.size;
+  }
+
   /** Resolves once any in-flight preparation for the goal has finished (or been cancelled). */
   async settled(goalId: string): Promise<void> {
     await this.#inflight.get(goalId)?.promise.catch(() => {});

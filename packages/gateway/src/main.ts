@@ -9,6 +9,7 @@ import { StandingExams } from "./standing/exams.ts";
 import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
 import { LessonQueue } from "./session/queue.ts";
+import { planBuildsFor } from "./planner/builds.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
@@ -57,11 +58,13 @@ Assessments.recoverInterrupted(store);
 StandingExams.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Lessons the learner queued (QU1): built one after another, picked up where they were left.
-const lessonQueue = new LessonQueue(store, preparer, {
-  studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
-  // Changing models pauses the queue; the lesson being built is built again only if they did change.
-  models: async () => JSON.stringify((await loadConfig(home)).models),
-});
+const lessonQueue = new LessonQueue(store, preparer, { studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId) });
+/** The models were changed: what was being created with the old ones is cancelled (D107); queued lessons are built again. */
+const onModelsChanged = () => {
+  planBuildsFor(store).cancelAll();
+  preparer.cancelAll();
+  lessonQueue.modelsChanged();
+};
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
   budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,
@@ -73,7 +76,7 @@ const exams = new StandingExams({ store, streamer, verifier, art });
 // Grading an answer submitted on the phone (PH4) goes through this gateway's own routes (set once it listens).
 let self = "";
 const phone = new PhoneLinks({ ...phoneGrading(() => self), webDir, questions: (id) => lessonQuestions(store, id), ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 

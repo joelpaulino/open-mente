@@ -96,6 +96,17 @@ export class PlanBuilds {
     return true;
   }
 
+  /** The goals whose roadmap is being built now. */
+  building(): string[] {
+    return [...this.#running.keys()];
+  }
+
+  /** Stop every build (the models were changed: D107). */
+  cancelAll(): number {
+    for (const r of this.#running.values()) r.abort.abort();
+    return this.#running.size;
+  }
+
   /** Resolves once any build for the goal has ended. */
   async settled(goalId: string): Promise<void> {
     await this.#running.get(goalId)?.promise;

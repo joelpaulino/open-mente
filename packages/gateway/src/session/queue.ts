@@ -23,28 +23,24 @@ export type Studyable = (goalId: string, conceptId: string) => string | null;
  * there until it is started.
  *
  * The only thing that pauses it is changing models: the page holds it while the model settings are open (a hold
- * that lapses on its own if the page goes away). Nothing new starts while it is held; the lesson being built goes
- * on, and is built again from the start when the hold is let go only if the models were changed meanwhile.
+ * that lapses on its own if the page goes away), and nothing new starts while it is held. Changing the models
+ * cancels the lesson being built (D107): it goes back to wait, and is built with the new models once the hold is
+ * let go.
  */
 export class LessonQueue {
   readonly #store: Store;
   readonly #preparer: SessionPreparer;
   readonly #studyable: Studyable;
-  /** The models as configured (compared before and after a hold). */
-  readonly #models: () => Promise<string>;
   #running: { id: string; abort: AbortController; why: "models" | "removed" | null } | null = null;
   #heldUntil = 0;
-  /** The models when the hold began. */
-  #heldModels: Promise<string> | null = null;
   #wake: ReturnType<typeof setTimeout> | null = null;
   #idle: Promise<void> = Promise.resolve();
   #now: () => number;
 
-  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; models: () => Promise<string>; now?: () => number }) {
+  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; now?: () => number }) {
     this.#store = store;
     this.#preparer = preparer;
     this.#studyable = opts.studyable;
-    this.#models = opts.models;
     this.#now = opts.now ?? Date.now;
   }
 
@@ -111,28 +107,27 @@ export class LessonQueue {
    * Hold the queue while models are being changed (`on`), or let it go. A hold lapses after a minute unless it
    * is said again: a page that went away without letting go doesn't stop the queue for good.
    */
-  async hold(on: boolean): Promise<void> {
-    const was = this.held();
+  hold(on: boolean): void {
     this.#heldUntil = on ? this.#now() + HOLD_MS : 0;
     if (this.#wake) clearTimeout(this.#wake);
     this.#wake = null;
     if (on) {
-      if (!was) this.#heldModels = this.#models().catch(() => "");
-      this.#wake = setTimeout(() => void this.#release(), HOLD_MS + 50);
+      this.#wake = setTimeout(() => this.#kick(), HOLD_MS + 50);
       this.#wake.unref?.();
-    } else await this.#release();
+    } else this.#kick();
   }
 
-  /** The hold is over: the lesson being built is built again if the models changed meanwhile, and the queue goes on. */
-  async #release(): Promise<void> {
-    if (this.held()) return;
-    const before = this.#heldModels;
-    this.#heldModels = null;
-    if (before && this.#running && !this.#running.why && (await before) !== (await this.#models().catch(() => ""))) {
+  /** The models were changed: the lesson being built with the old ones is cancelled, and waits to be built again. */
+  modelsChanged(): void {
+    if (this.#running && !this.#running.why) {
       this.#running.why = "models";
       this.#running.abort.abort();
     }
-    this.#kick();
+  }
+
+  /** The lesson being built now, if any. */
+  building(): QueueRow | null {
+    return this.#running ? (this.#store.lessonQueue().find((q) => q.id === this.#running!.id) ?? null) : null;
   }
 
   /** Resolves once nothing is being built (for tests and shutdown). */

@@ -128,6 +128,20 @@ describe("setup API", () => {
     expect(await readFile(join(home, "credentials.json"), "utf8")).toContain("sk-secret");
   });
 
+  it("says when the models changed, so what was being created with the old ones is cancelled (D107)", async () => {
+    let changed = 0;
+    await new Promise((r) => server.close(r));
+    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    expect(changed).toBe(1);
+    // The same models saved again change nothing.
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    expect(changed).toBe(1);
+    await post("/api/setup/save", { provider: "ollama", model: "llama3:8b" });
+    expect(changed).toBe(2);
+  });
+
   it("validates input", async () => {
     expect((await post("/api/setup/save", { provider: "anthropic" })).status).toBe(400);
     expect((await post("/api/setup/models", { provider: "x", baseUrl: "file:///etc/passwd" })).status).toBe(400);

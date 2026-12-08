@@ -15,6 +15,8 @@ export interface SetupDeps {
   fetch?: typeof fetch;
   home?: string;
   env?: NodeJS.ProcessEnv;
+  /** The models were changed: what was being created with the old ones is cancelled (D107). */
+  onModelsChanged?: () => void;
 }
 
 const ConnectionSchema = z.strictObject({
@@ -237,7 +239,9 @@ export async function handleSetup(
         }
         config.models.roles[role] = ref;
       }
+      const before = JSON.stringify((await loadConfigSafe(home)).config.models);
       await saveConfig(config, home);
+      if (JSON.stringify(config.models) !== before) deps.onModelsChanged?.();
       sendJson(res, 200, await state(home));
       return true;
     }
@@ -260,7 +264,9 @@ export async function handleSetup(
       config.models.primary = `${provider.id}/${body.model}`;
       if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
 
+      const before = JSON.stringify((await loadConfigSafe(home)).config.models);
       await saveConfig(config, home);
+      if (JSON.stringify(config.models) !== before) deps.onModelsChanged?.();
       sendJson(res, 200, await state(home));
       return true;
     }

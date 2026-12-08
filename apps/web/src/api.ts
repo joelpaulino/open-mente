@@ -1848,3 +1848,9 @@ export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST",
 export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/move`, { by });
 /** Hold the queue while models are changed (said again every 20 s while it lasts), or let it go. */
 export const holdLessonQueue = (held: boolean) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/hold", { held });
+/** Something being created with the models now: changing them cancels it (D107). */
+export interface InProgressItem {
+  kind: "roadmap" | "lesson" | "queued";
+  what: string;
+}
+export const getInProgress = () => call<{ items: InProgressItem[] }>("/api/in-progress").then((r) => r.items);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { StateError } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { checkStudyable, type SessionDeps } from "./session.ts";
+import { planBuildsFor } from "../planner/builds.ts";
 
 const AddSchema = z.strictObject({
   goal: z.string().min(1).max(100),
@@ -23,6 +24,25 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  * POST   /api/lesson-queue/hold         — { held } while models are being changed
  */
 export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  // GET /api/in-progress — what is being created with the models now (a roadmap, a lesson, the queue's lesson):
+  // changing the models cancels it (D107), and the model settings say so first.
+  if (path === "/api/in-progress" && req.method === "GET" && deps.store) {
+    const store = deps.store;
+    const name = (goalId: string) => {
+      try {
+        return store.getGoal(goalId).statement;
+      } catch {
+        return null;
+      }
+    };
+    const items: { kind: "roadmap" | "lesson" | "queued"; what: string }[] = [];
+    for (const id of planBuildsFor(store).building()) items.push({ kind: "roadmap", what: name(id) ?? "a goal" });
+    for (const id of deps.preparer?.preparing() ?? []) items.push({ kind: "lesson", what: name(id) ?? "a goal" });
+    const queued = deps.lessonQueue?.building();
+    if (queued) items.push({ kind: "queued", what: queued.conceptTitle });
+    sendJson(res, 200, { items });
+    return true;
+  }
   if (path !== "/api/lesson-queue" && !path.startsWith("/api/lesson-queue/")) return false;
   const queue = deps.lessonQueue;
   const store = deps.store;
@@ -39,7 +59,7 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {
       const { held } = HoldSchema.parse(await readJsonBody(req));
-      await queue.hold(held);
+      queue.hold(held);
       return void sendJson(res, 200, queue.view()), true;
     }
     const m = /^\/api\/lesson-queue\/([A-Za-z0-9-]+)(?:\/(retry|move))?$/.exec(path);

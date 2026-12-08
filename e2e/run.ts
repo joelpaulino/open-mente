@@ -1391,6 +1391,11 @@ try {
       const held = await readQueue();
       if (!held.held) throw new Error("opening the model settings didn't pause the lesson queue");
       if (held.items.filter((q) => q.state === "building").length > 1) throw new Error("the queue started another lesson while held");
+      // D107: the model page says what is being created, and that changing the model cancels it.
+      if (held.items.some((q) => q.state === "building")) {
+        await page.locator(".in-progress-warning").getByText(/Changing the model cancels it/).waitFor({ timeout: 10_000 });
+        await shot(page, "08a3b-model-change-warning");
+      }
       await queueLink.click();
       for (let i = 0; i < 50 && (await readQueue()).held; i++) await page.waitForTimeout(200);
       if ((await readQueue()).held) throw new Error("the lesson queue stayed paused after leaving the model settings");
