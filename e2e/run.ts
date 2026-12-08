@@ -1390,10 +1390,11 @@ try {
       if (shown !== built) throw new Error("a queued lesson was written again when it was started");
       if ((await readQueue()).items.length) throw new Error("a started lesson stayed in the queue");
       log(`lesson queue: "${titles[0]}" and "${titles[1]}" queued and built one at a time; paused while models were open (${held.items.map((q) => q.state).join(", ")}); the first started as built, the second taken out`);
-    } else {
-      log("lesson queue: skipped (fewer than two concepts not yet studied)");
+      // Back to the goal's page.
       await page.getByRole("button", { name: /^← / }).first().click();
       await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+    } else {
+      log("lesson queue: skipped (fewer than two concepts not yet studied)");
     }
   }
 
