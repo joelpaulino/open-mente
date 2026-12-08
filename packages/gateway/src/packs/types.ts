@@ -31,6 +31,11 @@ export interface GradeResult {
   failures?: { test: string; error: string }[];
   /** The model that graded (model-graded answers only). */
   model?: string;
+  /**
+   * The answer couldn't be read (written in a way the checker doesn't understand), which isn't the same as wrong
+   * (CK8): nothing is recorded, and the learner is asked to write it again.
+   */
+  unreadable?: boolean;
 }
 
 export interface BaseItem {

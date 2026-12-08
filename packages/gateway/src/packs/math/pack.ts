@@ -171,7 +171,7 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     };
   }
   const rel = item.type === "numeric" ? (item.tolerance ?? 1e-6) : 1e-9;
-  const r = await verifier.call<{ correct: boolean; parsed: string | null; feedback: string | null }>("om_grade", [
+  const r = await verifier.call<{ correct: boolean; parsed: string | null; feedback: string | null; unreadable?: boolean }>("om_grade", [
     item.type,
     response,
     item.answer,
@@ -179,7 +179,7 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     rel,
     1e-9,
   ]);
-  if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic" };
+  if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic", ...(r.unreadable ? { unreadable: true } : {}) };
   return {
     correct: r.correct,
     score: r.correct ? 1 : 0,

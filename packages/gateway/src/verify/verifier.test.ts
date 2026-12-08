@@ -6,7 +6,7 @@ const v = new Verifier();
 afterAll(() => v.close());
 
 type Check = { ok: boolean; reason: string | null };
-type Grade = { correct: boolean; parsed: string | null; feedback: string | null };
+type Grade = { correct: boolean; parsed: string | null; feedback: string | null; unreadable?: boolean };
 type Run = { passed: number; total: number; error?: string; failures?: { test: string; error: string }[] };
 
 describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
@@ -42,6 +42,16 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     const t0 = Date.now();
     expect((await g("expression", `y${" ".repeat(19990)}x`, "12*x - 16", ["x"])).feedback).toMatch(/couldn't read/);
     expect(Date.now() - t0).toBeLessThan(2000);
+    // Written as on paper.
+    expect((await g("numeric", "√2", "sqrt(2)")).correct).toBe(true);
+    expect((await g("numeric", "2½", "5/2")).correct).toBe(false);
+    expect((await g("expression", "x²", "x**2", ["x"])).correct).toBe(true);
+    // Read as something it can't mean: not counted, written again (CK8).
+    for (const unread of ["sqrt2", "five", "5 cm", "3,5", "idk"]) expect(await g("numeric", unread, "1/2"), unread).toMatchObject({ unreadable: true });
+    expect(await g("expression", "2xcos(x^2)", "2*x*cos(x**2)", ["x"])).toMatchObject({ unreadable: true });
+    // A wrong answer is still wrong.
+    expect(await g("numeric", "0.7", "1/2")).toMatchObject({ correct: false });
+    expect((await g("numeric", "0.7", "1/2")).unreadable).toBeUndefined();
     for (const no of ["x = 12x - 16", "y = 12x = 16", "= 3", "y = "]) expect((await g("expression", no, "12*x - 16", ["x"])).feedback).toMatch(/couldn't read/);
     for (const no of ["y == 12x - 16", "y <= 12x - 16", "y != 12x - 16", "y := 12x - 16"]) expect((await g("expression", no, "12*x - 16", ["x"])).correct).toBe(false);
     // What the visual math editor sends (apps/web/src/mathAnswer.ts), read by the same checker.

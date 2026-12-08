@@ -330,6 +330,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         // Only while the exam is open: practising one of its questions afterwards is ordinary practice.
         const feature = row.examOpen ? examFeature(store, row.assessmentId) : undefined;
         feedback = await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () => pack.grade(item, response!, { streamer: deps.streamer, config, verifier: deps.verifier, goal }));
+        // Not read is not wrong (CK8): nothing is recorded, not even as a first attempt; it's written again.
+        if (feedback.unreadable) throw new HttpError(422, "unreadable", `${feedback.feedback} It isn't counted: write it again.`);
       }
       const { counted, mastery } = store.recordAttempt(row.id, {
         kind: reveal ? "reveal" : "answer",
