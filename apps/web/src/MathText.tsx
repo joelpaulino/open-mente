@@ -1,8 +1,11 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Fragment, lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { closesAt, mathEnd, plainDollars } from "./inlineMath.ts";
 import { VectorDiagram } from "./VectorDiagram.tsx";
+
+// A graph a tutor wrote into its text: the reader of formulas and the plotting library are loaded when one is first shown.
+const GraphFigure = lazy(() => import("./GraphFigure.tsx"));
 import { parseVectors } from "./vectors.ts";
 
 /**
@@ -216,7 +219,15 @@ export function MathText({ text, className }: { text: string; className?: string
       const body = part.replace(/^```[a-zA-Z]*\n?/, "").replace(/```$/, "");
       // A block of vectors is drawn (X2); one with nothing to draw in it is shown as written.
       const vectors = /^```vectors?\b/i.test(part) ? parseVectors(body) : null;
-      if (/^```draw[ \t]*\n/i.test(part)) {
+      if (/^```graph[ \t]*\n/i.test(part)) {
+        // Functions to graph: drawn on one set of axes; shown as written until the drawing is ready, and if there is nothing to draw.
+        const written = <pre key={`g${pi}`}><code>{body}</code></pre>;
+        blocks.push(
+          <Suspense key={`g${pi}`} fallback={written}>
+            <GraphFigure block={body} />
+          </Suspense>,
+        );
+      } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());
       } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><code>{body}</code></pre>);

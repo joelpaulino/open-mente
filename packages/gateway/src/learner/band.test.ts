@@ -114,6 +114,8 @@ describe("a goal's grade", () => {
     // The worksheet skill (WS5) is the tutor's only where it is given: math and science lessons.
     expect(tutorSystemPrompt(goal, "Halves", null, null, { worksheet: true })).toContain("WORKSHEET: <5, 10, 15 or 20>");
     expect(tutorSystemPrompt(goal, "Halves", null)).not.toContain("WORKSHEET");
+    // Every tutor can graph functions: it is told how, and told not to plot them point by point.
+    expect(tutorSystemPrompt(goal, "Halves", null)).toContain("```graph");
   });
 });
 
