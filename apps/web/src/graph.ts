@@ -9,12 +9,28 @@ import { compile, parse, type MathNode } from "mathjs";
  * - An equation in two variables (x² + y² = 1): the curve where it holds.
  * - z = f(x, y), or an expression in two variables: a surface.
  * - An equation in three variables (x² + y² + z² = 4): the surface where it holds.
+ * - A limit (lim x→2 of an expression in x): the curve near the point approached, with what its
+ *   values approach from each side, worked out from values close to it (`Limit`).
  *
  * Other letters are values to give first, one per line ("a = 2"), so a family of curves can be tried.
  */
 
+/** One side of an approach: the number the values settle on, an infinity they grow to, or null when they don't settle. */
+export type Approach = number | null;
+
+/** A limit to show on a curve: the point approached, and what the function's values approach there. */
+export interface Limit {
+  /** The point approached: a number, or an infinity. */
+  at: number;
+  /** One side only, when the limit was written one-sided (x → a⁺ is "+"). */
+  side: "+" | "-" | null;
+  /** From below (the left) and from above (the right); for a limit at an infinity, both are that one approach. */
+  left: Approach;
+  right: Approach;
+}
+
 export type Graph =
-  | { kind: "curve"; x: string; y: string; f: (v: number) => number; swap: boolean }
+  | { kind: "curve"; x: string; y: string; f: (v: number) => number; swap: boolean; limit?: Limit }
   | { kind: "polar"; f: (theta: number) => number }
   | { kind: "implicit2"; x: string; y: string; f: (x: number, y: number) => number }
   | { kind: "surface"; x: string; y: string; z: string; f: (x: number, y: number) => number }
@@ -85,6 +101,65 @@ function fn(node: MathNode, names: string[], scope: Record<string, number>): Fn 
 }
 
 /** Throws with a plain reason when a formula gives no real number anywhere it would be drawn (a function that doesn't exist, say). */
+/** A formula as mathjs writes it out, tidied: no thin spaces, variables as variables whatever their letter, subscripts kept. */
+const texOf = (n: MathNode): string =>
+  n
+    .toTex({ parenthesis: "auto", implicit: "hide" })
+    .replace(/~/g, " ")
+    .replace(/\\mathrm\{([A-Za-z])\}/g, "$1")
+    .replace(/\\_/g, "_")
+    .replace(/\{\s+/g, "{")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** A limit as it is written: "\\lim_{x \\to 2^+} …" (typeset) or "lim x->2 …", "lim_(x→0+) …" (typed). Null when the line isn't one. */
+export function limitOf(line: string): { variable: string; to: string; side: "+" | "-" | null; body: string } | null {
+  const s = line.replace(/(?<!\\)\$/g, "").trim().replace(/^y\s*=\s*/, "");
+  const tex = /^\\lim(?:\\limits)?\s*_\s*\{\s*(\\?[A-Za-z]+)\s*(?:\\to|\\rightarrow|→|->)\s*((?:[^{}]|\{[^{}]*\})*)\}\s*([\s\S]+)$/.exec(s);
+  const typed = tex ? null : /^lim(?:it)?\s*_?\s*\(?\s*([A-Za-z]\w*)\s*(?:->|→|\bto\b)\s*([^\s()]+)\s*\)?\s+([\s\S]+)$/i.exec(s);
+  const m = tex ?? typed;
+  if (!m) return null;
+  let to = m[2]!.trim();
+  // One side: 2^+, 2^{-}, 0+, 0-.
+  const sided = /^(.*?)\s*(?:\^\s*\{?\s*([+-])\s*\}?|([+-]))$/.exec(to);
+  let side: "+" | "-" | null = null;
+  if (sided && sided[1]!.trim() !== "" && /[0-9A-Za-z)}]$/.test(sided[1]!.trim())) {
+    side = (sided[2] ?? sided[3]) as "+" | "-";
+    to = sided[1]!.trim();
+  }
+  return { variable: m[1]!.replace(/^\\/, ""), to, side, body: m[3]!.trim() };
+}
+
+/** What a list of values taken ever closer settles on: a number, an infinity, or null. The last is the closest. */
+export function settles(values: number[]): Approach {
+  const v = values.filter((x) => Number.isFinite(x));
+  if (v.length < 3) return null;
+  const [c, b, a] = v.slice(-3) as [number, number, number];
+  // Growing without bound, the same way each time.
+  if (Math.abs(a) > 1000 && Math.abs(a) > Math.abs(b) && Math.abs(b) > Math.abs(c) && Math.sign(a) === Math.sign(b)) return a > 0 ? Infinity : -Infinity;
+  // Each step ten times closer: settling when the steps shrink.
+  // (Values this close carry rounding noise of their own: steps no bigger than that have settled.)
+  if (Math.abs(a - b) > 1e-3 * (1 + Math.abs(a)) || Math.abs(a - b) > Math.abs(b - c) + 1e-6 * (1 + Math.abs(a))) return null;
+  // One more step, guessed from the last two (the error falls about tenfold a step), then to four places.
+  const guess = a - (b - a) / 9;
+  const rounded = Math.round(guess * 1e4) / 1e4;
+  return rounded === 0 ? 0 : rounded;
+}
+
+/** What f's values approach at a point, from each side: from values ever closer to it (or ever further out, for an infinity). */
+export function approaches(f: (v: number) => number, at: number): { left: Approach; right: Approach } {
+  if (!Number.isFinite(at)) {
+    const out = settles([1e1, 1e2, 1e3, 1e4, 1e5].map((x) => f(at > 0 ? x : -x)));
+    return { left: out, right: out };
+  }
+  const scale = Math.max(1, Math.abs(at));
+  const steps = [1e-1, 1e-2, 1e-3, 1e-4, 1e-5].map((h) => h * scale);
+  return { left: settles(steps.map((h) => f(at - h))), right: settles(steps.map((h) => f(at + h))) };
+}
+
+/** A number in a sentence: an infinity by its sign, a real minus sign, at most four decimal places. */
+const said = (n: number): string => (n === Infinity ? "+∞" : n === -Infinity ? "−∞" : String(Math.round(n * 1e4) / 1e4).replace("-", "−"));
+
 function drawable(f: Fn, points: number[][]) {
   if (points.some((p) => Number.isFinite(f(...p)))) return;
   const why = points.map((p) => f.why(...p)).find(Boolean);
@@ -235,6 +310,8 @@ function rootArguments(line: string): string {
 function normalize(line: string): string {
   return (
     rootArguments(line)
+      // Bars are an absolute value: |x|, 2|x - 1|.
+      .replace(/\|([^|]+)\|/g, " abs($1)")
       .replace(/\bln\b/g, "log")
       // sin^2 x and sin^(2)(x) are (sin x)^2.
       .replace(new RegExp(`\\b(${FN})\\s*\\^\\s*(\\([^()]*\\)|[0-9.]+)\\s*(\\([^()]*\\)|[0-9.]*[A-Za-z_]\\w*|[0-9.]+)`, "g"), (_m, f: string, p: string, a: string) => `${f}(${a.replace(/^\((.*)\)$/, "$1")})^${p}`)
@@ -279,6 +356,59 @@ export function readGraph(input: string): Parsed {
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`"${typed[i]}" isn't a number. Values (a = 2) go first, and the equation goes on the last line.`);
     scope[m[1]!] = value;
   });
+  // A limit: the curve of what is inside it, near the point approached, with what its values approach there.
+  const lim = limitOf(typed.at(-1)!);
+  if (lim) {
+    const isTex = (t: string) => /\\[A-Za-z]|\\\(|\$/.test(t);
+    const read = (t: string) => normalize(isTex(t) ? fromTex(t) : t);
+    const v = lim.variable;
+    let body: MathNode;
+    try {
+      body = parse(read(lim.body));
+    } catch (err) {
+      throw new Error(`What is inside the limit can't be read as math: ${(err as Error).message}`);
+    }
+    const others = variables(body, scope).filter((n) => n !== v);
+    if (others.length) throw new Error(`The limit is in ${v}, and what is inside it also has ${others.join(", ")}: give ${others.length === 1 ? "it a value" : "them values"} first, one a line (${others[0]} = 1).`);
+    const far = /^([+-]?)\s*(\\infty|infinity|inf|∞|oo)$/i.exec(lim.to);
+    let at: number;
+    if (far) at = far[1] === "-" ? -Infinity : Infinity;
+    else {
+      let value: unknown;
+      try {
+        value = compile(read(lim.to)).evaluate({ ...scope }) as unknown;
+      } catch {
+        value = null;
+      }
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`"${lim.to}" isn't a number: a limit is taken as ${v} approaches a number, or infinity.`);
+      at = value;
+    }
+    const f = fn(body, [v], scope);
+    const near = Number.isFinite(at) ? [0.3, 0.1, 0.01, -0.01, -0.1, -0.3].map((h) => [at + h * Math.max(1, Math.abs(at))]) : [10, 100, 1000].map((x) => [at > 0 ? x : -x]);
+    drawable(f, near);
+    const { left, right } = approaches(f, at);
+    const limit: Limit = { at, side: Number.isFinite(at) ? lim.side : null, left, right };
+    const where = `${v} → ${said(at)}`;
+    const one = (a: Approach) => (a === null ? null : Number.isFinite(a) ? `approaches ${said(a)}` : `grows without bound (→ ${said(a)})`);
+    let says: string;
+    if (!Number.isFinite(at)) says = left === null ? `As ${where}, the values don't settle on one number.` : `As ${where}, y ${one(left)}.`;
+    else if (limit.side) {
+      const a = limit.side === "+" ? right : left;
+      const from = limit.side === "+" ? "from the right" : "from the left";
+      says = a === null ? `As ${where} ${from}, the values don't settle on one number.` : `As ${where} ${from}, y ${one(a)}.`;
+    } else if (left !== null && left === right) says = `As ${where}, y ${one(left)}${Number.isFinite(left) && !Number.isFinite(f(at)) ? ` (the function has no value at ${v} = ${said(at)} itself)` : ""}.`;
+    else if (left === null && right === null) says = `As ${where}, the values don't settle on one number: there is no limit.`;
+    else says = `As ${where}, y ${one(left) ?? "doesn't settle"} from the left and ${one(right) ?? "doesn't settle"} from the right: the two sides differ, so there is no limit.`;
+    let inside = "";
+    try {
+      inside = isTex(lim.body) ? lim.body : texOf(body);
+    } catch {
+      inside = "";
+    }
+    const target = far ? `${at < 0 ? "-" : ""}\\infty` : isTex(lim.to) ? lim.to : said(at).replace("−", "-");
+    const tex = inside ? `\\lim_{${v.length > 1 ? `\\${v}` : v} \\to ${target}${limit.side ? `^{${limit.side}}` : ""}} ${inside}` : "";
+    return { graph: { kind: "curve", x: v, y: "y", f, swap: false, limit }, says, tex, scope };
+  }
   const last = lines.at(-1)!;
   const sides = last.split("=");
   if (sides.length > 2) throw new Error("Write one equation (a single =).");
@@ -301,8 +431,7 @@ export function readGraph(input: string): Parsed {
   if (/\\[A-Za-z]|\\\(|\$/.test(written)) tex = written.replace(/(?<!\\)\$/g, "").replace(/^\\\(|\\\)$/g, "").trim();
   else {
     try {
-      const side = (n: MathNode) => n.toTex({ parenthesis: "auto", implicit: "hide" }).replace(/~/g, " ").replace(/\\mathrm\{([A-Za-z])\}/g, "$1").replace(/\\_/g, "_").replace(/\{\s+/g, "{").replace(/\s+/g, " ").trim();
-      tex = lhs ? `${side(lhs)} = ${side(rhs)}` : side(rhs);
+      tex = lhs ? `${texOf(lhs)} = ${texOf(rhs)}` : texOf(rhs);
     } catch {
       tex = "";
     }
