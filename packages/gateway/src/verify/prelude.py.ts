@@ -116,8 +116,28 @@ def om_check(kind, check, stated, variables, rel, abs_):
         return {"ok": False, "reason": f"couldn't compare: {err}"}
     return {"ok": bool(ok), "reason": None if ok else f"stated answer {stated} != computed {sp.sstr(computed)}"}
 
+def _answer_side(response, expected):
+    """
+    An answer written with its name before it (y = 12x - 16, f(x) = x^2, f'(x) = 2x, dy/dx = 2x, x = 5, v = 9.8 m/s)
+    is the right-hand side: a problem that asks for "the form y = mx + b" gets it written that way. Only when the
+    expected answer is not itself an equation, there is one "=", and the name doesn't come again on the right
+    (x = 12x - 16 stays as written). The name is taken as the math editor sends it too: y^′, (d y)/(d x).
+    """
+    import re
+    if not isinstance(response, str) or len(response) > 2000 or "=" in str(expected):
+        return response
+    sides = response.split("=")
+    if len(sides) != 2 or not sides[1].strip() or "<" in response or ">" in response or "!" in sides[0] or ":" in sides[0]:
+        return response
+    name = "".join(sides[0].split())
+    m = re.match("^(?:([A-Za-z])[\\^]?['′’]{0,3}(?:[(][A-Za-z][)])?|[(]?d[A-Za-z][)]?/[(]?d[A-Za-z][)]?)$", name)
+    if not m or (m.group(1) and m.group(1) in sides[1]):
+        return response
+    return sides[1].strip()
+
 def om_grade(kind, response, expected, variables, rel, abs_):
     """Grade a learner's answer against the verified answer."""
+    response = _answer_side(response, expected)
     try:
         got = _parse(response, _symbols(variables))
     except Exception as err:

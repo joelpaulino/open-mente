@@ -14,6 +14,7 @@ export function usePracticeTutor({
   slug,
   conceptId = null,
   concept = null,
+  formulas = false,
   onOpenGoal,
 }: {
   /** The goal being practised. */
@@ -21,6 +22,8 @@ export function usePracticeTutor({
   /** The concept the page is about, when it is about one. */
   conceptId?: string | null;
   concept?: string | null;
+  /** Math or science problems: the tutor's question box has the formula editor and symbols. */
+  formulas?: boolean;
   onOpenGoal: (slug: string) => void;
 }): { /** The panel is showing: the page makes room for it. */ open: boolean; /** The strip and the panel, to put in the page. */ node: ReactNode; /** Put a problem to the tutor. */ askAbout: (text: string) => void } {
   const [open, setOpen] = useState(false);
@@ -68,6 +71,7 @@ export function usePracticeTutor({
         send={send}
         concept={concept}
         gradedOption={false}
+        formulas={formulas}
         intro="Stuck on a problem? Ask. The tutor gives hints, not answers."
         slug={slug}
         onGoalStarted={() => {}}

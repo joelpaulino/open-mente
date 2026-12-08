@@ -220,6 +220,8 @@ def om_check_quantity(check, stated, rel):
     return {"ok": False, "reason": f"stated answer {stated} != computed {shown}" + (" (different units)" if why == "units" else "")}
 
 def om_grade_quantity(response, expected, rel, sig=None):
+    # "v = 9.8 m/s": the quantity named before it is given.
+    response = _answer_side(response, expected)
     exp_temp = _temperature(expected)
     scale = exp_temp[1] if exp_temp else "C"
     resp_temp = _temperature(response, scale)

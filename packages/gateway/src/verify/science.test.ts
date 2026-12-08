@@ -34,6 +34,9 @@ describe("science checks (units, chemistry)", { timeout: 180_000 }, () => {
     expect(await g("9.8 m/s^2", "9.81 m/s^2")).toMatchObject({ correct: true });
     expect(await g("3.0 x 10^8 m/s", "299792458 m/s")).toMatchObject({ correct: true });
     expect((await g("2 s s s +")).feedback).toMatch(/couldn't read/);
+    // A quantity written with its name before it.
+    expect((await g("t = 2.02 s")).correct).toBe(true);
+    expect((await g("t = 3 s")).correct).toBe(false);
   });
 
   it("balances chemical equations and grades coefficients", async () => {

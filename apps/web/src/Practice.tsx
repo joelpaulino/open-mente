@@ -514,7 +514,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   }
 
   // The tutor beside the problems (PT2): a problem's Ask the tutor opens it with the problem quoted.
-  const tutor = usePracticeTutor({ slug: state?.goal.slug ?? "", conceptId, concept: state?.concept.title ?? null, onOpenGoal });
+  const tutor = usePracticeTutor({ slug: state?.goal.slug ?? "", conceptId, concept: state?.concept.title ?? null, formulas: ["math", "science"].includes(state?.concept.pack ?? ""), onOpenGoal });
   if (!state) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   const { concept } = state;
   const answered = state.items.filter((i) => i.firstScore !== null);
