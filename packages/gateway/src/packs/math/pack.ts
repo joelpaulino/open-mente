@@ -71,7 +71,8 @@ export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, Mat
 
 /**
  * Does this math class explicitly have programming in it? Said in the class's own words: the goal's statement or note,
- * a goal it is part of, or the concept's title or mastery criteria ("numerical methods in Python", "implement it in
+ * and what `Store.classSays` gathers (the goals it is part of, the syllabus and course document, the roadmap's
+ * concepts, any of them taught as programming), or the concept's title or mastery criteria ("numerical methods in Python", "implement it in
  * code", "for programmers"). Only then may a problem ask for a function to be written. The words are strict on
  * purpose: "IB program", "linear programming", "coding theory" and "Morse code" are mathematics, and a class with
  * programming in it usually has its coding concepts in the programming pack anyway.
@@ -170,7 +171,7 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     };
   }
   const rel = item.type === "numeric" ? (item.tolerance ?? 1e-6) : 1e-9;
-  const r = await verifier.call<{ correct: boolean; parsed: string | null; feedback: string | null }>("om_grade", [
+  const r = await verifier.call<{ correct: boolean; parsed: string | null; feedback: string | null; unreadable?: boolean }>("om_grade", [
     item.type,
     response,
     item.answer,
@@ -178,7 +179,7 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     rel,
     1e-9,
   ]);
-  if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic" };
+  if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic", ...(r.unreadable ? { unreadable: true } : {}) };
   return {
     correct: r.correct,
     score: r.correct ? 1 : 0,

@@ -169,7 +169,7 @@ export class Assessments {
         const r = await withUsage({ goalId: goal.id }, () =>
           generateItems(
             pack,
-            { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, ancestors: store.ancestors(goal.id), sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
+            { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, ancestors: store.classSays(goal.id), sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
             { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
           ),
         );

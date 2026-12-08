@@ -14,8 +14,8 @@ export interface PackContext {
   config: Config;
   verifier?: Verifier | undefined;
   goal: Goal;
-  /** The goals this goal is part of (a sub-goal's class): what they say counts for the whole class. */
-  ancestors?: readonly Goal[];
+  /** What the class says of itself (`Store.classSays`: the goal and its parents, their syllabus, course document and roadmap). */
+  ancestors?: readonly { statement: string; targetNote: string | null }[];
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   signal?: AbortSignal;
   /** Passages the learner pasted from their own sources for this concept (N1b): facts are checked against them. */
@@ -31,6 +31,11 @@ export interface GradeResult {
   failures?: { test: string; error: string }[];
   /** The model that graded (model-graded answers only). */
   model?: string;
+  /**
+   * The answer couldn't be read (written in a way the checker doesn't understand), which isn't the same as wrong
+   * (CK8): nothing is recorded, and the learner is asked to write it again.
+   */
+  unreadable?: boolean;
 }
 
 export interface BaseItem {
@@ -49,7 +54,7 @@ export interface Pack<I extends BaseItem = BaseItem> {
   id: string;
   types: readonly string[];
   /** The kinds of problem this goal and concept get, when not all of them (math: no programming unless the class has it). */
-  typesFor?(goal: Goal, concept: ConceptView, ancestors: readonly Goal[]): readonly string[];
+  typesFor?(goal: Goal, concept: ConceptView, classSays: readonly { statement: string; targetNote: string | null }[]): readonly string[];
   schema: z.ZodType<I>;
   system: string;
   userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[]; material?: string }): string;

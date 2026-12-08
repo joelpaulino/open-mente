@@ -33,11 +33,11 @@ Rules:
 async function grade(item: ScienceItem, response: string, ctx: PackContext): Promise<GradeResult> {
   switch (item.type) {
     case "quantity": {
-      const r = await ctx.verifier!.call<{ correct: boolean; score: number; feedback: string }>("om_grade_quantity", [response, item.answer, item.tolerance ?? 0.01, item.sigFigs ?? null]);
+      const r = await ctx.verifier!.call<{ correct: boolean; score: number; feedback: string; unreadable?: boolean }>("om_grade_quantity", [response, item.answer, item.tolerance ?? 0.01, item.sigFigs ?? null]);
       return { ...r, grader: "deterministic" };
     }
     case "equation": {
-      const r = await ctx.verifier!.call<{ correct: boolean; score: number; feedback: string }>("om_grade_balance", [item.reactants, item.products, response]);
+      const r = await ctx.verifier!.call<{ correct: boolean; score: number; feedback: string; unreadable?: boolean }>("om_grade_balance", [item.reactants, item.products, response]);
       return { ...r, grader: "deterministic" };
     }
     case "choice":

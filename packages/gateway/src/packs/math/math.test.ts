@@ -137,6 +137,10 @@ describe("math practice", { timeout: 180_000 }, () => {
     const retry = await (await post(`/api/items/${numeric!.id}/attempt`, { response: "9" })).json();
     expect(retry).toMatchObject({ correct: true, counted: false });
 
+    // An answer that can't be read isn't wrong (CK8): refused, nothing recorded, so the next one is the first attempt.
+    const unread = await post(`/api/items/${expression!.id}/attempt`, { response: "2x cos(x^2" });
+    expect(unread.status).toBe(422);
+    expect(((await unread.json()) as { message: string }).message).toMatch(/couldn't read that answer.*It isn't counted: write it again\./);
     const expr = await (await post(`/api/items/${expression!.id}/attempt`, { response: "2x cos(x^2)" })).json();
     expect(expr).toMatchObject({ correct: true, score: 1, counted: true });
 

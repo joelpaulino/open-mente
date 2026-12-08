@@ -225,10 +225,14 @@ def om_grade_quantity(response, expected, rel, sig=None):
     exp_temp = _temperature(expected)
     scale = exp_temp[1] if exp_temp else "C"
     resp_temp = _temperature(response, scale)
+    unreadable = {"correct": False, "score": 0, "unreadable": True, "feedback": "I couldn't read that. Write a number and a unit, like 9.8 m/s^2 or 2.0 kJ/mol."}
     try:
         got = _parse_quantity(response, scale)
     except Exception:
-        return {"correct": False, "score": 0, "feedback": "I couldn't read that. Write a number and a unit, like 9.8 m/s^2 or 2.0 kJ/mol."}
+        return unreadable
+    # A word that isn't a unit ("metres", "about", "down"), or a comma where a decimal point was meant: not read.
+    if isinstance(got, (tuple, sp.Tuple)) or any(type(s) is sp.Symbol for s in getattr(got, "free_symbols", set())):
+        return unreadable
     want = _parse_quantity(expected)
     if _has_units(want) and not _has_units(got):
         coeff, unit = _unit_part(want)
@@ -239,7 +243,10 @@ def om_grade_quantity(response, expected, rel, sig=None):
             pass
         return {"correct": False, "score": 0, "feedback": "Include a unit with your answer."}
     is_temp = exp_temp is not None or resp_temp is not None
-    ok, why = _same_quantity(got, want, rel, is_temp, kelvin_side=exp_temp is None or resp_temp is None)
+    try:
+        ok, why = _same_quantity(got, want, rel, is_temp, kelvin_side=exp_temp is None or resp_temp is None)
+    except Exception:
+        return unreadable
     if ok:
         # Precision is part of the answer when the problem asks for it (lab-style questions).
         given = _sig_figs(response) if sig else None
@@ -275,10 +282,10 @@ def om_grade_balance(reactants, products, response):
     want = om_balance(reactants, products)["coefficients"]
     nums = _re.findall(r"\d+", response or "")
     if len(nums) != len(want):
-        return {"correct": False, "score": 0, "feedback": f"Give {len(want)} coefficients, one per substance, like {', '.join('1' for _ in want)}."}
+        return {"correct": False, "score": 0, "unreadable": True, "feedback": f"Give {len(want)} coefficients, one per substance, like {', '.join('1' for _ in want)}."}
     got = [int(n) for n in nums]
     if any(n <= 0 for n in got):
-        return {"correct": False, "score": 0, "feedback": "Coefficients must be positive whole numbers."}
+        return {"correct": False, "score": 0, "unreadable": True, "feedback": "Coefficients must be positive whole numbers."}
     # Proportional to the minimal solution: balanced. Minimal is preferred.
     k = sp.Rational(got[0], want[0])
     if all(sp.Rational(g, w) == k for g, w in zip(got, want)):
