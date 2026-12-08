@@ -287,7 +287,7 @@ export class SessionPreparer {
           emit({ stage: "practice" });
           const r = await generateItems(
             pack,
-            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
+            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, ancestors: store.ancestors(goal.id), sourceTexts: sourceTextsFor(store, concept.id) },
             {
               concept,
               count: blueprint.practiceCount,
@@ -310,7 +310,7 @@ export class SessionPreparer {
             emit({ stage: "practice", detail: `a review of ${earlier.title}` });
             const rr = await generateItems(
               earlierPack,
-              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
+              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, ancestors: store.ancestors(goal.id), sourceTexts: sourceTextsFor(store, earlier.id) },
               { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
             ).catch(() => null);
             stopIfCancelled();

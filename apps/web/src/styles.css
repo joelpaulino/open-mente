@@ -523,6 +523,14 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 /* --- roadmap labels & rebuild --- */
 .concept-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 20px; }
 /* Vectors drawn from what a tutor wrote (X2): a square picture, its key beside or under it. */
+/* A graph written into a text (a tutor's reply, a lesson): the plot, then what each colour is. */
+.graph-figure { margin: 6px 0 14px; display: grid; gap: 8px; }
+.graph-figure-plot { width: 100%; max-width: 460px; height: 300px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.graph-figure[data-kind="space"] .graph-figure-plot { height: 340px; }
+.graph-figure figcaption { display: grid; gap: 4px; font-size: 13.5px; }
+.graph-figure ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.graph-figure li { display: inline-flex; align-items: center; gap: 6px; }
+.graph-figure .swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
 .vector-diagram { margin: 6px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
 .vector-diagram svg { flex: 0 1 340px; width: 100%; max-width: 340px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); }
 .vector-diagram svg.turnable { cursor: grab; touch-action: none; user-select: none; }

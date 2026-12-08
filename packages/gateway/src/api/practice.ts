@@ -10,6 +10,7 @@ import type { Config } from "../config.ts";
 import { withUsage } from "../usage/scope.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor, practicePack } from "../packs/registry.ts";
+import { shownInPractice } from "../packs/math/pack.ts";
 import type { BaseItem, GradeResult, PackContext } from "../packs/types.ts";
 import { StateError, type ItemRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -200,7 +201,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         trend: store.evidenceTrend(c.id),
         // Assessment questions stay with their assessment while it's open.
         // (Nor a worksheet's problems: those are answered on the worksheet.)
-        items: ((onSheet) => store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id)).map(publicItem))(store.worksheetItemIds(c.id)),
+        // (Nor a programming problem written for a math class that has no programming in it: still kept, not shown.)
+        items: ((onSheet, ancestors) => store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id) && shownInPractice(i, goal, c, ancestors)).map(publicItem))(store.worksheetItemIds(c.id), store.ancestors(goal.id)),
       });
     } catch (err) {
       toHttp(err);
@@ -230,7 +232,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     try {
-      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, ctx.concept.id) };
+      const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal: ctx.goal, ancestors: store.ancestors(ctx.goal.id), signal: abort.signal, sourceTexts: sourceTextsFor(store, ctx.concept.id) };
       const existing = store.items(ctx.concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
       const result = await generateItems(pack, packCtx, {
         concept: ctx.concept,

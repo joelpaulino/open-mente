@@ -14,6 +14,8 @@ export interface PackContext {
   config: Config;
   verifier?: Verifier | undefined;
   goal: Goal;
+  /** The goals this goal is part of (a sub-goal's class): what they say counts for the whole class. */
+  ancestors?: readonly Goal[];
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   signal?: AbortSignal;
   /** Passages the learner pasted from their own sources for this concept (N1b): facts are checked against them. */
@@ -46,6 +48,8 @@ export interface BaseItem {
 export interface Pack<I extends BaseItem = BaseItem> {
   id: string;
   types: readonly string[];
+  /** The kinds of problem this goal and concept get, when not all of them (math: no programming unless the class has it). */
+  typesFor?(goal: Goal, concept: ConceptView, ancestors: readonly Goal[]): readonly string[];
   schema: z.ZodType<I>;
   system: string;
   userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[]; material?: string }): string;

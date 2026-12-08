@@ -65,7 +65,8 @@ async function generate<I extends BaseItem>(
   opts: GenerateOptions,
 ): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
   const progress = opts.onProgress ?? (() => {});
-  const types = opts.types?.filter((t) => pack.types.includes(t)) ?? pack.types;
+  const allowed = pack.typesFor?.(ctx.goal, opts.concept, ctx.ancestors ?? []) ?? pack.types;
+  const types = opts.types?.filter((t) => allowed.includes(t)) ?? allowed;
   const verified: I[] = [];
   const rejected: Rejection[] = [];
   const avoid = [...(opts.avoid ?? [])];

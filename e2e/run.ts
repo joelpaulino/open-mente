@@ -700,6 +700,25 @@ try {
     await ask.locator("textarea").fill("");
     log("tutor's question box: a formula from the editor and a symbol went into the question; the formula is drawn under the box");
   }
+  // The tutor graphs functions: asked for two on one graph, it writes them and the app draws both, each in its own
+  // colour, with what each is under the picture. (It used to say it could only plot points.)
+  {
+    await drawer.locator("textarea").fill("Graph y = x^2 and y = 2x - 1 on one graph, from -3 to 3. One sentence of text at most.");
+    await drawer.getByRole("button", { name: "Send" }).click({ timeout: 120_000 });
+    const figure = drawer.locator(".graph-figure").last();
+    await figure.waitFor({ timeout: 120_000 }).catch(async () => {
+      throw new Error(`asked to graph two functions, the tutor drew no graph: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 300)}`);
+    });
+    await figure.locator(".graph-figure-plot .main-svg").first().waitFor({ timeout: 30_000 });
+    const curves = await figure.locator(".graph-figure-plot .scatterlayer .trace").count();
+    const named = await figure.locator("figcaption li").count();
+    if (curves < 2 || named < 2) throw new Error(`asked for two functions on one graph: ${curves} curve(s) drawn, ${named} named under it`);
+    if (!(await figure.locator("figcaption li .katex").count())) throw new Error("the functions under the tutor's graph are shown as typed, not typeset");
+    await figure.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "05f6-tutor-graph");
+    log(`tutor's graph: ${curves} curves on one graph, each named under it`);
+  }
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.
   await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
