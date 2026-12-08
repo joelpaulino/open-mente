@@ -2,7 +2,7 @@ import { useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, LessonReport, SessionView } from "./api.ts";
 import { ActionCost } from "./CostEstimate.tsx";
-import { MathText } from "./MathText.tsx";
+import { FormulaText, MathText } from "./MathText.tsx";
 
 /** What the tutor made of a report: the lesson corrected (with what changed), or left as written, and why. */
 export function ReportOutcome({ report }: { report: LessonReport }) {
@@ -84,7 +84,7 @@ export function ReportProblem({
       }}
     >
       <figure className="quote-card">
-        <blockquote>{quote.length > 260 ? `${quote.slice(0, 260)}…` : quote}</blockquote>
+        <blockquote><FormulaText text={quote} /></blockquote>
       </figure>
       {report ? (
         <>

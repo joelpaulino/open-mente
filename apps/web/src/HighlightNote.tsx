@@ -1,3 +1,4 @@
+import { FormulaText } from "./MathText.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { Note, Notebook, NoteOrigin } from "./api.ts";
@@ -76,7 +77,7 @@ export function HighlightNote({
       onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && onCancel()}
     >
       <figure className="quote-card">
-        <blockquote>{quote.length > 260 ? `${quote.slice(0, 260)}…` : quote}</blockquote>
+        <blockquote><FormulaText text={quote} /></blockquote>
       </figure>
       <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
         <NoteEditor doc={{ type: "doc", content: [{ type: "paragraph" }] }} links={[]} autoFocus onChange={(d) => (doc.current = d)} />
