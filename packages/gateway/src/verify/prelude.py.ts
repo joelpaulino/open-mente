@@ -116,8 +116,27 @@ def om_check(kind, check, stated, variables, rel, abs_):
         return {"ok": False, "reason": f"couldn't compare: {err}"}
     return {"ok": bool(ok), "reason": None if ok else f"stated answer {stated} != computed {sp.sstr(computed)}"}
 
+def _answer_side(response, expected, variables):
+    """
+    An answer written with its name before it (y = 12x - 16, f(x) = x^2, f'(x) = 2x, dy/dx = 2x, x = 5) is the
+    right-hand side: a problem that asks for "the form y = mx + b" gets it written that way. Only when the
+    expected answer is not itself an equation, there is one "=", and the name isn't one of the answer's own
+    variables (x = 2y stays as written).
+    """
+    import re
+    if not isinstance(response, str) or "=" in str(expected):
+        return response
+    # (No backslashes: this Python lives in a TypeScript string.)
+    m = re.match("^ *(?:([A-Za-z]) *'? *([(] *[A-Za-z] *[)])?|d[A-Za-z] */ *d[A-Za-z]) *= *([^=<>]+)$", response.strip())
+    if not m:
+        return response
+    if m.group(1) and not m.group(2) and m.group(1) in (variables or []):
+        return response
+    return m.group(3)
+
 def om_grade(kind, response, expected, variables, rel, abs_):
     """Grade a learner's answer against the verified answer."""
+    response = _answer_side(response, expected, variables)
     try:
         got = _parse(response, _symbols(variables))
     except Exception as err:

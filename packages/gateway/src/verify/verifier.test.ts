@@ -31,6 +31,13 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     expect((await g("expression", "(x+1)^2", "x^2 + 2x + 1", ["x"])).correct).toBe(true);
     expect((await g("expression", "x^2 + 1", "x^2 + 2x + 1", ["x"])).correct).toBe(false);
     expect((await g("expression", "[[1,2],[3,4]]", "[[1, 2], [3, 4]]")).correct).toBe(true);
+    // An answer written with its name before it, as "the form y = mx + b" asks: the right-hand side is the answer.
+    for (const named of ["y = 12x - 16", "y=12x−16", "f(x) = 12x - 16", "y' = 12x - 16", "dy/dx = 12x - 16", " y = 12*x - 16 "]) expect(await g("expression", named, "12*x - 16", ["x"])).toMatchObject({ correct: true });
+    expect(await g("expression", "y = 12x + 16", "12*x - 16", ["x"])).toMatchObject({ correct: false, parsed: "12*x + 16" });
+    expect((await g("numeric", "x = 5", "5")).correct).toBe(true);
+    // Not when the name is one of the answer's own variables, or there is more than one "=": still unreadable.
+    for (const no of ["x = 12x - 16", "y = 12x = 16", "= 3"]) expect((await g("expression", no, "12*x - 16", ["x"])).feedback).toMatch(/couldn't read/);
+    for (const no of ["y == 12x - 16", "y <= 12x - 16"]) expect((await g("expression", no, "12*x - 16", ["x"])).correct).toBe(false);
     // What the visual math editor sends (apps/web/src/mathAnswer.ts), read by the same checker.
     expect((await g("numeric", "(3)/(4)", "0.75")).correct).toBe(true);
     expect((await g("numeric", "2sqrt(2)", "2*sqrt(2)")).correct).toBe(true);
