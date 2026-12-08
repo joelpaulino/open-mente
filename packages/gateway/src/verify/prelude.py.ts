@@ -25,6 +25,10 @@ def _parse(text, local=None):
     if not isinstance(text, str):
         raise ValueError("expected text")
     t = text.strip().replace("−", "-").replace("×", "*").replace("·", "*").replace("π", "pi")
+    # Written as on paper: x², x³, ½, √2, √(x + 1).
+    import re as _re_p
+    t = t.replace("²", "^2").replace("³", "^3").replace("½", "(1/2)").replace("¼", "(1/4)").replace("¾", "(3/4)")
+    t = _re_p.sub(r"√\s*(\d+(?:\.\d+)?|[A-Za-z]|\([^()]*\))", r"sqrt(\1)", t)
     if not t:
         raise ValueError("empty answer")
     if len(t) > 2000:
@@ -138,11 +142,22 @@ def _answer_side(response, expected):
 def om_grade(kind, response, expected, variables, rel, abs_):
     """Grade a learner's answer against the verified answer."""
     response = _answer_side(response, expected)
+    unreadable = "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."
     try:
         got = _parse(response, _symbols(variables))
     except Exception as err:
-        return {"correct": False, "parsed": None, "unreadable": True, "feedback": "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."}
+        return {"correct": False, "parsed": None, "unreadable": True, "feedback": unreadable}
     want = _parse(expected, _symbols(variables))
+    # Read as something it can't mean: letters that aren't the problem's ("sqrt2" read as s*q*r*t*2, "five"), or a
+    # comma where a decimal point was meant ("3,5" read as two numbers). Not a wrong answer: one to write again.
+    declared = set(_symbols(variables).values())
+    stray = sorted(str(s) for s in getattr(got, "free_symbols", set()) if s not in declared)
+    if stray:
+        named = f" (the letters {', '.join(variables)})" if variables else ""
+        return {"correct": False, "parsed": None, "unreadable": True, "feedback": f"I couldn't read that answer: it has {', '.join(stray)} in it, which isn't part of the problem{named}. Use ^ for powers, * for multiplication, sqrt(), pi."}
+    many = (list, tuple, set, sp.FiniteSet, sp.Tuple)
+    if isinstance(got, many) and not isinstance(want, many):
+        return {"correct": False, "parsed": None, "unreadable": True, "feedback": "I couldn't read that answer: it reads as several numbers. Write one, with a decimal point (3.5, not 3,5)."}
     try:
         ok = _equal(got, want, rel, abs_)
     except Exception:
