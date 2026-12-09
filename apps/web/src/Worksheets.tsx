@@ -31,7 +31,7 @@ function WorksheetRow({ w, disabled = false, onOpen, onDeleted }: { w: Worksheet
         className="btn ghost small worksheet-delete"
         disabled={disabled}
         label={`Delete worksheet ${w.title}`}
-        ask={`Delete “${w.title}”? ${KEPT}`}
+        ask={`Delete “${w.title}” and its saved PDFs? ${KEPT}`}
         yes="Delete worksheet"
         onConfirm={() =>
           void api.deleteWorksheet(w.id).then(
@@ -370,7 +370,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
       )}
 
       <div className="actions">
-        <ConfirmButton className="btn ghost small" ask="Delete this worksheet?" yes="Delete worksheet" onConfirm={() => void api.deleteWorksheet(sheet.id).then(onBack).catch((e: Error) => setError(e.message))}>
+        <ConfirmButton className="btn ghost small" ask="Delete this worksheet and its saved PDFs?" yes="Delete worksheet" onConfirm={() => void api.deleteWorksheet(sheet.id).then(onBack).catch((e: Error) => setError(e.message))}>
           Delete worksheet
         </ConfirmButton>
         <span className="hint">{KEPT}</span>
