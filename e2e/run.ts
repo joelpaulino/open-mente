@@ -1101,6 +1101,25 @@ try {
     await page.locator(".check-question").first().locator(".fit").waitFor({ timeout: 15_000 });
     await shot(page, "06c-phone-graded-here");
     log(`phone: an answer submitted on the phone was graded there ("${(await phoneResult.innerText()).replace(/\s+/g, " ").slice(0, 80)}") and shows on the computer`);
+    // An answered question can be tried again on the phone, as on the computer: a practice problem's box stays, with
+    // Submit again (here the lesson's last written practice problem, so the computer's own practice below is untouched).
+    if (!(await firstQuestion.locator("textarea").isVisible()) || !(await firstQuestion.getByRole("button", { name: "Submit again" }).count())) throw new Error("a check question answered on the phone can't be answered again there");
+    const phonePractice = phonePage.locator("section", { has: phonePage.getByRole("heading", { name: "Practice", exact: true }) }).locator(".phone-question:has(textarea)");
+    // (Only with two or more, so the one tried here is never the first, which the computer's own practice step answers.)
+    if ((await phonePractice.count()) > 1) {
+      const tried = phonePractice.last();
+      await new Promise((r) => setTimeout(r, 3_000));
+      await tried.locator("textarea").fill("2");
+      await tried.getByRole("button", { name: "Submit", exact: true }).click();
+      await tried.locator(".phone-result").or(phonePage.locator(".alert.error")).first().waitFor({ timeout: 120_000 });
+      if (await phonePage.locator(".alert.error").count()) throw new Error(`a practice problem answered on the phone wasn't graded: ${await phonePage.locator(".alert.error").first().innerText()}`);
+      if (!(await tried.locator("textarea").isVisible())) throw new Error("a practice problem answered on the phone hides its box: it can't be tried again there");
+      await tried.getByRole("button", { name: "Submit again" }).waitFor({ timeout: 5_000 });
+      await tried.getByText("Your first answer is the one that counts toward mastery.").waitFor({ timeout: 5_000 });
+      await tried.scrollIntoViewIfNeeded();
+      await shot(phonePage, "06b2-phone-practice-again");
+      log("phone: a practice problem answered there keeps its box, to be tried again");
+    }
     // A photo goes with the second question (the first is graded).
     // (The second written question: a multiple-choice one takes no photo.)
     const photoQuestion = phonePage.locator(".phone-question:has(textarea)").nth(1);
