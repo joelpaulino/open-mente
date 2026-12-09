@@ -100,6 +100,15 @@ export async function gradeWorked(deps: { streamer: Streamer; config: Config }, 
   return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm", model: g.model };
 }
 
+/**
+ * A concept's problems as its practice page shows them: not an open assessment's (they stay with it), not a
+ * worksheet's (answered on the worksheet), nor a programming problem written for a pure-math concept (kept, not shown).
+ */
+export function practiceItems(store: Store, c: Parameters<typeof shownInPractice>[1] & { id: string }): ItemRow[] {
+  const onSheet = store.worksheetItemIds(c.id);
+  return store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id) && shownInPractice(i, c));
+}
+
 /** What the browser sees: the problem, and the answer/solution only once attempted or revealed. */
 export function publicItem(row: ItemRow) {
   const pack = practicePack(row.pack);
@@ -243,7 +252,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         // Assessment questions stay with their assessment while it's open.
         // (Nor a worksheet's problems: those are answered on the worksheet.)
         // (Nor a programming problem written for a pure-math concept: still kept, not shown.)
-        items: ((onSheet) => store.items(c.id).filter((i) => !i.examOpen && !onSheet.has(i.id) && shownInPractice(i, c)).map(publicItem))(store.worksheetItemIds(c.id)),
+        items: practiceItems(store, c).map(publicItem),
       });
     } catch (err) {
       toHttp(err);

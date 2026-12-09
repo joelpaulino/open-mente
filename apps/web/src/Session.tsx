@@ -814,7 +814,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   return (
     <PhoneAnswers
-      sessionId={session && active && !summary ? session.id : null}
+      target={session && active && !summary ? `/api/sessions/${session.id}` : null}
       onGraded={() => {
         // An answer was graded from the phone: the lesson is read again, so its result shows here too.
         void api

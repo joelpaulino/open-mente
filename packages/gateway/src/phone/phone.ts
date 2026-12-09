@@ -205,7 +205,7 @@ export class PhoneLinks {
   /** Open a link for a lesson (ending any earlier one for it) and start listening if not already. */
   async open(sessionId: string): Promise<{ url: string; qr: boolean[][]; expiresAt: string }> {
     const lesson = this.opts.questions(sessionId);
-    if (!lesson) throw new Error("This lesson has no questions to answer from a phone.");
+    if (!lesson) throw new Error("There are no questions here to answer from a phone.");
     if (!this.opts.webDir) throw new Error("The phone page isn't available in this build.");
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.

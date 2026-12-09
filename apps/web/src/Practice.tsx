@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PhoneDraft } from "./PhoneLink.tsx";
+import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
@@ -604,6 +604,12 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
 
   return (
+    // Answer on my phone (PH7): these problems, from a phone; one graded there is read again here.
+    <PhoneAnswers
+      target={state.supported && state.items.length > 0 ? `/api/concepts/${conceptId}/practice` : null}
+      onGraded={() => void api.getPractice(conceptId).then(setState).catch(() => {})}
+    >
+    {(phoneButton) => (
     <section className={`page workspace ${tutor.open ? "with-tutor" : ""}`}>
       {tutor.node}
       <div className="page-head">
@@ -622,6 +628,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
             <span className="hint">{state.trend.map((t) => `${Math.round(t.score * 100)}%`).slice(-4).join(" → ")}</span>
           </div>
         )}
+        {phoneButton && <div className="step-tools">{phoneButton}</div>}
       </div>
 
       {!state.supported ? (
@@ -667,5 +674,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
         </>
       )}
     </section>
+    )}
+    </PhoneAnswers>
   );
 }

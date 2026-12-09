@@ -12,7 +12,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import { lessonQuestions, phoneGrading } from "./phone.ts";
+import { lessonQuestions, phoneGrading, phoneQuestions } from "./phone.ts";
 import { SessionPreparer } from "../session/prepare.ts";
 
 let home: string;
@@ -45,7 +45,7 @@ beforeEach(async () => {
   sessionId = store.createSession(goal.id, "h", { focus: { conceptId, title: "Limits", pack: "general", masteryCriteria: "Explains a limit" } });
   const lesson = { title: "Limits", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ question: "Why does the limit ignore $f(a)$?", rubric: ["near, not at"] }, { kind: "choice", question: "Which limit exists?", options: ["A", "B", "C"], correct: 1, mistakes: [null, null, null], rubric: ["the key stays here"] }], tooBig: null };
   store.updateSession(sessionId, { status: "active", assets: { lesson, itemIds: [], models: {}, rejectedPractice: 0 } });
-  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => lessonQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base) });
+  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => phoneQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base) });
   recorded.length = 0;
   setUsageRecorder((call) => void recorded.push(call as unknown as Record<string, unknown>));
   server = createGateway({ store, home, streamer, phone, preparer: new SessionPreparer({ store, streamer, home }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
@@ -69,6 +69,36 @@ async function sendPhoto(url: string, key: string, data: Buffer) {
 }
 
 describe("the computer's side of answering from a phone", () => {
+  it("opens a link on a practice page or a worksheet, with its problems (PH7)", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Algebra", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const conceptId = store.addConcept(goal.id, { title: "Linear equations", pack: "math", masteryCriteria: "Solves them" });
+    const rest = { solution: "Because.", hints: [], difficulty: 1 };
+    const practised = store.addItem(conceptId, "math", "numeric", { type: "numeric", prompt: "Compute 1+1.", answer: "2", check: "1+1", ...rest }, 1, null);
+    const onSheet = store.addItem(conceptId, "math", "numeric", { type: "numeric", prompt: "Compute 2+2.", answer: "4", check: "2+2", ...rest }, 1, null);
+    const sheet = store.createWorksheet(goal.id, "Friday", [onSheet], 1);
+
+    // The practice page's problems (not the worksheet's), worked out as on the computer; the answer never goes.
+    const practice = phoneQuestions(store, `practice:${conceptId}`)!;
+    expect(practice.title).toBe("Linear equations");
+    expect(practice.questions).toMatchObject([{ key: `item:${practised}`, group: "Practice", prompt: "Compute 1+1.", typed: true, worked: true, gradable: true, result: null }]);
+    expect(JSON.stringify(practice)).not.toContain("1+1\"");
+    const worksheet = phoneQuestions(store, `worksheet:${sheet.id}`)!;
+    expect(worksheet).toMatchObject({ title: "Friday", questions: [{ key: `item:${onSheet}`, group: "Problems" }] });
+    expect(phoneQuestions(store, "practice:nope")).toBeNull();
+    expect(phoneQuestions(store, "worksheet:nope")).toBeNull();
+
+    // The routes: open, report, close; an unknown page is not found.
+    for (const target of [`/api/concepts/${conceptId}/practice`, `/api/worksheets/${sheet.id}`, `/api/worksheets/${sheet.code}`]) {
+      const link = await (await fetch(`${base}${target}/phone`, { method: "POST", headers: json, body: "{}" })).json();
+      expect(link.url).toMatch(/\/p\/[\w-]+#[\w-]+$/);
+      expect(await (await fetch(`${base}${target}/phone`)).json()).toMatchObject({ open: true, connected: false });
+      expect((await fetch(`${base}${target}/phone`, { method: "DELETE", headers: json, body: "{}" })).status).toBeLessThan(300);
+      expect(await (await fetch(`${base}${target}/phone`)).json()).toEqual({ open: false });
+    }
+    expect((await fetch(`${base}/api/concepts/nope/practice/phone`)).status).toBe(404);
+    expect((await fetch(`${base}/api/worksheets/nope/phone`)).status).toBe(404);
+  });
+
   it("names the lesson's questions without what would give the answers away", () => {
     const q = lessonQuestions(store, sessionId)!;
     expect(q).toEqual({
