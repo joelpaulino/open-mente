@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type MutableRefObject, type ReactNode } from "react";
 import { CANCEL_TO, cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
 import { FormulaText, MathText } from "./MathText.tsx";
 
@@ -153,6 +153,9 @@ export function WorkedAnswer({
       field.current.focus();
     } else put(() => s);
   };
+  // A symbol or cancel button doesn't take the focus when pressed: the formula being written keeps its caret and
+  // what is selected in it (a cancel goes around that), and typing goes on there.
+  const keepFocus = (e: MouseEvent) => e.preventDefault();
   const cancel = (command: string) => {
     if (writing && field.current) {
       field.current.insert(command);
@@ -186,14 +189,14 @@ export function WorkedAnswer({
       )}
       {symbols &&
         SYMBOLS.map(([s, name]) => (
-          <button key={s} type="button" className="symbol" tabIndex={-1} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
+          <button key={s} type="button" className="symbol" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
             {s}
           </button>
         ))}
       {symbols &&
         !failed &&
         CANCELS.map(([command, shown, name]) => (
-          <button key={command} type="button" className="symbol cancel" tabIndex={-1} aria-label={`Insert ${name}`} title={name} onClick={() => cancel(command)}>
+          <button key={command} type="button" className="symbol cancel" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => cancel(command)}>
             <FormulaText text={`$${shown}$`} />
           </button>
         ))}
