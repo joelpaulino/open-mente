@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { formulaPiece, insertAt } from "./WorkedAnswer.tsx";
+import { COMMON_SYMBOLS, formulaPiece, insertAt, SYMBOL_GROUPS } from "./WorkedAnswer.tsx";
+
+describe("the symbols, in groups (T3)", () => {
+  it("has each symbol once, and the common ones on the bar from the groups", () => {
+    const all = SYMBOL_GROUPS.flatMap((g) => g.symbols.map(([s]) => s));
+    expect(new Set(all).size).toBe(all.length);
+    for (const s of COMMON_SYMBOLS) expect(all).toContain(s);
+    // The bar stays short: a few common symbols, the rest a click away.
+    expect(COMMON_SYMBOLS.length).toBeLessThanOrEqual(6);
+  });
+});
 
 describe("putting a formula or a symbol into a worked answer", () => {
   it("goes where the caret was, or replaces what was selected", () => {

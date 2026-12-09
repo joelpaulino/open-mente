@@ -1020,6 +1020,12 @@ try {
       const typed = await worked.locator("textarea").inputValue();
       if (!/^\$x\^\{?2\}?\$ $/.test(typed)) throw new Error(`a formula written in the editor went into the answer as ${JSON.stringify(typed)}`);
       await worked.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
+      // A few common symbols on the bar; the rest in groups behind More symbols (T3).
+      await worked.getByRole("button", { name: "Insert times" }).first().click();
+      if (!(await worked.locator("textarea").inputValue()).endsWith("×")) throw new Error("a common symbol on the bar didn't go into the answer");
+      if (await worked.getByRole("button", { name: "Insert arrow" }).count()) throw new Error("the answer box shows every symbol before More symbols is opened");
+      await worked.getByRole("button", { name: "More symbols" }).click();
+      await shot(page, "06a1-check-symbol-groups");
       await worked.getByRole("button", { name: "Insert arrow" }).click();
       if (!(await worked.locator("textarea").inputValue()).endsWith("→")) throw new Error("the arrow symbol didn't go into the answer");
       await worked.scrollIntoViewIfNeeded();

@@ -2,32 +2,20 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import { CANCEL_TO, cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
 import { FormulaText, MathText } from "./MathText.tsx";
 
-/** Symbols a worked answer in math or science needs and a keyboard doesn't have, each with the name it is read out by. */
-export const SYMBOLS: [string, string][] = [
-  ["×", "times"],
-  ["÷", "divided by"],
-  ["·", "dot"],
-  ["±", "plus or minus"],
-  ["≈", "approximately"],
-  ["≠", "not equal"],
-  ["≤", "less than or equal"],
-  ["≥", "greater than or equal"],
-  ["√", "square root"],
-  ["²", "squared"],
-  ["³", "cubed"],
-  ["→", "arrow"],
-  ["⇌", "equilibrium arrows"],
-  ["°", "degrees"],
-  ["Δ", "delta"],
-  ["π", "pi"],
-  ["α", "alpha"],
-  ["β", "beta"],
-  ["θ", "theta"],
-  ["λ", "lambda"],
-  ["μ", "mu"],
-  ["Ω", "ohm"],
-  ["∞", "infinity"],
+/**
+ * Symbols a worked answer in math or science needs and a keyboard doesn't have, each with the name it is read out
+ * by, in groups (T3). The common ones are also on the bar itself; the rest are behind More symbols.
+ */
+export const SYMBOL_GROUPS: { name: string; symbols: [string, string][] }[] = [
+  { name: "Operators", symbols: [["×", "times"], ["÷", "divided by"], ["·", "dot"], ["±", "plus or minus"]] },
+  { name: "Relations", symbols: [["≈", "approximately"], ["≠", "not equal"], ["≤", "less than or equal"], ["≥", "greater than or equal"]] },
+  { name: "Powers and roots", symbols: [["√", "square root"], ["²", "squared"], ["³", "cubed"]] },
+  { name: "Arrows and units", symbols: [["→", "arrow"], ["⇌", "equilibrium arrows"], ["°", "degrees"], ["Ω", "ohm"]] },
+  { name: "Greek and constants", symbols: [["π", "pi"], ["Δ", "delta"], ["α", "alpha"], ["β", "beta"], ["θ", "theta"], ["λ", "lambda"], ["μ", "mu"], ["∞", "infinity"]] },
 ];
+/** The symbols on the bar itself, without opening the groups. */
+export const COMMON_SYMBOLS = ["×", "÷", "±", "√", "²", "π"];
+const NAMES = new Map(SYMBOL_GROUPS.flatMap((g) => g.symbols));
 
 /**
  * Crossing out terms that cancel (T2): each goes into the formula being written, around what is selected in it,
@@ -105,7 +93,8 @@ export function WorkedAnswer({
   above?: ReactNode;
 }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
-  const [symbols, setSymbols] = useState(!compact);
+  // The symbol groups (T3): folded away until asked for.
+  const [more, setMore] = useState(false);
   const told = useRef(onWriting);
   told.current = onWriting;
   const field = useRef<FormulaField | null>(null);
@@ -165,6 +154,11 @@ export function WorkedAnswer({
       setWriting(true);
     }
   };
+  const symbolButton = (s: string, name: string) => (
+    <button key={s} type="button" className="symbol" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
+      {s}
+    </button>
+  );
   // For the pointer: with the keyboard, the box comes first (Tab), then Formula; symbols are typed in the editor.
   const tools = (
     <div className="worked-tools">
@@ -173,33 +167,42 @@ export function WorkedAnswer({
           ∑ Formula
         </button>
       )}
-      {compact && (
-        <button
-          type="button"
-          className="btn secondary small"
-          tabIndex={-1}
-          aria-expanded={symbols}
-          onClick={() => {
-            setSymbols(!symbols);
-            box.current?.focus();
-          }}
-        >
-          Ω Symbols
-        </button>
+      {!compact && COMMON_SYMBOLS.map((s) => symbolButton(s, NAMES.get(s)!))}
+      <button
+        type="button"
+        className={`btn ${compact ? "secondary" : "ghost"} small more-symbols`}
+        tabIndex={-1}
+        aria-expanded={more}
+        onClick={() => {
+          setMore(!more);
+          box.current?.focus();
+        }}
+      >
+        {compact ? "Ω Symbols" : "More symbols"}
+      </button>
+    </div>
+  );
+  // The rest, in groups, under the bar while it is open.
+  const panel = more && (
+    <div className="symbol-panel" role="group" aria-label="Symbols">
+      {SYMBOL_GROUPS.map((g) => (
+        <div key={g.name} className="symbol-group">
+          <span className="symbol-group-name">{g.name}</span>
+          <div className="symbol-row">{g.symbols.map(([s, name]) => symbolButton(s, name))}</div>
+        </div>
+      ))}
+      {!failed && (
+        <div className="symbol-group">
+          <span className="symbol-group-name">Cancel</span>
+          <div className="symbol-row">
+            {CANCELS.map(([command, shown, name]) => (
+              <button key={command} type="button" className="symbol cancel" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => cancel(command)}>
+                <FormulaText text={`$${shown}$`} />
+              </button>
+            ))}
+          </div>
+        </div>
       )}
-      {symbols &&
-        SYMBOLS.map(([s, name]) => (
-          <button key={s} type="button" className="symbol" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
-            {s}
-          </button>
-        ))}
-      {symbols &&
-        !failed &&
-        CANCELS.map(([command, shown, name]) => (
-          <button key={command} type="button" className="symbol cancel" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => cancel(command)}>
-            <FormulaText text={`$${shown}$`} />
-          </button>
-        ))}
     </div>
   );
   const editor = writing && !failed && (
@@ -218,6 +221,7 @@ export function WorkedAnswer({
   return (
     <div className={`worked-answer ${compact ? "compact" : ""}`}>
       {!compact && !disabled && tools}
+      {!compact && !disabled && panel}
       {!compact && !disabled && editor}
       {above}
       <div className="worked-box">
@@ -245,6 +249,7 @@ export function WorkedAnswer({
           {beside && <div className="composer-send">{beside}</div>}
         </div>
       )}
+      {compact && panel}
       {compact && editor}
       {value.includes("$") && (
         <div className="worked-preview">
