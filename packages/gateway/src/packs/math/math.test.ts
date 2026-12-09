@@ -39,10 +39,15 @@ const ITEMS = [
   { type: "numeric", prompt: "Compute 1+1.", answer: "2", solution: "Two.", difficulty: 1 },
 ];
 
+/** What the grader was asked (PW2): a worked answer is graded by a model, as a check-in problem is. */
+const graded: string[] = [];
 const streamer: Streamer = {
-  streamSimple: () =>
+  streamSimple: (_model, context) =>
     (async function* (): AsyncGenerator<StreamEvent> {
-      yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```" };
+      if (context.systemPrompt?.startsWith("You grade a learner's")) {
+        graded.push(JSON.stringify(context.messages));
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ score: 0.9, feedback: "Right steps and the right result.", misconception: null }) + "\n```" };
+      } else yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```" };
       yield { type: "done", reason: "stop" };
     })(),
 };
@@ -153,6 +158,32 @@ describe("math practice", { timeout: 180_000 }, () => {
     const general = store.addConcept(goalId, { title: "Study habits", pack: "general", masteryCriteria: "Plan a week" });
     expect((await post(`/api/concepts/${general}/practice`, {})).status).toBe(409);
     expect((await post("/api/items/nope/attempt", { response: "1" })).status).toBe(404);
+  });
+
+  it("grades a worked answer, steps and answer in one box, as a check-in problem is (PW2)", async () => {
+    const [numeric] = items;
+    graded.length = 0;
+    const r = await post(`/api/items/${numeric!.id}/attempt`, { response: "$\\int_0^3 x^2\\,dx = [x^3/3]_0^3 = 9$", worked: true });
+    expect(r.status).toBe(200);
+    const g = (await r.json()) as { grader: string; score: number; correct: boolean; model: string; item: { appealable: boolean; attempts: { model: string | null }[] } };
+    expect(g).toMatchObject({ grader: "llm", score: 0.9, correct: true, feedback: "Right steps and the right result." });
+    expect(g.item.attempts.at(-1)!.model).toBeTruthy();
+    // The grader is held to the answer the checker proved, and told to grade the working.
+    expect(graded).toHaveLength(1);
+    expect(graded[0]).toContain("The correct final answer (computed independently and checked): 9");
+    expect(graded[0]).toContain("Grade the working");
+    // A second opinion grades it again as a worked answer.
+    expect(g.item.appealable).toBe(true);
+    const appeal = await post(`/api/items/${numeric!.id}/appeal`, { reason: null });
+    expect(appeal.status).toBe(200);
+    expect(graded).toHaveLength(2);
+    // Only a problem answered that way: not a multiple-choice one, and not for the youngest.
+    const empty = await post(`/api/items/${numeric!.id}/attempt`, { response: "  ", worked: true });
+    expect(empty.status).toBe(422);
+    const young = store.createGoal({ kind: "competence", statement: "Adding to ten", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en", grade: "1" });
+    const youngConcept = store.addConcept(young.id, { title: "Adding", pack: "math", masteryCriteria: "Adds to ten" });
+    const kid = store.addItem(youngConcept, "math", "numeric", { type: "numeric", prompt: "What is 3 + 4?", answer: "7", check: "3 + 4", solution: "Seven.", hints: [], difficulty: 1 }, 1, null);
+    expect((await post(`/api/items/${kid}/attempt`, { response: "7", worked: true })).status).toBe(409);
   });
 
   it("keeps the working written above an answer with it, and checks only the answer (PW1)", async () => {

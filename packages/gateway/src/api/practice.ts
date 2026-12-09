@@ -2,8 +2,8 @@ import { sourceTextsFor } from "../library/library.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
-import { tutorSystemPrompt } from "../session/grading.ts";
+import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
+import { gradeOpenAnswer, tutorSystemPrompt } from "../session/grading.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import type { Config } from "../config.ts";
@@ -12,7 +12,7 @@ import { generateItems } from "../packs/generate.ts";
 import { packFor, practicePack } from "../packs/registry.ts";
 import { shownInPractice } from "../packs/math/pack.ts";
 import type { BaseItem, GradeResult, PackContext } from "../packs/types.ts";
-import { StateError, type ItemRow, type Store } from "../state/store.ts";
+import { StateError, type Goal, type ItemRow, type Store } from "../state/store.ts";
 import { bandOf } from "../learner/band.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
@@ -37,7 +37,8 @@ const GenerateSchema = z.strictObject({
   types: z.array(z.string().max(20)).min(1).optional(),
 });
 /** `working`: the steps written above the answer in math and science (PW1), kept with it; only the answer is checked. */
-const AttemptSchema = z.strictObject({ response: z.string().max(20_000), working: z.string().max(20_000).optional().nullable() });
+/** `worked`: the response is the steps and the answer together, in the check-in's box (PW2), graded by a model. */
+const AttemptSchema = z.strictObject({ response: z.string().max(20_000), working: z.string().max(20_000).optional().nullable(), worked: z.boolean().optional() });
 const AppealSchema = z.strictObject({ reason: z.string().trim().max(1000).optional().nullable() });
 
 /**
@@ -64,6 +65,41 @@ export function secondOpinionConfig(config: Config, originalModel: string | null
   };
 }
 
+/**
+ * Problems answered as a lesson's check-in problem is (PW2, D110): in math and science, the steps and the answer in
+ * one box, graded by a model on the working and on reaching the answer the checker proved. Those checked by code
+ * from one line (a number, a formula, a quantity); not in an exam while it is open, and not for the youngest, who
+ * give the answer only. A model-graded answer to one of them is always a worked answer: code grades carry no model.
+ */
+const WORKED_TYPES = new Set(["numeric", "expression", "quantity"]);
+export function workedItem(row: Pick<ItemRow, "pack" | "type" | "examOpen">, goal: Pick<Goal, "audienceGrade">): boolean {
+  return (row.pack === "math" || row.pack === "science") && WORKED_TYPES.has(row.type) && !row.examOpen && bandOf(goal.audienceGrade)?.id !== "k2";
+}
+
+/** Grade a worked answer as a lesson's check-in problem is graded: the working and the final result, held to the proved answer. */
+export async function gradeWorked(deps: { streamer: Streamer; config: Config }, goal: Goal, item: { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, text: string): Promise<GradeResult> {
+  const g = await gradeOpenAnswer(
+    deps,
+    goal,
+    {
+      question: item.prompt,
+      rubric: [
+        `Sets the problem up and carries each step out correctly (one correct route, not the only one: ${item.solution.slice(0, 1500)})`,
+        "Reaches the correct final result",
+        // A quantity whose data sets its precision (the code check held this too).
+        ...(item.sigFigs ? [`Gives the final result to ${item.sigFigs} significant figures, with its unit (another number of significant figures is not right)`] : []),
+      ],
+      kind: "problem",
+      answer: item.answer ?? null,
+      // The answer was proved by the checker when the problem was written.
+      verified: !!item.answer,
+    },
+    text,
+    [],
+  );
+  return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm", model: g.model };
+}
+
 /** What the browser sees: the problem, and the answer/solution only once attempted or revealed. */
 export function publicItem(row: ItemRow) {
   const pack = practicePack(row.pack);
@@ -82,7 +118,8 @@ export function publicItem(row: ItemRow) {
     ),
     exam: row.examOpen,
     /** Model-graded: the learner may ask for a second opinion on their latest answer. */
-    appealable: !row.examOpen && !!pack?.appealable?.(item as never) && !![...row.attempts].reverse().find((a) => a.kind === "answer")?.model,
+    // (A worked answer (PW2) is model-graded too: a number, formula or quantity graded by a model was worked.)
+    appealable: !row.examOpen && (!!pack?.appealable?.(item as never) || WORKED_TYPES.has(row.type)) && !![...row.attempts].reverse().find((a) => a.kind === "answer")?.model,
     firstScore: first ? first.score : null,
     ...(done ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
   };
@@ -273,7 +310,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       if (row.examOpen) throw new HttpError(409, "exam", "Second opinions are available after the assessment is finished.");
       const pack = practicePack(row.pack);
       const item = pack?.schema.parse(row.body);
-      if (!pack || !item || !pack.appealable?.(item)) throw new HttpError(409, "not_appealable", "This answer was graded by code, so there's no second opinion to ask for.");
+      const workedAnswer = WORKED_TYPES.has(row.type);
+      if (!pack || !item || !(pack.appealable?.(item) || workedAnswer)) throw new HttpError(409, "not_appealable", "This answer was graded by code, so there's no second opinion to ask for.");
       const attempt = [...row.attempts].reverse().find((a) => a.kind === "answer" && a.response !== null);
       if (!attempt) throw new HttpError(409, "no_answer", "Answer the question first.");
       if (!attempt.model) throw new HttpError(409, "not_appealable", "This answer wasn't graded by a model, so there's no second opinion to ask for.");
@@ -284,7 +322,9 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       // A second opinion on an answer given in a standing exam belongs to the exam's cost (U2).
       const appealFeature = row.attempts[0]?.id === attempt.id ? examFeature(store, row.assessmentId) : undefined;
       const g = await withUsage({ goalId: goal.id, ...(appealFeature ? { feature: appealFeature } : {}) }, () =>
-        pack.grade(item, attempt.response!, { streamer: deps.streamer, config: second.config, verifier: deps.verifier, goal }),
+        workedAnswer
+          ? gradeWorked({ streamer: deps.streamer, config: second.config }, goal, item as { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, attempt.response!)
+          : pack.grade(item, attempt.response!, { streamer: deps.streamer, config: second.config, verifier: deps.verifier, goal }),
       );
       const { mastery } = store.appealAttempt(row.id, attempt.id, {
         reason: reason ?? null,
@@ -329,14 +369,28 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         const parsed = AttemptSchema.parse(body);
         response = parsed.response;
         working = parsed.working?.trim() ? parsed.working : null;
-        const refusal = pack.precheck?.(item, response);
+        // Steps and answer in one box (PW2): only for a problem that is answered that way here; otherwise the answer line.
+        const worked = !!parsed.worked && workedItem(row, goal);
+        if (parsed.worked && !worked) throw new HttpError(409, "not_worked", "This problem takes its answer on the answer line.");
+        if (worked && !response.trim()) throw new HttpError(422, "not_an_answer", "Write your working and your answer first.");
+        const refusal = worked ? null : pack.precheck?.(item, response);
         if (refusal) throw new HttpError(422, "not_an_answer", refusal);
-        if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
+        if (pack.needsVerifier && !deps.verifier && !worked) throw new HttpError(503, "verifier", "The checker isn't available.");
         const config = await loadConfig(home);
+        if (worked && !config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
         // Billed to the item's goal; an answer in a standing exam or original work is billed to that feature (U2).
         // Only while the exam is open: practising one of its questions afterwards is ordinary practice.
         const feature = row.examOpen ? examFeature(store, row.assessmentId) : undefined;
-        feedback = await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () => pack.grade(item, response!, { streamer: deps.streamer, config, verifier: deps.verifier, goal }));
+        try {
+          feedback = await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () =>
+            worked
+              ? gradeWorked({ streamer: deps.streamer, config }, goal, item as { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, response!)
+              : pack.grade(item, response!, { streamer: deps.streamer, config, verifier: deps.verifier, goal }),
+          );
+        } catch (err) {
+          if (worked && err instanceof ModelCallError) throw new HttpError(502, "grader", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
+          throw err;
+        }
         // Not read is not wrong (CK8): nothing is recorded, not even as a first attempt; it's written again.
         if (feedback.unreadable) throw new HttpError(422, "unreadable", `${feedback.feedback} It isn't counted: write it again.`);
       }

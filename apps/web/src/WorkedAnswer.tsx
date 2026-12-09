@@ -75,6 +75,7 @@ export function WorkedAnswer({
   beside,
   onWriting,
   disabled = false,
+  above,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -89,6 +90,8 @@ export function WorkedAnswer({
   onWriting?: (writing: boolean) => void;
   /** Read only, with no tools: an exam answer already recorded. */
   disabled?: boolean;
+  /** Between the tools and the box: a photo of the work sent from the phone, with what was read from it. */
+  above?: ReactNode;
 }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
   const [symbols, setSymbols] = useState(!compact);
@@ -181,6 +184,7 @@ export function WorkedAnswer({
     <div className={`worked-answer ${compact ? "compact" : ""}`}>
       {!compact && !disabled && tools}
       {!compact && !disabled && editor}
+      {above}
       <div className="worked-box">
         <textarea
           ref={(el) => {

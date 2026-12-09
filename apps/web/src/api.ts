@@ -672,7 +672,9 @@ export interface AppealResult {
 
 export const getPractice = (conceptId: string) => call<PracticeState>(`/api/concepts/${encodeURIComponent(conceptId)}/practice`);
 /** `working`: the steps above the answer in math and science (PW1), kept with it; only `response` is checked. */
-export const attempt = (itemId: string, response: string, working?: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/attempt`, { response, ...(working?.trim() ? { working } : {}) });
+/** `worked`: the response is the steps and the answer in one box, graded by a model as a check-in problem is (PW2). */
+export const attempt = (itemId: string, response: string, working?: string, worked = false) =>
+  send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/attempt`, { response, ...(working?.trim() ? { working } : {}), ...(worked ? { worked: true } : {}) });
 export const reveal = (itemId: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/reveal`, {});
 /** "This grade looks wrong": another model grades the latest answer again. */
 export const appeal = (itemId: string, reason: string | null) => send<AppealResult>("POST", `/api/items/${encodeURIComponent(itemId)}/appeal`, { reason });

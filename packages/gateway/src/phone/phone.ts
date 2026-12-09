@@ -40,6 +40,8 @@ export interface PhoneQuestion {
   gradable?: boolean;
   /** Graded by a model (it costs a call; the phone shows the estimate), or checked by code. */
   byModel?: boolean;
+  /** Answered with the steps and the answer together, graded on both (PW2): a practice problem in math or science. */
+  worked?: boolean;
 }
 
 /** Grading an answer sent from the phone, as Submit on the computer would (PH4). */

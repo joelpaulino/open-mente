@@ -8,7 +8,7 @@ import { friendlyModelError } from "./setup.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
-import { publicItem } from "./practice.ts";
+import { publicItem, workedItem } from "./practice.ts";
 import { practicePack } from "../packs/registry.ts";
 
 /** Kinds of practice answer that are plain text, so a typed answer from the phone can be used for them. */
@@ -72,11 +72,13 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       const pack = practicePack(row.pack);
       // Graded by a model (it costs a call), or checked by code.
       const parsed = pack?.schema.safeParse(row.body);
-      const byModel = !!(parsed?.success && pack?.appealable?.(parsed.data as never));
-      const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result, gradable: !item.exam, byModel };
+      // Worked out, steps and answer together, and graded by a model (PW2), as on the computer.
+      const worked = workedItem(row, store.conceptWithGoal(row.conceptId).goal);
+      const byModel = worked || !!(parsed?.success && pack?.appealable?.(parsed.data as never));
+      const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result, gradable: !item.exam, byModel, ...(worked ? { worked: true } : {}) };
       if (item.type === "choice" && item.options?.length) questions.push({ ...base, typed: true, answer: "choice", options: item.options });
       else if (item.type === "chronology" && item.events?.length) questions.push({ ...base, typed: true, answer: "order", options: item.events });
-      else questions.push({ ...base, typed: TYPED.has(item.type), answer: "text" });
+      else questions.push({ ...base, typed: TYPED.has(item.type) || worked, answer: "text" });
     } catch {
       // An item that is gone isn't asked.
     }
@@ -108,8 +110,9 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
         return { score: r.result.score, correct: question.answer === "choice" ? r.result.score >= 1 : null, feedback: r.result.feedback };
       }
       if (question.key.startsWith("item:")) {
-        const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: text });
-        return { score: r.score, correct: r.correct, feedback: r.feedback ?? null };
+        const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: text, ...(question.worked ? { worked: true } : {}) });
+        // A worked answer has a score, as a check-in's does: shown as a percentage, not right or wrong.
+        return { score: r.score, correct: question.worked ? null : r.correct, feedback: r.feedback ?? null };
       }
       throw new Error("This one is answered on your computer.");
     },
