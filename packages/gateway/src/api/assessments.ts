@@ -4,6 +4,7 @@ import { Assessments, needsPledge, type AssessmentRow } from "../assessment/asse
 import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { bandOf } from "../learner/band.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { publicItem, type PracticeDeps } from "./practice.ts";
@@ -34,6 +35,8 @@ export function assessmentView(store: Store, assessments: Assessments, a: Assess
     ...a,
     milestoneTitle: milestone?.title ?? null,
     checkpoint: milestone?.checkpoint ?? null,
+    // The age band of the goal's grade: the youngest answer without the formula box (PW1).
+    band: bandOf(store.getGoal(a.goalId).audienceGrade)?.id ?? null,
     items: assessments.itemIds(a.id).map((id) => publicItem(store.item(id))),
   };
 }

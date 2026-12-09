@@ -166,7 +166,7 @@ export function Assessment({ slug, goalStatement, start, onExit }: { slug: strin
 
       {a?.status === "done" && items.length > 0 && <h2 className="section-title">Your answers</h2>}
       {items.map((item: PracticeItem, i) => (
-        <ItemCard key={`${item.id}-${a?.status}`} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} />
+        <ItemCard key={`${item.id}-${a?.status}`} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} />
       ))}
 
       {a?.status === "open" && (

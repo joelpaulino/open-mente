@@ -869,4 +869,9 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX lesson_queue_order ON lesson_queue (position);
   `,
+  // 47 — the working shown with a practice answer (PW1): in math and science, the steps written in the check-in's
+  // box above the answer line. Only the answer is checked; the working is kept with it, as the learner wrote it.
+  `
+  ALTER TABLE attempts ADD COLUMN working TEXT;
+  `,
 ];

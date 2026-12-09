@@ -374,7 +374,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
       )}
 
       {sheet.items.map((item, i) => (
-        <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(next) => setSheet((s) => (s ? { ...s, items: s.items.map((x) => (x.id === next.id ? { ...x, ...next } : x)) } : s))} onAsk={tutor.askAbout} />
+        <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(next) => setSheet((s) => (s ? { ...s, items: s.items.map((x) => (x.id === next.id ? { ...x, ...next } : x)) } : s))} onAsk={tutor.askAbout} band={sheet.band ?? null} />
       ))}
 
       {done && (

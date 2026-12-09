@@ -154,4 +154,14 @@ describe("math practice", { timeout: 180_000 }, () => {
     expect((await post(`/api/concepts/${general}/practice`, {})).status).toBe(409);
     expect((await post("/api/items/nope/attempt", { response: "1" })).status).toBe(404);
   });
+
+  it("keeps the working written above an answer with it, and checks only the answer (PW1)", async () => {
+    const [numeric] = items;
+    // The working written above the answer (PW1) is kept with it, and returned with the item; only the answer is checked.
+    const worked = await (await post(`/api/items/${numeric!.id}/attempt`, { response: "27", working: "$\\int_0^3 x^2\\,dx = 9$, so 9" })).json();
+    expect(worked).toMatchObject({ correct: false, counted: false });
+    expect(worked.item.attempts.at(-1)).toMatchObject({ response: "27", working: "$\\int_0^3 x^2\\,dx = 9$, so 9" });
+    expect(((await (await post(`/api/items/${numeric!.id}/attempt`, { response: "9", working: "   " })).json()) as { item: { attempts: { working: string | null }[] } }).item.attempts.at(-1)!.working).toBeNull();
+    expect((await post(`/api/items/${numeric!.id}/attempt`, { response: "9", working: "x".repeat(20_001) })).status).toBe(400);
+  });
 });

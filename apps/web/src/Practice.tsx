@@ -6,6 +6,7 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathAnswer } from "./MathAnswer.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
+import { WorkedAnswer } from "./WorkedAnswer.tsx";
 import { ProblemTools } from "./ProblemTools.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
 
@@ -235,8 +236,16 @@ function progressText(p: PracticeProgress | null): string {
 /** Answers a model grades (the rest are checked by code, at no cost). */
 const MODEL_GRADED = new Set<PracticeItem["type"]>(["short", "essay", "revise", "analysis", "task"]);
 
-export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void; /** Put this problem to the tutor beside the page, where there is one. */ onAsk?: ((text: string) => void) | undefined }) {
+/** Answers checked by code from one line (a number, a formula, a quantity): in math and science, the check-in's box for the working sits above that line (PW1). */
+const ANSWER_LINE = new Set<PracticeItem["type"]>(["numeric", "expression", "quantity"]);
+
+export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: PracticeItem; n: number; onUpdate: (i: PracticeItem) => void; /** Put this problem to the tutor beside the page, where there is one. */ onAsk?: ((text: string) => void) | undefined; /** The age band the page is laid out for: the youngest give a number or a word, with no formula box. */ band?: api.Band | null }) {
   const costs = useActionEstimates();
+  // Math and science (not for the youngest): the check-in's answer box, with the formula editor and symbols (PW1).
+  // For an answer checked by code, it holds the working, above the answer line; for a written one, the answer itself.
+  const formulas = (item.pack === "math" || item.pack === "science") && band !== "k2";
+  const withWorking = formulas && ANSWER_LINE.has(item.type);
+  const [working, setWorking] = useState(() => [...item.attempts].reverse().find((a) => a.kind === "answer")?.working ?? "");
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
   const [artistGuess, setArtistGuess] = useState("");
@@ -263,7 +272,7 @@ export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: 
             : item.type === "identify"
               ? JSON.stringify({ artist: artistGuess.trim(), year: yearGuess.trim() })
               : response;
-      const r = await api.attempt(item.id, answer);
+      const r = await api.attempt(item.id, answer, withWorking ? working : undefined);
       setResult(r);
       onUpdate(r.item);
     } catch (e) {
@@ -295,7 +304,8 @@ export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: 
         <span className="row-end">
           <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
           {/* Not in an exam, which is closed-book: nothing is copied out or put to a tutor there. */}
-          {!item.exam && <ProblemTools parts={item} onAsk={onAsk} />}
+          {/* The tutor is shown the working too, when there is some. */}
+          {!item.exam && <ProblemTools parts={item} onAsk={onAsk && ((text) => onAsk(withWorking && working.trim() ? `${text}\n\nMy working so far:\n${working.trim()}` : text))} />}
         </span>
       </div>
       <ArtImage item={item} />
@@ -349,6 +359,9 @@ export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: 
             {unchanged ? " · edit the passage, then check" : ""}
           </span>
         </>
+      ) : item.type === "short" && formulas ? (
+        // As a check-in's question in science: the answer with its formulas, as it reads under the box.
+        <WorkedAnswer rows={4} max={4000} value={response} onChange={setResponse} placeholder={TYPE_HINT.short} label="Your answer" />
       ) : item.type === "short" ? (
         <textarea rows={3} value={response} maxLength={4000} placeholder={TYPE_HINT.short} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
       ) : item.type === "choice" ? (
@@ -367,6 +380,37 @@ export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: 
         </div>
       ) : item.type === "equation" ? (
         <EquationInput item={item} value={coefs} onChange={setCoefs} disabled={busy} />
+      ) : withWorking ? (
+        <div className="answer-with-working">
+          <WorkedAnswer rows={5} value={working} onChange={setWorking} placeholder="Work it out: your steps (optional)" label="Your working" disabled={!!item.exam && attempted} />
+          <div className="answer-line">
+            <span className="answer-line-label" aria-hidden="true">Answer</span>
+            {item.type === "quantity" ? (
+              <input
+                value={response}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={TYPE_HINT.quantity}
+                aria-label="Your answer"
+                onChange={(e) => setResponse(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && response.trim() && !busy) void check();
+                }}
+              />
+            ) : (
+              <MathAnswer
+                value={response}
+                onChange={setResponse}
+                onEnter={() => {
+                  if (response.trim() && !busy && !(item.exam && attempted)) void check();
+                }}
+                placeholder={TYPE_HINT[item.type]}
+                disabled={busy || (!!item.exam && attempted)}
+              />
+            )}
+          </div>
+          {!item.exam && <span className="hint">Only the answer is checked, by code. Your working is kept with it{onAsk ? ", and the tutor sees it when you ask about this problem" : ""}.</span>}
+        </div>
       ) : item.type === "numeric" || item.type === "expression" ? (
         <MathAnswer
           value={response}
@@ -403,7 +447,8 @@ export function ItemCard({ item, n, onUpdate, onAsk }: { item: PracticeItem; n: 
         ) : item.type === "choice" ? (
           <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} describe={(t) => item.options?.[Number(t)] ?? t} />
         ) : (
-          <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />
+          // A photo of the work, read, goes into the working; a typed answer from the phone, into the answer line.
+          <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} {...(withWorking ? { onUsePhoto: setWorking } : {})} />
         )
       )}
       <div className="actions">
@@ -547,7 +592,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
         <>
           {concept.pack === "visual-art" && <ArtUploads slug={state.goal.slug} />}
           {state.items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} onAsk={tutor.askAbout} />
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} onAsk={tutor.askAbout} band={state.band ?? null} />
           ))}
 
           <div className="panel next">

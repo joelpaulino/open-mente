@@ -13,7 +13,7 @@ const Drafts = createContext<{ sessionId: string | null; drafts: ReadonlyMap<str
  * the learner to check and correct before it becomes their answer. Reading it is one model call
  * (its cost is by the button). Once it is used, or not wanted, the photo is forgotten.
  */
-function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void }) {
+function PhonePhoto({ sessionId, photo, onUse, took, into = "answer" }: { sessionId: string; photo: Photo; onUse: (text: string) => void; /** Which box what was read goes into (PW1: a problem's working, above its answer line). */ into?: "answer" | "working"; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void }) {
   const costs = useActionEstimates();
   const [read, setRead] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
@@ -68,12 +68,12 @@ function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; phot
             <textarea rows={6} value={read} maxLength={6000} onChange={(e) => setRead(e.target.value)} />
           </label>
           <span className="phone-photo-actions">
-            <button type="button" className="btn small" disabled={!read.trim()} onClick={() => void done(read)}>Use this as my answer</button>
+            <button type="button" className="btn small" disabled={!read.trim()} onClick={() => void done(read)}>{into === "working" ? "Use this as my working" : "Use this as my answer"}</button>
             <button type="button" className="link" disabled={busy} onClick={() => void reading()}>{busy ? "Reading…" : "Read it again"}</button>
             <ActionCost estimate={costs?.handwriting} />
             <button type="button" className="link" onClick={() => void done(null)}>Discard the photo</button>
           </span>
-          <span className="hint">Using it puts it in the answer box and forgets the photo. You still submit the answer yourself.</span>
+          <span className="hint">{into === "working" ? "Using it puts it in the working box (replacing what is there) and forgets the photo. Write the answer on the answer line, then check it." : "Using it puts it in the answer box and forgets the photo. You still submit the answer yourself."}</span>
         </>
       )}
       {error && <span className="error-text" role="alert">{error}</span>}
@@ -85,7 +85,7 @@ function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; phot
  * Beside an answer box: the answer typed on the phone for that question (PH1), with a button to put
  * it in the box. It is a draft: nothing is graded until the learner submits it here.
  */
-export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void; /** How a choice or an order reads (the phone sends option numbers). */ describe?: (text: string) => string }) {
+export function PhoneDraft({ k, current, onUse, onUsePhoto, describe }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void; /** Where what was read from a photo goes, when not the answer box: the working (PW1). */ onUsePhoto?: (text: string) => void; /** How a choice or an order reads (the phone sends option numbers). */ describe?: (text: string) => string }) {
   const all = useContext(Drafts);
   const draft = all.drafts.get(k);
   const photo = all.photos.get(k);
@@ -103,7 +103,7 @@ export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** Wha
   // Both, when the phone sent both for the question.
   return (
     <>
-      {photo && id && <PhonePhoto sessionId={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} />}
+      {photo && id && <PhonePhoto sessionId={id} photo={photo} onUse={onUsePhoto ?? onUse} into={onUsePhoto ? "working" : "answer"} took={(status) => all.took(id, status)} />}
       {typed}
     </>
   );
