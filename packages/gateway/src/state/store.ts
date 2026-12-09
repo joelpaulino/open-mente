@@ -435,7 +435,10 @@ const RATING_SCORE: Record<Grade, number> = { [Rating.Again]: 0, [Rating.Hard]: 
 export class Store {
   readonly db: Db;
   readonly #now: () => Date;
-  readonly #scheduler = fsrs({ enable_fuzz: false });
+  // Long-term scheduling only (WU1): reviews are the warm-up at the start of a lesson, not drills within one, so a card
+  // isn't brought back the same day (FSRS's short-term learning steps): "Forgot" brings it back the next day, "Good"
+  // a few days later.
+  readonly #scheduler = fsrs({ enable_fuzz: false, enable_short_term: false });
 
   constructor(path: string, now: () => Date = () => new Date()) {
     this.db = new Db(path);
@@ -1365,7 +1368,10 @@ export class Store {
 
   // ---------- spaced repetition (FSRS) ----------
 
+  /** A card for a concept; one with the same question already there is kept instead (WU1): a lesson written again doesn't add it twice. */
   addCard(conceptId: string, front: string, back: string): string {
+    const same = this.db.get<{ id: string }>("SELECT id FROM cards WHERE concept_id = ? AND lower(trim(front)) = lower(trim(?))", this.studiedAs(conceptId), front);
+    if (same) return same.id;
     const id = randomUUID();
     const card = createEmptyCard(this.#now());
     this.db.run(

@@ -874,4 +874,20 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE attempts ADD COLUMN working TEXT;
   `,
+  // 48 — a flashcard made twice for a concept (WU1): a lesson on it written again added its cards again, so the same
+  // question came up twice in a warm-up. One copy is kept: the one reviewed most (so no review history is lost where
+  // only one copy was reviewed), else the older one.
+  `
+  DELETE FROM cards WHERE EXISTS (
+    SELECT 1 FROM cards kept
+    WHERE kept.concept_id = cards.concept_id
+      AND lower(trim(kept.front)) = lower(trim(cards.front))
+      AND kept.id <> cards.id
+      AND (
+        (SELECT COUNT(*) FROM review_log WHERE card_id = kept.id) > (SELECT COUNT(*) FROM review_log WHERE card_id = cards.id)
+        OR ((SELECT COUNT(*) FROM review_log WHERE card_id = kept.id) = (SELECT COUNT(*) FROM review_log WHERE card_id = cards.id)
+          AND (kept.created_at < cards.created_at OR (kept.created_at = cards.created_at AND kept.id < cards.id)))
+      )
+  );
+  `,
 ];
