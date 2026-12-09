@@ -552,7 +552,8 @@ describe("spaced repetition", () => {
     expect(store.dueCards(g.id)).toHaveLength(1);
 
     const good = store.reviewCard(card, Rating.Good);
-    expect(new Date(good.due).getTime()).toBeGreaterThan(clock.getTime());
+    // Not the same day (WU1): reviews are a lesson's warm-up, so a card remembered comes back days later.
+    expect(new Date(good.due).getTime() - clock.getTime()).toBeGreaterThanOrEqual(2 * 86_400_000);
     expect(store.dueCards(g.id)).toHaveLength(0);
     expect(good.mastery.evidenceCount).toBe(1);
     expect(store.db.get<{ grader: string; score: number }>("SELECT grader, score FROM evidence")).toEqual({ grader: "self", score: 0.85 });
@@ -561,10 +562,39 @@ describe("spaced repetition", () => {
     clock = new Date(new Date(good.due).getTime() + 60_000);
     expect(store.dueCards(g.id)).toHaveLength(1);
     const again = store.reviewCard(card, Rating.Again);
-    expect(new Date(again.due).getTime() - clock.getTime()).toBeLessThan(86_400_000);
-    // Still in FSRS's learning phase after one "Good", so "Again" isn't a lapse yet.
-    expect(store.allCards(g.id)[0]).toMatchObject({ reps: 2, lapses: 0 });
+    // Forgotten: back the next day, not later the same day.
+    expect(new Date(again.due).getTime() - clock.getTime()).toBe(86_400_000);
+    expect(store.allCards(g.id)[0]).toMatchObject({ reps: 2 });
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM review_log")!.n).toBe(2);
+  });
+
+  it("doesn't add a concept's card twice, as a lesson on it written again would (WU1)", () => {
+    const g = store.createGoal(GOAL);
+    const c = store.addConcept(g.id, { title: "Commas", pack: "writing", masteryCriteria: "x" });
+    const other = store.addConcept(g.id, { title: "Clauses", pack: "writing", masteryCriteria: "x" });
+    const first = store.addCard(c, "What are the FANBOYS?", "for, and, nor, but, or, yet, so");
+    expect(store.addCard(c, "  what are the FANBOYS? ", "The coordinating conjunctions")).toBe(first);
+    // Another concept may ask the same.
+    expect(store.addCard(other, "What are the FANBOYS?", "for, and, nor, but, or, yet, so")).not.toBe(first);
+    expect(store.allCards(g.id)).toHaveLength(2);
+  });
+
+  it("migration 48 removes the copies already made, keeping the one reviewed most, else the older (WU1)", () => {
+    const g = store.createGoal(GOAL);
+    const c = store.addConcept(g.id, { title: "Commas", pack: "writing", masteryCriteria: "x" });
+    const insert = (id: string, front: string, at: string) =>
+      store.db.run("INSERT INTO cards (id, concept_id, front, back, fsrs, due, created_at) SELECT ?, concept_id, ?, back, fsrs, due, ? FROM cards LIMIT 1", id, front, at);
+    store.addCard(c, "seed", "b");
+    insert("a1", "What are the FANBOYS?", "2026-01-01T00:00:00.000Z");
+    insert("a2", "what are the fanboys? ", "2026-01-02T00:00:00.000Z");
+    insert("b1", "Name four ways to fix a comma splice.", "2026-01-01T00:00:00.000Z");
+    insert("b2", "Name four ways to fix a comma splice.", "2026-01-02T00:00:00.000Z");
+    store.reviewCard("b2", Rating.Good);
+    store.db.raw.exec(MIGRATIONS[47]!);
+    const ids = store.allCards(g.id).map((k) => k.id).filter((id) => id.length === 2).sort();
+    // The older copy where neither was reviewed; the reviewed copy, though newer, where one was.
+    expect(ids).toEqual(["a1", "b2"]);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM review_log")!.n).toBe(1);
   });
 });
 

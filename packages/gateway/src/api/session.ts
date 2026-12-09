@@ -753,10 +753,11 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     }
     let cardsAdded = 0;
     if (bp.focus && assets.lesson && !s.progress.cardsAdded) {
-      for (const c of assets.lesson.cards) {
-        store.addCard(bp.focus.conceptId, c.front, c.back);
-        cardsAdded++;
-      }
+      // Only new cards are counted: one the concept already has isn't added again (WU1).
+      const count = () => store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM cards")!.n;
+      const before = count();
+      for (const c of assets.lesson.cards) store.addCard(bp.focus.conceptId, c.front, c.back);
+      cardsAdded = count() - before;
     }
     // The lesson's check score: its own questions, not extra ones asked for while checking.
     const checks = checksOf(s).filter((c) => !assets.lesson?.checkQuestions[c.index]?.extra);
