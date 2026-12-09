@@ -457,8 +457,13 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .bubble .math-text { font-size: 14.5px; gap: 6px; }
 .bubble.user { align-self: flex-end; background: var(--accent-soft); }
 .bubble.assistant { align-self: flex-start; background: var(--surface-2); }
-.tutor-input { display: flex; gap: 8px; align-items: flex-end; }
-.tutor-input textarea { min-height: 44px; }
+/* The tutor's composer: the box at the full width, then one row: the formula tools at its start, the cost and Send at its end. */
+.tutor-input { display: grid; gap: 6px; }
+.tutor-input textarea { min-height: 44px; width: 100%; }
+.composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.composer-row .worked-tools { flex: 1 1 auto; }
+.composer-send { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.composer-send .hint { font-size: 12.5px; }
 /* A math or science chat: the question box with its formula editor above it and the question as it reads under it. */
 .tutor-input.with-formulas { display: block; }
 .worked-box { display: flex; gap: 8px; align-items: flex-end; }
@@ -832,6 +837,11 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .ask-selection .btn { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
 .asking-about { display: grid; gap: 4px; margin-bottom: 6px; }
+/* "Asking about" with its × at the end: the quote is taken off the question there. */
+.asking-about-head { display: flex; align-items: center; justify-content: space-between; }
+.icon-btn.small { width: 26px; height: 26px; padding: 0; font-size: 17px; line-height: 1; }
+/* Taking a quote off isn't deleting anything: not the red of a delete. */
+.asking-about-head .icon-btn:hover { color: var(--fg); }
 .asking-about .asked-about { max-height: 150px; overflow: auto; }
 .asked-about .math-text { font-size: inherit; line-height: 1.5; }
 .asked-about .math-text > :first-child { margin-top: 0; }
@@ -1068,7 +1078,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-foot { font-size: 12.5px; }
 .tutor-foot .hint, .tutor-foot .link { font-size: 12.5px; }
 .tutor-ask-row input { flex: 1; min-width: 160px; }
-.tutor-about { display: grid; gap: 2px; justify-items: start; }
+.tutor-about { display: grid; gap: 2px; }
 
 /* A research space: the document, its contents, and the tutor and notebook beside it (D66) */
 .space-room { display: flex; flex-direction: column; gap: 18px; }

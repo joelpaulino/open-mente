@@ -320,8 +320,11 @@ export function SpaceTutor({
       >
         {about && (
           <div className="tutor-about">
+            <div className="asking-about-head">
+              <span className="hint">Asking about</span>
+              <button type="button" className="icon-btn small" aria-label="Remove" title="Don't ask about this" onClick={() => setAbout(null)}>×</button>
+            </div>
             <blockquote>{about.text.length > 200 ? `${about.text.slice(0, 200)}…` : about.text}</blockquote>
-            <button type="button" className="link" onClick={() => setAbout(null)}>Remove</button>
           </div>
         )}
         <div className="tutor-ask-row">

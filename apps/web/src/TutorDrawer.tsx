@@ -238,14 +238,16 @@ export function TutorDrawer({
       {error && <p className="error-text">{error}</p>}
       {quote && (
         <div className="asking-about">
-          <span className="hint">Asking about:</span>
+          <div className="asking-about-head">
+            <span className="hint">Asking about</span>
+            <button type="button" className="icon-btn small" aria-label="Remove" title="Don't ask about this" onClick={onClearQuote}>×</button>
+          </div>
           {/* Read as it is on the page, formulas drawn; a long one scrolls in its box. */}
           <blockquote className="asked-about"><MathText text={quote} /></blockquote>
-          <button type="button" className="link" onClick={onClearQuote}>Remove</button>
         </div>
       )}
       {formulas ? (
-        // A math or science chat: the box with its formula editor and symbols; Send sits beside the box itself.
+        // A math or science chat: the box, then the formula tools, the cost and Send in one row under it.
         <div className="tutor-input with-formulas">
           <WorkedAnswer
             compact
@@ -258,16 +260,26 @@ export function TutorDrawer({
             placeholder={placeholder}
             onKeyDown={sendOnEnter}
             onWriting={setWriting}
-            beside={sendButton}
+            beside={
+              <>
+                <ActionCost estimate={costs?.tutor} per="a reply" />
+                {sendButton}
+              </>
+            }
           />
         </div>
       ) : (
+        // The same composer without the formula tools: the box, then the cost and Send under it at the end.
         <div className="tutor-input">
           <textarea rows={2} ref={inputRef} value={question} maxLength={QUESTION_MAX} placeholder={placeholder} onChange={(e) => setQuestion(e.target.value)} onKeyDown={sendOnEnter} />
-          {sendButton}
+          <div className="composer-row">
+            <div className="composer-send">
+              <ActionCost estimate={costs?.tutor} per="a reply" />
+              {sendButton}
+            </div>
+          </div>
         </div>
       )}
-      <ActionCost estimate={costs?.tutor} per="a reply" />
       {gradedOption && <label className="check graded-switch">
         <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
         <span>
