@@ -363,6 +363,9 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .worksheet-concepts .check { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
 .worksheet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .worksheet-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+/* Delete sits at the end of its row (WS7); asked, the question takes the row's width */
+.worksheet-list li .worksheet-delete { margin-left: auto; }
+.worksheet-list li .confirm-inline { flex-basis: 100%; }
 .paper-marks { display: grid; gap: 12px; }
 .paper-marks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .paper-marks fieldset { border: 0; margin: 0; padding: 4px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; }

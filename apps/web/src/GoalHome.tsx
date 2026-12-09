@@ -361,6 +361,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const tutorPanel = useLessonPanel(hasTutor && tutorOpen);
   // Concepts that can be on a worksheet (D103): they have practice of their own.
   const sheetConcepts = hasTutor ? concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
+  // Read the page's worksheets again after one is deleted in the Worksheets dialog (WS7).
+  const [sheetsRead, setSheetsRead] = useState(0);
   const [makingSheet, setMakingSheet] = useState(false);
   // The plan's facts in a line each (the detail opens under it).
   const tf = plan?.status === "approved" ? plan.plan.timeFit : null;
@@ -419,7 +421,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               </button>
             )}
           </nav>
-          {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />}
+          {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} />}
           {tutorOpen && <PanelResizer {...tutorPanel} />}
           {/* Hidden, not removed, when closed: a question half typed stays as it was. */}
           <aside className="tutor" hidden={!tutorOpen} aria-label="Ask the tutor">
@@ -988,7 +990,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
 
       {/* Worksheets (D103) made for this goal; one is made from the strip at the right. */}
-      {plan?.status === "approved" && !goal.space && <WorksheetsPanel slug={goal.slug} onOpen={onWorksheet} />}
+      {plan?.status === "approved" && !goal.space && <WorksheetsPanel key={sheetsRead} slug={goal.slug} onOpen={onWorksheet} />}
 
       <div className="panel">
         <div>

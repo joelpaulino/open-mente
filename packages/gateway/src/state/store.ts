@@ -1962,7 +1962,7 @@ export class Store {
   deleteWorksheet(id: string): void {
     const w = this.worksheet(id);
     this.db.run("DELETE FROM worksheets WHERE id = ?", w.id);
-    this.addJournal(w.goalId, "practice", `Worksheet "${w.title}" removed; its problems stay as practice.`);
+    this.addJournal(w.goalId, "practice", `Worksheet "${w.title}" deleted; its problems stay as practice.`);
   }
 
   /** The ids of a concept's items that belong to a worksheet: they are answered there, not on the practice page. */

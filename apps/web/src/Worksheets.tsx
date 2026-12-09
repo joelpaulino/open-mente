@@ -14,6 +14,39 @@ const CONCEPTS_MAX = 6;
 const result = (w: { problems: number; answered: number; right: number }) =>
   w.answered === 0 ? `${w.problems} problem${w.problems === 1 ? "" : "s"} · not started` : w.answered < w.problems ? `${w.answered} of ${w.problems} answered · ${w.right} right` : `${w.right} of ${w.problems} right`;
 
+/** What deleting a worksheet keeps: said beside every Delete. */
+const KEPT = "Its problems stay with their concepts as practice, and what was answered still counts.";
+
+/**
+ * A worksheet in a list (the goal's page, the Worksheet button): its title opens it; how far it is done; and
+ * Delete, asked first (WS7).
+ */
+function WorksheetRow({ w, disabled = false, onOpen, onDeleted }: { w: WorksheetSummary; disabled?: boolean; onOpen: (id: string) => void; onDeleted: (id: string) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <li>
+      <button type="button" className="link" disabled={disabled} onClick={() => onOpen(w.id)}>{w.title}</button>
+      <span className="hint">{result(w)} · {w.code}</span>
+      <ConfirmButton
+        className="btn ghost small worksheet-delete"
+        disabled={disabled}
+        label={`Delete worksheet ${w.title}`}
+        ask={`Delete “${w.title}”? ${KEPT}`}
+        yes="Delete worksheet"
+        onConfirm={() =>
+          void api.deleteWorksheet(w.id).then(
+            () => onDeleted(w.id),
+            (e: Error) => setError(e.message),
+          )
+        }
+      >
+        Delete
+      </ConfirmButton>
+      {error && <span className="error-text">{error}</span>}
+    </li>
+  );
+}
+
 function progressText(p: WorksheetProgress | null): string {
   if (!p) return "Starting…";
   const about = p.concept ? ` for “${p.concept}”` : "";
@@ -35,6 +68,7 @@ export function WorksheetMaker({
   preset,
   onOpen,
   onClose,
+  onDeleted,
 }: {
   slug: string;
   /** Concepts that can be on a worksheet (they have practice of their own). */
@@ -45,6 +79,8 @@ export function WorksheetMaker({
   preset?: { count: number; title: string } | null;
   onOpen: (id: string) => void;
   onClose: () => void;
+  /** A worksheet was deleted here (WS7): lists elsewhere read theirs again. */
+  onDeleted?: () => void;
 }) {
   const only = concepts.length === 1 ? concepts[0]! : null;
   const [picked, setPicked] = useState<string[]>(only ? [only.id] : []);
@@ -130,10 +166,10 @@ export function WorksheetMaker({
             {stay && <p className="hint">Opening one leaves this lesson; you can come back to it from the goal's page.</p>}
             <ul className="worksheet-list" role="list">
               {sheets.map((w) => (
-                <li key={w.id}>
-                  <button type="button" className="link" disabled={busy} onClick={() => onOpen(w.id)}>{w.title}</button>
-                  <span className="hint">{result(w)} · {w.code}</span>
-                </li>
+                <WorksheetRow key={w.id} w={w} disabled={busy} onOpen={onOpen} onDeleted={(id) => {
+                    setSheets((l) => l?.filter((x) => x.id !== id) ?? l);
+                    onDeleted?.();
+                  }} />
               ))}
             </ul>
           </section>
@@ -199,10 +235,7 @@ export function WorksheetsPanel({ slug, onOpen }: { slug: string; onOpen: (id: s
       </div>
       <ul className="worksheet-list" role="list">
         {list.map((w) => (
-          <li key={w.id}>
-            <button type="button" className="link" onClick={() => onOpen(w.id)}>{w.title}</button>
-            <span className="hint">{result(w)} · {w.code}</span>
-          </li>
+          <WorksheetRow key={w.id} w={w} onOpen={onOpen} onDeleted={(id) => setList((l) => l?.filter((x) => x.id !== id) ?? l)} />
         ))}
       </ul>
     </div>
@@ -337,10 +370,10 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
       )}
 
       <div className="actions">
-        <ConfirmButton className="btn ghost small" ask="Remove this worksheet?" yes="Remove worksheet" onConfirm={() => void api.deleteWorksheet(sheet.id).then(onBack).catch((e: Error) => setError(e.message))}>
-          Remove worksheet
+        <ConfirmButton className="btn ghost small" ask="Delete this worksheet?" yes="Delete worksheet" onConfirm={() => void api.deleteWorksheet(sheet.id).then(onBack).catch((e: Error) => setError(e.message))}>
+          Delete worksheet
         </ConfirmButton>
-        <span className="hint">Its problems stay with their concepts as practice, and what was answered still counts.</span>
+        <span className="hint">{KEPT}</span>
       </div>
       {error && <p className="alert error">{error}</p>}
     </section>

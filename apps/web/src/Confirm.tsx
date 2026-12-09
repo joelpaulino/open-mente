@@ -38,7 +38,13 @@ export function ConfirmButton({
     );
   }
   return (
-    <span className="confirm-inline" role="alertdialog" aria-label={ask} onKeyDown={(e) => e.key === "Escape" && setAsking(false)}>
+    <span className="confirm-inline" role="alertdialog" aria-label={ask} onKeyDown={(e) => {
+        // Backs out of the question only: inside a dialog, Escape would close the dialog too.
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        setAsking(false);
+      }}>
       <span>{ask}</span>
       <button
         type="button"
