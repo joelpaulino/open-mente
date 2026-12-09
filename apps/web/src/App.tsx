@@ -772,6 +772,7 @@ export function App() {
             onStudy={(c) => void startSession(goal.goal.slug, goal.goal.statement, c, null)}
             onReadLesson={(id) => readLesson(id, "goal")}
             onQueued={() => void readQueue()}
+            onStartQueued={startQueued}
             onRead={(id, passage) => {
               setReading(id);
               setReadingAt({ passage: passage ?? null, from: "goal" });

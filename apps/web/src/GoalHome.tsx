@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { AssessmentStart } from "./Assessment.tsx";
 import * as api from "./api.ts";
 import type { ConceptView, GoalSummary } from "./api.ts";
@@ -16,6 +16,11 @@ import { EstimateNote } from "./FeatureUsage.tsx";
 import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
 import { RowMenu } from "./RowMenu.tsx";
+import { Reviews } from "./Reviews.tsx";
+import { ordinal, rowState, type RowFacts } from "./conceptRow.ts";
+
+/** What a lesson being built in the queue is doing, on its concept's row. */
+const BUILD_STAGE: Record<string, string> = { planning: "choosing what to cover", lesson: "writing the explanation", practice: "making practice" };
 import { WorksheetMaker, WorksheetsPanel } from "./Worksheets.tsx";
 
 /**
@@ -106,6 +111,8 @@ interface Props {
   onStudy: (concept: { id: string; title: string }) => void;
   /** A lesson was added to the lesson queue (QU1). */
   onQueued?: () => void;
+  /** Opens a lesson the queue built (as the Queue page does). */
+  onStartQueued?: (item: api.QueueItem) => void;
   /** Read a finished lesson again, as it was taken (LS1). */
   onReadLesson?: (sessionId: string) => void;
   /** Start the next session, optionally with what it should focus on (H1). */
@@ -116,7 +123,7 @@ interface Props {
   onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onStartQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -313,34 +320,63 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       live = false;
     };
   }, [goal.slug, summary]);
-  // Concepts whose lesson is in the lesson queue (QU1): their Queue button says so.
-  const [inQueue, setInQueue] = useState<Set<string>>(new Set());
+  // What each concept row shows (T4): the lesson queue (QU1), the goal's own lesson (under way or prepared ahead),
+  // and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
+  const [queueItems, setQueueItems] = useState<api.QueueItem[]>([]);
+  const [ownLesson, setOwnLesson] = useState<RowFacts["session"]>(null);
+  const [dueByConcept, setDueByConcept] = useState<Map<string, api.DueCard[]>>(new Map());
   const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
+  const [lookAgain, setLookAgain] = useState(0);
+  // The goal's own lesson being written ("Build and start now"): its row is built once it's done.
+  const [preparing, setPreparing] = useState(false);
   useEffect(() => {
     let live = true;
     void api
       .getLessonQueue()
-      .then((q) => live && setInQueue(new Set(q.items.filter((i) => i.goalSlug === goal.slug && i.state !== "failed").map((i) => i.conceptId))))
+      .then((q) => live && setQueueItems(q.items))
+      .catch(() => {});
+    void api
+      .getSession(goal.slug)
+      .then((s) => {
+        if (!live) return;
+        setPreparing(!!s.preparing);
+        setOwnLesson(s.session ? { status: s.session.status, fresh: s.session.fresh, focusId: s.session.blueprint.focus?.conceptId ?? null } : null);
+        const due = new Map<string, api.DueCard[]>();
+        for (const card of s.dueCards) due.set(card.conceptId, [...(due.get(card.conceptId) ?? []), card]);
+        setDueByConcept(due);
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [goal.slug]);
-  const queue = (c: { id: string }) => {
+  }, [goal.slug, summary, lookAgain]);
+  const building = preparing || queueItems.some((i) => i.goalSlug === goal.slug && (i.state === "waiting" || i.state === "building"));
+  useEffect(() => {
+    if (!building) return;
+    const t = setInterval(() => setLookAgain((n) => n + 1), 4000);
+    return () => clearInterval(t);
+  }, [building]);
+  const queue = (c: { id: string; title: string }) => {
     setQueueError(null);
-    setInQueue((s) => new Set(s).add(c.id));
+    // Shown as queued at once; the queue's own answer replaces it.
+    setQueueItems((q) => [...q, { id: `new-${c.id}`, goalSlug: goal.slug, goalStatement: goal.statement, learnerId: "", learnerName: null, conceptId: c.id, conceptTitle: c.title, context: null, state: "waiting", stage: null, message: null }]);
     api
       .queueLesson(goal.slug, c.id)
-      .then(() => onQueued?.())
+      .then((q) => {
+        setQueueItems(q.items);
+        onQueued?.();
+      })
       .catch((e: Error) => {
-        setInQueue((s) => {
-          const t = new Set(s);
-          t.delete(c.id);
-          return t;
-        });
+        setQueueItems((q) => q.filter((i) => i.id !== `new-${c.id}`));
         setQueueError({ id: c.id, message: e.message });
       });
   };
+  const queueChange = (c: { id: string }, change: Promise<api.LessonQueueView>) => {
+    setQueueError(null);
+    change.then((q) => setQueueItems(q.items)).catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
+  };
+  // A concept whose due cards are being reviewed on its row.
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const [assess, setAssess] = useState<Awaited<ReturnType<typeof api.listAssessments>> | null>(null);
   useEffect(() => {
     if (concepts.length) api.listAssessments(goal.slug).then(setAssess).catch(() => setAssess(null));
@@ -706,7 +742,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               <RoadmapCost estimate={estimate} remaining />
               {estimate && concepts.length > 0 && (
                 <p className="hint">
-                  <strong>Study</strong> any concept for a lesson about it on the spot, or <strong>Queue</strong> it to have it built in the background: <CostHint estimate={estimate.session} per="a lesson" />.
+                  <strong>Build lesson</strong> on any concept writes its lesson in the background, to start when you like: <CostHint estimate={estimate.session} per="a lesson" />.
                 </p>
               )}
               </details>
@@ -792,53 +828,114 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           Plan this topic
                         </button>
                       )}
-                      {!c.subgoal && !c.sameAs && onReadLesson && lastLesson.has(c.id) && (
-                        <button type="button" className="btn ghost small" title="The lesson you took, as it was: free, nothing is written again" onClick={() => onReadLesson(lastLesson.get(c.id)!)}>
-                          Read lesson
-                        </button>
-                      )}
-                      {!c.subgoal && !c.big && !c.sameAs && (c.status !== "locked" || goal.mode === "relaxed") && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          title={c.status === "mastered" ? `A new refresher lesson on this concept${estimate ? ` (${costText(estimate.session, "a lesson")})` : ""}` : "A lesson on this concept now: explanation, check and practice"}
-                          onClick={() => onStudy({ id: c.id, title: c.title })}
-                        >
-                          Study
-                        </button>
-                      )}
-                      {!c.subgoal && !c.big && !c.sameAs && (c.status !== "locked" || goal.mode === "relaxed") && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          disabled={inQueue.has(c.id)}
-                          title={`${inQueue.has(c.id) ? "In the lesson queue" : "Build this lesson in the background, after the others in your queue"}${estimate ? ` (${costText(estimate.session, "a lesson")})` : ""}`}
-                          onClick={() => queue(c)}
-                        >
-                          {inQueue.has(c.id) ? "Queued" : "Queue"}
-                        </button>
-                      )}
-                      {!c.subgoal && !c.big && !c.sameAs && c.practice && (c.status !== "locked" || goal.mode === "relaxed") && (
-                        <button type="button" className="btn ghost small" onClick={() => onPractice(c.id)}>Practice</button>
-                      )}
-                      <RowMenu
-                        label={`More for ${c.title}`}
-                        items={
-                          c.subgoal?.shared
-                            ? [{ label: "Stop using that goal for this topic", hint: `It is this roadmap's own again, to plan or study here. "${c.subgoal.statement}" and everything in it stay as they are`, onSelect: () => void ownRoadmap(c.id) }]
-                            : c.sameAs
-                            ? [{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]
-                            : !c.subgoal && !c.big && c.status !== "mastered"
-                              ? [
-                                  { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => (setLinking(null), setBreaking({ id: c.id, context: "", busy: false, error: null })) },
-                                  { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => void openLinking(c.id) },
-                                ]
-                              : []
+                      {(() => {
+                        // One main action for where the concept's lesson stands, the rest in the menu (T4).
+                        const cost = estimate ? ` (${costText(estimate.session, "a lesson")})` : "";
+                        const read = onReadLesson && lastLesson.has(c.id) ? () => onReadLesson(lastLesson.get(c.id)!) : null;
+                        type Item = { label: string; hint?: string; onSelect: () => void };
+                        const links: Item[] =
+                          c.status !== "mastered"
+                            ? [
+                                { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => (setLinking(null), setBreaking({ id: c.id, context: "", busy: false, error: null })) },
+                                { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => void openLinking(c.id) },
+                              ]
+                            : [];
+                        if (c.subgoal?.shared) return <RowMenu label={`More for ${c.title}`} items={[{ label: "Stop using that goal for this topic", hint: `It is this roadmap's own again, to plan or study here. "${c.subgoal.statement}" and everything in it stay as they are`, onSelect: () => void ownRoadmap(c.id) }]} />;
+                        if (c.sameAs) return <RowMenu label={`More for ${c.title}`} items={[{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]} />;
+                        if (c.subgoal) return null;
+                        const readItem: Item[] = read ? [{ label: c.status === "mastered" ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
+                        if (c.big) return <RowMenu label={`More for ${c.title}`} items={readItem} />;
+                        const state = rowState(c, { session: ownLesson, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
+                        const study = () => {
+                          onStudy({ id: c.id, title: c.title });
+                          // Its lesson is being written now: look again, so the row follows it.
+                          setTimeout(() => setLookAgain((n) => n + 1), 1000);
+                        };
+                        const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
+                        const refresher: Item = { label: "Build a refresher lesson", hint: `A new lesson on it, built in the background${cost}`, onSelect: () => queue(c) };
+                        let main: ReactNode = null;
+                        let items: Item[] = [];
+                        switch (state.kind) {
+                          case "new":
+                            main = (
+                              <>
+                                {estimate && <CostHint estimate={estimate.session} />}
+                                <button type="button" className="btn secondary small" title={`Write this lesson in the background, then start it when you like${cost}`} onClick={() => queue(c)}>Build lesson</button>
+                              </>
+                            );
+                            items = [{ label: "Build and start now", hint: `Write it now and open it when it's ready${cost}`, onSelect: study }, ...practice, ...readItem, ...links];
+                            break;
+                          case "queued":
+                          case "building":
+                            main = (
+                              <span className="row-status" role="status">
+                                {state.kind === "queued" ? `Queued · ${ordinal(state.position)} in line` : <><span className="row-dot" aria-hidden="true" />Building · {BUILD_STAGE[state.item.stage ?? ""] ?? "starting"}…</>}
+                              </span>
+                            );
+                            items = [{ label: state.kind === "queued" ? "Remove from queue" : "Cancel", hint: "Nothing is built; you can build it again later", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+                            break;
+                          case "failed":
+                            main = <button type="button" className="btn secondary small" title={`${state.item.message ?? "It couldn't be built"}${cost}`} onClick={() => queueChange(c, api.retryQueuedLesson(state.item.id))}>Try again</button>;
+                            items = [{ label: "Remove from queue", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+                            break;
+                          case "built": {
+                            const item = state.item;
+                            main = (
+                              <button type="button" className="btn small" title="Opens the lesson as it was built: nothing is written again" onClick={() => (item && onStartQueued ? onStartQueued(item) : study())}>
+                                Start lesson
+                              </button>
+                            );
+                            items = [
+                              ...practice,
+                              ...(item ? [{ label: "Build it again", hint: `A new lesson in place of this one${cost}`, onSelect: () => queueChange(c, api.unqueueLesson(item.id).then(() => api.queueLesson(goal.slug, c.id))) }] : []),
+                              ...readItem,
+                              ...links,
+                            ];
+                            break;
+                          }
+                          case "open":
+                            main = <button type="button" className="btn small" onClick={study}>Continue lesson</button>;
+                            items = [...practice, ...readItem];
+                            break;
+                          case "due":
+                            main = (
+                              <button type="button" className="btn secondary small" aria-expanded={reviewing === c.id} onClick={() => setReviewing(reviewing === c.id ? null : c.id)}>
+                                Review · {state.cards} card{state.cards === 1 ? "" : "s"}
+                              </button>
+                            );
+                            items = [...readItem, refresher, ...practice];
+                            break;
+                          case "mastered":
+                            main = read && <button type="button" className="btn ghost small" title="The lesson you took, as it was: free, nothing is written again" onClick={read}>Read lesson</button>;
+                            items = [refresher, ...practice];
+                            break;
+                          case "locked":
+                            items = [...readItem, ...links];
+                            break;
                         }
-                      />
+                        return (
+                          <>
+                            {main}
+                            <RowMenu label={`More for ${c.title}`} items={items} />
+                          </>
+                        );
+                      })()}
                     </span>
                     {rowError?.id === c.id && <p className="error-text break-down" role="alert">{rowError.message}</p>}
                     {queueError?.id === c.id && <p className="error-text break-down" role="alert">{queueError.message}</p>}
+                    {reviewing === c.id && (
+                      <div className="break-down row-reviews">
+                        <Reviews
+                          slug={goal.slug}
+                          cards={dueByConcept.get(c.id) ?? []}
+                          doneTitle="Reviews done"
+                          onDone={() => {
+                            setReviewing(null);
+                            onChanged();
+                          }}
+                        />
+                      </div>
+                    )}
                     {linking?.id === c.id && (
                       <div className="break-down">
                         <p className="muted">

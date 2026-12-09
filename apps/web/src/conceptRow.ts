@@ -1,0 +1,56 @@
+import type { ConceptView, QueueItem, SessionView } from "./api.ts";
+
+/**
+ * Where a concept's lesson stands, as its row on a goal's page shows it (T4): each state has one main action on the
+ * row, and the rest is in the row's menu.
+ * - `new`: no lesson built for it. Main: Build lesson (in the background, by the lesson queue).
+ * - `queued` / `building` / `failed`: in the lesson queue. No button while it waits; Try again once it failed.
+ * - `built`: a lesson is ready for it (on the queue's shelf, or the goal's lesson prepared ahead). Main: Start lesson.
+ * - `open`: a lesson on it is under way. Main: Continue lesson.
+ * - `due`: mastered, with flashcards due. Main: Review.
+ * - `mastered`: Main: Read lesson, when there is one to read.
+ * - `locked`: waiting for a checkpoint (strict mode). No button.
+ */
+export type RowState =
+  | { kind: "new" }
+  | { kind: "queued"; item: QueueItem; position: number }
+  | { kind: "building"; item: QueueItem }
+  | { kind: "failed"; item: QueueItem }
+  | { kind: "built"; item: QueueItem | null }
+  | { kind: "open" }
+  | { kind: "due"; cards: number }
+  | { kind: "mastered" }
+  | { kind: "locked" };
+
+export interface RowFacts {
+  /** The goal's own lesson (getSession): the one under way, or the one prepared ahead. */
+  session: Pick<SessionView, "status" | "fresh"> & { focusId: string | null } | null;
+  /** The whole lesson queue, in queue order: places in it count every goal's lessons. */
+  queue: QueueItem[];
+  /** Flashcards due on this concept. */
+  dueCards: number;
+  relaxed: boolean;
+}
+
+export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): RowState {
+  if (c.status === "locked" && !f.relaxed) return { kind: "locked" };
+  const own = f.session?.focusId === c.id ? f.session : null;
+  if (own?.status === "active") return { kind: "open" };
+  const items = f.queue.filter((i) => i.conceptId === c.id);
+  const find = (state: QueueItem["state"]) => items.find((i) => i.state === state);
+  const waiting = find("waiting");
+  if (waiting) return { kind: "queued", item: waiting, position: f.queue.filter((i) => i.state === "waiting").indexOf(waiting) + 1 };
+  const building = find("building");
+  if (building) return { kind: "building", item: building };
+  const ready = find("ready");
+  if (ready) return { kind: "built", item: ready };
+  if (own?.status === "ready" && own.fresh) return { kind: "built", item: null };
+  // A failed build matters only while nothing better stands: a lesson ready to start, or the concept mastered.
+  if (c.status === "mastered") return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
+  const failed = find("failed");
+  if (failed) return { kind: "failed", item: failed };
+  return { kind: "new" };
+}
+
+/** "1st", "2nd", "3rd", "4th"… */
+export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;

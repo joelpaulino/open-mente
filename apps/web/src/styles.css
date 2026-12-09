@@ -330,6 +330,12 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .solution { border-top: 1px solid var(--line); padding-top: 12px; }
 .solution summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 .row-end { display: inline-flex; align-items: center; gap: 8px; }
+/* A concept's lesson waiting in the queue or being built (T4): said, not a button. */
+.row-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.row-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: row-dot 1.2s ease-in-out infinite; }
+@keyframes row-dot { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .row-dot { animation: none; } }
+.row-reviews .flashcard { box-shadow: none; }
 .concepts li { grid-template-columns: 24px 1fr auto; }
 /* A row's lesser actions, behind a ⋮ at its end. */
 .row-menu { position: relative; display: inline-flex; }
