@@ -41,7 +41,14 @@ export function displayTex(tex: string): string {
   return head.trimEnd();
 }
 
-const texHtml = (tex: string, display: boolean) => katex.renderToString(display ? displayTex(unescapeTex(tex)) : unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false });
+/**
+ * Commands KaTeX lacks. \cancelto (T2): the term struck through, the stroke going on into an arrow that points to
+ * the value. A fresh copy for each formula: a \gdef in one formula can't change how the next is drawn.
+ */
+const MACROS: Record<string, string> = { "\\cancelto": "{\\cancel{#2}}^{\\!\\!\\nearrow\\, #1}" };
+export const katexMacros = () => ({ ...MACROS });
+
+const texHtml = (tex: string, display: boolean) => katex.renderToString(display ? displayTex(unescapeTex(tex)) : unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false, macros: katexMacros() });
 
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
   const html = texHtml(tex, display);

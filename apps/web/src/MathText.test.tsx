@@ -21,6 +21,8 @@ describe("MathText", () => {
       const html = renderToStaticMarkup(<MathText text={`so $${t}$`} />);
       expect(html).toContain("katex");
       expect(html).not.toContain("katex-error");
+      // An unknown command is drawn in red as its name, without the error class.
+      expect(html).not.toContain("#cc0000");
     }
   });
   it("keeps the punctuation after a formula on the formula's line", () => {

@@ -27,6 +27,9 @@ describe("putting a formula or a symbol into a worked answer", () => {
     const struck = (x: string) => `\\enclose{updiagonalarrow updiagonalstrike}[shadow="none",solid currentColor]{${x}}`;
     expect(formulaPiece(`vt+${struck("at^2")}^0`, "", "")).toBe("$vt+\\cancelto{0}{at^2}$ ");
     expect(formulaPiece(`${struck("x")}^{-1}`, "", "")).toBe("$\\cancelto{-1}{x}$ ");
+    // A subscript on the struck term (written before the value) stays on the term.
+    expect(formulaPiece(`${struck("x")}_{1}^{0}`, "", "")).toBe("$\\cancelto{0}{x_{1}}$ ");
+    expect(formulaPiece(`${struck("x")}_1`, "", "")).toBe("$\\cancel{x_{1}}$ ");
     // With no value given, a plain cancel.
     expect(formulaPiece(`${struck("x")}^{\\placeholder{}}`, "", "")).toBe("$\\cancel{x}$ ");
     expect(formulaPiece("\\cancel{x}+\\bcancel{y}", "", "")).toBe("$\\cancel{x}+\\bcancel{y}$ ");

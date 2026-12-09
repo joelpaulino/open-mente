@@ -19,15 +19,28 @@ export function cancelTo(tex: string): string {
   for (let m = head.exec(tex); m; m = head.exec(tex)) {
     const term = braced(tex, m.index + m[0].length);
     if (!term) continue;
+    // What follows a ^ or _ (MathLive writes the subscript first): in braces, or one character or command.
+    const script = (at: number) => {
+      const v = braced(tex, at);
+      if (v) return { text: v.inner, end: v.end };
+      const one = /^\s*(\\[A-Za-z]+|\S)/.exec(tex.slice(at));
+      return { text: one?.[1] ?? "", end: at + (one?.[0].length ?? 0) };
+    };
     let end = term.end;
+    // A subscript on the struck term stays on it: \cancelto{0}{x_{1}}.
+    let sub = "";
+    if (tex[end] === "_") {
+      const s = script(end + 1);
+      sub = `_{${s.text}}`;
+      end = s.end;
+    }
     let to = "";
     if (tex[end] === "^") {
-      const v = braced(tex, end + 1);
-      const one = v ? null : /^\s*(\\[A-Za-z]+|\S)/.exec(tex.slice(end + 1));
-      to = v ? v.inner : (one?.[1] ?? "");
-      end = v ? v.end : end + 1 + (one?.[0].length ?? 0);
+      const v = script(end + 1);
+      to = v.text;
+      end = v.end;
     }
-    const inner = cancelTo(term.inner);
+    const inner = cancelTo(term.inner) + sub;
     out += tex.slice(from, m.index) + (to.trim() ? `\\cancelto{${to}}{${inner}}` : `\\cancel{${inner}}`);
     from = end;
     head.lastIndex = end;

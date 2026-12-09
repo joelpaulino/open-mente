@@ -7,6 +7,7 @@ import StarterKit from "@tiptap/starter-kit";
 import katex from "katex";
 import { useEffect, useRef, useState } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
+import { katexMacros } from "./MathText.tsx";
 
 /** Something a note can link to with `@`: a concept or a resource of the notebook's goal. */
 export interface NoteLink {
@@ -101,7 +102,7 @@ function MathView({ node, updateAttributes, deleteNode, editor, getPos }: NodeVi
 
   let html = "";
   try {
-    html = katex.renderToString(tex, { throwOnError: false });
+    html = katex.renderToString(tex, { throwOnError: false, macros: katexMacros() });
   } catch {
     html = "";
   }
