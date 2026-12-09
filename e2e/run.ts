@@ -1119,6 +1119,9 @@ try {
       if (await phonePage.locator(".alert.error").count()) throw new Error(`a practice problem answered on the phone wasn't graded: ${await phonePage.locator(".alert.error").first().innerText()}`);
       if (!(await tried.locator("textarea").isVisible())) throw new Error("a practice problem answered on the phone hides its box: it can't be tried again there");
       await tried.getByRole("button", { name: "Submit again" }).waitFor({ timeout: 5_000 });
+      // In the computer's order (PH8): the photo above the box; Submit, then the grade, below it.
+      const order = await tried.evaluate((el) => ["label.btn", "textarea", ".phone-send .btn:not(.secondary)", ".phone-result"].map((s) => Array.from(el.querySelectorAll("*")).indexOf(el.querySelector(s)!)));
+      if (order.some((n, i) => n < 0 || (i > 0 && n < order[i - 1]!))) throw new Error(`the phone's question isn't in the computer's order (photo, box, Submit, grade): ${order.join(", ")}`);
       await tried.getByText("Your first answer is the one that counts toward mastery.").waitFor({ timeout: 5_000 });
       await tried.scrollIntoViewIfNeeded();
       await shot(phonePage, "06b2-phone-practice-again");
