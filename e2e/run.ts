@@ -1156,9 +1156,15 @@ try {
     await photoBox.scrollIntoViewIfNeeded();
     await shot(page, "06d-phone-photo-read");
     await photoBox.getByRole("button", { name: "Use this as my answer" }).click();
-    await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 10_000 });
+    // It stays beside the box until the answer is submitted (PH10).
+    await photoBox.getByText("The photo stays here until you submit.").waitFor({ timeout: 10_000 });
+    await photoBox.locator("img").waitFor({ timeout: 5_000 });
     if ((await photoAnswer.inputValue()) !== readText) throw new Error("what was read from the photo wasn't put in the answer box");
-    log(`phone photo: handwritten work read into text ("${readText.replace(/\s+/g, " ").slice(0, 80)}") and used as the answer; the photo was forgotten`);
+    // Submitted here: the photo read into the box goes (PH10).
+    await page.locator(".check-question:has(textarea)").nth(1).getByRole("button", { name: /^Submit( again)?$/ }).click();
+    await page.locator(".check-question:has(textarea)").nth(1).locator(".fit").waitFor({ timeout: 120_000 });
+    await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 15_000 });
+    log(`phone photo: handwritten work read into text ("${readText.replace(/\s+/g, " ").slice(0, 80)}") and used as the answer; the photo stayed until it was submitted, then went`);
     // Read on the phone instead (PH5): the photo taken again, read there into the question's answer box (the cost is
     // by the button), checked, and submitted there, which grades it and forgets the photo on the computer too.
     await photoQuestion.locator('input[type="file"]').setInputFiles(photoFile);
@@ -1179,13 +1185,9 @@ try {
     log(`phone photo, read on the phone: "${readOnPhone.replace(/\s+/g, " ").slice(0, 80)}", submitted there and graded (${(await photoQuestion.locator(".phone-result").innerText()).replace(/\s+/g, " ").slice(0, 40)}); the photo was forgotten`);
     // Submitted as it is (PH9): the grader's model (Claude, which sees pictures) grades the photo itself in one call. The
     // computer offers it too, beside reading it; here it is submitted from the phone, and the photo is forgotten.
-    // (A written check question not answered yet: the computer shows a phone photo beside an unanswered question only.)
-    // (Pinned by its place: once graded it is no longer unanswered, and a filtered locator would move on to the next.)
-    const written = phonePage.locator("section", { has: phonePage.getByRole("heading", { name: "Check", exact: true }) }).locator(".phone-question:has(textarea)");
-    let open = -1;
-    for (let i = 0; i < (await written.count()) && open < 0; i++) if (!(await written.nth(i).locator(".phone-result").count())) open = i;
-    if (open >= 0) {
-      const asIsQuestion = written.nth(open);
+    // The question just graded: a photo taken again for it shows on the computer too, answered as it is (PH10).
+    {
+      const asIsQuestion = photoQuestion;
       await new Promise((r) => setTimeout(r, 3_000));
       await asIsQuestion.locator('input[type="file"]').setInputFiles(photoFile);
       await asIsQuestion.getByText("Photo on your computer ✓").waitFor({ timeout: 20_000 });

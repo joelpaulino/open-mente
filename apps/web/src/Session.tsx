@@ -7,7 +7,7 @@ import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, 
 import { FormulaText, MathText } from "./MathText.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
-import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
+import { PhoneAnswers, PhoneDraft, usePhotoSubmitted } from "./PhoneLink.tsx";
 import { standing } from "./GoalHome.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
 import { ProblemTools } from "./ProblemTools.tsx";
@@ -263,11 +263,14 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
     }
   }
 
+  const photoSubmitted = usePhotoSubmitted();
   async function submit() {
     setBusy(true);
     setError(null);
     try {
       const r = await api.checkAnswer(sessionId, index, answer);
+      // Submitted: the phone's photo for it is done with (PH10).
+      photoSubmitted(`check:${index}`);
       setResult(r.result);
       setRubric(r.rubric);
       setSolution(r.answer ?? null);
@@ -311,7 +314,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
           placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
           label={problem ? "Your working and answer" : "Your answer"}
           // A photo from the phone sits between the symbols and the box it is read into.
-          above={!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} photoGradable />}
+          above={<PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} photoGradable />}
         />
       ) : (
         <textarea
@@ -323,7 +326,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
           onChange={(e) => setAnswer(e.target.value)}
         />
       )}
-      {!result && !(formulas && !options) && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : { photoGradable: true })} />}
+      {!(options && result) && !(formulas && !options) && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : { photoGradable: true })} />}
       <div className="actions">
         {/* A multiple-choice question is answered once: its key shows with the result. */}
         {!(options && result) && (

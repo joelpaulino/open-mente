@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PhoneDraft } from "./PhoneLink.tsx";
+import { PhoneDraft, usePhotoSubmitted } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { TeachAttempt, TeachState } from "./api.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -20,6 +20,7 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
   const last = graded.at(-1);
   const [explanation, setExplanation] = useState(open?.explanation ?? "");
   const [answers, setAnswers] = useState<string[]>([]);
+  const photoSubmitted = usePhotoSubmitted();
   const [again, setAgain] = useState(false);
   // Held here so the simplify result survives while a new attempt is open.
   const [simplify, setSimplify] = useState<api.TeachSimplify | null>(initial.simplify ?? null);
@@ -134,7 +135,13 @@ export function TeachBack({ sessionId, concept, initial }: { sessionId: string; 
               type="button"
               className="btn"
               disabled={!!busy || explanation.trim().length < 20}
-              onClick={() => run("explain", () => api.teachExplain(sessionId, explanation.trim()), () => setAgain(false))}
+              onClick={() =>
+                run("explain", () => api.teachExplain(sessionId, explanation.trim()), () => {
+                  setAgain(false);
+                  // Submitted: a phone photo read into the box is done with (PH10).
+                  photoSubmitted("teach");
+                })
+              }
             >
               {busy === "explain" ? "Your student is reading…" : last ? "Explain it again" : "Explain it"}
             </button>

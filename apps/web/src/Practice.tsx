@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PhoneAnswers, PhoneDraft } from "./PhoneLink.tsx";
+import { PhoneAnswers, PhoneDraft, usePhotoSubmitted } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
@@ -262,6 +262,7 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
   const [hints, setHints] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const attempted = item.attempts.length > 0;
+  const photoSubmitted = usePhotoSubmitted();
 
   async function check() {
     setBusy(true);
@@ -276,6 +277,8 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
               ? JSON.stringify({ artist: artistGuess.trim(), year: yearGuess.trim() })
               : response;
       const r = await api.attempt(item.id, answer, withWorking ? working : undefined, worked);
+      // Submitted: the phone's photo for it is done with (PH10).
+      photoSubmitted(`item:${item.id}`);
       setResult(r);
       onUpdate(r.item);
     } catch (e) {
@@ -377,11 +380,11 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
           onChange={setResponse}
           placeholder="Work it out: show your steps, then your answer"
           label="Your working and answer"
-          above={!item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} photoGradable />}
+          above={<PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} photoGradable />}
         />
       ) : item.type === "short" && formulas ? (
         // As a check-in's question in science: the answer with its formulas, as it reads under the box.
-        <WorkedAnswer rows={4} max={4000} value={response} onChange={setResponse} placeholder={TYPE_HINT.short} label="Your answer" above={!item.exam && !item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />} />
+        <WorkedAnswer rows={4} max={4000} value={response} onChange={setResponse} placeholder={TYPE_HINT.short} label="Your answer" above={!item.exam && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />} />
       ) : item.type === "short" ? (
         <textarea rows={3} value={response} maxLength={4000} placeholder={TYPE_HINT.short} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
       ) : item.type === "choice" ? (
@@ -456,7 +459,8 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
       )}
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
 
-      {!item.exam && !item.solution && (
+      {/* Kept answered too (PH10), to try again with; a multiple-choice problem, answered once, takes none. */}
+      {!item.exam && !(item.type === "choice" && item.solution) && (
         item.type === "chronology" ? (
           <PhoneDraft
             k={`item:${item.id}`}
