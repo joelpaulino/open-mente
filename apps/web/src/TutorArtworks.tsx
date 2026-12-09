@@ -71,14 +71,14 @@ function TutorArtwork({ work, figure }: { work: NamedWork; figure?: number }) {
     <figure className="artwork tutor-artwork">
       <img src={found.image} alt={[found.title, found.artist].filter(Boolean).join(", ")} loading="lazy" onError={() => setBroken(true)} />
       <figcaption>
-        <span>
-          {figure ? <strong>Figure {figure}. </strong> : null}
+        <span className="figure-title">
+          {figure ? <strong className="figure-number">Figure {figure}. </strong> : null}
           {/* (A source that doesn't name the artist: the one the work was asked for by.) */}
           {/* (And a Wikipedia title's note of which work it is, "The Birth of Venus (Cabanel)", isn't part of the title.) */}
           {[found.artist ? found.title : found.title.replace(/\s*\([^()]*\)$/, ""), found.artist ?? work.artist, found.dateText].filter(Boolean).join(", ")}
         </span>
-        {work.caption ? <span>{work.caption}</span> : null}
-        <span className="hint">
+        {work.caption ? <span className="figure-text">{work.caption}</span> : null}
+        <span className="hint figure-source">
           {found.credit}
           {found.pageUrl ? <> · <a href={found.pageUrl} target="_blank" rel="noreferrer noopener">{pageName(found)}</a></> : null}
         </span>
