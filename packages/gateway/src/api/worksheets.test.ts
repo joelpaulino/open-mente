@@ -14,9 +14,12 @@ import { shareOut } from "./worksheets.ts";
 // Each call writes five problems, all different, one of them wrong (its check disagrees). `failAt`: the call that fails.
 let call = 0;
 let failAt = 0;
+/** What each call was asked. */
+const asked: string[] = [];
 const streamer: Streamer = {
-  streamSimple: () =>
+  streamSimple: (_model, context) =>
     (async function* (): AsyncGenerator<StreamEvent> {
+      asked.push(JSON.stringify(context.messages));
       const n = ++call * 10;
       if (call === failAt) throw new Error("the model is unavailable");
       const items = [1, 2, 3, 4].map((k) => ({ type: "numeric", prompt: `Compute $${n + k} + ${k}$.`, answer: String(n + 2 * k), check: `${n + k} + ${k}`, solution: "Add them.", hints: [], difficulty: 1 }));
@@ -122,6 +125,22 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     const before = (await (await send("GET", `/api/worksheets/${id}`)).json()).worksheet.items.map((i: { prompt: string }) => i.prompt);
     expect(worksheet.items.some((i: { prompt: string }) => before.includes(i.prompt))).toBe(false);
     expect((await (await send("GET", `/api/goals/${slug}/worksheets`)).json()).worksheets.map((w: { title: string }) => w.title)).toEqual(["Friday quiz", "Adding and 1 more"]);
+  });
+
+  it("is worded as asked: names and places, the mathematics unchanged (WS8)", async () => {
+    const wording = "Use the names Ana, Kofi and Mei; set the problems at a market in Accra.";
+    const from = asked.length;
+    const { worksheet } = done(await (await send("POST", `/api/goals/${slug}/worksheets`, { conceptIds: [taking], count: 3, wording })).text());
+    expect(worksheet.items.length).toBeGreaterThan(0);
+    const prompts = asked.slice(from);
+    expect(prompts.length).toBeGreaterThan(0);
+    for (const p of prompts) expect(p).toContain("Ana, Kofi and Mei");
+    expect(prompts[0]).toMatch(/It is about wording only/);
+    // Not asked: nothing said of wording.
+    const before = asked.length;
+    done(await (await send("POST", `/api/goals/${slug}/worksheets`, { conceptIds: [taking], count: 3 })).text());
+    expect(asked.slice(before).some((p) => p.includes("Word the problems this way"))).toBe(false);
+    expect((await send("POST", `/api/goals/${slug}/worksheets`, { conceptIds: [taking], count: 3, wording: "x".repeat(501) })).status).toBe(400);
   });
 
   it("deleted, its problems go back to practice, what was answered still counts, and its PDFs go too", async () => {

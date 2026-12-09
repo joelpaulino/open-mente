@@ -86,6 +86,8 @@ export function WorksheetMaker({
   const [picked, setPicked] = useState<string[]>(only ? [only.id] : []);
   const [count, setCount] = useState(preset?.count ?? 10);
   const [title, setTitle] = useState(preset?.title ?? "");
+  // How the problems are worded (WS8): names, places, what the learners know. Only the wording; the maths is the same.
+  const [wording, setWording] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<WorksheetProgress | null>(null);
@@ -129,7 +131,7 @@ export function WorksheetMaker({
     try {
       await api.makeWorksheet(
         slug,
-        { conceptIds: picked, count: problems, title: title.trim() || null },
+        { conceptIds: picked, count: problems, title: title.trim() || null, wording: wording.trim() || null },
         (e) => {
           if (e.type === "progress") setProgress(e.progress);
           else if (e.type === "done") stay ? setMade(e.worksheet) : onOpen(e.worksheet.id);
@@ -203,6 +205,18 @@ export function WorksheetMaker({
             <input value={title} maxLength={120} disabled={busy} placeholder="e.g. Friday review" onChange={(e) => setTitle(e.target.value)} />
           </label>
         </div>
+        <label className="field">
+          <span>Wording <em>optional</em></span>
+          <textarea
+            value={wording}
+            maxLength={500}
+            rows={2}
+            disabled={busy}
+            placeholder="e.g. Use the names Ana, Kofi and Mei; set the problems at a market in Accra"
+            onChange={(e) => setWording(e.target.value)}
+          />
+        </label>
+        <p className="hint worksheet-wording-hint">Names, places or what your learners know, to tell the problems with. What each problem asks and how it is checked stay the same. It is sent to your model with the request.</p>
         {picked.length === 0 && <p className="hint">Choose at least one concept.</p>}
         {busy && <p className="hint" role="status">{progressText(progress)}</p>}
         {error && <p className="alert error">{error}</p>}
