@@ -16,8 +16,9 @@ import { resolveStaticPath } from "../server.ts";
  * A link is for one lesson. Its address holds a random id; the key that everything is encrypted
  * with travels only in the QR code (after the "#", which a browser never sends), so someone
  * listening on the network sees neither the questions nor the answers, and can't send any. The
- * first phone to use a link is the only one it answers. What the phone sends is a draft: it shows
- * on the computer, and nothing is graded until the learner submits it there.
+ * first phone to use a link is the only one it answers. Submit on the phone grades an answer there
+ * (PH4); a photo of handwritten work is read into text, on the phone or the computer, for the
+ * learner to check before it is used as an answer (PH2, PH5).
  */
 
 /** A question as the phone shows it: no solution, rubric or hint goes with it. */
@@ -43,6 +44,9 @@ export interface PhoneQuestion {
 
 /** Grading an answer sent from the phone, as Submit on the computer would (PH4). */
 export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: string) => Promise<{ score: number; correct: boolean | null; feedback: string | null }>;
+
+/** Reading a question's photo into text, as Read my handwriting on the computer would (PH5): what was read, and which photo it was. */
+export type PhoneRead = (sessionId: string, key: string) => Promise<{ text: string; at: string | null }>;
 
 export interface PhoneDraft {
   key: string;
@@ -78,6 +82,11 @@ interface Link {
   /** Answers graded from the phone, by question, and when the last one was asked for: grading costs, so it is capped. */
   submits: Map<string, number>;
   lastSubmit: number;
+  /** Photos read on the phone (PH5), each question's by when that photo arrived: it is forgotten once the answer made from it is sent. */
+  read: Map<string, string>;
+  /** How many photos the phone has had read (each costs a model call), and whether one is being read now. */
+  reads: number;
+  reading: boolean;
   lastSeen: number | null;
 }
 
@@ -98,6 +107,8 @@ const MAX_PHOTOS = 12;
 const RATE = { refused: 40, ms: 10_000 };
 /** Answers a link may have graded: per question, in all, and the least time between two (PH4). */
 const SUBMITS = { perQuestion: 5, perLink: 40, gapMs: 3000 };
+/** Photos a link may have read on the phone (PH5): each is a model call. Twice the photos a link holds, for a reading again. */
+const READS = 24;
 /** How often links are checked for having run out, or their lesson having ended. */
 const SWEEP_MS = 10_000;
 
@@ -159,6 +170,10 @@ const HEADERS = {
 export interface PhoneOptions {
   /** Grade an answer submitted on the phone (PH4). Without one, every answer is a draft. */
   submit?: PhoneSubmit;
+  /** Read a photo into text on the phone's asking (PH5). Without one, a photo is read on the computer only. */
+  read?: PhoneRead;
+  /** What reading a photo costs, for the phone to show by its button. */
+  readCost?: () => Promise<unknown>;
   /** The limits on gradings from the phone (tests set them). */
   limits?: Partial<typeof SUBMITS>;
   /** What a model's grading of one answer costs, for the phone to show by Submit. */
@@ -193,7 +208,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, lastSeen: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
     if (earlier) this.links.delete(earlier.id);
@@ -222,6 +237,13 @@ export class PhoneLinks {
   discardPhoto(sessionId: string, key: string, at?: string | null): void {
     const photos = this.forSession(sessionId)?.photos;
     if (photos && (!at || photos.get(key)?.at === at)) photos.delete(key);
+  }
+
+  /** The answer to a question was sent from the phone: the photo read there for it is done with, unless one was taken again since (PH5). */
+  private usedReading(link: Link, key: string): void {
+    const at = link.read.get(key);
+    if (at && link.photos.get(key)?.at === at) link.photos.delete(key);
+    link.read.delete(key);
   }
 
   close(sessionId: string): void {
@@ -407,7 +429,10 @@ export class PhoneLinks {
     if (request.op === "open") {
       const submit = !!this.opts.submit;
       const cost = submit && lesson.questions.some((q) => q.gradable && q.byModel) ? await this.opts.gradeCost?.().catch(() => null) : null;
-      return seal({ title: lesson.title, questions: lesson.questions.map((q) => ({ ...q, gradable: submit && !!q.gradable })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null });
+      // Whether a photo can be read here, and what it costs (PH5).
+      const readable = !!this.opts.read && lesson.questions.some((q) => q.typed && (q.answer ?? "text") === "text");
+      const readCost = readable ? await this.opts.readCost?.().catch(() => null) : null;
+      return seal({ title: lesson.title, questions: lesson.questions.map((q) => ({ ...q, gradable: submit && !!q.gradable })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {
@@ -429,7 +454,8 @@ export class PhoneLinks {
         const result = await this.opts.submit(link.sessionId, question, text);
         link.graded++;
         link.drafts.delete(question.key);
-        return seal({ ok: true, result });
+        this.usedReading(link, question.key);
+        return seal({ ok: true, result, photos: photosOf(link) });
       } catch (err) {
         return seal({ error: "grading", message: ((err as Error).message || "It couldn't be graded.").slice(0, 300) });
       } finally {
@@ -452,15 +478,41 @@ export class PhoneLinks {
       link.photos.set(question.key, { data, at: new Date().toISOString() });
       return seal({ ok: true, photos: photosOf(link) });
     }
+    // Read a photo on the phone (PH5): what was read goes back to the phone, into the question's own answer box, to be
+    // checked and corrected there before it is submitted. Nothing is graded by reading.
+    if (request.op === "read") {
+      const question = lesson.questions.find((q) => q.key === request.key);
+      if (!question || !question.typed || (question.answer ?? "text") !== "text" || !this.opts.read) return seal({ error: "unknown_question" });
+      if (!link.photos.has(question.key)) return seal({ error: "no_photo" });
+      // One at a time, and a bounded number a link: each is a model call.
+      if (link.reading) return seal({ error: "busy" });
+      if (link.reads >= READS) return seal({ error: "read_limit" });
+      link.reads++;
+      link.reading = true;
+      const asked = link.photos.get(question.key)!.at;
+      try {
+        const r = await this.opts.read(link.sessionId, question.key);
+        // The photo this is the reading of: when the answer made from it is sent, it is forgotten. Only if it is the one
+        // asked about: a photo taken again meanwhile is kept.
+        if (r.at === asked) link.read.set(question.key, asked);
+        return seal({ ok: true, text: r.text.slice(0, ANSWER_CHARS) });
+      } catch (err) {
+        return seal({ error: "reading", message: ((err as Error).message || "It couldn't be read.").slice(0, 300) });
+      } finally {
+        link.reading = false;
+      }
+    }
     if (request.op === "answer") {
       const question = lesson.questions.find((q) => q.key === request.key);
       if (!question || !question.typed || typeof request.text !== "string") return seal({ error: "unknown_question" });
       const text = request.text.slice(0, ANSWER_CHARS);
       // A choice is one option's number; an order is every event's number, once each.
       if (text.trim() && !validAnswer(question, text)) return seal({ error: "bad_answer" });
-      if (text.trim()) link.drafts.set(question.key, { key: question.key, text, at: new Date().toISOString() });
-      else link.drafts.delete(question.key);
-      return seal({ ok: true, drafts: [...link.drafts.values()] });
+      if (text.trim()) {
+        link.drafts.set(question.key, { key: question.key, text, at: new Date().toISOString() });
+        this.usedReading(link, question.key);
+      } else link.drafts.delete(question.key);
+      return seal({ ok: true, drafts: [...link.drafts.values()], photos: photosOf(link) });
     }
     return seal({ error: "unknown" });
   }

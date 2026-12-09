@@ -1130,6 +1130,24 @@ try {
     await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 10_000 });
     if ((await photoAnswer.inputValue()) !== readText) throw new Error("what was read from the photo wasn't put in the answer box");
     log(`phone photo: handwritten work read into text ("${readText.replace(/\s+/g, " ").slice(0, 80)}") and used as the answer; the photo was forgotten`);
+    // Read on the phone instead (PH5): the photo taken again, read there into the question's answer box (the cost is
+    // by the button), checked, and submitted there, which grades it and forgets the photo on the computer too.
+    await photoQuestion.locator('input[type="file"]').setInputFiles(photoFile);
+    await photoQuestion.getByText("Photo on your computer ✓").waitFor({ timeout: 20_000 });
+    const readHere = photoQuestion.getByRole("button", { name: "Read my work" });
+    await readHere.waitFor({ timeout: 10_000 });
+    await photoQuestion.locator(".phone-read-cost").getByText(/≈ \$|tokens/).waitFor({ timeout: 15_000 });
+    await readHere.click();
+    await photoQuestion.locator(".phone-read img").waitFor({ timeout: 120_000 });
+    const readOnPhone = await photoQuestion.locator("textarea").inputValue();
+    if (!/x/.test(readOnPhone) || !/4/.test(readOnPhone)) throw new Error(`the handwriting wasn't read on the phone: ${readOnPhone}`);
+    await photoQuestion.scrollIntoViewIfNeeded();
+    await shot(phonePage, "06e-phone-photo-read-here");
+    await photoQuestion.getByRole("button", { name: /^Submit/ }).click();
+    await photoQuestion.locator(".phone-result").waitFor({ timeout: 120_000 });
+    await photoQuestion.getByText("Photo on your computer ✓").waitFor({ state: "detached", timeout: 10_000 });
+    await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 15_000 });
+    log(`phone photo, read on the phone: "${readOnPhone.replace(/\s+/g, " ").slice(0, 80)}", submitted there and graded (${(await photoQuestion.locator(".phone-result").innerText()).replace(/\s+/g, " ").slice(0, 40)}); the photo was forgotten`);
     // Another phone with the same code is refused; stopping the link ends it for the first one too.
     const second = await (await browser.newContext()).newPage();
     await second.goto(phoneUrl);
