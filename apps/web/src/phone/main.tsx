@@ -26,6 +26,8 @@ interface Question {
   gradable?: boolean;
   /** Graded by a model: it costs a call (shown by Submit). */
   byModel?: boolean;
+  /** The steps and the answer together (PW2). */
+  worked?: boolean;
 }
 
 /** An ordering as the computer takes it: each event's number, in the order chosen. */
@@ -434,7 +436,7 @@ function Phone() {
                         <p className="hint">Read from your photo. Correct anything it got wrong, then submit.</p>
                       </div>
                     )}
-                    <textarea rows={readFrom.has(q.key) ? 8 : 4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
+                    <textarea rows={readFrom.has(q.key) ? 8 : 4} value={value} maxLength={6000} placeholder={q.worked ? "Your working and answer" : "Your answer"} aria-label={q.worked ? "Your working and answer" : "Your answer"} onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
                     {readFrom.has(q.key) && value.includes("$") && (
                       <div className="phone-read-preview">
                         <span className="hint">As it reads:</span>

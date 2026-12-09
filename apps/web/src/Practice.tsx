@@ -244,7 +244,10 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
   // Math and science (not for the youngest): the check-in's answer box, with the formula editor and symbols (PW1).
   // For an answer checked by code, it holds the working, above the answer line; for a written one, the answer itself.
   const formulas = (item.pack === "math" || item.pack === "science") && band !== "k2";
-  const withWorking = formulas && ANSWER_LINE.has(item.type);
+  // Steps and answer in one box, graded as a check-in problem is (PW2), outside an exam; in an exam, the working
+  // above the answer line (PW1), checked by code when the exam is finished.
+  const worked = formulas && ANSWER_LINE.has(item.type) && !item.exam;
+  const withWorking = formulas && ANSWER_LINE.has(item.type) && !!item.exam;
   const [working, setWorking] = useState(() => [...item.attempts].reverse().find((a) => a.kind === "answer")?.working ?? "");
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
@@ -272,7 +275,7 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
             : item.type === "identify"
               ? JSON.stringify({ artist: artistGuess.trim(), year: yearGuess.trim() })
               : response;
-      const r = await api.attempt(item.id, answer, withWorking ? working : undefined);
+      const r = await api.attempt(item.id, answer, withWorking ? working : undefined, worked);
       setResult(r);
       onUpdate(r.item);
     } catch (e) {
@@ -295,7 +298,10 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
   }
 
   const appealed = [...item.attempts].reverse().find((a) => a.kind === "answer")?.appeal ?? null;
-  const last = result ?? (attempted ? { correct: item.attempts.at(-1)!.correct, feedback: item.attempts.at(-1)!.feedback ?? "", score: 0 } : null);
+  const latest = item.attempts.at(-1);
+  const last = result ?? (attempted ? { correct: latest!.correct, feedback: latest!.feedback ?? "", score: latest!.score, grader: latest!.model ? ("llm" as const) : ("deterministic" as const) } : null);
+  // A multiple-choice question is answered once: its key shows with the result, so a second pick says nothing (as in a check-in).
+  const choiceDone = item.type === "choice" && item.correctIndex !== undefined && !item.exam;
 
   return (
     <article className={`item panel ${last && !item.exam ? (last.correct ? "is-correct" : "is-wrong") : ""}`}>
@@ -305,7 +311,10 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
           <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
           {/* Not in an exam, which is closed-book: nothing is copied out or put to a tutor there. */}
           {/* The tutor is shown the working too, when there is some. */}
-          {!item.exam && <ProblemTools parts={item} onAsk={onAsk && ((text) => onAsk(withWorking && working.trim() ? `${text}\n\nMy working so far:\n${working.trim()}` : text))} />}
+          {!item.exam && <ProblemTools parts={item} onAsk={onAsk && ((text) => {
+            const work = (worked ? response : withWorking ? working : "").trim();
+            onAsk(work ? `${text}\n\nMy working so far:\n${work}` : text);
+          })} />}
         </span>
       </div>
       <ArtImage item={item} />
@@ -359,9 +368,20 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
             {unchanged ? " · edit the passage, then check" : ""}
           </span>
         </>
+      ) : worked ? (
+        // As a check-in's problem (PW2): the steps and the answer in one box, graded on both.
+        <WorkedAnswer
+          rows={7}
+          max={6000}
+          value={response}
+          onChange={setResponse}
+          placeholder="Work it out: show your steps, then your answer"
+          label="Your working and answer"
+          above={!item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />}
+        />
       ) : item.type === "short" && formulas ? (
         // As a check-in's question in science: the answer with its formulas, as it reads under the box.
-        <WorkedAnswer rows={4} max={4000} value={response} onChange={setResponse} placeholder={TYPE_HINT.short} label="Your answer" />
+        <WorkedAnswer rows={4} max={4000} value={response} onChange={setResponse} placeholder={TYPE_HINT.short} label="Your answer" above={!item.exam && !item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />} />
       ) : item.type === "short" ? (
         <textarea rows={3} value={response} maxLength={4000} placeholder={TYPE_HINT.short} aria-label="Your answer" onChange={(e) => setResponse(e.target.value)} />
       ) : item.type === "choice" ? (
@@ -371,7 +391,7 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
             const state = revealed ? (i === item.correctIndex ? "right" : String(i) === response ? "wrong" : "") : "";
             return (
               <label key={i} className={`option ${String(i) === response ? "selected" : ""} ${state}`}>
-                <input type="radio" name={`choice-${item.id}`} checked={String(i) === response} onChange={() => setResponse(String(i))} />
+                <input type="radio" name={`choice-${item.id}`} checked={String(i) === response} disabled={choiceDone} onChange={() => setResponse(String(i))} />
                 <span className="dot" aria-hidden="true" />
                 <span className="option-label"><MathText text={o} /></span>
               </label>
@@ -446,21 +466,27 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
           />
         ) : item.type === "choice" ? (
           <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} describe={(t) => item.options?.[Number(t)] ?? t} />
-        ) : (
+        ) : worked || (item.type === "short" && formulas) ? null : (
           // A photo of the work, read, goes into the working; a typed answer from the phone, into the answer line.
-          <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} {...(withWorking ? { onUsePhoto: setWorking } : {})} />
+          <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />
         )
       )}
       <div className="actions">
-        <button
+        {!choiceDone && <button
           type="button"
           className="btn"
           disabled={busy || (item.exam && attempted) || (item.type === "equation" ? coefs.filter(Boolean).length !== (item.reactants?.length ?? 0) + (item.products?.length ?? 0) : item.type === "chronology" ? false : item.type === "identify" ? !artistGuess.trim() && !yearGuess.trim() : !response.trim() || unchanged)}
           onClick={() => void check()}
         >
-          {busy ? (item.exam ? "Saving…" : "Checking…") : item.exam ? (attempted ? "Answer recorded" : "Submit answer") : attempted ? "Check again" : "Check"}
-        </button>
-        {!item.exam && MODEL_GRADED.has(item.type) && <ActionCost estimate={costs?.grade} />}
+          {busy ? (item.exam ? "Saving…" : worked ? "Reading your answer…" : "Checking…") : item.exam ? (attempted ? "Answer recorded" : "Submit answer") : attempted ? "Submit again" : "Submit"}
+        </button>}
+        {item.type === "choice" && !item.exam && <span className="hint">Checked against the answer key. It counts half as much as a worked answer.</span>}
+        {!item.exam && (MODEL_GRADED.has(item.type) || worked) && (
+          <>
+            {worked && <span className="hint">Graded on your steps and on reaching the right answer.</span>}
+            <ActionCost estimate={costs?.grade} />
+          </>
+        )}
         {!item.exam && item.hints.length > hints && !item.solution && (
           <button type="button" className="btn ghost small" onClick={() => setHints(hints + 1)}>Hint</button>
         )}
@@ -477,9 +503,21 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
         </ul>
       )}
       {last && last.feedback && (
-        <div className={`fit ${appealed ? "replaced" : last.correct ? "ok" : "error"}`} aria-live="polite">
+        <div className={`fit ${appealed ? "replaced" : last.grader === "llm" ? (last.score >= 0.8 ? "ok" : last.score >= 0.5 ? "warn" : "error") : last.correct ? "ok" : "error"}`} aria-live="polite">
           {appealed ? <span className="hint">First grade, replaced by the second opinion below:</span> : null}
-          <strong>{appealed ? "" : last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
+          {last.grader === "llm" ? (
+            <>
+              <strong>{Math.round((appealed ? appealed.originalScore : last.score) * 100)}%</strong>
+              <MathText text={last.feedback} />
+            </>
+          ) : item.type === "choice" ? (
+            <>
+              <strong>{last.correct ? "✓ Right" : "✗ Not right"}</strong>
+              <MathText text={last.feedback} />
+            </>
+          ) : (
+            <strong>{last.correct ? "✓ " : "✗ "}{last.feedback}</strong>
+          )}
           {result?.failures && result.failures.length > 0 && (
             <ul className="failures">
               {result.failures.map((f) => (
@@ -487,7 +525,7 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
               ))}
             </ul>
           )}
-          {result?.grader === "llm" && <span>Graded by your grader model against a rubric.</span>}
+          {result?.grader === "llm" && !worked && <span>Graded by your grader model against a rubric.</span>}
           {result && !result.counted && <span>Practice only: your first attempt is the one that counts toward mastery.</span>}
         </div>
       )}

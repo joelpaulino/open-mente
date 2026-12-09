@@ -304,7 +304,15 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
         </div>
       ) : formulas ? (
         // Math and science: formulas written in the math editor, and the symbols a keyboard lacks.
-        <WorkedAnswer rows={problem ? 7 : 4} value={answer} onChange={setAnswer} placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"} label={problem ? "Your working and answer" : "Your answer"} />
+        <WorkedAnswer
+          rows={problem ? 7 : 4}
+          value={answer}
+          onChange={setAnswer}
+          placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
+          label={problem ? "Your working and answer" : "Your answer"}
+          // A photo from the phone sits between the symbols and the box it is read into.
+          above={!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} />}
+        />
       ) : (
         <textarea
           rows={problem ? 7 : 4}
@@ -315,7 +323,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
           onChange={(e) => setAnswer(e.target.value)}
         />
       )}
-      {!result && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : {})} />}
+      {!result && !(formulas && !options) && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : {})} />}
       <div className="actions">
         {/* A multiple-choice question is answered once: its key shows with the result. */}
         {!(options && result) && (
@@ -329,7 +337,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
       </div>
       {result && (
         <div className={`fit ${result.score >= 0.8 ? "ok" : result.score >= 0.5 ? "warn" : "error"}`}>
-          <strong>{result.appeal ? "Second opinion: " : ""}{Math.round(result.score * 100)}%</strong>
+          <strong>{result.appeal ? "Second opinion: " : ""}{options ? (result.score >= 1 ? "✓ Right" : "✗ Not right") : `${Math.round(result.score * 100)}%`}</strong>
           <MathText text={result.feedback} />
           {result.appeal && <span className="hint">First grade was {Math.round(result.appeal.originalScore * 100)}%; this replaces it.</span>}
           {solution && <span>The answer: <code>{solution}</code></span>}

@@ -514,8 +514,9 @@ try {
   if (docFigure) {
     const shown = page.locator(".doc-figures img");
     if (await shown.count()) {
-      await page.waitForFunction((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0, await shown.first().elementHandle(), { timeout: 30_000 });
+      // Loaded when scrolled to (lazily, as the page asks): brought into view first.
       await shown.first().scrollIntoViewIfNeeded();
+      await page.waitForFunction((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0, await shown.first().elementHandle(), { timeout: 30_000 });
       await shot(page, "05-lesson-document-figure");
       await page.evaluate(() => window.scrollTo(0, 0));
       log("lesson shows the course document's figure above the section written around it");
@@ -1246,29 +1247,22 @@ try {
     const first = page.locator("article.item").first();
     await first.locator('math-field, input, textarea, .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const text = first.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
-    // The visual math editor (MathLive): what's typed is shown as the text the checker reads.
-    // Math practice is all numeric/expression items: the editor must be there (not a silent fallback).
+    // PW2: in math and science a problem is answered as a check-in problem is: the steps and the answer in one box,
+    // with the formula editor and symbols, graded on both by a model.
     const mathSession = !(programming || history || writing || artGoal || skill || science);
-    if (mathSession && !(await first.locator("math-field").count())) throw new Error("math practice shows no math editor");
-    // PW1: in math and science, the check-in's box for the working (with its formula tools) sits above the answer line.
-    const working = first.getByRole("textbox", { name: "Your working" });
-    if (mathSession && !(await working.count())) throw new Error("math practice shows no box for the working");
-    if (await working.count()) {
-      if (!(await first.getByRole("button", { name: "∑ Formula" }).count())) throw new Error("the working box has no formula editor");
-      await working.fill("The derivative of $x^2$ is $2x$, by the power rule.");
+    const workedBox = first.getByRole("textbox", { name: "Your working and answer" });
+    if (mathSession && !(await workedBox.count()) && !(await first.locator(".option").count())) throw new Error("math practice doesn't show the check-in's box");
+    if (await workedBox.count()) {
+      await first.getByRole("button", { name: "∑ Formula" }).click();
+      await first.locator("math-field").waitFor({ timeout: 30_000 });
+      await typeMath(page, first, "2x");
+      await first.getByRole("button", { name: "Insert", exact: true }).click();
+      if (!/\$2x\$/.test(await workedBox.inputValue())) throw new Error(`a formula written in practice went in as ${JSON.stringify(await workedBox.inputValue())}`);
+      await workedBox.fill(science ? "Using $t = d / v$: $t = 10 / 5 = 2$, so $t = 2$ s." : "By the power rule, $\\frac{d}{dx} x^2 = 2x$, so the answer is $2x$.");
       await first.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
-    }
-    if (await typeMath(page, first, "2x")) {
-      await first.getByText("Checked as").waitFor({ timeout: 10_000 });
-      const checked = await first.locator(".math-answer code").innerText();
-      if (checked !== "2x") throw new Error(`the math editor sends "${checked}" for 2x`);
-      await shot(page, "07a-math-editor");
-      // Plain typing is one click away, and keeps the answer.
-      await first.getByRole("button", { name: "Type it instead" }).click();
-      if ((await first.locator('input[aria-label="Your answer"]').inputValue()) !== "2x") throw new Error("switching to typing lost the answer");
-      await first.getByRole("button", { name: "Use the math editor" }).click();
-      await first.locator("math-field").waitFor({ timeout: 10_000 });
-      log("math editor: typed 2x, checked as 2x; typing mode keeps it");
+      if (!(await first.getByText("Graded on your steps and on reaching the right answer.").count())) throw new Error("a worked practice answer doesn't say how it is graded");
+      await shot(page, "07a-practice-worked");
+      log("practice: the steps and the answer written in the check-in's box, a formula from the editor");
     }
     const code = first.locator('textarea[aria-label="Your code"]');
     const artist = first.getByLabel("Artist", { exact: true });
@@ -1277,7 +1271,9 @@ try {
       await artist.fill("Monet");
       await first.getByLabel("Year", { exact: true }).fill("1880");
     } else if (await code.count()) await code.first().fill((await code.first().inputValue()) + "\n# e2e: starter left as is");
-    else if (await text.count())
+    else if (await workedBox.count()) {
+      // Written above.
+    } else if (await text.count())
       await text
         .first()
         .fill(
@@ -1293,7 +1289,7 @@ try {
         );
     else if (await first.locator(".option").count()) await first.locator(".option").first().click();
     else if (await first.locator("input.coef").count()) for (const c of await first.locator("input.coef").all()) await c.fill("1");
-    await first.getByRole("button", { name: /^Check/ }).click();
+    await first.getByRole("button", { name: /^Submit/ }).click();
     // CK8: an answer the checker can't read (here "2x" for a problem whose answer is a number) isn't counted: it is
     // asked for again, and the next answer is graded as the first.
     const unread = first.locator(".alert.error, .error-text", { hasText: /couldn't read/ });
@@ -1305,15 +1301,15 @@ try {
       const typeIt = first.getByRole("button", { name: "Type it instead" });
       if (await typeIt.count()) await typeIt.click();
       await text.first().fill(science ? "2 s" : "2");
-      await first.getByRole("button", { name: /^Check/ }).click();
+      await first.getByRole("button", { name: /^Submit/ }).click();
       await first.locator(".fit").waitFor({ timeout: 180_000 });
       log("practice: an answer the checker couldn't read wasn't counted; the next one was graded");
     }
     log("practice answer graded");
-    if (await working.count()) {
-      // The working stays in its box after the answer is checked (it is saved with the answer).
-      if ((await working.inputValue()) !== "The derivative of $x^2$ is $2x$, by the power rule.") throw new Error("the working was lost on checking");
-      log("practice: the working above the answer was kept with it");
+    if (await workedBox.count()) {
+      const grade = (await first.locator(".fit strong").first().innerText()).trim();
+      if (!/^\d+%$/.test(grade)) throw new Error(`a worked practice answer shows its grade as ${JSON.stringify(grade)}, not a percentage as a check-in does`);
+      log(`practice: the worked answer was graded on its steps (${grade})`);
     }
     await shot(page, "07-practice");
     // Model-graded answers can get a second opinion (P2).
@@ -1369,7 +1365,7 @@ try {
     if (await identify.count()) {
       await identify.getByLabel("Artist", { exact: true }).fill("Monet");
       await identify.getByLabel("Year", { exact: true }).fill("1880");
-      await identify.getByRole("button", { name: /^Check/ }).click();
+      await identify.getByRole("button", { name: /^Submit/ }).click();
       await identify.locator(".fit").waitFor({ timeout: 60_000 });
       log("identify answer graded against the museum record");
     }
