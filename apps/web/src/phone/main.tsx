@@ -370,13 +370,6 @@ function Phone() {
             return (
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
-                {q.result && <Result r={q.result} />}
-                {/* Answered: tried again here as on the computer, except multiple choice, answered once (its key shows with the grade). */}
-                {q.result && q.gradable && q.typed && q.answer !== "choice" && (
-                  <p className="hint">
-                    {q.key.startsWith("item:") ? "You can answer again. Your first answer is the one that counts toward mastery." : "You can answer again; your latest answer is the one that counts."}
-                  </p>
-                )}
                 {q.result && q.answer === "choice" ? (
                   <p className="hint">Answered. A multiple-choice question is answered once: its key shows with the grade.</p>
                 ) : q.typed && q.answer === "choice" ? (
@@ -435,26 +428,7 @@ function Phone() {
                   </>
                 ) : q.typed ? (
                   <>
-                    {readFrom.has(q.key) && (
-                      <div className="phone-read" role="status">
-                        {shots[q.key] && <img src={shots[q.key]} alt="Your handwritten work" />}
-                        <p className="hint">Read from your photo. Correct anything it got wrong, then submit.</p>
-                      </div>
-                    )}
-                    <textarea rows={readFrom.has(q.key) ? 8 : 4} value={value} maxLength={6000} placeholder={q.worked ? "Your working and answer" : "Your answer"} aria-label={q.worked ? "Your working and answer" : "Your answer"} onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
-                    {readFrom.has(q.key) && value.includes("$") && (
-                      <div className="phone-read-preview">
-                        <span className="hint">As it reads:</span>
-                        <MathText text={value} />
-                      </div>
-                    )}
-                    <div className="phone-send">
-                      <button type="button" className="btn" disabled={busy !== null || (q.gradable ? !value.trim() : same || (!value.trim() && !draft))} onClick={() => void answer(q)}>
-                        {busy === q.key ? (q.gradable ? "Grading…" : "Sending…") : q.gradable ? (q.result ? "Submit again" : "Submit") : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
-                      </button>
-                      {q.gradable && q.byModel && cost && <CostHint estimate={cost} />}
-                      {same && <span className="hint" role="status">On your computer ✓</span>}
-                    </div>
+                    {/* As on the computer: the photo and its reading above the box; Submit, then the grade, below it. */}
                     <div className="phone-send">
                       {/* The phone's own camera, through the browser: nothing to install. */}
                       <label className={`btn secondary ${busy !== null ? "disabled" : ""}`}>
@@ -488,9 +462,36 @@ function Phone() {
                         {!readFrom.has(q.key) && <span className="hint">Your tutor's model copies it into the answer box, mistakes included, for you to check. It replaces what is in the box.</span>}
                       </div>
                     )}
+                    {readFrom.has(q.key) && (
+                      <div className="phone-read" role="status">
+                        {shots[q.key] && <img src={shots[q.key]} alt="Your handwritten work" />}
+                        <p className="hint">Read from your photo. Correct anything it got wrong, then submit.</p>
+                      </div>
+                    )}
+                    <textarea rows={readFrom.has(q.key) ? 8 : 4} value={value} maxLength={6000} placeholder={q.worked ? "Your working and answer" : "Your answer"} aria-label={q.worked ? "Your working and answer" : "Your answer"} onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
+                    {readFrom.has(q.key) && value.includes("$") && (
+                      <div className="phone-read-preview">
+                        <span className="hint">As it reads:</span>
+                        <MathText text={value} />
+                      </div>
+                    )}
+                    <div className="phone-send">
+                      <button type="button" className="btn" disabled={busy !== null || (q.gradable ? !value.trim() : same || (!value.trim() && !draft))} onClick={() => void answer(q)}>
+                        {busy === q.key ? (q.gradable ? "Grading…" : "Sending…") : q.gradable ? (q.result ? "Submit again" : "Submit") : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
+                      </button>
+                      {q.gradable && q.byModel && cost && <CostHint estimate={cost} />}
+                      {same && <span className="hint" role="status">On your computer ✓</span>}
+                    </div>
                   </>
                 ) : (
                   <p className="hint">{q.result ? "Answered on your computer. Try it again there if you like." : "This one is answered on your computer."}</p>
+                )}
+                {q.result && <Result r={q.result} />}
+                {/* Answered: tried again here as on the computer, except multiple choice, answered once (its key shows with the grade). */}
+                {q.result && q.gradable && q.typed && q.answer !== "choice" && (
+                  <p className="hint">
+                    {q.key.startsWith("item:") ? "You can answer again. Your first answer is the one that counts toward mastery." : "You can answer again; your latest answer is the one that counts."}
+                  </p>
                 )}
               </article>
             );
