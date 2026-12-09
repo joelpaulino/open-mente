@@ -1110,7 +1110,11 @@ try {
       const tried = phonePractice.last();
       await new Promise((r) => setTimeout(r, 3_000));
       await tried.locator("textarea").fill("2");
-      await tried.getByRole("button", { name: "Submit", exact: true }).click();
+      // (On failure, the phone's page is kept too: the computer's is the only one taken otherwise.)
+      await tried.getByRole("button", { name: "Submit", exact: true }).click({ timeout: 15_000 }).catch(async (e) => {
+        await shot(phonePage, "zz-phone-failure");
+        throw e;
+      });
       await tried.locator(".phone-result").or(phonePage.locator(".alert.error")).first().waitFor({ timeout: 120_000 });
       if (await phonePage.locator(".alert.error").count()) throw new Error(`a practice problem answered on the phone wasn't graded: ${await phonePage.locator(".alert.error").first().innerText()}`);
       if (!(await tried.locator("textarea").isVisible())) throw new Error("a practice problem answered on the phone hides its box: it can't be tried again there");
@@ -1981,6 +1985,18 @@ try {
       const worded = await sheet.locator(".item", { hasText: /\b(Ana|Kofi|Mei|Accra)\b/ }).count();
       log(`worksheet wording: ${worded} of ${problems} problem(s) use the names or place asked for`);
       await shot(page, "16b-worksheet");
+      // Answer on my phone, on a worksheet too (PH7): a link for the worksheet's own problems, with its code to scan.
+      {
+        const [linked] = await Promise.all([
+          page.waitForResponse((r) => /\/api\/worksheets\/[^/]+\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 15_000 }),
+          sheet.getByRole("button", { name: "Answer on my phone" }).click(),
+        ]);
+        if (!linked.ok()) throw new Error(`the worksheet's phone link wasn't opened: ${linked.status()} ${await linked.text()}`);
+        await page.locator(".phone-link .phone-qr").waitFor({ timeout: 10_000 });
+        await shot(page, "16f-worksheet-phone");
+        await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
+        log("worksheet: Answer on my phone opened a link for the worksheet's problems");
+      }
       // The tutor beside a worksheet (PT2): a problem's Ask the tutor opens the panel with the problem quoted; sent with
       // an empty box it asks for a way to start, and the tutor's reply arrives. Closed afterwards.
       {

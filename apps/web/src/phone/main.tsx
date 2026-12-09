@@ -175,25 +175,25 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
     throw new Error("Couldn't reach your computer. Check that this phone is on the same Wi-Fi and that OpenMente is open.");
   }
   inFlight--;
-  if (res.status === 410) throw new LinkError("This link has ended. Open a new one from the lesson on your computer.");
+  if (res.status === 410) throw new LinkError("This link has ended. Open a new one on your computer.");
   if (res.status === 429) throw new Error("Too many requests at once. Wait a few seconds and try again.");
-  if (!res.ok) throw new Error("Your computer didn't accept that. Scan the code again from the lesson.");
+  if (!res.ok) throw new Error("Your computer didn't accept that. Scan the code again on your computer.");
   const { n, c } = (await res.json()) as { n: string; c: string };
   const plain = nacl.secretbox.open(unb64(c), unb64(n), key);
   // Only the computer has the key: a reply that doesn't open with it didn't come from the computer.
-  if (!plain) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
+  if (!plain) throw new Error("The reply couldn't be read. Scan the code again on your computer.");
   const value = JSON.parse(text.decode(plain)) as T & { error?: string; dir?: string; re?: number };
   // It must be the computer's reply to this very request: not an earlier reply, and not a request sent back.
-  if (!value || value.dir !== "s" || value.re !== seq) throw new Error("The reply couldn't be read. Scan the code again from the lesson.");
+  if (!value || value.dir !== "s" || value.re !== seq) throw new Error("The reply couldn't be read. Scan the code again on your computer.");
   if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
-  if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
+  if (value.error === "ended") throw new LinkError("There is nothing left to answer here. Open a new link on your computer.");
   if (value.error === "bad_answer") throw new Error("That answer doesn't fit the question. Choose again.");
   if (value.error === "busy") throw new Error("Your computer is busy with that already. Wait a moment.");
   if (value.error === "limit") throw new Error("That's as many answers as this link grades. Submit the rest on your computer.");
   if (value.error === "too_soon") throw new Error("One moment: wait a few seconds between answers.");
   if (value.error === "grading") throw new Error((value as { message?: string }).message || "It couldn't be graded. Try again.");
   if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
-  if (value.error === "too_many_photos") throw new Error("This lesson already has as many photos as it takes. Take one back first.");
+  if (value.error === "too_many_photos") throw new Error("This link already has as many photos as it takes. Take one back first.");
   if (value.error === "no_photo") throw new Error("That photo isn't on your computer any more. Take it again.");
   if (value.error === "read_limit") throw new Error("That's as many photos as this link reads. Read the rest on your computer.");
   if (value.error === "reading") throw new Error((value as { message?: string }).message || "It couldn't be read. Try again.");
@@ -350,7 +350,7 @@ function Phone() {
     }
   }
 
-  if (!key.current) return <main className="phone"><h1>OpenMente</h1><p className="alert error">This link is incomplete. Scan the code shown in the lesson on your computer.</p></main>;
+  if (!key.current) return <main className="phone"><h1>OpenMente</h1><p className="alert error">This link is incomplete. Scan the code shown on your computer.</p></main>;
   if (ended) return <main className="phone"><h1>OpenMente</h1><p className="alert muted-alert">{ended}</p></main>;
   if (!lesson) return <main className="phone"><h1>OpenMente</h1>{error ? <p className="alert error" role="alert">{error}</p> : <p className="muted thinking">Connecting to your computer…</p>}</main>;
 
@@ -358,7 +358,7 @@ function Phone() {
   return (
     <main className="phone">
       <h1>{lesson.title}</h1>
-      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A photo of handwritten work is read into the answer box for you to check before you submit it. A teach-back is done on your computer.</p>
+      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A photo of handwritten work is read into the answer box for you to check before you submit it.{lesson.questions.some((q) => q.key === "teach") ? " A teach-back is done on your computer." : ""}</p>
       {error && <p className="alert error" role="alert">{error}</p>}
       {groups.map((g) => (
         <section key={g}>

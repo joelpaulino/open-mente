@@ -8,7 +8,7 @@ import { friendlyModelError } from "./setup.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
-import { publicItem, workedItem } from "./practice.ts";
+import { practiceItems, publicItem, workedItem } from "./practice.ts";
 import { practicePack } from "../packs/registry.ts";
 
 /** Kinds of practice answer that are plain text, so a typed answer from the phone can be used for them. */
@@ -62,30 +62,70 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
     });
   }
   for (const id of [...assets.itemIds, ...(assets.reviewItemIds ?? [])]) {
-    try {
-      const row = store.item(id);
-      const item = publicItem(row) as unknown as { id: string; type: string; prompt: string; options?: string[]; events?: string[]; exam?: boolean };
-      // While an exam is open its results stay hidden, here as on the computer.
-      // The latest answer, as the computer shows it (after "Check again", or a second opinion).
-      const latest = item.exam ? undefined : [...row.attempts].reverse().find((a) => a.kind === "answer");
-      const result = latest ? { score: latest.score, correct: latest.correct, feedback: latest.feedback } : null;
-      const pack = practicePack(row.pack);
-      // Graded by a model (it costs a call), or checked by code.
-      const parsed = pack?.schema.safeParse(row.body);
-      // Worked out, steps and answer together, and graded by a model (PW2), as on the computer.
-      const worked = workedItem(row, store.conceptWithGoal(row.conceptId).goal);
-      const byModel = worked || !!(parsed?.success && pack?.appealable?.(parsed.data as never));
-      const base = { key: `item:${item.id}`, group: "Practice", prompt: item.prompt, result, gradable: !item.exam, byModel, ...(worked ? { worked: true } : {}) };
-      if (item.type === "choice" && item.options?.length) questions.push({ ...base, typed: true, answer: "choice", options: item.options });
-      else if (item.type === "chronology" && item.events?.length) questions.push({ ...base, typed: true, answer: "order", options: item.events });
-      else questions.push({ ...base, typed: TYPED.has(item.type) || worked, answer: "text" });
-    } catch {
-      // An item that is gone isn't asked.
-    }
+    const q = itemQuestion(store, id, "Practice");
+    if (q) questions.push(q);
   }
   if (questions.length === 0) return null;
   const focus = (s.blueprint as { focus?: { title?: string } | null }).focus?.title;
   return { title: focus ?? assets.lesson?.title ?? "Your lesson", questions };
+}
+
+/** A practice problem as the phone shows it, in `group`; null when it is gone. */
+function itemQuestion(store: Store, id: string, group: string): PhoneQuestion | null {
+  try {
+    const row = store.item(id);
+    const item = publicItem(row) as unknown as { id: string; type: string; prompt: string; options?: string[]; events?: string[]; exam?: boolean };
+    // While an exam is open its results stay hidden, here as on the computer.
+    // The latest answer, as the computer shows it (after "Submit again", or a second opinion).
+    const latest = item.exam ? undefined : [...row.attempts].reverse().find((a) => a.kind === "answer");
+    const result = latest ? { score: latest.score, correct: latest.correct, feedback: latest.feedback } : null;
+    const pack = practicePack(row.pack);
+    // Graded by a model (it costs a call), or checked by code.
+    const parsed = pack?.schema.safeParse(row.body);
+    // Worked out, steps and answer together, and graded by a model (PW2), as on the computer.
+    const worked = workedItem(row, store.conceptWithGoal(row.conceptId).goal);
+    const byModel = worked || !!(parsed?.success && pack?.appealable?.(parsed.data as never));
+    const base = { key: `item:${item.id}`, group, prompt: item.prompt, result, gradable: !item.exam, byModel, ...(worked ? { worked: true } : {}) };
+    if (item.type === "choice" && item.options?.length) return { ...base, typed: true, answer: "choice", options: item.options };
+    if (item.type === "chronology" && item.events?.length) return { ...base, typed: true, answer: "order", options: item.events };
+    return { ...base, typed: TYPED.has(item.type) || worked, answer: "text" };
+  } catch {
+    // An item that is gone isn't asked.
+    return null;
+  }
+}
+
+/** Where a link's own routes are, from its key (a lesson's id, `practice:<concept>` or `worksheet:<id>`). */
+function phoneRoute(key: string): string {
+  if (key.startsWith("practice:")) return `/api/concepts/${encodeURIComponent(key.slice(9))}/practice/phone`;
+  if (key.startsWith("worksheet:")) return `/api/worksheets/${encodeURIComponent(key.slice(10))}/phone`;
+  return `/api/sessions/${encodeURIComponent(key)}/phone`;
+}
+
+/**
+ * The questions a phone link is for (PH7): a lesson's (its id), a concept's practice page (`practice:<concept>`) or a
+ * worksheet (`worksheet:<id>`). Null when there is nothing there to answer, which also ends a link to it.
+ */
+export function phoneQuestions(store: Store, key: string): { title: string; questions: PhoneQuestion[] } | null {
+  if (key.startsWith("practice:")) {
+    try {
+      const { concept } = store.conceptWithGoal(key.slice("practice:".length));
+      const questions = practiceItems(store, concept).flatMap((row) => itemQuestion(store, row.id, "Practice") ?? []);
+      return questions.length ? { title: concept.title, questions } : null;
+    } catch {
+      return null;
+    }
+  }
+  if (key.startsWith("worksheet:")) {
+    try {
+      const sheet = store.worksheet(key.slice("worksheet:".length));
+      const questions = sheet.itemIds.flatMap((id) => itemQuestion(store, id, "Problems") ?? []);
+      return questions.length ? { title: sheet.title, questions } : null;
+    } catch {
+      return null;
+    }
+  }
+  return lessonQuestions(store, key);
 }
 
 /**
@@ -117,7 +157,7 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
       throw new Error("This one is answered on your computer.");
     },
     gradeCost: () => cost("grade"),
-    read: (sessionId, key) => local<{ text: string; at: string | null }>(`/api/sessions/${sessionId}/phone/read/${encodeURIComponent(key)}`, {}),
+    read: (sessionId, key) => local<{ text: string; at: string | null }>(`${phoneRoute(sessionId)}/read/${encodeURIComponent(key)}`, {}),
     readCost: () => cost("handwriting"),
   };
   // Worked out at most once a minute: the phone asks every few seconds.
@@ -131,23 +171,38 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
 }
 
 /**
- * `/api/sessions/:id/phone` — answering a lesson from a phone: POST opens a link and returns its
- * address and QR code, GET says whether a phone has connected and what it has sent, DELETE ends it.
- * These are asked by the app on this computer; the phone never reaches them.
+ * `/api/sessions/:id/phone`, `/api/concepts/:id/practice/phone` and `/api/worksheets/:id/phone` — answering a
+ * lesson, a practice page or a worksheet from a phone (PH7): POST opens a link and returns its address and QR code,
+ * GET says whether a phone has connected and what it has sent, DELETE ends it. These are asked by the app on this
+ * computer; the phone never reaches them.
  */
 export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
-  const route = /^\/api\/sessions\/([A-Za-z0-9-]+)\/phone(?:\/(photo|read)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
-  if (!route) return false;
+  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
+  if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
-  const sessionId = route[1]!;
+  // The link's key (a lesson's id, `practice:<concept>` or `worksheet:<id>`), and the goal a reading is billed to.
+  const [, lessonId, conceptId, worksheetId, action, question] = match;
+  let sessionId: string;
+  let goalId: string;
   try {
-    store.session(sessionId);
+    if (lessonId) {
+      sessionId = lessonId;
+      goalId = store.session(lessonId).goalId;
+    } else if (conceptId) {
+      sessionId = `practice:${conceptId}`;
+      goalId = store.conceptWithGoal(conceptId).goal.id;
+    } else {
+      const sheet = store.worksheet(worksheetId!);
+      sessionId = `worksheet:${sheet.id}`;
+      goalId = sheet.goalId;
+    }
   } catch (err) {
-    if (err instanceof StateError) throw new HttpError(404, "not_found", "Lesson not found.");
+    if (err instanceof StateError) throw new HttpError(404, "not_found", lessonId ? "Lesson not found." : conceptId ? "Concept not found." : "Worksheet not found.");
     throw err;
   }
+  const route = [match[0], sessionId, action, question] as const;
   if (route[2]) {
     // The question's name as the page wrote it into the address ("check:0" arrives as "check%3A0").
     let key: string;
@@ -179,9 +234,8 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
       if (!deps.streamer) throw new HttpError(503, "unavailable", "Reading a photo isn't available.");
       const config = await loadConfig(deps.home ?? openmenteHome());
       if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      const s = store.session(sessionId);
       try {
-        const read = await withUsage({ goalId: s.goalId, sessionId }, () => readHandwriting({ streamer: deps.streamer!, config }, photo));
+        const read = await withUsage({ goalId, ...(lessonId ? { sessionId } : {}) }, () => readHandwriting({ streamer: deps.streamer!, config }, photo));
         // `at`: which photo this is the reading of.
         sendJson(res, 200, { text: read.text, at });
       } catch (err) {

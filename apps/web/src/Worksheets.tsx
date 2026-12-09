@@ -5,6 +5,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
 import { Modal } from "./Modal.tsx";
 import { ItemCard } from "./Practice.tsx";
+import { PhoneAnswers } from "./PhoneLink.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
 
 /** How many problems a worksheet can have, and over how many concepts (the gateway's limits). */
@@ -310,6 +311,9 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
   const open = sheet.items.map((item, i) => ({ item, n: i + 1 })).filter(({ item }) => item.attempts.length === 0);
   const marked = paper ? open.filter(({ item }) => paper[item.id]).length : 0;
   return (
+    // Answer on my phone (PH7): this worksheet's problems, from a phone; one graded there is read again here.
+    <PhoneAnswers target={sheet.items.length > 0 ? `/api/worksheets/${sheet.id}` : null} onGraded={() => void api.getWorksheet(id).then(setSheet).catch(() => {})}>
+    {(phoneButton) => (
     <section className={`page worksheet workspace ${tutor.open ? "with-tutor" : ""}`} {...(sheet.band ? { "data-band": sheet.band } : {})}>
       {tutor.node}
       <div className="page-head">
@@ -333,6 +337,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
           ) : (
             <span className="hint">For paper: the problems with room to answer, and the answer key on its own page.</span>
           )}
+          {phoneButton}
         </div>
         {/* Done on paper (WS3): the marks made by hand are entered here. No model is called, so there is no cost to show. */}
         {(open.length > 0 || saved) && (
@@ -391,5 +396,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
       </div>
       {error && <p className="alert error">{error}</p>}
     </section>
+    )}
+    </PhoneAnswers>
   );
 }

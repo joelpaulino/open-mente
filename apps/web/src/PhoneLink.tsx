@@ -6,14 +6,14 @@ import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 
 /** What the phone has sent for this lesson, by the answer box each belongs to: typed drafts, and photos of handwritten work. */
 type Sent = Awaited<ReturnType<typeof api.discardPhonePhoto>>;
-const Drafts = createContext<{ sessionId: string | null; drafts: ReadonlyMap<string, Draft>; photos: ReadonlyMap<string, Photo>; took: (sessionId: string, status: Sent) => void }>({ sessionId: null, drafts: new Map(), photos: new Map(), took: () => {} });
+const Drafts = createContext<{ target: string | null; drafts: ReadonlyMap<string, Draft>; photos: ReadonlyMap<string, Photo>; took: (target: string, status: Sent) => void }>({ target: null, drafts: new Map(), photos: new Map(), took: () => {} });
 
 /**
  * A photo of handwritten work sent from the phone (PH2): shown beside what was read from it, for
  * the learner to check and correct before it becomes their answer. Reading it is one model call
  * (its cost is by the button). Once it is used, or not wanted, the photo is forgotten.
  */
-function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void }) {
+function PhonePhoto({ target, photo, onUse, took }: { target: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void }) {
   const costs = useActionEstimates();
   const [read, setRead] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
@@ -32,7 +32,7 @@ function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; phot
     setError(null);
     const asked = photo.at;
     try {
-      const r = await api.readPhonePhoto(sessionId, photo.key);
+      const r = await api.readPhonePhoto(target, photo.key);
       if (shown.current === asked && (r.at === null || r.at === asked)) setRead(r.text);
     } catch (e) {
       if (shown.current === asked) setError((e as Error).message);
@@ -43,14 +43,14 @@ function PhonePhoto({ sessionId, photo, onUse, took }: { sessionId: string; phot
   async function done(text: string | null) {
     if (text !== null) onUse(text);
     // Only the photo that was shown here: one taken again meanwhile stays, to be looked at.
-    const now = await api.discardPhonePhoto(sessionId, photo.key, photo.at).catch(() => null);
+    const now = await api.discardPhonePhoto(target, photo.key, photo.at).catch(() => null);
     if (now) took(now);
   }
   return (
     <div className="phone-draft phone-photo" role="status">
       <span className="hint">A photo from your phone, {new Date(photo.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
       <button type="button" className={`phone-photo-view ${large ? "large" : ""}`} title={large ? "Show it smaller" : "Show it larger"} onClick={() => setLarge((l) => !l)}>
-        <img src={api.phonePhotoUrl(sessionId, photo.key, photo.at)} alt="Your handwritten work" />
+        <img src={api.phonePhotoUrl(target, photo.key, photo.at)} alt="Your handwritten work" />
       </button>
       {read === null ? (
         <>
@@ -89,7 +89,7 @@ export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** Wha
   const all = useContext(Drafts);
   const draft = all.drafts.get(k);
   const photo = all.photos.get(k);
-  const id = all.sessionId;
+  const id = all.target;
   const typed = !draft || draft.text === current ? null : (
     <div className="phone-draft" role="status">
       <span className="hint">From your phone, {new Date(draft.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
@@ -103,7 +103,7 @@ export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** Wha
   // Both, when the phone sent both for the question.
   return (
     <>
-      {photo && id && <PhonePhoto sessionId={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} />}
+      {photo && id && <PhonePhoto target={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} />}
       {typed}
     </>
   );
@@ -114,7 +114,7 @@ function Qr({ modules }: { modules: boolean[][] }) {
   const n = modules.length;
   const path = modules.flatMap((row, r) => row.flatMap((dark, c) => (dark ? [`M${c + 4} ${r + 4}h1v1h-1z`] : []))).join("");
   return (
-    <svg className="phone-qr" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label="QR code to open this lesson's questions on your phone" shapeRendering="crispEdges">
+    <svg className="phone-qr" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label="QR code to open these questions on your phone" shapeRendering="crispEdges">
       <rect width={n + 8} height={n + 8} fill="#fff" />
       <path d={path} fill="#000" />
     </svg>
@@ -126,7 +126,7 @@ function Qr({ modules }: { modules: boolean[][] }) {
  * questions and shows its QR code. While the link is open, what the phone sends is read every
  * couple of seconds and offered beside each answer box (through `PhoneDraft`).
  */
-export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson under way, or null when there is none to answer. */ sessionId: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the lesson is read again (PH4). */ onGraded?: () => void }) {
+export function PhoneAnswers({ target, children, onGraded }: { /** The page's address (a lesson's, a practice page's, a worksheet's: see `api.phonePath`), or null when there is nothing to answer. */ target: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the page is read again (PH4). */ onGraded?: () => void }) {
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
   const [shown, setShown] = useState(false);
@@ -144,9 +144,9 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
     setStatus(null);
     setShown(false);
     setError(null);
-    if (!sessionId) return;
+    if (!target) return;
     api
-      .phoneStatus(sessionId)
+      .phoneStatus(target)
       .then((s) => {
         if (!live || !s.open) return;
         gradedRef.current = s.graded ?? 0;
@@ -156,15 +156,15 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [target]);
   const open = status !== null;
   useEffect(() => {
-    if (!open || !sessionId) return;
+    if (!open || !target) return;
     // An answer still on its way when the lesson changes, or the link is stopped, isn't for what is shown now.
     let live = true;
     const t = setInterval(() => {
       api
-        .phoneStatus(sessionId)
+        .phoneStatus(target)
         .then((s) => {
           if (!live) return;
           // The phone had an answer graded since last time: the lesson shows it.
@@ -186,14 +186,14 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
       live = false;
       clearInterval(t);
     };
-  }, [open, sessionId]);
+  }, [open, target]);
 
   async function start() {
-    if (busy || !sessionId) return;
+    if (busy || !target) return;
     setBusy(true);
     setError(null);
     try {
-      setLink(await api.openPhoneLink(sessionId));
+      setLink(await api.openPhoneLink(target));
       gradedRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [] });
       setShown(true);
@@ -205,7 +205,7 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
     }
   }
   async function stop() {
-    if (sessionId) await api.closePhoneLink(sessionId).catch(() => {});
+    if (target) await api.closePhoneLink(target).catch(() => {});
     setLink(null);
     setStatus(null);
     setShown(false);
@@ -215,16 +215,16 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
   const photos = new Map((status?.photos ?? []).map((p) => [p.key, p]));
   /** What the phone has sent, as the computer was just told (a photo was used or discarded): for the lesson shown now only. */
   const took = (forSession: string, now: Sent) => {
-    if (forSession === sessionId && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [] });
+    if (forSession === target && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [] });
   };
-  const button = !sessionId ? null : (
+  const button = !target ? null : (
     <button type="button" className={`btn ${open ? "secondary" : "ghost"} small phone-button`} disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
       <LuSmartphone aria-hidden="true" />
       {open ? (status!.connected ? "Phone connected" : "Waiting for your phone") : "Answer on my phone"}
     </button>
   );
   return (
-    <Drafts.Provider value={{ sessionId, drafts, photos, took }}>
+    <Drafts.Provider value={{ target, drafts, photos, took }}>
       {children(button)}
       {shown && (
         <div className="phone-link panel" role="dialog" aria-label="Answer on my phone">
@@ -237,11 +237,11 @@ export function PhoneAnswers({ sessionId, children, onGraded }: { /** The lesson
                 <strong>{status?.connected ? "Your phone is connected." : "Scan this with your phone's camera."}</strong>
               </p>
               <p className="hint">
-                It opens this lesson's questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted, shows here as a draft beside each question, and is graded only when you submit it on this computer. The link works on the first phone that opens it, for this lesson, for 3 hours.
+                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here. The link works on the first phone that opens it, for this page, for 3 hours.
               </p>
             </>
           ) : (
-            <p className="hint">A phone link is open for this lesson{status?.connected ? ", and your phone is connected" : ""}. To show a new code, stop it and open another.</p>
+            <p className="hint">A phone link is open for these questions{status?.connected ? ", and your phone is connected" : ""}. To show a new code, stop it and open another.</p>
           )}
           <div className="highlight-note-foot">
             {open ? <button type="button" className="btn ghost small" onClick={() => void stop()}>Stop the link</button> : <button type="button" className="btn small" disabled={busy} onClick={() => void start()}>Try again</button>}

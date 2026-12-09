@@ -922,23 +922,27 @@ export interface PhoneLink {
   qr: boolean[][];
   expiresAt: string;
 }
-const phonePath = (sessionId: string) => `/api/sessions/${sessionId}/phone`;
-export const openPhoneLink = (sessionId: string) => send<PhoneLink>("POST", phonePath(sessionId), {});
+/**
+ * Where a phone link's routes are (PH7): `target` is the page's own address, a lesson's (`/api/sessions/<id>`), a
+ * concept's practice page (`/api/concepts/<id>/practice`) or a worksheet's (`/api/worksheets/<id>`).
+ */
+const phonePath = (target: string) => `${target}/phone`;
+export const openPhoneLink = (target: string) => send<PhoneLink>("POST", phonePath(target), {});
 /** A photo of handwritten work the phone sent for a question: kept on the computer only until it is read and confirmed. */
 export interface PhonePhoto {
   key: string;
   at: string;
   bytes: number;
 }
-export const phoneStatus = (sessionId: string) => call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number } | { open: false }>(phonePath(sessionId));
+export const phoneStatus = (target: string) => call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number } | { open: false }>(phonePath(target));
 /** Where the computer shows a question's photo from (this computer only). */
-export const phonePhotoUrl = (sessionId: string, key: string, at: string) => `${phonePath(sessionId)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`;
+export const phonePhotoUrl = (target: string, key: string, at: string) => `${phonePath(target)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`;
 /** Have the photo read: what is written in it, as text and formulas, copied and not corrected. One model call. */
-export const readPhonePhoto = (sessionId: string, key: string) => send<{ text: string; /** Which photo was read. */ at: string | null }>("POST", `${phonePath(sessionId)}/read/${encodeURIComponent(key)}`, {});
+export const readPhonePhoto = (target: string, key: string) => send<{ text: string; /** Which photo was read. */ at: string | null }>("POST", `${phonePath(target)}/read/${encodeURIComponent(key)}`, {});
 /** Forget the photo the learner was shown (`at`); the reply is what the phone has sent, as it is now. */
-export const discardPhonePhoto = (sessionId: string, key: string, at: string) =>
-  sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[] } | { open: false }>("DELETE", `${phonePath(sessionId)}/photo/${encodeURIComponent(key)}`, { at });
-export const closePhoneLink = (sessionId: string) => sendAs<{ open: false }>("DELETE", phonePath(sessionId), {});
+export const discardPhonePhoto = (target: string, key: string, at: string) =>
+  sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[] } | { open: false }>("DELETE", `${phonePath(target)}/photo/${encodeURIComponent(key)}`, { at });
+export const closePhoneLink = (target: string) => sendAs<{ open: false }>("DELETE", phonePath(target), {});
 export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
 export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
 /** More check questions while checking: written and (in math) proved, then added after the lesson's own. One model call. */
