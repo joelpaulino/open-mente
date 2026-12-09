@@ -623,9 +623,15 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .tutor-artwork { margin: 0; }
 .tutor-artworks .artwork img { max-height: 320px; }
 /* In a lesson: a textbook figure, above the text that discusses it. */
-.tutor-artworks.lesson-figures { margin: 4px 0 18px; gap: 18px; }
-.tutor-artworks.lesson-figures .artwork img { max-height: 460px; }
-.tutor-artworks.lesson-figures figcaption { max-width: 60ch; margin: 0 auto; }
+/* Left-aligned with the text, the picture in a thin frame, the caption under it set off by a rule on its left. */
+.tutor-artworks.lesson-figures { margin: 6px 0 24px; gap: 28px; justify-items: start; }
+.lesson-figures .artwork { gap: 12px; align-items: flex-start; }
+.lesson-figures .artwork img { max-height: 460px; margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+.lesson-figures figcaption { max-width: 64ch; margin: 0; padding: 1px 0 1px 12px; border-left: 2px solid var(--accent); text-align: left; gap: 4px; font-size: 14px; line-height: 1.45; }
+.lesson-figures .figure-title { font-weight: 550; }
+.lesson-figures .figure-number { color: var(--accent-text); font-weight: 650; letter-spacing: 0.01em; }
+.lesson-figures .figure-text { color: var(--fg); }
+.lesson-figures .figure-source { font-size: 12.5px; color: var(--muted); }
 .identify-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 .art-uploads > summary { cursor: pointer; font-weight: 600; }
 .art-thumbs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
