@@ -1,3 +1,4 @@
+import { photoToGrade, PHOTO_BASE64, PHOTO_BODY, unanswered, UNANSWERED } from "./photo.ts";
 import { audienceFor, gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, SIMPLIFY_RUBRIC, studentQuestions, TEACH_RUBRIC, type Audience, type Place, type TeachGap } from "../session/teachback.ts";
 import { MAX_CHECKS, moreChecks } from "../session/lesson.ts";
 import { tutorBrief, type Transcript } from "../standing/transcript.ts";
@@ -77,7 +78,11 @@ const StepSchema = z.strictObject({ step: z.enum(STEPS) });
 /** The later of two steps in session order (the furthest step reached, so the learner can go back and forth). */
 const laterStep = (a: unknown, b: (typeof STEPS)[number]) => (STEPS.indexOf(a as (typeof STEPS)[number]) > STEPS.indexOf(b) ? (a as (typeof STEPS)[number]) : b);
 const CheckAppealSchema = z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), reason: z.string().trim().max(1000).optional().nullable() });
-const CheckSchema = z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), answer: z.string().trim().min(1).max(6000) });
+/** `photo`: graded from a photo of handwritten work instead of `answer` (PH9); what the grader reads in it is kept as the answer. */
+const CheckSchema = z.union([
+  z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), answer: z.string().trim().min(1).max(6000) }),
+  z.strictObject({ index: z.number().int().min(0).max(MAX_CHECKS - 1), answer: z.string().max(0).optional(), photo: z.string().max(PHOTO_BASE64) }),
+]);
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
   /** A passage the learner highlighted in the session and is asking about, or a problem of the lesson put to the tutor from its card. */
@@ -359,21 +364,26 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
 
   // POST /check — grade an "explain why" answer against its rubric (grader model → LLM evidence).
   if (action === "check") {
-    const body = CheckSchema.parse(await readJsonBody(req));
+    const body = CheckSchema.parse(await readJsonBody(req, PHOTO_BODY));
     const q = assets.lesson?.checkQuestions[body.index];
     if (!q || !bp.focus) throw new HttpError(404, "not_found", "Question not found.");
     // Multiple choice (MC2): graded by its key, no model; it counts half, as in practice (D102).
     const choice = q.kind === "choice" ? { type: "choice" as const, prompt: q.question, options: q.options ?? [], correct: q.correct ?? 0, mistakes: q.mistakes } : null;
-    if (choice && !(/^\d+$/.test(body.answer) && Number(body.answer) < choice.options.length)) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
+    if ("photo" in body && choice) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
+    const photo = "photo" in body ? await photoToGrade(body.photo, config, deps.openrouterPrices) : undefined;
+    if (choice && !(/^\d+$/.test(body.answer ?? "") && Number(body.answer) < choice.options.length)) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
     let grade: { score: number; feedback: string; misconception?: string | null; model: string | null };
     try {
       grade = choice
-        ? { ...gradeChoice(choice, body.answer), misconception: null, model: null }
-        : await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, body.answer, assets.lesson!.keyIdeas));
+        ? { ...gradeChoice(choice, body.answer ?? ""), misconception: null, model: null }
+        : await withUsage({ goalId: goal.id, sessionId: s.id }, () => gradeOpenAnswer(llm, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, body.answer ?? "", assets.lesson!.keyIdeas, photo));
     } catch (err) {
       const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
       throw new HttpError(502, "grader", msg);
     }
+    // The answer kept: what was typed, or what the grader read in the photo (PH9). A photo with no answer in it isn't counted.
+    if (photo && unanswered((grade as { transcript?: string }).transcript)) throw new HttpError(422, "unreadable", UNANSWERED);
+    const answer = photo ? ((grade as { transcript?: string }).transcript ?? "") : (body.answer ?? "");
     const before = checksOf(s).find((c) => c.index === body.index);
     const first = !before;
     // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
@@ -402,8 +412,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     // What the answer that counts shows is what is noted: the first answer's, or the one given again.
     if (grade.misconception && (first || (!q.extra && grade.misconception !== before?.misconception))) store.addMisconception(bp.focus.conceptId, grade.misconception);
     // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
-    if (goal.space && !choice) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, body.answer, grade.score);
-    const result: CheckResult = { index: body.index, answer: body.answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
+    if (goal.space && !choice) keepWrittenAnswer(store, goal.id, { sessionId: s.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, answer, grade.score);
+    const result: CheckResult = { index: body.index, answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !first };
     // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.
     s = store.session(s.id);
     s = store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });

@@ -1110,8 +1110,10 @@ try {
       const tried = phonePractice.last();
       await new Promise((r) => setTimeout(r, 3_000));
       await tried.locator("textarea").fill("2");
+      // (Clicked on the button itself, not at a point on the screen: the page reads its questions again every few seconds,
+      // and cards above it that change (graded on the computer, or more written) move it while a click is aimed at it.)
       // (On failure, the phone's page is kept too: the computer's is the only one taken otherwise.)
-      await tried.getByRole("button", { name: "Submit", exact: true }).click({ timeout: 15_000 }).catch(async (e) => {
+      await tried.getByRole("button", { name: "Submit", exact: true }).dispatchEvent("click", undefined, { timeout: 15_000 }).catch(async (e) => {
         await shot(phonePage, "zz-phone-failure");
         throw e;
       });
@@ -1170,11 +1172,41 @@ try {
     if (!/x/.test(readOnPhone) || !/4/.test(readOnPhone)) throw new Error(`the handwriting wasn't read on the phone: ${readOnPhone}`);
     await photoQuestion.scrollIntoViewIfNeeded();
     await shot(phonePage, "06e-phone-photo-read-here");
-    await photoQuestion.getByRole("button", { name: /^Submit/ }).click();
+    await photoQuestion.getByRole("button", { name: /^Submit( again)?$/ }).click();
     await photoQuestion.locator(".phone-result").waitFor({ timeout: 120_000 });
     await photoQuestion.getByText("Photo on your computer ✓").waitFor({ state: "detached", timeout: 10_000 });
     await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 15_000 });
     log(`phone photo, read on the phone: "${readOnPhone.replace(/\s+/g, " ").slice(0, 80)}", submitted there and graded (${(await photoQuestion.locator(".phone-result").innerText()).replace(/\s+/g, " ").slice(0, 40)}); the photo was forgotten`);
+    // Submitted as it is (PH9): the grader's model (Claude, which sees pictures) grades the photo itself in one call. The
+    // computer offers it too, beside reading it; here it is submitted from the phone, and the photo is forgotten.
+    // (A written check question not answered yet: the computer shows a phone photo beside an unanswered question only.)
+    // (Pinned by its place: once graded it is no longer unanswered, and a filtered locator would move on to the next.)
+    const written = phonePage.locator("section", { has: phonePage.getByRole("heading", { name: "Check", exact: true }) }).locator(".phone-question:has(textarea)");
+    let open = -1;
+    for (let i = 0; i < (await written.count()) && open < 0; i++) if (!(await written.nth(i).locator(".phone-result").count())) open = i;
+    if (open >= 0) {
+      const asIsQuestion = written.nth(open);
+      await new Promise((r) => setTimeout(r, 3_000));
+      await asIsQuestion.locator('input[type="file"]').setInputFiles(photoFile);
+      await asIsQuestion.getByText("Photo on your computer ✓").waitFor({ timeout: 20_000 });
+      const here = page.locator(".phone-photo").first();
+      await here.getByRole("button", { name: "Submit the photo" }).waitFor({ timeout: 15_000 });
+      await here.getByRole("button", { name: "Read my handwriting" }).waitFor({ timeout: 5_000 });
+      await here.scrollIntoViewIfNeeded();
+      await shot(page, "06f-photo-submit-here");
+      const asIs = asIsQuestion.getByRole("button", { name: /^Submit the photo/ });
+      await asIsQuestion.getByText(/Graded as it is/).waitFor({ timeout: 5_000 });
+      await asIsQuestion.scrollIntoViewIfNeeded();
+      await shot(phonePage, "06g-phone-photo-submit");
+      await asIs.dispatchEvent("click");
+      await asIsQuestion.getByText("Photo on your computer ✓").waitFor({ state: "detached", timeout: 120_000 }).catch(() => {});
+      if (await phonePage.locator(".alert.error").count()) throw new Error(`the photo wasn't graded: ${await phonePage.locator(".alert.error").first().innerText()}`);
+      if (await asIsQuestion.getByText("Photo on your computer ✓").count()) throw new Error("the photo submitted as it is was neither graded nor refused");
+      await page.locator(".phone-photo").waitFor({ state: "detached", timeout: 15_000 });
+      await asIsQuestion.locator(".phone-result").waitFor({ timeout: 15_000 });
+      const after = await asIsQuestion.locator(".phone-result").innerText();
+      log(`phone photo, submitted as it is: graded from the picture (${after.replace(/\s+/g, " ").slice(0, 60)}); the computer offered it too; the photo was forgotten`);
+    }
     // Another phone with the same code is refused; stopping the link ends it for the first one too.
     const second = await (await browser.newContext()).newPage();
     await second.goto(phoneUrl);

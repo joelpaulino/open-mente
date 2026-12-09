@@ -42,10 +42,15 @@ export interface PhoneQuestion {
   byModel?: boolean;
   /** Answered with the steps and the answer together, graded on both (PW2): a practice problem in math or science. */
   worked?: boolean;
+  /**
+   * Can be graded from a photo of handwritten work (PH9): a lesson's written check question, or a worked problem. Sent
+   * to the phone only when the grading model can see pictures.
+   */
+  photo?: boolean;
 }
 
 /** Grading an answer sent from the phone, as Submit on the computer would (PH4). */
-export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: string) => Promise<{ score: number; correct: boolean | null; feedback: string | null }>;
+export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: string, /** Graded from this photo instead of `text` (PH9). */ photo?: Buffer) => Promise<{ score: number; correct: boolean | null; feedback: string | null }>;
 
 /** Reading a question's photo into text, as Read my handwriting on the computer would (PH5): what was read, and which photo it was. */
 export type PhoneRead = (sessionId: string, key: string) => Promise<{ text: string; at: string | null }>;
@@ -97,7 +102,8 @@ const LINK_MS = 3 * 60 * 60 * 1000;
 export const ANSWER_CHARS = 6000;
 const REQUEST_BYTES = 64 * 1024;
 /** A photo as the phone sends it (made smaller there first), the request that carries one, and how many a link holds. */
-export const PHOTO_BYTES = 1_000_000;
+export { PHOTO_BYTES } from "./limits.ts";
+import { PHOTO_BYTES } from "./limits.ts";
 const PHOTO_REQUEST_BYTES = 1_900_000;
 const MAX_PHOTOS = 12;
 /**
@@ -176,6 +182,8 @@ export interface PhoneOptions {
   read?: PhoneRead;
   /** What reading a photo costs, for the phone to show by its button. */
   readCost?: () => Promise<unknown>;
+  /** What grading a photo as it is costs (PH9), for the phone to show by its button. */
+  photoCost?: () => Promise<unknown>;
   /** The limits on gradings from the phone (tests set them). */
   limits?: Partial<typeof SUBMITS>;
   /** What a model's grading of one answer costs, for the phone to show by Submit. */
@@ -184,6 +192,8 @@ export interface PhoneOptions {
   webDir?: string | undefined;
   /** The questions of a lesson, with its title; null when there is no such lesson to answer. */
   questions: (sessionId: string) => { title: string; questions: PhoneQuestion[] } | null;
+  /** Whether the grader's or the tutor's models can be given a picture (PH9): without one, a photo is neither graded nor read. */
+  sees?: (role: "grader" | "tutor") => Promise<boolean>;
   /** Where to listen (tests use this computer itself). */
   address?: () => string | null;
 }
@@ -239,6 +249,56 @@ export class PhoneLinks {
   discardPhoto(sessionId: string, key: string, at?: string | null): void {
     const photos = this.forSession(sessionId)?.photos;
     if (photos && (!at || photos.get(key)?.at === at)) photos.delete(key);
+  }
+
+  /**
+   * Grade a question's answer (PH4), or its photo (PH9), within the limits on gradings: a few tries a question, a bounded
+   * number a link, not back to back. A photo graded is forgotten, unless another was taken meanwhile.
+   */
+  private async grade(link: Link, question: PhoneQuestion, text: string, photo?: { data: Buffer; at: string }): Promise<{ ok: true; result: Awaited<ReturnType<PhoneSubmit>> } | { error: string; message?: string }> {
+    if (!this.opts.submit) return { error: "unknown_question" };
+    if (link.grading.has(question.key)) return { error: "busy" };
+    const tries = link.submits.get(question.key) ?? 0;
+    const total = [...link.submits.values()].reduce((n, x) => n + x, 0);
+    const limits = { ...SUBMITS, ...this.opts.limits };
+    if (tries >= limits.perQuestion || total >= limits.perLink) return { error: "limit" };
+    if (Date.now() - link.lastSubmit < limits.gapMs) return { error: "too_soon" };
+    link.submits.set(question.key, tries + 1);
+    link.lastSubmit = Date.now();
+    link.grading.add(question.key);
+    try {
+      const result = await this.opts.submit(link.sessionId, question, text, photo?.data);
+      link.graded++;
+      link.drafts.delete(question.key);
+      if (photo) {
+        // Only this photo is done with: one taken again meanwhile, and its reading, are kept.
+        if (link.photos.get(question.key)?.at === photo.at) {
+          link.photos.delete(question.key);
+          link.read.delete(question.key);
+        }
+      } else this.usedReading(link, question.key);
+      return { ok: true, result };
+    } catch (err) {
+      return { error: "grading", message: ((err as Error).message || "It couldn't be graded.").slice(0, 300) };
+    } finally {
+      link.grading.delete(question.key);
+    }
+  }
+
+  /** Grade a question's photo, from the phone or the computer (PH9): an error code when it can't be. */
+  private async gradePhoto(link: Link, key: string): Promise<{ ok: true; result: Awaited<ReturnType<PhoneSubmit>> } | { error: string; message?: string }> {
+    const question = this.opts.questions(link.sessionId)?.questions.find((q) => q.key === key);
+    if (!question || !question.typed || !question.gradable || !question.photo || (question.answer ?? "text") !== "text") return { error: "not_photo" };
+    const photo = link.photos.get(key);
+    if (!photo) return { error: "no_photo" };
+    if (!(await this.opts.sees?.("grader").catch(() => false))) return { error: "no_vision" };
+    return this.grade(link, question, "", photo);
+  }
+
+  /** Grade a question's photo from the computer (PH9), within the same limits as the phone's. */
+  async submitPhoto(sessionId: string, key: string): Promise<{ ok: true; result: Awaited<ReturnType<PhoneSubmit>> } | { error: string; message?: string }> {
+    const link = this.forSession(sessionId);
+    return link ? this.gradePhoto(link, key) : { error: "no_link" };
   }
 
   /** The answer to a question was sent from the phone: the photo read there for it is done with, unless one was taken again since (PH5). */
@@ -389,7 +449,7 @@ export class PhoneLinks {
 
   /** Decrypt one request, act on it, and encrypt the reply (`over`: the link ends with it). Null when the request wasn't made with the link's key. */
   private async answer(link: Link, body: string): Promise<{ body: string; over?: boolean } | null> {
-    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown };
+    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown; photo?: unknown };
     try {
       const { n, c } = JSON.parse(body) as { n: string; c: string };
       const nonce = unb64(n);
@@ -432,37 +492,28 @@ export class PhoneLinks {
       const submit = !!this.opts.submit;
       const cost = submit && lesson.questions.some((q) => q.gradable && q.byModel) ? await this.opts.gradeCost?.().catch(() => null) : null;
       // Whether a photo can be read here, and what it costs (PH5).
-      const readable = !!this.opts.read && lesson.questions.some((q) => q.typed && (q.answer ?? "text") === "text");
+      // Only by a model that can see the photo (PH9): otherwise the phone doesn't offer it.
+      const readable = !!this.opts.read && lesson.questions.some((q) => q.typed && (q.answer ?? "text") === "text") && (await this.opts.sees?.("tutor").catch(() => false) ?? true);
       const readCost = readable ? await this.opts.readCost?.().catch(() => null) : null;
-      return seal({ title: lesson.title, questions: lesson.questions.map((q) => ({ ...q, gradable: submit && !!q.gradable })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null });
+      // Submitting the photo itself, graded from it (PH9): for the questions that can be, when the grader can see it.
+      const photoGraded = submit && lesson.questions.some((q) => q.photo && q.gradable) && !!(await this.opts.sees?.("grader").catch(() => false));
+      const photoCost = photoGraded ? await this.opts.photoCost?.().catch(() => null) : null;
+      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {
+      // Graded from the question's photo (PH9), not from text.
+      if (request.photo === true) {
+        const r = await this.gradePhoto(link, typeof request.key === "string" ? request.key : "");
+        return seal("error" in r ? r : { ...r, photos: photosOf(link) });
+      }
       const question = lesson.questions.find((q) => q.key === request.key);
       if (!question || !question.typed || !question.gradable || !this.opts.submit || typeof request.text !== "string") return seal({ error: "unknown_question" });
       const text = request.text.slice(0, ANSWER_CHARS);
       if (!text.trim() || !validAnswer(question, text)) return seal({ error: "bad_answer" });
-      if (link.grading.has(question.key)) return seal({ error: "busy" });
       // Each grading can cost a model call: a few tries a question, a bounded number a link, not back to back.
-      const tries = link.submits.get(question.key) ?? 0;
-      const total = [...link.submits.values()].reduce((n, x) => n + x, 0);
-      const limits = { ...SUBMITS, ...this.opts.limits };
-      if (tries >= limits.perQuestion || total >= limits.perLink) return seal({ error: "limit" });
-      if (Date.now() - link.lastSubmit < limits.gapMs) return seal({ error: "too_soon" });
-      link.submits.set(question.key, tries + 1);
-      link.lastSubmit = Date.now();
-      link.grading.add(question.key);
-      try {
-        const result = await this.opts.submit(link.sessionId, question, text);
-        link.graded++;
-        link.drafts.delete(question.key);
-        this.usedReading(link, question.key);
-        return seal({ ok: true, result, photos: photosOf(link) });
-      } catch (err) {
-        return seal({ error: "grading", message: ((err as Error).message || "It couldn't be graded.").slice(0, 300) });
-      } finally {
-        link.grading.delete(question.key);
-      }
+      const r = await this.grade(link, question, text);
+      return seal("error" in r ? r : { ...r, photos: photosOf(link) });
     }
     if (request.op === "photo") {
       const question = lesson.questions.find((q) => q.key === request.key);

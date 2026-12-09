@@ -28,6 +28,8 @@ interface Question {
   byModel?: boolean;
   /** The steps and the answer together (PW2). */
   worked?: boolean;
+  /** Its photo can be submitted as it is, graded from the picture (PH9): sent only when the grading model can see it. */
+  photo?: boolean;
 }
 
 /** An ordering as the computer takes it: each event's number, in the order chosen. */
@@ -196,6 +198,8 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
   if (value.error === "too_many_photos") throw new Error("This link already has as many photos as it takes. Take one back first.");
   if (value.error === "no_photo") throw new Error("That photo isn't on your computer any more. Take it again.");
   if (value.error === "read_limit") throw new Error("That's as many photos as this link reads. Read the rest on your computer.");
+  if (value.error === "no_vision") throw new Error("Your grading model can't see pictures. Read the photo into text instead, or type your answer.");
+  if (value.error === "not_photo") throw new Error("This one can't be graded from a photo. Type your answer, or read the photo into text.");
   if (value.error === "reading") throw new Error((value as { message?: string }).message || "It couldn't be read. Try again.");
   if (value.error) throw new Error("Your computer didn't accept that.");
   return value;
@@ -210,6 +214,8 @@ interface Opened {
   /** A photo can be read on this phone (PH5), at this cost. */
   read?: boolean;
   readCost?: Estimate | null;
+  /** What grading a photo as it is costs (PH9). */
+  photoCost?: Estimate | null;
 }
 
 function Phone() {
@@ -224,6 +230,7 @@ function Phone() {
   /** Whether a photo can be read here (PH5), and what a reading costs. */
   const [canRead, setCanRead] = useState(false);
   const [readCost, setReadCost] = useState<Estimate | null>(null);
+  const [photoCost, setPhotoCost] = useState<Estimate | null>(null);
   /** Each question's photo as taken on this phone, to check what was read against; and which answers were read from one. */
   const [shots, setShots] = useState<Record<string, string>>({});
   const [readFrom, setReadFrom] = useState<Set<string>>(new Set());
@@ -251,6 +258,7 @@ function Phone() {
         if (r.cost) setCost(r.cost);
         setCanRead(!!r.read);
         if (r.readCost) setReadCost(r.readCost);
+        if (r.photoCost) setPhotoCost(r.photoCost);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
       });
@@ -267,6 +275,7 @@ function Phone() {
         if (r.cost) setCost(r.cost);
         setCanRead(!!r.read);
         if (r.readCost) setReadCost(r.readCost);
+        if (r.photoCost) setPhotoCost(r.photoCost);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
         // What was sent before is shown again, to go on from.
@@ -335,6 +344,28 @@ function Phone() {
   }
 
   /** Read the question's photo into its answer box (PH5): one model call; nothing is graded until Submit. */
+  /** Submit the photo as it is (PH9): the grader's model reads it and grades it in one call; how it went shows here and there. */
+  async function submitPhoto(q: Question) {
+    if (busy || !key.current) return;
+    setBusy(q.key);
+    setError(null);
+    try {
+      const r = await send<{ result?: Question["result"]; photos?: Photo[] }>(key.current, { op: "submit", key: q.key, photo: true });
+      setLesson((l) => (l ? { ...l, questions: l.questions.map((x) => (x.key === q.key ? { ...x, result: r.result ?? x.result } : x)) } : l));
+      // The photo is done with once graded.
+      if (r.photos) setPhotos(new Set(r.photos.map((p) => p.key)));
+      setReadFrom((s) => {
+        const next = new Set(s);
+        next.delete(q.key);
+        return next;
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function readPhoto(q: Question) {
     if (busy || !key.current) return;
     setBusy(q.key);
@@ -358,7 +389,7 @@ function Phone() {
   return (
     <main className="phone">
       <h1>{lesson.title}</h1>
-      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A photo of handwritten work is read into the answer box for you to check before you submit it.{lesson.questions.some((q) => q.key === "teach") ? " A teach-back is done on your computer." : ""}</p>
+      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A photo of handwritten work can be submitted as it is, or read into the answer box for you to check first, when your models can see pictures.{lesson.questions.some((q) => q.key === "teach") ? " A teach-back is done on your computer." : ""}</p>
       {error && <p className="alert error" role="alert">{error}</p>}
       {groups.map((g) => (
         <section key={g}>
@@ -429,37 +460,50 @@ function Phone() {
                 ) : q.typed ? (
                   <>
                     {/* As on the computer: the photo and its reading above the box; Submit, then the grade, below it. */}
-                    <div className="phone-send">
-                      {/* The phone's own camera, through the browser: nothing to install. */}
-                      <label className={`btn secondary ${busy !== null ? "disabled" : ""}`}>
-                        {photos.has(q.key) ? "Take the photo again" : "Take a photo of my work"}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          hidden
-                          disabled={busy !== null}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0] ?? null;
-                            e.target.value = "";
-                            if (file) void photo(q, file);
-                          }}
-                        />
-                      </label>
-                      {photos.has(q.key) && (
-                        <>
-                          <span className="hint" role="status">Photo on your computer ✓</span>
-                          <button type="button" className="link" disabled={busy !== null} onClick={() => void photo(q, null)}>Take it back</button>
-                        </>
-                      )}
-                    </div>
+                    {/* Only when a model here can see it, to read it or grade it (PH9): otherwise a photo would go nowhere. */}
+                    {(canRead || q.photo || photos.has(q.key)) && (
+                      <div className="phone-send">
+                        {/* The phone's own camera, through the browser: nothing to install. */}
+                        <label className={`btn secondary ${busy !== null ? "disabled" : ""}`}>
+                          {photos.has(q.key) ? "Take the photo again" : "Take a photo of my work"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            hidden
+                            disabled={busy !== null}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] ?? null;
+                              e.target.value = "";
+                              if (file) void photo(q, file);
+                            }}
+                          />
+                        </label>
+                        {photos.has(q.key) && (
+                          <>
+                            <span className="hint" role="status">Photo on your computer ✓</span>
+                            <button type="button" className="link" disabled={busy !== null} onClick={() => void photo(q, null)}>Take it back</button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {/* Submitted as it is (PH9): graded from the picture in one call, when the grader can see it. Once read into the box, the box is what is submitted. */}
+                    {photos.has(q.key) && q.photo && q.gradable && !readFrom.has(q.key) && (
+                      <div className="phone-send">
+                        <button type="button" className="btn" disabled={busy !== null} onClick={() => void submitPhoto(q)}>
+                          {busy === q.key ? "Grading…" : q.result ? "Submit the photo again" : "Submit the photo"}
+                        </button>
+                        {photoCost && <CostHint estimate={photoCost} />}
+                        <span className="hint phone-option-hint">Graded as it is: your grader's model reads it and grades it in one step.{canRead ? " Or read it into the box first, to check it." : ""}</span>
+                      </div>
+                    )}
                     {photos.has(q.key) && canRead && (
                       <div className="phone-send">
                         <button type="button" className="btn secondary" disabled={busy !== null} onClick={() => void readPhoto(q)}>
                           {busy === q.key ? "Reading…" : readFrom.has(q.key) ? "Read it again" : "Read my work"}
                         </button>
                         {readCost && <span className="phone-read-cost"><CostHint estimate={readCost} /></span>}
-                        {!readFrom.has(q.key) && <span className="hint">Your tutor's model copies it into the answer box, mistakes included, for you to check. It replaces what is in the box.</span>}
+                        {!readFrom.has(q.key) && <span className="hint phone-option-hint">Your tutor's model copies it into the answer box, mistakes included, for you to check. It replaces what is in the box.</span>}
                       </div>
                     )}
                     {readFrom.has(q.key) && (

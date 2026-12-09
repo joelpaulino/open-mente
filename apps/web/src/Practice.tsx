@@ -377,7 +377,7 @@ export function ItemCard({ item, n, onUpdate, onAsk, band = null }: { item: Prac
           onChange={setResponse}
           placeholder="Work it out: show your steps, then your answer"
           label="Your working and answer"
-          above={!item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} />}
+          above={!item.solution && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} photoGradable />}
         />
       ) : item.type === "short" && formulas ? (
         // As a check-in's question in science: the answer with its formulas, as it reads under the box.

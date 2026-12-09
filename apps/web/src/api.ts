@@ -934,7 +934,16 @@ export interface PhonePhoto {
   at: string;
   bytes: number;
 }
-export const phoneStatus = (target: string) => call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number } | { open: false }>(phonePath(target));
+export const phoneStatus = (target: string) =>
+  call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number; /** What a photo can be used for here (PH9): read by the tutor's model, graded by the grader's. */ sees?: PhoneSees } | { open: false }>(phonePath(target));
+/** Whether the tutor's models can read a photo into text, and the grader's grade one as it is (PH9): only models that can see pictures. */
+export interface PhoneSees {
+  read: boolean;
+  grade: boolean;
+}
+/** Grade a question's photo as it is (PH9): the grader's model reads it and grades it in one call. */
+export const submitPhonePhoto = (target: string, key: string) =>
+  send<{ result: { score: number; correct: boolean | null; feedback: string | null }; status: Awaited<ReturnType<typeof discardPhonePhoto>> }>("POST", `${phonePath(target)}/submit/${encodeURIComponent(key)}`, {});
 /** Where the computer shows a question's photo from (this computer only). */
 export const phonePhotoUrl = (target: string, key: string, at: string) => `${phonePath(target)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`;
 /** Have the photo read: what is written in it, as text and formulas, copied and not corrected. One model call. */

@@ -27,13 +27,13 @@ Rules:
 export const TRANSCRIPT_CHARS = 6000;
 
 export async function readHandwriting(
-  deps: { streamer: Streamer; config: Config; resolve?: (ref: string, config: Config) => Promise<ModelTarget>; signal?: AbortSignal },
+  deps: { streamer: Streamer; config: Config; resolve?: (ref: string, config: Config) => Promise<ModelTarget>; signal?: AbortSignal; /** The tutor's models that can see a picture (PH9); the tutor's own chain without it. */ chain?: string[] },
   photo: Buffer,
 ): Promise<{ text: string; model: string }> {
   const r = await withUsage({ role: "tutor", purpose: "handwriting" }, () =>
     streamWithFallback(
       deps.streamer,
-      chainFor(deps.config, "tutor"),
+      deps.chain ?? chainFor(deps.config, "tutor"),
       deps.config,
       {
         systemPrompt: SYSTEM,
