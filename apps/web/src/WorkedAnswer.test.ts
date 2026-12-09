@@ -21,4 +21,14 @@ describe("putting a formula or a symbol into a worked answer", () => {
     expect(formulaPiece("\\placeholder{}", "x", "y")).toBe("");
     expect(formulaPiece("  ", "", "")).toBe("");
   });
+
+  it("writes the editor's cancels-to as the page draws it (T2)", () => {
+    // How the editor writes back a struck term with an arrow and a value raised.
+    const struck = (x: string) => `\\enclose{updiagonalarrow updiagonalstrike}[shadow="none",solid currentColor]{${x}}`;
+    expect(formulaPiece(`vt+${struck("at^2")}^0`, "", "")).toBe("$vt+\\cancelto{0}{at^2}$ ");
+    expect(formulaPiece(`${struck("x")}^{-1}`, "", "")).toBe("$\\cancelto{-1}{x}$ ");
+    // With no value given, a plain cancel.
+    expect(formulaPiece(`${struck("x")}^{\\placeholder{}}`, "", "")).toBe("$\\cancel{x}$ ");
+    expect(formulaPiece("\\cancel{x}+\\bcancel{y}", "", "")).toBe("$\\cancel{x}+\\bcancel{y}$ ");
+  });
 });

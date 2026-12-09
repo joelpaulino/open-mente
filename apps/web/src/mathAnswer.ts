@@ -79,11 +79,46 @@ function functionForms(s: string): string {
   return out;
 }
 
+/** The text inside the braces that open at `start`, and the index after the closing brace. */
+export function braced(s: string, start: number): { inner: string; end: number } | null {
+  let i = start;
+  while (s[i] === " ") i++;
+  if (s[i] !== "{") return null;
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s[j] === "{") depth++;
+    else if (s[j] === "}" && --depth === 0) return { inner: s.slice(i + 1, j), end: j + 1 };
+  }
+  return null;
+}
+
+/**
+ * Terms cancelled in the working (T2) count for what they are: \cancel{x}, \bcancel{x} and \xcancel{x}
+ * are x, a mark on the page and not a change to the value; \cancelto{0}{x} is what the arrow points to, 0.
+ * Each in brackets, so a cancelled sum stays one term.
+ */
+export function uncancel(t: string): string {
+  const head = /\\(cancelto|[bx]?cancel)(?![A-Za-z])/g;
+  let out = "";
+  let from = 0;
+  for (let m = head.exec(t); m; m = head.exec(t)) {
+    const first = braced(t, m.index + m[0].length);
+    const second = m[1] === "cancelto" && first ? braced(t, first.end) : null;
+    if (!first || (m[1] === "cancelto" && !second)) continue;
+    // (For \cancelto, the first argument is the value it goes to.)
+    const kept = first.inner;
+    out += t.slice(from, m.index) + `\\left(${uncancel(kept)}\\right)`;
+    from = (second ?? first).end;
+    head.lastIndex = from;
+  }
+  return out + t.slice(from);
+}
+
 const MATRIX = /^\\begin\{([pbBvV]?matrix)\}([\s\S]*)\\end\{\1\}$/;
 
 /** LaTeX from the editor → the text the checker reads. */
 export function latexToAnswer(latex: string, toAscii: (latex: string) => string): string {
-  const t = latex.trim();
+  const t = uncancel(latex.trim());
   if (!t) return "";
   // A matrix becomes [[…],[…]], each cell converted on its own.
   const m = MATRIX.exec(t);

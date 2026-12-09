@@ -16,6 +16,13 @@ describe("a quoted passage (FormulaText)", () => {
 });
 
 describe("MathText", () => {
+  it("draws cancelled terms (T2)", () => {
+    for (const t of ["\\cancel{x}", "\\bcancel{x}", "\\xcancel{x}", "\\cancelto{0}{x}"]) {
+      const html = renderToStaticMarkup(<MathText text={`so $${t}$`} />);
+      expect(html).toContain("katex");
+      expect(html).not.toContain("katex-error");
+    }
+  });
   it("keeps the punctuation after a formula on the formula's line", () => {
     const html = renderToStaticMarkup(<MathText text={"for any real $n$. Then ($x$), and \"$y$\"; but $z$ alone and $w$ - not a dash."} />);
     // The full stop, the bracket and comma, the quote and semicolon: each inside the same unbreakable run as its formula.
