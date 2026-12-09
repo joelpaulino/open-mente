@@ -170,7 +170,7 @@ export function WorkedAnswer({
       {!compact && COMMON_SYMBOLS.map((s) => symbolButton(s, NAMES.get(s)!))}
       <button
         type="button"
-        className="btn ghost small more-symbols"
+        className={`btn ${compact ? "secondary" : "ghost"} small more-symbols`}
         tabIndex={-1}
         aria-expanded={more}
         onClick={() => {
