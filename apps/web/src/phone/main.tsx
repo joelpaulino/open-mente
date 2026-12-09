@@ -10,7 +10,8 @@ import "../styles.css";
  * The page a phone opens to answer a lesson's questions (PH1, D78). It is served by the computer on
  * the local network and holds nothing of the lesson itself: the questions arrive encrypted, and
  * answers leave encrypted, with a key that came in the QR code after the "#" (which a browser never
- * sends). What is sent is a draft on the computer; nothing is graded until it is submitted there.
+ * sends). Submit grades an answer at once (PH4); a photo of handwritten work is read into the
+ * answer box here, to be checked and corrected before it is submitted (PH5).
  */
 
 interface Question {
@@ -185,14 +186,28 @@ async function send<T>(key: Uint8Array, request: Record<string, unknown>): Promi
   if (value.error === "other_device") throw new LinkError("This link is already in use on another phone. If that isn't yours, stop the link on your computer and open a new one.");
   if (value.error === "ended") throw new LinkError("That lesson is finished. Open a link from the lesson you're on.");
   if (value.error === "bad_answer") throw new Error("That answer doesn't fit the question. Choose again.");
-  if (value.error === "busy") throw new Error("That one is being graded already.");
+  if (value.error === "busy") throw new Error("Your computer is busy with that already. Wait a moment.");
   if (value.error === "limit") throw new Error("That's as many answers as this link grades. Submit the rest on your computer.");
   if (value.error === "too_soon") throw new Error("One moment: wait a few seconds between answers.");
   if (value.error === "grading") throw new Error((value as { message?: string }).message || "It couldn't be graded. Try again.");
   if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
   if (value.error === "too_many_photos") throw new Error("This lesson already has as many photos as it takes. Take one back first.");
+  if (value.error === "no_photo") throw new Error("That photo isn't on your computer any more. Take it again.");
+  if (value.error === "read_limit") throw new Error("That's as many photos as this link reads. Read the rest on your computer.");
+  if (value.error === "reading") throw new Error((value as { message?: string }).message || "It couldn't be read. Try again.");
   if (value.error) throw new Error("Your computer didn't accept that.");
   return value;
+}
+
+interface Opened {
+  title: string;
+  questions: Question[];
+  drafts: Draft[];
+  photos?: Photo[];
+  cost?: Estimate | null;
+  /** A photo can be read on this phone (PH5), at this cost. */
+  read?: boolean;
+  readCost?: Estimate | null;
 }
 
 function Phone() {
@@ -204,6 +219,12 @@ function Phone() {
   const [texts, setTexts] = useState<Record<string, string>>({});
   /** Which questions have a photo on the computer. */
   const [photos, setPhotos] = useState<Set<string>>(new Set());
+  /** Whether a photo can be read here (PH5), and what a reading costs. */
+  const [canRead, setCanRead] = useState(false);
+  const [readCost, setReadCost] = useState<Estimate | null>(null);
+  /** Each question's photo as taken on this phone, to check what was read against; and which answers were read from one. */
+  const [shots, setShots] = useState<Record<string, string>>({});
+  const [readFrom, setReadFrom] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
@@ -223,9 +244,11 @@ function Phone() {
   useEffect(() => {
     if (!key.current) return;
     const read = () =>
-      send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[]; cost?: Estimate | null }>(key.current!, { op: "open" }).then((r) => {
+      send<Opened>(key.current!, { op: "open" }).then((r) => {
         setLesson({ title: r.title, questions: r.questions });
         if (r.cost) setCost(r.cost);
+        setCanRead(!!r.read);
+        if (r.readCost) setReadCost(r.readCost);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
       });
@@ -236,10 +259,12 @@ function Phone() {
     };
     const again = setInterval(look, 8000);
     document.addEventListener("visibilitychange", look);
-    send<{ title: string; questions: Question[]; drafts: Draft[]; photos?: Photo[]; cost?: Estimate | null }>(key.current, { op: "open" })
+    send<Opened>(key.current, { op: "open" })
       .then((r) => {
         setLesson({ title: r.title, questions: r.questions });
         if (r.cost) setCost(r.cost);
+        setCanRead(!!r.read);
+        if (r.readCost) setReadCost(r.readCost);
         took(r.drafts);
         setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
         // What was sent before is shown again, to go on from.
@@ -259,9 +284,15 @@ function Phone() {
     try {
       if (q.gradable) {
         // Submit (PH4): graded now, as on the computer; how it went shows here and there.
-        const r = await send<{ result?: Question["result"]; error?: string; message?: string }>(key.current, { op: "submit", key: q.key, text });
+        const r = await send<{ result?: Question["result"]; photos?: Photo[] }>(key.current, { op: "submit", key: q.key, text });
         setLesson((l) => (l ? { ...l, questions: l.questions.map((x) => (x.key === q.key ? { ...x, result: r.result ?? x.result } : x)) } : l));
-      } else took((await send<{ drafts: Draft[] }>(key.current, { op: "answer", key: q.key, text })).drafts);
+        // A photo read here is done with once its answer is sent.
+        if (r.photos) setPhotos(new Set(r.photos.map((p) => p.key)));
+      } else {
+        const r = await send<{ drafts: Draft[]; photos?: Photo[] }>(key.current, { op: "answer", key: q.key, text });
+        took(r.drafts);
+        if (r.photos) setPhotos(new Set(r.photos.map((p) => p.key)));
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -275,9 +306,41 @@ function Phone() {
     setBusy(q.key);
     setError(null);
     try {
-      const data = file ? base64(await shrink(file)) : null;
-      const r = await send<{ photos?: Photo[]; error?: string }>(key.current, { op: "photo", key: q.key, data });
+      const bytes = file ? await shrink(file) : null;
+      const r = await send<{ photos?: Photo[]; error?: string }>(key.current, { op: "photo", key: q.key, data: bytes ? base64(bytes) : null });
       setPhotos(new Set((r.photos ?? []).map((p) => p.key)));
+      // Kept on this phone to show beside what is read from it; a new photo, or none, replaces it, and what was read
+      // from the old one is no longer said to be from the photo shown.
+      const old = shots[q.key];
+      if (old) URL.revokeObjectURL(old);
+      const made = bytes ? URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" })) : null;
+      setShots((s) => {
+        const next = { ...s };
+        if (made) next[q.key] = made;
+        else delete next[q.key];
+        return next;
+      });
+      setReadFrom((s) => {
+        const next = new Set(s);
+        next.delete(q.key);
+        return next;
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Read the question's photo into its answer box (PH5): one model call; nothing is graded until Submit. */
+  async function readPhoto(q: Question) {
+    if (busy || !key.current) return;
+    setBusy(q.key);
+    setError(null);
+    try {
+      const r = await send<{ text: string }>(key.current, { op: "read", key: q.key });
+      setTexts((t) => ({ ...t, [q.key]: r.text }));
+      setReadFrom((s) => new Set(s).add(q.key));
     } catch (e) {
       fail(e);
     } finally {
@@ -293,7 +356,7 @@ function Phone() {
   return (
     <main className="phone">
       <h1>{lesson.title}</h1>
-      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A teach-back, and a photo of handwritten work, go to your computer: the photo is read there into text for you to check first.</p>
+      <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A photo of handwritten work is read into the answer box for you to check before you submit it. A teach-back is done on your computer.</p>
       {error && <p className="alert error" role="alert">{error}</p>}
       {groups.map((g) => (
         <section key={g}>
@@ -365,7 +428,19 @@ function Phone() {
                   </>
                 ) : q.typed ? (
                   <>
-                    <textarea rows={4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
+                    {readFrom.has(q.key) && (
+                      <div className="phone-read" role="status">
+                        {shots[q.key] && <img src={shots[q.key]} alt="Your handwritten work" />}
+                        <p className="hint">Read from your photo. Correct anything it got wrong, then submit.</p>
+                      </div>
+                    )}
+                    <textarea rows={readFrom.has(q.key) ? 8 : 4} value={value} maxLength={6000} placeholder="Your answer" aria-label="Your answer" onChange={(e) => setTexts((t) => ({ ...t, [q.key]: e.target.value }))} />
+                    {readFrom.has(q.key) && value.includes("$") && (
+                      <div className="phone-read-preview">
+                        <span className="hint">As it reads:</span>
+                        <MathText text={value} />
+                      </div>
+                    )}
                     <div className="phone-send">
                       <button type="button" className="btn" disabled={busy !== null || (q.gradable ? !value.trim() : same || (!value.trim() && !draft))} onClick={() => void answer(q)}>
                         {busy === q.key ? (q.gradable ? "Grading…" : "Sending…") : q.gradable ? (q.result ? "Submit again" : "Submit") : draft && !value.trim() ? "Take it back" : draft ? "Send again" : "Send to my computer"}
@@ -397,6 +472,15 @@ function Phone() {
                         </>
                       )}
                     </div>
+                    {photos.has(q.key) && canRead && (
+                      <div className="phone-send">
+                        <button type="button" className="btn secondary" disabled={busy !== null} onClick={() => void readPhoto(q)}>
+                          {busy === q.key ? "Reading…" : readFrom.has(q.key) ? "Read it again" : "Read my work"}
+                        </button>
+                        {readCost && <span className="phone-read-cost"><CostHint estimate={readCost} /></span>}
+                        {!readFrom.has(q.key) && <span className="hint">Your tutor's model copies it into the answer box, mistakes included, for you to check. It replaces what is in the box.</span>}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p className="hint">This one is answered on your computer.</p>

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
-import type { PhoneLinks, PhoneQuestion, PhoneSubmit } from "../phone/phone.ts";
+import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit } from "../phone/phone.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -87,12 +87,13 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
 }
 
 /**
- * Grading an answer submitted on the phone (PH4), through this gateway's own routes at `base()`,
- * exactly as Submit on the computer does: the same graders, evidence, usage records and integrity
- * rules. And what one model grading costs, for the phone to show by Submit.
+ * Grading an answer submitted on the phone (PH4), and reading a photo the phone asks to have read
+ * (PH5), through this gateway's own routes at `base()`, exactly as Submit and Read my handwriting
+ * on the computer do: the same graders and reader, evidence, usage records and integrity rules.
+ * And what one model grading and one reading cost, for the phone to show by its buttons.
  */
-export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown> } {
-  let cached: { at: number; value: unknown } | null = null;
+export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown> } {
+  const cached = new Map<string, { at: number; value: unknown }>();
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
     const res = await fetch(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as T & { message?: string };
@@ -112,14 +113,18 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
       }
       throw new Error("This one is answered on your computer.");
     },
-    // Worked out at most once a minute: the phone asks every few seconds.
-    gradeCost: async () => {
-      if (cached && Date.now() - cached.at < 60_000) return cached.value;
-      const value = await local<{ actions: { grade?: unknown } | null }>("/api/usage/actions").then((r) => r.actions?.grade ?? null);
-      if (value) cached = { at: Date.now(), value };
-      return value ?? cached?.value ?? null;
-    },
+    gradeCost: () => cost("grade"),
+    read: (sessionId, key) => local<{ text: string; at: string | null }>(`/api/sessions/${sessionId}/phone/read/${encodeURIComponent(key)}`, {}),
+    readCost: () => cost("handwriting"),
   };
+  // Worked out at most once a minute: the phone asks every few seconds.
+  async function cost(action: "grade" | "handwriting"): Promise<unknown> {
+    const had = cached.get(action);
+    if (had && Date.now() - had.at < 60_000) return had.value;
+    const value = await local<{ actions: Record<string, unknown> | null }>("/api/usage/actions").then((r) => r.actions?.[action] ?? null);
+    if (value) cached.set(action, { at: Date.now(), value });
+    return value ?? had?.value ?? null;
+  }
 }
 
 /**
@@ -149,6 +154,8 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
       throw new HttpError(404, "not_found", "There's no photo for that question.");
     }
     const photo = phone.photo(sessionId, key);
+    // Which photo these bytes are: taken with them, so a photo taken again meanwhile isn't credited with this reading.
+    const at = phone.photoAt(sessionId, key);
     if (route[2] === "photo" && req.method === "DELETE") {
       // Which photo the learner was looking at: one taken again since then isn't thrown away unseen.
       const body = (await readJsonBody(req)) as { at?: unknown } | null;
@@ -170,7 +177,6 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
       const config = await loadConfig(deps.home ?? openmenteHome());
       if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
       const s = store.session(sessionId);
-      const at = phone.photoAt(sessionId, key);
       try {
         const read = await withUsage({ goalId: s.goalId, sessionId }, () => readHandwriting({ streamer: deps.streamer!, config }, photo));
         // `at`: which photo this is the reading of.

@@ -84,8 +84,8 @@ describe("answering a lesson from a phone (PH1)", () => {
     const c = client((await phone.open("s1")).url);
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
-    // No grader given: nothing is gradable here, and no cost is asked for.
-    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, dir: "s", re: 1 });
+    // No grader or reader given: nothing is gradable here, no photo is read here, and no cost is asked for.
+    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -268,6 +268,118 @@ describe("answering a lesson from a phone (PH1)", () => {
       expect(await c.call({ op: "submit", key: "check:0", text: "again" })).toMatchObject({ error: "limit" });
     } finally {
       grading.shutdown();
+    }
+  });
+
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(5000)]);
+
+  it("reads a photo on the phone into its answer, and forgets the photo once that answer is submitted (PH5)", async () => {
+    const reads: string[] = [];
+    let fails = false;
+    const reading = new PhoneLinks({
+      webDir,
+      questions: () => ({ title: "Limits", questions: [
+        { key: "check:0", group: "Check", prompt: "Find the limit.", typed: true, answer: "text", gradable: true, byModel: true },
+        { key: "check:1", group: "Check", prompt: "Pick one.", typed: true, answer: "choice", options: ["a", "b"], gradable: true },
+        { key: "teach", group: "Teach-back", prompt: "Explain it.", typed: true, answer: "text", gradable: false },
+      ] }),
+      address: () => "127.0.0.1",
+      submit: async () => ({ score: 1, correct: null, feedback: "Yes." }),
+      read: async (sessionId, key) => {
+        reads.push(`${sessionId}:${key}`);
+        if (fails) throw new Error("The model can't see pictures.");
+        return { text: "$x^2 - 4 = (x-2)(x+2)$, so the limit is $4$", at: reading.photoAt(sessionId, key) };
+      },
+      readCost: async () => ({ low: 0.001, high: 0.002 }),
+      limits: { gapMs: 0 },
+    });
+    try {
+      const c = client((await reading.open("s1")).url);
+      const opened = await c.call({ op: "open" });
+      expect(opened).toMatchObject({ read: true, readCost: { low: 0.001, high: 0.002 } });
+      // Nothing to read until a photo is sent; never a choice question's.
+      expect(await c.call({ op: "read", key: "check:0" })).toMatchObject({ error: "no_photo" });
+      expect(await c.call({ op: "read", key: "check:1" })).toMatchObject({ error: "unknown_question" });
+      expect(reads).toEqual([]);
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      expect(await c.call({ op: "read", key: "check:0" })).toMatchObject({ ok: true, text: "$x^2 - 4 = (x-2)(x+2)$, so the limit is $4$" });
+      expect(reads).toEqual(["s1:check:0"]);
+      // Read, but not yet used: the photo stays, on the computer too.
+      expect(reading.photo("s1", "check:0")).not.toBeNull();
+      // A reading that fails says why, and grades nothing.
+      fails = true;
+      expect(await c.call({ op: "read", key: "check:0" })).toMatchObject({ error: "reading", message: "The model can't see pictures." });
+      fails = false;
+      // Submitting the answer made from it forgets the photo.
+      const sent = await c.call({ op: "submit", key: "check:0", text: "$(x-2)(x+2)/(x-2) = x+2$, so $4$" });
+      expect(sent).toMatchObject({ ok: true, photos: [] });
+      expect(reading.photo("s1", "check:0")).toBeNull();
+      // For a draft (the teach-back), sending it does the same; a photo that wasn't read stays when an answer is sent.
+      await c.call({ op: "photo", key: "teach", data: jpeg.toString("base64") });
+      expect((await c.call({ op: "answer", key: "teach", text: "typed instead" })).photos).toHaveLength(1);
+      await c.call({ op: "read", key: "teach" });
+      expect((await c.call({ op: "answer", key: "teach", text: "read and fixed" })).photos).toEqual([]);
+    } finally {
+      reading.shutdown();
+    }
+  });
+
+  it("doesn't credit a reading to a photo taken again while it was read, nor read two at once (PH5)", async () => {
+    let release: () => void = () => {};
+    let c: ReturnType<typeof client>;
+    const slow = new PhoneLinks({
+      webDir,
+      questions: () => ({ title: "L", questions: [{ key: "check:0", group: "Check", prompt: "Why?", typed: true, answer: "text", gradable: true }] }),
+      address: () => "127.0.0.1",
+      submit: async () => ({ score: 1, correct: null, feedback: "Yes." }),
+      // The photo is taken again while this one is being read: the reading says which photo it was of, the first.
+      read: async (sessionId, key) => {
+        const at = slow.photoAt(sessionId, key);
+        await new Promise<void>((r) => (release = r));
+        return { text: "read", at };
+      },
+    });
+    try {
+      c = client((await slow.open("s1")).url);
+      await c.call({ op: "open" });
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      const reading = c.call({ op: "read", key: "check:0" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(await c.call({ op: "read", key: "check:0" })).toMatchObject({ error: "busy" });
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      release();
+      expect(await reading).toMatchObject({ ok: true });
+      // The answer is sent: the new photo, never read, is kept.
+      expect((await c.call({ op: "submit", key: "check:0", text: "read" })).photos).toHaveLength(1);
+    } finally {
+      slow.shutdown();
+    }
+  });
+
+  it("doesn't read more photos on the phone than a link allows, nor one taken again in the reading's place", async () => {
+    const reading = new PhoneLinks({
+      webDir,
+      questions: () => ({ title: "L", questions: [{ key: "check:0", group: "Check", prompt: "Why?", typed: true, answer: "text", gradable: true }] }),
+      address: () => "127.0.0.1",
+      submit: async () => ({ score: 1, correct: null, feedback: "Yes." }),
+      read: async (sessionId, key) => ({ text: "read", at: reading.photoAt(sessionId, key) }),
+      limits: { gapMs: 0 },
+    });
+    try {
+      const c = client((await reading.open("s1")).url);
+      expect(await c.call({ op: "open" })).toMatchObject({ read: true, readCost: null });
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      await c.call({ op: "read", key: "check:0" });
+      // Taken again after it was read: the new photo isn't the one read, so submitting keeps it.
+      await new Promise((r) => setTimeout(r, 5));
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      expect((await c.call({ op: "submit", key: "check:0", text: "read" })).photos).toHaveLength(1);
+      for (let i = 1; i < 24; i++) expect(await c.call({ op: "read", key: "check:0" })).toMatchObject({ ok: true });
+      expect(await c.call({ op: "read", key: "check:0" })).toMatchObject({ error: "read_limit" });
+      // The readings since were of the photo taken again, so sending the answer now forgets it.
+      expect((await c.call({ op: "submit", key: "check:0", text: "read" })).photos).toEqual([]);
+    } finally {
+      reading.shutdown();
     }
   });
 
