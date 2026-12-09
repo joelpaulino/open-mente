@@ -24,16 +24,16 @@ const BUILD_STAGE: Record<string, string> = { planning: "choosing what to cover"
 import { WorksheetMaker, WorksheetsPanel } from "./Worksheets.tsx";
 
 /**
- * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach);
- * other unlocked ones are "Ready". A locked one names what it waits for ("After: Limits"); in relaxed
- * mode, where you may skip ahead, it's a softer "Not yet" with the same hint on hover.
+ * A concept's label on the roadmap. Exactly one concept is "Up next" (what a session will teach), shown above
+ * its title; other unlocked ones have no label, as their row's button says what to do. A locked one names what it
+ * waits for ("After: Limits"); in relaxed mode, where you may skip ahead, it's a softer "Not yet" with the same hint on hover.
  */
 export function conceptLabel(
   c: ConceptView,
   next: ConceptView | undefined,
   byId: Map<string, ConceptView>,
   mode: "relaxed" | "strict",
-): { label: string; badge: string; title?: string } {
+): { label: string; badge: string; title?: string } | null {
   if (c.subgoal && c.status !== "mastered") {
     return c.subgoal.planned
       ? { label: `${c.subgoal.mastered} of ${c.subgoal.total} in ${c.subgoal.shared ? "that goal" : "its roadmap"}`, badge: "soft", title: c.subgoal.shared ? `Covered by your goal "${c.subgoal.statement}"; it's mastered when that goal's roadmap is` : "This topic has its own roadmap; it's mastered when that roadmap is" }
@@ -46,7 +46,7 @@ export function conceptLabel(
   if (c.status === "locked" && c.gatedBy) return { label: `After checkpoint: ${c.gatedBy}`, badge: "muted", title: `Pass the "${c.gatedBy}" checkpoint first (strict mode)` };
   if (c.id === next?.id) return { label: "Up next", badge: "accent" };
   if (c.status === "in_progress") return { label: "In progress", badge: "soft" };
-  if (c.status === "ready") return { label: "Ready", badge: "soft" };
+  if (c.status === "ready") return null;
   const waiting = c.prereqs.map((id) => byId.get(id)).filter((p): p is ConceptView => !!p && p.status !== "mastered");
   const after = waiting.length ? `After: ${waiting[0]!.title}${waiting.length > 1 ? ` +${waiting.length - 1}` : ""}` : "Not yet";
   const title = waiting.length ? `Comes after ${waiting.map((p) => p.title).join(", ")}` : undefined;
@@ -797,9 +797,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
               )}
               <ol className="concepts">
                 {g.items.map((c) => (
-                  <li key={c.id} className={c.status}>
+                  <li key={c.id} className={`${c.status} goal-row`}>
                     <span className="idx">{order.get(c.id)}</span>
                     <span className="title">
+                      {c.id === next?.id && conceptLabel(c, next, byId, goal.mode)?.label === "Up next" && <span className="concept-label up-next">Up next</span>}
                       {c.title}
                       {(() => {
                         const p = conceptProgress(c);
@@ -814,17 +815,19 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                     <span className="row-end">
                       {(() => {
                         const l = conceptLabel(c, next, byId, goal.mode);
+                        // "Up next" is above the title, away from the row's button.
+                        if (!l || l.label === "Up next") return null;
                         return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
                       })()}
                       {c.subgoal && (
-                        <button type="button" className="btn ghost small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
+                        <button type="button" className="btn secondary small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
                       )}
                       {c.sameAs && (
-                        <button type="button" className="btn ghost small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>Open that goal</button>
+                        <button type="button" className="btn secondary small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>Open that goal</button>
                       )}
                       {/* A big topic's roadmap is its next step, so that stays on the row; breaking an ordinary concept down is in the menu at the end. */}
                       {!c.subgoal && c.big && c.status !== "mastered" && (
-                        <button type="button" className="btn ghost small" title="Plan this topic's own roadmap" onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}>
+                        <button type="button" className="btn secondary small" title="Plan this topic's own roadmap" onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}>
                           Plan this topic
                         </button>
                       )}
@@ -842,7 +845,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             : [];
                         if (c.subgoal?.shared) return <RowMenu label={`More for ${c.title}`} items={[{ label: "Stop using that goal for this topic", hint: `It is this roadmap's own again, to plan or study here. "${c.subgoal.statement}" and everything in it stay as they are`, onSelect: () => void ownRoadmap(c.id) }]} />;
                         if (c.sameAs) return <RowMenu label={`More for ${c.title}`} items={[{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]} />;
-                        if (c.subgoal) return null;
+                        // No menu: the same space, so this row's button lines up with the others'.
+                        if (c.subgoal) return <span className="row-menu-space" aria-hidden="true" />;
                         const readItem: Item[] = read ? [{ label: c.status === "mastered" ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
                         if (c.big) return <RowMenu label={`More for ${c.title}`} items={readItem} />;
                         const state = rowState(c, { session: ownLesson, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
@@ -858,10 +862,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         switch (state.kind) {
                           case "new":
                             main = (
-                              <>
-                                {estimate && <CostHint estimate={estimate.session} />}
+                              <span className="row-build">
                                 <button type="button" className="btn secondary small" title={`Write this lesson in the background, then start it when you like${cost}`} onClick={() => queue(c)}>Build lesson</button>
-                              </>
+                                {estimate && <CostHint estimate={estimate.session} />}
+                              </span>
                             );
                             items = [{ label: "Build and start now", hint: `Write it now and open it when it's ready${cost}`, onSelect: study }, ...practice, ...readItem, ...links];
                             break;
@@ -906,7 +910,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             items = [...readItem, refresher, ...practice];
                             break;
                           case "mastered":
-                            main = read && <button type="button" className="btn ghost small" title="The lesson you took, as it was: free, nothing is written again" onClick={read}>Read lesson</button>;
+                            main = read && <button type="button" className="btn secondary small" title="The lesson you took, as it was: free, nothing is written again" onClick={read}>Read lesson</button>;
                             items = [refresher, ...practice];
                             break;
                           case "locked":
