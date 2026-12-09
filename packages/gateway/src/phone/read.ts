@@ -17,6 +17,7 @@ const SYSTEM = `You transcribe a photo of a learner's handwritten work so it can
 
 Rules:
 - Write exactly what is on the page, in reading order: every line, step and crossing-out that is still part of the work. Text as text; mathematics as LaTeX between $…$ (or $$…$$ for a line of its own).
+- A term struck through to cancel it is \\cancel{…} (a slash), \\bcancel{…} (a backslash) or \\xcancel{…} (a cross), as it was marked; one struck with an arrow to a value is \\cancelto{value}{…}.
 - Do not correct anything. A wrong sign, a slip in arithmetic, a misspelt word or a step that doesn't follow is copied as written: the work is graded afterwards, and it must be the learner's.
 - Do not add steps, explanations, headings or comments of your own, and do not finish work that stops.
 - What you cannot read is written [unreadable]. A drawing or graph is described in one short bracketed phrase, such as [sketch of a parabola opening upward].

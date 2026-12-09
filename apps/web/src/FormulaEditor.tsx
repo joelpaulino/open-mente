@@ -1,11 +1,55 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
+import { braced } from "./mathAnswer.ts";
 
 /** The visual math editor's field, as far as the page uses it. */
 export type FormulaField = HTMLElement & { getValue(format: "latex-expanded"): string; insert(text: string): boolean; focus(): void };
 
+/** How the editor shows "cancels to" (T2): it has no \cancelto of its own, so a struck term with an arrow and the value raised. */
+export const CANCEL_TO = "\\enclose{updiagonalarrow}{#0}^{#?}";
+
+/**
+ * The editor's stand-in for \cancelto, as it writes it back (`\enclose{updiagonalarrow …}[…]{x}^{0}`), written as
+ * the page's renderer reads it: \cancelto{0}{x}, or \cancel{x} with no value.
+ */
+export function cancelTo(tex: string): string {
+  const head = /\\enclose\{updiagonalarrow[^{}]*\}(\[[^\]]*\])?/g;
+  let out = "";
+  let from = 0;
+  for (let m = head.exec(tex); m; m = head.exec(tex)) {
+    const term = braced(tex, m.index + m[0].length);
+    if (!term) continue;
+    // What follows a ^ or _ (MathLive writes the subscript first): in braces, or one character or command.
+    const script = (at: number) => {
+      const v = braced(tex, at);
+      if (v) return { text: v.inner, end: v.end };
+      const one = /^\s*(\\[A-Za-z]+|\S)/.exec(tex.slice(at));
+      return { text: one?.[1] ?? "", end: at + (one?.[0].length ?? 0) };
+    };
+    let end = term.end;
+    // A subscript on the struck term stays on it: \cancelto{0}{x_{1}}.
+    let sub = "";
+    if (tex[end] === "_") {
+      const s = script(end + 1);
+      sub = `_{${s.text}}`;
+      end = s.end;
+    }
+    let to = "";
+    if (tex[end] === "^") {
+      const v = script(end + 1);
+      to = v.text;
+      end = v.end;
+    }
+    const inner = cancelTo(term.inner) + sub;
+    out += tex.slice(from, m.index) + (to.trim() ? `\\cancelto{${to}}{${inner}}` : `\\cancel{${inner}}`);
+    from = end;
+    head.lastIndex = end;
+  }
+  return out + tex.slice(from);
+}
+
 /** A formula as the editor wrote it, ready to use: slots left empty in the editor are left out. */
-export const cleanFormula = (tex: string): string => tex.replace(/\\placeholder(\[[^\]]*\])?\{[^{}]*\}/g, "").trim();
+export const cleanFormula = (tex: string): string => cancelTo(tex.replace(/\\placeholder(\[[^\]]*\])?\{[^{}]*\}/g, "")).trim();
 
 /**
  * Writing one formula in the visual editor (MathLive, as for practice answers): fractions, powers,
@@ -14,13 +58,13 @@ export const cleanFormula = (tex: string): string => tex.replace(/\\placeholder(
  * the editor's own key, for backing out of a command. `fieldRef` gives the field while it is open,
  * for putting a symbol into it. If the editor can't be loaded, `onFailed` is told.
  */
-export function FormulaEditor({ onInsert, onCancel, onFailed, fieldRef }: { onInsert: (tex: string) => void; onCancel: () => void; onFailed?: () => void; fieldRef?: MutableRefObject<FormulaField | null> }) {
+export function FormulaEditor({ onInsert, onCancel, onFailed, fieldRef, start }: { onInsert: (tex: string) => void; onCancel: () => void; onFailed?: () => void; fieldRef?: MutableRefObject<FormulaField | null>; /** What the editor opens with (a command, as `insert` takes it). */ start?: string }) {
   const host = useRef<HTMLDivElement | null>(null);
   const field = useRef<FormulaField | null>(null);
   const [ready, setReady] = useState(false);
   const insert = () => onInsert(cleanFormula(field.current?.getValue("latex-expanded") ?? ""));
-  const latest = useRef({ insert, onFailed });
-  latest.current = { insert, onFailed };
+  const latest = useRef({ insert, onFailed, start });
+  latest.current = { insert, onFailed, start };
 
   useEffect(() => {
     let live = true;
@@ -41,6 +85,7 @@ export function FormulaEditor({ onInsert, onCancel, onFailed, fieldRef }: { onIn
         if (fieldRef) fieldRef.current = mf;
         setReady(true);
         mf.focus();
+        if (latest.current.start) mf.insert(latest.current.start);
       })
       .catch(() => live && latest.current.onFailed?.());
     return () => {

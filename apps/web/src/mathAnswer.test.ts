@@ -40,4 +40,14 @@ describe("editor LaTeX → checker text", () => {
     expect(conv("\\pm2")).not.toBe("+-2");
     expect(conv("\\pm2")).toContain("±");
   });
+
+  it("reads cancelled terms for their value (T2)", () => {
+    // A slash, backslash or cross through a term marks it; the term is still there, in brackets.
+    expect(conv("\\frac{\\cancel{x}y}{\\cancel{x}}")).toBe("((x)y)/((x))");
+    expect(conv("2\\bcancel{x+1}")).toBe("2(x+1)");
+    expect(conv("\\xcancel{3}-3")).toBe("(3)-3");
+    // An arrow to a value is the value: the term goes to 0.
+    expect(conv("v t+\\cancelto{0}{a t^2}")).toBe("v t+(0)");
+    expect(conv("\\cancel{\\bcancel{x}}")).toBe("((x))");
+  });
 });

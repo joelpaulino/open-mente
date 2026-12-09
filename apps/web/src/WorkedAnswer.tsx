@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
-import { cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
-import { MathText } from "./MathText.tsx";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type MutableRefObject, type ReactNode } from "react";
+import { CANCEL_TO, cleanFormula, FormulaEditor, type FormulaField } from "./FormulaEditor.tsx";
+import { FormulaText, MathText } from "./MathText.tsx";
 
 /** Symbols a worked answer in math or science needs and a keyboard doesn't have, each with the name it is read out by. */
 export const SYMBOLS: [string, string][] = [
@@ -27,6 +27,17 @@ export const SYMBOLS: [string, string][] = [
   ["μ", "mu"],
   ["Ω", "ohm"],
   ["∞", "infinity"],
+];
+
+/**
+ * Crossing out terms that cancel (T2): each goes into the formula being written, around what is selected in it,
+ * or opens the editor with it. [what the editor is given, how the button shows it, its name]
+ */
+export const CANCELS: [string, string, string][] = [
+  ["\\cancel{#0}", "\\cancel{x}", "cancel with a slash"],
+  ["\\bcancel{#0}", "\\bcancel{x}", "cancel with a backslash"],
+  ["\\xcancel{#0}", "\\xcancel{x}", "cancel with a cross"],
+  [CANCEL_TO, "\\cancelto{0}{x}", "cancel to a value"],
 ];
 
 /** The longest answer the gateway takes. */
@@ -99,6 +110,8 @@ export function WorkedAnswer({
   told.current = onWriting;
   const field = useRef<FormulaField | null>(null);
   const [writing, setWriting] = useState(false);
+  // What the editor opens with, when a cancel button opened it.
+  const [start, setStart] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   // Where the caret was in the box when it last had it, and the text it was in: a formula or a symbol goes
   // there, or at the end when the text has since been replaced from outside (a draft from the phone).
@@ -122,6 +135,7 @@ export function WorkedAnswer({
   }
   const close = () => {
     setWriting(false);
+    setStart(undefined);
     box.current?.focus();
   };
 
@@ -138,6 +152,18 @@ export function WorkedAnswer({
       field.current.insert(s);
       field.current.focus();
     } else put(() => s);
+  };
+  // A symbol or cancel button doesn't take the focus when pressed: the formula being written keeps its caret and
+  // what is selected in it (a cancel goes around that), and typing goes on there.
+  const keepFocus = (e: MouseEvent) => e.preventDefault();
+  const cancel = (command: string) => {
+    if (writing && field.current) {
+      field.current.insert(command);
+      field.current.focus();
+    } else {
+      setStart(command);
+      setWriting(true);
+    }
   };
   // For the pointer: with the keyboard, the box comes first (Tab), then Formula; symbols are typed in the editor.
   const tools = (
@@ -163,8 +189,15 @@ export function WorkedAnswer({
       )}
       {symbols &&
         SYMBOLS.map(([s, name]) => (
-          <button key={s} type="button" className="symbol" tabIndex={-1} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
+          <button key={s} type="button" className="symbol" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => symbol(s)}>
             {s}
+          </button>
+        ))}
+      {symbols &&
+        !failed &&
+        CANCELS.map(([command, shown, name]) => (
+          <button key={command} type="button" className="symbol cancel" tabIndex={-1} onMouseDown={keepFocus} aria-label={`Insert ${name}`} title={name} onClick={() => cancel(command)}>
+            <FormulaText text={`$${shown}$`} />
           </button>
         ))}
     </div>
@@ -172,8 +205,10 @@ export function WorkedAnswer({
   const editor = writing && !failed && (
     <FormulaEditor
       fieldRef={field}
+      start={start}
       onInsert={(tex) => {
         setWriting(false);
+        setStart(undefined);
         put((before, after) => formulaPiece(tex, before, after));
       }}
       onCancel={close}

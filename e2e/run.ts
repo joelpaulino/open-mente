@@ -1026,6 +1026,24 @@ try {
       await shot(page, "06a-check-formula-editor");
       await worked.locator("textarea").fill("");
       log("check: a formula from the editor and a symbol went into the answer; the formula is drawn under the box");
+      // Cancelling a term (T2): "cancel to a value" opens the editor with a struck slot and a slot for the value; it goes
+      // into the answer as \cancelto, drawn under the box. Cleared afterwards.
+      await worked.getByRole("button", { name: "Insert cancel to a value" }).click();
+      await worked.locator("math-field").waitFor({ timeout: 30_000 });
+      await page.waitForFunction((el) => !!el && el.matches(":focus-within"), await worked.locator("math-field").elementHandle(), { timeout: 5_000 }).catch(() => {});
+      await page.keyboard.type("x", { delay: 60 });
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("0", { delay: 60 });
+      await worked.getByRole("button", { name: "Insert cancel with a slash" }).click();
+      await page.keyboard.type("y", { delay: 60 });
+      await shot(page, "06a2-check-cancel-editor");
+      await worked.getByRole("button", { name: "Insert", exact: true }).click();
+      const cancelled = await worked.locator("textarea").inputValue();
+      if (!cancelled.includes("\\cancelto{0}{x}") || !cancelled.includes("\\cancel{y}")) throw new Error(`cancelled terms went into the answer as ${JSON.stringify(cancelled)}`);
+      await worked.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
+      await shot(page, "06a3-check-cancel");
+      await worked.locator("textarea").fill("");
+      log(`check: cancelled terms went into the answer (${cancelled.trim()}) and are drawn under the box`);
       // A formula copied from the question is pasted as it is written (between dollar signs), not as its glyphs: selected
       // on the page, copied with the keyboard, pasted into the answer box, where it is drawn under the box. Cleared afterwards.
       const card = page.locator(".check-question:has(.worked-answer)").first();
