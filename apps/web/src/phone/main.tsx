@@ -371,9 +371,14 @@ function Phone() {
               <article key={q.key} className="panel phone-question">
                 <MathText text={q.prompt} />
                 {q.result && <Result r={q.result} />}
-                {q.result && q.gradable && !q.key.startsWith("item:") && <p className="hint">You can answer again; your latest answer is the one that counts.</p>}
-                {q.result && q.key.startsWith("item:") ? (
-                  <p className="hint">Answered on your computer. Try it again there if you like.</p>
+                {/* Answered: tried again here as on the computer, except multiple choice, answered once (its key shows with the grade). */}
+                {q.result && q.gradable && q.typed && q.answer !== "choice" && (
+                  <p className="hint">
+                    {q.key.startsWith("item:") ? "You can answer again. Your first answer is the one that counts toward mastery." : "You can answer again; your latest answer is the one that counts."}
+                  </p>
+                )}
+                {q.result && q.answer === "choice" ? (
+                  <p className="hint">Answered. A multiple-choice question is answered once: its key shows with the grade.</p>
                 ) : q.typed && q.answer === "choice" ? (
                   <>
                     <div className="options" role="radiogroup" aria-label="Choose one">
@@ -485,7 +490,7 @@ function Phone() {
                     )}
                   </>
                 ) : (
-                  <p className="hint">This one is answered on your computer.</p>
+                  <p className="hint">{q.result ? "Answered on your computer. Try it again there if you like." : "This one is answered on your computer."}</p>
                 )}
               </article>
             );
