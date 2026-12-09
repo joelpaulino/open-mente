@@ -234,6 +234,8 @@ export interface AttemptRow {
   id: number;
   kind: "answer" | "reveal";
   response: string | null;
+  /** The steps written above the answer, in math and science (PW1): kept, not graded. */
+  working: string | null;
   score: number;
   correct: boolean;
   feedback: string | null;
@@ -1988,8 +1990,8 @@ export class Store {
 
   private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string; assessment_id?: string | null }): ItemRow {
     const attempts = this.db
-      .all<{ id: number; kind: "answer" | "reveal"; response: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
-        `SELECT a.id, a.kind, a.response, a.score, a.correct, a.feedback, a.model, a.ts,
+      .all<{ id: number; kind: "answer" | "reveal"; response: string | null; working: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
+        `SELECT a.id, a.kind, a.response, a.working, a.score, a.correct, a.feedback, a.model, a.ts,
                 p.reason AS ap_reason, p.original_score AS ap_original, p.feedback AS ap_feedback, p.model AS ap_model, p.ts AS ap_ts
          FROM attempts a LEFT JOIN appeals p ON p.attempt_id = a.id WHERE a.item_id = ? ORDER BY a.ts, a.id`,
         r.id,
@@ -2016,7 +2018,7 @@ export class Store {
    */
   recordAttempt(
     itemId: string,
-    a: { kind: "answer" | "reveal"; response: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null; /** A mark made by hand from paper (WS3): the person marking saw the work, so it counts in full whatever the problem's type, and the evidence says so. */ byHand?: boolean },
+    a: { kind: "answer" | "reveal"; response: string | null; /** The steps written above the answer (PW1). */ working?: string | null; score: number; correct: boolean; feedback: string | null; grader?: Grader; model?: string | null; /** A mark made by hand from paper (WS3): the person marking saw the work, so it counts in full whatever the problem's type, and the evidence says so. */ byHand?: boolean },
   ): {
     counted: boolean;
     mastery: MasteryEstimate | null;
@@ -2025,10 +2027,11 @@ export class Store {
       const item = this.item(itemId);
       const first = item.attempts.length === 0;
       this.db.run(
-        "INSERT INTO attempts (item_id, kind, response, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO attempts (item_id, kind, response, working, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         itemId,
         a.kind,
         a.response,
+        a.working ?? null,
         a.score,
         a.correct ? 1 : 0,
         a.feedback,

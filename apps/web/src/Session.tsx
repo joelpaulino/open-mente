@@ -1165,14 +1165,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <>
           <div className="step-tools">{phoneButton}</div>
           {items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} />
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
           ))}
           {reviewItems.length > 0 && (
             <>
               <h2 className="section-title">From earlier: {session!.reviewConcept?.title}</h2>
               <p className="hint">Mixing in an older topic helps it stick.</p>
               {reviewItems.map((item, i) => (
-                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} />
+                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
               ))}
             </>
           )}

@@ -74,6 +74,7 @@ export function WorkedAnswer({
   onKeyDown,
   beside,
   onWriting,
+  disabled = false,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -86,6 +87,8 @@ export function WorkedAnswer({
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   beside?: ReactNode;
   onWriting?: (writing: boolean) => void;
+  /** Read only, with no tools: an exam answer already recorded. */
+  disabled?: boolean;
 }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
   const [symbols, setSymbols] = useState(!compact);
@@ -176,8 +179,8 @@ export function WorkedAnswer({
   );
   return (
     <div className={`worked-answer ${compact ? "compact" : ""}`}>
-      {!compact && tools}
-      {!compact && editor}
+      {!compact && !disabled && tools}
+      {!compact && !disabled && editor}
       <div className="worked-box">
         <textarea
           ref={(el) => {
@@ -189,6 +192,7 @@ export function WorkedAnswer({
           maxLength={max}
           placeholder={placeholder}
           aria-label={label}
+          readOnly={disabled}
           onChange={(e) => onChange(e.target.value)}
           onSelect={remember}
           onBlur={remember}

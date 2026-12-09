@@ -13,6 +13,7 @@ import { packFor, practicePack } from "../packs/registry.ts";
 import { shownInPractice } from "../packs/math/pack.ts";
 import type { BaseItem, GradeResult, PackContext } from "../packs/types.ts";
 import { StateError, type ItemRow, type Store } from "../state/store.ts";
+import { bandOf } from "../learner/band.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { VerifierError } from "../verify/verifier.ts";
@@ -35,7 +36,8 @@ const GenerateSchema = z.strictObject({
   difficulty: z.number().int().min(1).max(3).default(2),
   types: z.array(z.string().max(20)).min(1).optional(),
 });
-const AttemptSchema = z.strictObject({ response: z.string().max(20_000) });
+/** `working`: the steps written above the answer in math and science (PW1), kept with it; only the answer is checked. */
+const AttemptSchema = z.strictObject({ response: z.string().max(20_000), working: z.string().max(20_000).optional().nullable() });
 const AppealSchema = z.strictObject({ reason: z.string().trim().max(1000).optional().nullable() });
 
 /**
@@ -75,8 +77,8 @@ export function publicItem(row: ItemRow) {
     ...(pack ? pack.publicView(item) : { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty }),
     attempts: row.attempts.map((a) =>
       row.examOpen
-        ? { kind: a.kind, response: a.response, correct: false, score: 0, feedback: null, model: null, ts: a.ts, appeal: null, recorded: true }
-        : { kind: a.kind, response: a.response, correct: a.correct, score: a.score, feedback: a.feedback, model: a.model, ts: a.ts, appeal: a.appeal },
+        ? { kind: a.kind, response: a.response, working: a.working, correct: false, score: 0, feedback: null, model: null, ts: a.ts, appeal: null, recorded: true }
+        : { kind: a.kind, response: a.response, working: a.working, correct: a.correct, score: a.score, feedback: a.feedback, model: a.model, ts: a.ts, appeal: a.appeal },
     ),
     exam: row.examOpen,
     /** Model-graded: the learner may ask for a second opinion on their latest answer. */
@@ -195,6 +197,8 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       sendJson(res, 200, {
         estimate,
         goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },
+        // The age band the page is laid out for (D101): the youngest answer without the formula box (PW1).
+        band: bandOf(goal.audienceGrade)?.id ?? null,
         concept: c,
         supported: !!packFor(c),
         // Skills improve gradually: show the recent scores, not just the mastery estimate.
@@ -316,12 +320,15 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       }
       const body = await readJsonBody(req);
       let response: string | null = null;
+      let working: string | null = null;
       let feedback: GradeResult;
       if (reveal) {
         // Looking at the solution before answering counts as not knowing it (first time only).
         feedback = { correct: false, score: 0, feedback: "Solution shown.", grader: "deterministic" };
       } else {
-        response = AttemptSchema.parse(body).response;
+        const parsed = AttemptSchema.parse(body);
+        response = parsed.response;
+        working = parsed.working?.trim() ? parsed.working : null;
         const refusal = pack.precheck?.(item, response);
         if (refusal) throw new HttpError(422, "not_an_answer", refusal);
         if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
@@ -336,6 +343,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
       const { counted, mastery } = store.recordAttempt(row.id, {
         kind: reveal ? "reveal" : "answer",
         response,
+        working,
         score: feedback.score,
         correct: feedback.correct,
         feedback: feedback.feedback,

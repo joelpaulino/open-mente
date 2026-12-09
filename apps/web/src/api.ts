@@ -571,6 +571,8 @@ export interface PracticeItem {
   attempts: {
     kind: "answer" | "reveal";
     response: string | null;
+    /** The steps written above the answer (PW1). */
+    working?: string | null;
     correct: boolean;
     score: number;
     feedback: string | null;
@@ -630,6 +632,8 @@ export async function uploadArt(slug: string, file: File, meta: { title: string;
 
 export interface PracticeState {
   goal: { slug: string; statement: string; mode: string };
+  /** The age band of the goal's grade (PW1: the youngest get no formula box). */
+  band?: Band | null;
   concept: ConceptView & { masteryCriteria: string; pack: string };
   supported: boolean;
   items: PracticeItem[];
@@ -667,7 +671,8 @@ export interface AppealResult {
 }
 
 export const getPractice = (conceptId: string) => call<PracticeState>(`/api/concepts/${encodeURIComponent(conceptId)}/practice`);
-export const attempt = (itemId: string, response: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/attempt`, { response });
+/** `working`: the steps above the answer in math and science (PW1), kept with it; only `response` is checked. */
+export const attempt = (itemId: string, response: string, working?: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/attempt`, { response, ...(working?.trim() ? { working } : {}) });
 export const reveal = (itemId: string) => send<AttemptResult>("POST", `/api/items/${encodeURIComponent(itemId)}/reveal`, {});
 /** "This grade looks wrong": another model grades the latest answer again. */
 export const appeal = (itemId: string, reason: string | null) => send<AppealResult>("POST", `/api/items/${encodeURIComponent(itemId)}/appeal`, { reason });
@@ -1164,6 +1169,8 @@ export function formatTokens(n: number): string {
 export interface AssessmentView {
   id: string;
   goalId: string;
+  /** The age band of the goal's grade (PW1: the youngest get no formula box). */
+  band?: Band | null;
   kind: "diagnostic" | "checkpoint";
   milestoneId: string | null;
   milestoneTitle: string | null;

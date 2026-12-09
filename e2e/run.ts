@@ -1250,6 +1250,14 @@ try {
     // Math practice is all numeric/expression items: the editor must be there (not a silent fallback).
     const mathSession = !(programming || history || writing || artGoal || skill || science);
     if (mathSession && !(await first.locator("math-field").count())) throw new Error("math practice shows no math editor");
+    // PW1: in math and science, the check-in's box for the working (with its formula tools) sits above the answer line.
+    const working = first.getByRole("textbox", { name: "Your working" });
+    if (mathSession && !(await working.count())) throw new Error("math practice shows no box for the working");
+    if (await working.count()) {
+      if (!(await first.getByRole("button", { name: "∑ Formula" }).count())) throw new Error("the working box has no formula editor");
+      await working.fill("The derivative of $x^2$ is $2x$, by the power rule.");
+      await first.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
+    }
     if (await typeMath(page, first, "2x")) {
       await first.getByText("Checked as").waitFor({ timeout: 10_000 });
       const checked = await first.locator(".math-answer code").innerText();
@@ -1302,6 +1310,11 @@ try {
       log("practice: an answer the checker couldn't read wasn't counted; the next one was graded");
     }
     log("practice answer graded");
+    if (await working.count()) {
+      // The working stays in its box after the answer is checked (it is saved with the answer).
+      if ((await working.inputValue()) !== "The derivative of $x^2$ is $2x$, by the power rule.") throw new Error("the working was lost on checking");
+      log("practice: the working above the answer was kept with it");
+    }
     await shot(page, "07-practice");
     // Model-graded answers can get a second opinion (P2).
     const appeal = first.getByRole("button", { name: "This grade looks wrong" });
