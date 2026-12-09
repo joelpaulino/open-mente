@@ -6,16 +6,37 @@ import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 
 /** What the phone has sent for this lesson, by the answer box each belongs to: typed drafts, and photos of handwritten work. */
 type Sent = Awaited<ReturnType<typeof api.discardPhonePhoto>>;
-const Drafts = createContext<{ target: string | null; drafts: ReadonlyMap<string, Draft>; photos: ReadonlyMap<string, Photo>; took: (target: string, status: Sent) => void; /** What a photo can be used for here (PH9). */ sees: PhoneSees }>({ target: null, drafts: new Map(), photos: new Map(), took: () => {}, sees: { read: true, grade: false } });
+const Drafts = createContext<{
+  target: string | null;
+  drafts: ReadonlyMap<string, Draft>;
+  photos: ReadonlyMap<string, Photo>;
+  took: (target: string, status: Sent) => void;
+  /** What a photo can be used for here (PH9). */
+  sees: PhoneSees;
+  /** A photo's reading was put in its question's answer box (PH10). */
+  used: (key: string, at: string) => void;
+  /** A question's answer was submitted here: the photo whose reading is in its box is done with (PH10). */
+  submitted: (key: string) => void;
+}>({ target: null, drafts: new Map(), photos: new Map(), took: () => {}, sees: { read: true, grade: false }, used: () => {}, submitted: () => {} });
+
+/**
+ * Call once a question's answer is submitted on this page (PH10): a phone photo whose reading was put in the box stays
+ * beside it until then, and is forgotten then, as on the phone. A photo not read into the box, or taken again since, stays.
+ */
+export function usePhotoSubmitted(): (key: string) => void {
+  return useContext(Drafts).submitted;
+}
 
 /**
  * A photo of handwritten work sent from the phone (PH2): shown beside what was read from it, for
  * the learner to check and correct before it becomes their answer. Reading it is one model call
- * (its cost is by the button). Once it is used, or not wanted, the photo is forgotten.
+ * (its cost is by the button). It stays until the answer is submitted (PH10), or it isn't wanted.
  */
-function PhonePhoto({ target, photo, onUse, took, sees, gradable }: { target: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void; sees: PhoneSees; /** The question can be graded from a photo (PH9). */ gradable: boolean }) {
+function PhonePhoto({ target, photo, onUse, took, sees, gradable, markUsed }: { /** Its reading was put in the box (PH10). */ markUsed: (key: string, at: string) => void; target: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void; sees: PhoneSees; /** The question can be graded from a photo (PH9). */ gradable: boolean }) {
   const costs = useActionEstimates();
   const [read, setRead] = useState<string | null>(null);
+  /** The photo whose reading is in the answer box (PH10). */
+  const [used, setUsed] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +76,14 @@ function PhonePhoto({ target, photo, onUse, took, sees, gradable }: { target: st
   }
   const graded = gradable && sees.grade;
   async function done(text: string | null) {
-    if (text !== null) onUse(text);
+    // Used: in the answer box, and the photo stays beside it until the answer is submitted (PH10).
+    if (text !== null) {
+      onUse(text);
+      setRead(null);
+      setUsed(photo.at);
+      markUsed(photo.key, photo.at);
+      return;
+    }
     // Only the photo that was shown here: one taken again meanwhile stays, to be looked at.
     const now = await api.discardPhonePhoto(target, photo.key, photo.at).catch(() => null);
     if (now) took(now);
@@ -66,7 +94,12 @@ function PhonePhoto({ target, photo, onUse, took, sees, gradable }: { target: st
       <button type="button" className={`phone-photo-view ${large ? "large" : ""}`} title={large ? "Show it smaller" : "Show it larger"} onClick={() => setLarge((l) => !l)}>
         <img src={api.phonePhotoUrl(target, photo.key, photo.at)} alt="Your handwritten work" />
       </button>
-      {read === null ? (
+      {used === photo.at && read === null ? (
+        <span className="phone-photo-actions">
+          <span className="hint">What was read from it is in your answer box. The photo stays here until you submit.</span>
+          <button type="button" className="link" disabled={busy} onClick={() => void done(null)}>Discard the photo</button>
+        </span>
+      ) : read === null ? (
         <>
           <span className="phone-photo-actions">
             {/* Two ways (PH9): graded as it is, in one call; or read into text, checked, then submitted. Each only by a model that can see it. */}
@@ -106,7 +139,7 @@ function PhonePhoto({ target, photo, onUse, took, sees, gradable }: { target: st
             <ActionCost estimate={costs?.handwriting} />
             <button type="button" className="link" onClick={() => void done(null)}>Discard the photo</button>
           </span>
-          <span className="hint">Using it puts it in the answer box and forgets the photo. You still submit the answer yourself.</span>
+          <span className="hint">Using it puts it in the answer box; the photo stays here until you submit the answer yourself.</span>
         </>
       )}
       {error && <span className="error-text" role="alert">{error}</span>}
@@ -136,7 +169,7 @@ export function PhoneDraft({ k, current, onUse, describe, photoGradable = false 
   // Both, when the phone sent both for the question.
   return (
     <>
-      {photo && id && <PhonePhoto target={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} sees={all.sees} gradable={photoGradable} />}
+      {photo && id && <PhonePhoto target={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} sees={all.sees} gradable={photoGradable} markUsed={all.used} />}
       {typed}
     </>
   );
@@ -255,6 +288,17 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
   const took = (forSession: string, now: Sent) => {
     if (forSession === target && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [] });
   };
+  /** Which photo's reading is in each question's box (PH10): that one, and only that one, goes when the answer is submitted. */
+  const usedRef = useRef(new Map<string, string>());
+  const used = (key: string, at: string) => void usedRef.current.set(key, at);
+  /** The answer to a question was submitted here (PH10): the photo read into its box goes (by its time: a photo taken again since stays). */
+  const submitted = (key: string) => {
+    const at = usedRef.current.get(key);
+    usedRef.current.delete(key);
+    if (!target || !at) return;
+    const forTarget = target;
+    void api.discardPhonePhoto(forTarget, key, at).then((now) => took(forTarget, now), () => {});
+  };
   const button = !target ? null : (
     <button type="button" className={`btn ${open ? "secondary" : "ghost"} small phone-button`} disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
       <LuSmartphone aria-hidden="true" />
@@ -262,7 +306,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     </button>
   );
   return (
-    <Drafts.Provider value={{ target, drafts, photos, took, sees }}>
+    <Drafts.Provider value={{ target, drafts, photos, took, sees, used, submitted }}>
       {children(button)}
       {shown && (
         <div className="phone-link panel" role="dialog" aria-label="Answer on my phone">
