@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bandOf, gradeLabel } from "../learner/band.ts";
 import { worksheetPdf } from "../worksheet/pdf.ts";
@@ -204,6 +204,10 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
       }
       if (method === "DELETE") {
         store.deleteWorksheet(w.id);
+        // Its PDFs go too (WS7): each saved one is named "<title>-<code>.pdf" in the goal's worksheets folder.
+        const dir = join(goalDir(home, store.getGoal(w.goalId).slug), "worksheets");
+        const saved = await readdir(dir).catch(() => [] as string[]);
+        await Promise.all(saved.filter((f) => f.endsWith(`-${w.code}.pdf`)).map((f) => unlink(join(dir, f)).catch(() => {})));
         await writeGoalWorkspace(store, home, w.goalId);
         sendJson(res, 200, { ok: true });
         return true;

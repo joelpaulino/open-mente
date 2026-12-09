@@ -1975,10 +1975,18 @@ try {
       await listed.first().waitFor({ timeout: 15_000 });
       await listed.first().getByText(/answered|right/).waitFor({ timeout: 5_000 });
       await shot(page, "16f-worksheets-listed");
-      await listed.first().getByRole("button").click();
+      await listed.first().locator("button.link").click();
       await sheet.waitFor({ timeout: 30_000 });
       await sheet.getByRole("button", { name: /←/ }).click();
       await page.locator(".panel.worksheets").waitFor({ timeout: 15_000 });
+      // WS7: deleted from its row, asked first; it leaves the list, and its problems stay as practice.
+      const row = page.locator(".panel.worksheets .worksheet-list li").first();
+      const doomed = (await row.locator("button.link").innerText()).trim();
+      await row.getByRole("button", { name: `Delete worksheet ${doomed}` }).click();
+      await shot(page, "16g-worksheet-delete");
+      await row.getByRole("alertdialog").getByRole("button", { name: "Delete worksheet" }).click();
+      await page.locator(".panel.worksheets .worksheet-list li button.link", { hasText: doomed }).waitFor({ state: "detached", timeout: 15_000 });
+      log(`worksheet "${doomed}" deleted from its row on the goal's page`);
       log(`worksheet: ${problems} problem(s) made for one concept, opened, one looked at; it is listed on the goal's page with how far it is done; its PDF was typeset (${Math.round(pdfBytes.length / 1024)} KB); results from paper: ${paper}`);
     } else log("worksheet: this goal's page has no worksheets panel (no concept with practice of its own)");
   }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -124,9 +124,17 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     expect((await (await send("GET", `/api/goals/${slug}/worksheets`)).json()).worksheets.map((w: { title: string }) => w.title)).toEqual(["Friday quiz", "Adding and 1 more"]);
   });
 
-  it("removed, its problems go back to practice and what was answered still counts", async () => {
+  it("deleted, its problems go back to practice, what was answered still counts, and its PDFs go too", async () => {
+    // Its PDFs, saved under its code; another worksheet's stays.
+    const { code } = (await (await send("GET", `/api/worksheets/${id}`)).json()).worksheet;
+    const dir = join(home, "workspace", "goals", slug, "worksheets");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `adding-${code}.pdf`), "%PDF-");
+    await writeFile(join(dir, `old-title-${code}.pdf`), "%PDF-");
+    await writeFile(join(dir, "friday-quiz-ZZZZZ.pdf"), "%PDF-");
     expect((await send("DELETE", `/api/worksheets/${id}`)).status).toBe(200);
     expect((await send("GET", `/api/worksheets/${id}`)).status).toBe(404);
+    expect(await readdir(dir)).toEqual(["friday-quiz-ZZZZZ.pdf"]);
     const practice = await (await send("GET", `/api/concepts/${adding}/practice`)).json();
     expect(practice.items).toHaveLength(3);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence WHERE concept_id = ?", adding)!.n).toBe(2);
