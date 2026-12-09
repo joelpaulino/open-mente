@@ -1213,3 +1213,4 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 .worksheet-existing { display: grid; gap: 6px; margin-bottom: 4px; }
 .worksheet-existing h3, .worksheet-maker h3.worksheet-new { margin: 0; font-size: 14px; }
 .worksheet-existing .worksheet-list { max-height: 220px; overflow-y: auto; margin: 0 0 10px; }
+.worksheet-wording-hint { margin-top: -6px; }

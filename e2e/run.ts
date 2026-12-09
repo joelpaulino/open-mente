@@ -1915,6 +1915,8 @@ try {
       // (A goal with one such concept has it chosen already, and no list to choose from.)
       if (await panel.locator(".worksheet-concepts input").count()) await panel.locator(".worksheet-concepts input").first().check();
       await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
+      // WS8: worded with names and a place; the maths is unchanged (whether the model used them is its call: logged).
+      await panel.getByLabel(/^Wording/).fill("Use the names Ana, Kofi and Mei; set the problems at a market in Accra.");
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");
       const [opened] = await Promise.all([
@@ -1930,6 +1932,8 @@ try {
       if (!(await sheet.getByRole("button", { name: "Download PDF" }).isVisible())) throw new Error("the worksheet page has no Download PDF button");
       const problems = await sheet.locator(".item").count();
       if (problems < 1) throw new Error("a worksheet opened with no problems");
+      const worded = await sheet.locator(".item", { hasText: /\b(Ana|Kofi|Mei|Accra)\b/ }).count();
+      log(`worksheet wording: ${worded} of ${problems} problem(s) use the names or place asked for`);
       await shot(page, "16b-worksheet");
       // The tutor beside a worksheet (PT2): a problem's Ask the tutor opens the panel with the problem quoted; sent with
       // an empty box it asks for a way to start, and the tutor's reply arrives. Closed afterwards.

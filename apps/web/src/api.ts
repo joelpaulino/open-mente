@@ -734,7 +734,7 @@ export const worksheetEstimate = (slug: string, concepts: number, count: number)
   call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/worksheets/estimate?concepts=${concepts}&count=${count}`).then((r) => r.estimate);
 export async function makeWorksheet(
   slug: string,
-  body: { conceptIds: string[]; count: number; title: string | null },
+  body: { conceptIds: string[]; count: number; title: string | null; wording?: string | null },
   onEvent: (e: { type: "progress"; progress: WorksheetProgress } | { type: "done"; worksheet: Worksheet; asked: number; rejected: number } | { type: "error"; message: string }) => void,
   signal?: AbortSignal,
 ): Promise<void> {

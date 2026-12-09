@@ -31,6 +31,8 @@ const MakeSchema = z.strictObject({
   conceptIds: z.array(z.string().min(1).max(64)).min(1).max(WORKSHEET_CONCEPTS_MAX),
   count: z.number().int().min(3).max(WORKSHEET_MAX).default(10),
   title: z.string().trim().max(120).optional().nullable(),
+  /** How the problems should be worded (WS8): names, places, what the learners know. */
+  wording: z.string().trim().max(500).optional().nullable(),
 });
 
 const MarksSchema = z.strictObject({
@@ -283,7 +285,7 @@ export async function handleWorksheets(deps: PracticeDeps, req: IncomingMessage,
       // A concept's share is written a few at a time (a writer is asked for half as many again, and a reply holds 20 at most).
       for (let left = shares[i]!; left > 0 && !abort.signal.aborted; ) {
         const want = Math.min(WRITE_AT_ONCE, left);
-        const result = await generateItems(pack, ctx, { concept, count: want, difficulty: 2, avoid, onProgress: (p) => send("progress", { ...p, concept: concept.title }) });
+        const result = await generateItems(pack, ctx, { concept, count: want, difficulty: 2, avoid, ...(body.wording ? { wording: body.wording } : {}), onProgress: (p) => send("progress", { ...p, concept: concept.title }) });
         rejected += result.rejected.length;
         for (const item of result.items) {
           made.push({ conceptId: concept.id, pack: pack.id, item, model: result.model });
