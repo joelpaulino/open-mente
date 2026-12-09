@@ -53,6 +53,14 @@ describe("a concept row's state (T4)", () => {
     expect(rowState(c, facts({ relaxed: true })).kind).toBe("new");
   });
 
+  it("shows a failed build only when nothing better stands", () => {
+    const c = { id: "a", status: "in_progress" as const };
+    expect(rowState(c, facts({ queue: [item("a", "failed"), { ...item("a", "ready"), id: "q2" }] })).kind).toBe("built");
+    expect(rowState(c, facts({ queue: [item("a", "failed")], session: { status: "ready", fresh: true, focusId: "a" } })).kind).toBe("built");
+    expect(rowState({ id: "a", status: "mastered" }, facts({ queue: [item("a", "failed")], dueCards: 2 })).kind).toBe("due");
+    expect(rowState({ id: "a", status: "mastered" }, facts({ queue: [item("a", "failed")] })).kind).toBe("mastered");
+  });
+
   it("counts places in the queue", () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]);
   });

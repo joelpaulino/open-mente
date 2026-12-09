@@ -79,7 +79,7 @@ export class LessonQueue {
     const bp = current?.blueprint as Blueprint | undefined;
     const fresh = current?.status === "active" || (current?.status === "ready" && this.#preparer.isFresh(current));
     if (!current || !fresh || bp?.focus?.conceptId !== conceptId || (bp.context ?? null) !== context) return null;
-    return `A lesson on "${bp.focus.title}" is ${current.status === "active" ? "under way" : "ready"} already: Study it.`;
+    return `A lesson on "${bp.focus.title}" is ${current.status === "active" ? "under way" : "ready"} already: Start it.`;
   }
 
   remove(id: string): void {

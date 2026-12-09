@@ -111,6 +111,8 @@ interface Props {
   onStudy: (concept: { id: string; title: string }) => void;
   /** A lesson was added to the lesson queue (QU1). */
   onQueued?: () => void;
+  /** Opens a lesson the queue built (as the Queue page does). */
+  onStartQueued?: (item: api.QueueItem) => void;
   /** Read a finished lesson again, as it was taken (LS1). */
   onReadLesson?: (sessionId: string) => void;
   /** Start the next session, optionally with what it should focus on (H1). */
@@ -121,7 +123,7 @@ interface Props {
   onNotebooks: () => void;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onStartQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks }: Props) {
   const { goal, concepts, dueCards, totalCards, workspaceDisplay, milestones, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -325,6 +327,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [dueByConcept, setDueByConcept] = useState<Map<string, api.DueCard[]>>(new Map());
   const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
   const [lookAgain, setLookAgain] = useState(0);
+  // The goal's own lesson being written ("Build and start now"): its row is built once it's done.
+  const [preparing, setPreparing] = useState(false);
   useEffect(() => {
     let live = true;
     void api
@@ -335,6 +339,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       .getSession(goal.slug)
       .then((s) => {
         if (!live) return;
+        setPreparing(!!s.preparing);
         setOwnLesson(s.session ? { status: s.session.status, fresh: s.session.fresh, focusId: s.session.blueprint.focus?.conceptId ?? null } : null);
         const due = new Map<string, api.DueCard[]>();
         for (const card of s.dueCards) due.set(card.conceptId, [...(due.get(card.conceptId) ?? []), card]);
@@ -345,7 +350,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       live = false;
     };
   }, [goal.slug, summary, lookAgain]);
-  const building = queueItems.some((i) => i.goalSlug === goal.slug && (i.state === "waiting" || i.state === "building"));
+  const building = preparing || queueItems.some((i) => i.goalSlug === goal.slug && (i.state === "waiting" || i.state === "building"));
   useEffect(() => {
     if (!building) return;
     const t = setInterval(() => setLookAgain((n) => n + 1), 4000);
@@ -841,7 +846,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         const readItem: Item[] = read ? [{ label: c.status === "mastered" ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
                         if (c.big) return <RowMenu label={`More for ${c.title}`} items={readItem} />;
                         const state = rowState(c, { session: ownLesson, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
-                        const study = () => onStudy({ id: c.id, title: c.title });
+                        const study = () => {
+                          onStudy({ id: c.id, title: c.title });
+                          // Its lesson is being written now: look again, so the row follows it.
+                          setTimeout(() => setLookAgain((n) => n + 1), 1000);
+                        };
                         const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
                         const refresher: Item = { label: "Build a refresher lesson", hint: `A new lesson on it, built in the background${cost}`, onSelect: () => queue(c) };
                         let main: ReactNode = null;
@@ -871,7 +880,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             break;
                           case "built": {
                             const item = state.item;
-                            main = <button type="button" className="btn small" title="Opens the lesson as it was built: nothing is written again" onClick={study}>Start lesson</button>;
+                            main = (
+                              <button type="button" className="btn small" title="Opens the lesson as it was built: nothing is written again" onClick={() => (item && onStartQueued ? onStartQueued(item) : study())}>
+                                Start lesson
+                              </button>
+                            );
                             items = [
                               ...practice,
                               ...(item ? [{ label: "Build it again", hint: `A new lesson in place of this one${cost}`, onSelect: () => queueChange(c, api.unqueueLesson(item.id).then(() => api.queueLesson(goal.slug, c.id))) }] : []),
@@ -897,7 +910,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             items = [refresher, ...practice];
                             break;
                           case "locked":
-                            items = links;
+                            items = [...readItem, ...links];
                             break;
                         }
                         return (
@@ -918,7 +931,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           doneTitle="Reviews done"
                           onDone={() => {
                             setReviewing(null);
-                            setLookAgain((n) => n + 1);
+                            onChanged();
                           }}
                         />
                       </div>

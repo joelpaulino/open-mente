@@ -25,7 +25,7 @@ export type RowState =
 export interface RowFacts {
   /** The goal's own lesson (getSession): the one under way, or the one prepared ahead. */
   session: Pick<SessionView, "status" | "fresh"> & { focusId: string | null } | null;
-  /** The lesson queue's items for this goal, in queue order. */
+  /** The whole lesson queue, in queue order: places in it count every goal's lessons. */
   queue: QueueItem[];
   /** Flashcards due on this concept. */
   dueCards: number;
@@ -36,13 +36,19 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   if (c.status === "locked" && !f.relaxed) return { kind: "locked" };
   const own = f.session?.focusId === c.id ? f.session : null;
   if (own?.status === "active") return { kind: "open" };
-  const item = f.queue.find((i) => i.conceptId === c.id);
-  if (item?.state === "waiting") return { kind: "queued", item, position: f.queue.filter((i) => i.state === "waiting").indexOf(item) + 1 };
-  if (item?.state === "building") return { kind: "building", item };
-  if (item?.state === "failed") return { kind: "failed", item };
-  if (item?.state === "ready") return { kind: "built", item };
+  const items = f.queue.filter((i) => i.conceptId === c.id);
+  const find = (state: QueueItem["state"]) => items.find((i) => i.state === state);
+  const waiting = find("waiting");
+  if (waiting) return { kind: "queued", item: waiting, position: f.queue.filter((i) => i.state === "waiting").indexOf(waiting) + 1 };
+  const building = find("building");
+  if (building) return { kind: "building", item: building };
+  const ready = find("ready");
+  if (ready) return { kind: "built", item: ready };
   if (own?.status === "ready" && own.fresh) return { kind: "built", item: null };
+  // A failed build matters only while nothing better stands: a lesson ready to start, or the concept mastered.
   if (c.status === "mastered") return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
+  const failed = find("failed");
+  if (failed) return { kind: "failed", item: failed };
   return { kind: "new" };
 }
 
