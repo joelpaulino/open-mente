@@ -85,7 +85,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
     // No grader or reader given: nothing is gradable here, no photo is read here, and no cost is asked for.
-    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, dir: "s", re: 1 });
+    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -380,6 +380,54 @@ describe("answering a lesson from a phone (PH1)", () => {
       expect((await c.call({ op: "submit", key: "check:0", text: "read" })).photos).toEqual([]);
     } finally {
       reading.shutdown();
+    }
+  });
+
+  it("submits a photo as it is when the grader can see it, and says so when it can't (PH9)", async () => {
+    let sees = true;
+    const given: (Buffer | undefined)[] = [];
+    const photos = new PhoneLinks({
+      webDir,
+      questions: () => ({
+        title: "L",
+        questions: [
+          { key: "check:0", group: "Check", prompt: "Why?", typed: true, answer: "text", gradable: true, photo: true },
+          { key: "check:1", group: "Check", prompt: "Explain.", typed: true, answer: "text", gradable: true },
+        ],
+      }),
+      address: () => "127.0.0.1",
+      submit: async (_s, _q, text, photo) => (given.push(photo), { score: text ? 1 : 0.5, correct: null, feedback: "Half." }),
+      read: async () => ({ text: "read", at: null }),
+      sees: async () => sees,
+      photoCost: async () => ({ usd: 0.001 }),
+      limits: { gapMs: 0 },
+    });
+    try {
+      const c = client((await photos.open("s1")).url);
+      // Only the question that can be graded from a photo says so, with the cost of doing it.
+      const opened = await c.call({ op: "open" });
+      expect(opened.questions.map((q: { photo?: boolean }) => q.photo)).toEqual([true, undefined]);
+      expect(opened).toMatchObject({ read: true, photoCost: { usd: 0.001 } });
+      expect(await c.call({ op: "submit", key: "check:0", photo: true })).toMatchObject({ error: "no_photo" });
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      await c.call({ op: "photo", key: "check:1", data: jpeg.toString("base64") });
+      // Graded from the picture, which is then forgotten.
+      const r = await c.call({ op: "submit", key: "check:0", photo: true });
+      expect(r).toMatchObject({ ok: true, result: { score: 0.5 } });
+      expect(given[0]?.equals(jpeg)).toBe(true);
+      expect(r.photos.map((p: { key: string }) => p.key)).toEqual(["check:1"]);
+      // Not a question graded that way.
+      expect(await c.call({ op: "submit", key: "check:1", photo: true })).toMatchObject({ error: "not_photo" });
+      // A grader that can't see: nothing is graded, and the phone isn't offered it or reading.
+      sees = false;
+      await c.call({ op: "photo", key: "check:0", data: jpeg.toString("base64") });
+      expect(await c.call({ op: "submit", key: "check:0", photo: true })).toMatchObject({ error: "no_vision" });
+      expect(given).toHaveLength(1);
+      const blind = await c.call({ op: "open" });
+      expect(blind.questions.map((q: { photo?: boolean }) => q.photo)).toEqual([undefined, undefined]);
+      expect(blind).toMatchObject({ read: false, photoCost: null });
+    } finally {
+      photos.shutdown();
     }
   });
 

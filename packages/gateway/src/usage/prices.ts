@@ -113,6 +113,8 @@ function builtin(provider: string, model: string): Price | null {
 /** OpenRouter publishes per-token prices for every model it routes; read them once a day. */
 export class OpenRouterPrices {
   #prices = new Map<string, Price>();
+  /** The models that take a picture as input (PH9), from the same list. */
+  #images = new Set<string>();
   #fetchedAt = 0;
   #inflight: Promise<void> | null = null;
   readonly #fetch: typeof fetch;
@@ -132,6 +134,12 @@ export class OpenRouterPrices {
     return this.#prices.get(model) ?? null;
   }
 
+  /** Whether a model (OpenRouter's id, e.g. "openai/gpt-5") takes pictures; null when the list can't be had. */
+  async seesImages(model: string): Promise<boolean | null> {
+    if (Date.now() - this.#fetchedAt > this.#ttlMs) await this.refresh().catch(() => {});
+    return this.#fetchedAt ? this.#images.has(model) : null;
+  }
+
   refresh(): Promise<void> {
     this.#inflight ??= this.#load().finally(() => (this.#inflight = null));
     return this.#inflight;
@@ -140,10 +148,12 @@ export class OpenRouterPrices {
   async #load(): Promise<void> {
     const res = await this.#fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`OpenRouter models: HTTP ${res.status}`);
-    const body = (await res.json()) as { data?: { id: string; pricing?: Record<string, string | undefined> }[] };
+    const body = (await res.json()) as { data?: { id: string; pricing?: Record<string, string | undefined>; architecture?: { input_modalities?: string[] } }[] };
     const perM = (v: string | undefined) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? round(Number(v) * 1e6) : 0);
     const next = new Map<string, Price>();
+    const images = new Set<string>();
     for (const m of body.data ?? []) {
+      if (m.architecture?.input_modalities?.includes("image")) images.add(m.id);
       if (!m.pricing) continue;
       next.set(m.id, {
         input: perM(m.pricing.prompt),
@@ -153,6 +163,7 @@ export class OpenRouterPrices {
       });
     }
     this.#prices = next;
+    this.#images = images;
     this.#fetchedAt = Date.now();
   }
 }

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../../config.ts";
 import type { StreamEvent, Streamer } from "../../models/runtime.ts";
 import { createGateway, listen } from "../../server.ts";
@@ -46,7 +46,9 @@ const streamer: Streamer = {
     (async function* (): AsyncGenerator<StreamEvent> {
       if (context.systemPrompt?.startsWith("You grade a learner's")) {
         graded.push(JSON.stringify(context.messages));
-        yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ score: 0.9, feedback: "Right steps and the right result.", misconception: null }) + "\n```" };
+        // Graded from a photo (PH9): what it says comes back with the grade.
+        const photo = JSON.stringify(context.messages).includes('"type":"image"');
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ score: 0.9, feedback: "Right steps and the right result.", misconception: null, ...(photo ? { transcript: "$x^3/3$ from 0 to 3 is $9$" } : {}) }) + "\n```" };
       } else yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ items: ITEMS }) + "\n```" };
       yield { type: "done", reason: "stop" };
     })(),
@@ -184,6 +186,33 @@ describe("math practice", { timeout: 180_000 }, () => {
     const youngConcept = store.addConcept(young.id, { title: "Adding", pack: "math", masteryCriteria: "Adds to ten" });
     const kid = store.addItem(youngConcept, "math", "numeric", { type: "numeric", prompt: "What is 3 + 4?", answer: "7", check: "3 + 4", solution: "Seven.", hints: [], difficulty: 1 }, 1, null);
     expect((await post(`/api/items/${kid}/attempt`, { response: "7", worked: true })).status).toBe(409);
+  });
+
+  it("grades a worked answer from a photo of it, when the grader can see one (PH9)", async () => {
+    const [numeric] = items;
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 7)]).toString("base64");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test");
+    try {
+      // A model that can see (the call goes to the stub whatever it's called).
+      await saveConfig(ConfigSchema.parse({ models: { primary: "anthropic/claude-test" } }), home);
+      graded.length = 0;
+      const r = await (await post(`/api/items/${numeric!.id}/attempt`, { response: "", worked: true, photo: jpeg })).json();
+      expect(r).toMatchObject({ grader: "llm", score: 0.9 });
+      // Shown the picture, and what it read is the answer kept.
+      expect(graded[0]).toContain('"type":"image"');
+      expect(r.item.attempts.at(-1).response).toBe("$x^3/3$ from 0 to 3 is $9$");
+      // Not a photo, or not a problem worked out: refused.
+      expect((await post(`/api/items/${numeric!.id}/attempt`, { response: "", worked: true, photo: Buffer.from("not a photo, not at all, no, not even close to being one of those things, really").toString("base64") })).status).toBe(422);
+      expect((await post(`/api/items/${numeric!.id}/attempt`, { response: "", photo: jpeg })).status).toBe(409);
+      // A grader that can't see: refused, nothing called.
+      await saveConfig(ConfigSchema.parse({ models: { primary: "openai/gpt-test" } }), home);
+      const blind = await post(`/api/items/${numeric!.id}/attempt`, { response: "", worked: true, photo: jpeg });
+      expect([blind.status, ((await blind.json()) as { error: string }).error]).toEqual([409, "no_vision"]);
+      expect(graded).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+      await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+    }
   });
 
   it("keeps the working written above an answer with it, and checks only the answer (PW1)", async () => {

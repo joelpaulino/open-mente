@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { OpenRouterPrices } from "../usage/prices.ts";
+import { visionChain } from "../models/vision.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit } from "../phone/phone.ts";
@@ -45,6 +47,8 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       ...(choice ? { answer: "choice" as const, options: q.options! } : { answer: "text" as const }),
       gradable: true,
       byModel: !choice,
+      // A written answer can be graded from a photo of it (PH9).
+      ...(choice ? {} : { photo: true }),
       result: done ? { score: done.score, correct: choice ? done.score >= 1 : null, feedback: done.feedback ?? null } : null,
     });
   });
@@ -85,7 +89,7 @@ function itemQuestion(store: Store, id: string, group: string): PhoneQuestion | 
     // Worked out, steps and answer together, and graded by a model (PW2), as on the computer.
     const worked = workedItem(row, store.conceptWithGoal(row.conceptId).goal);
     const byModel = worked || !!(parsed?.success && pack?.appealable?.(parsed.data as never));
-    const base = { key: `item:${item.id}`, group, prompt: item.prompt, result, gradable: !item.exam, byModel, ...(worked ? { worked: true } : {}) };
+    const base = { key: `item:${item.id}`, group, prompt: item.prompt, result, gradable: !item.exam, byModel, ...(worked ? { worked: true, photo: true } : {}) };
     if (item.type === "choice" && item.options?.length) return { ...base, typed: true, answer: "choice", options: item.options };
     if (item.type === "chronology" && item.events?.length) return { ...base, typed: true, answer: "order", options: item.events };
     return { ...base, typed: TYPED.has(item.type) || worked, answer: "text" };
@@ -134,7 +138,7 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
  * on the computer do: the same graders and reader, evidence, usage records and integrity rules.
  * And what one model grading and one reading cost, for the phone to show by its buttons.
  */
-export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown> } {
+export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown> } {
   const cached = new Map<string, { at: number; value: unknown }>();
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
     const res = await fetch(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -143,14 +147,16 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
     return data;
   };
   return {
-    submit: async (sessionId, question, text) => {
+    submit: async (sessionId, question, text, photo) => {
+      // Graded from a photo (PH9): sent instead of the text.
+      const sent = photo ? { photo: photo.toString("base64") } : null;
       if (question.key.startsWith("check:")) {
-        const r = await local<{ result: { score: number; feedback: string } }>(`/api/sessions/${sessionId}/check`, { index: Number(question.key.slice(6)), answer: text });
+        const r = await local<{ result: { score: number; feedback: string } }>(`/api/sessions/${sessionId}/check`, { index: Number(question.key.slice(6)), ...(sent ?? { answer: text }) });
         // A multiple-choice check is right or not; a written one has a score.
         return { score: r.result.score, correct: question.answer === "choice" ? r.result.score >= 1 : null, feedback: r.result.feedback };
       }
       if (question.key.startsWith("item:")) {
-        const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: text, ...(question.worked ? { worked: true } : {}) });
+        const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: sent ? "" : text, ...(question.worked ? { worked: true } : {}), ...(sent ?? {}) });
         // A worked answer has a score, as a check-in's does: shown as a percentage, not right or wrong.
         return { score: r.score, correct: question.worked ? null : r.correct, feedback: r.feedback ?? null };
       }
@@ -159,9 +165,10 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
     gradeCost: () => cost("grade"),
     read: (sessionId, key) => local<{ text: string; at: string | null }>(`${phoneRoute(sessionId)}/read/${encodeURIComponent(key)}`, {}),
     readCost: () => cost("handwriting"),
+    photoCost: () => cost("gradePhoto"),
   };
   // Worked out at most once a minute: the phone asks every few seconds.
-  async function cost(action: "grade" | "handwriting"): Promise<unknown> {
+  async function cost(action: "grade" | "handwriting" | "gradePhoto"): Promise<unknown> {
     const had = cached.get(action);
     if (had && Date.now() - had.at < 60_000) return had.value;
     const value = await local<{ actions: Record<string, unknown> | null }>("/api/usage/actions").then((r) => r.actions?.[action] ?? null);
@@ -176,9 +183,9 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
  * GET says whether a phone has connected and what it has sent, DELETE ends it. These are asked by the app on this
  * computer; the phone never reaches them.
  */
-export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string; openrouterPrices?: OpenRouterPrices }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
-  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
+  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
@@ -211,6 +218,27 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
     } catch {
       throw new HttpError(404, "not_found", "There's no photo for that question.");
     }
+    // POST …/submit/<question> — grade the question's photo itself (PH9), within the phone's limits on gradings.
+    if (route[2] === "submit") {
+      if (req.method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+      await readJsonBody(req);
+      const r = await phone.submitPhoto(sessionId, key);
+      if ("ok" in r) {
+        sendJson(res, 200, { result: r.result, status: phone.status(sessionId) });
+        return true;
+      }
+      const refused: Record<string, [number, string]> = {
+        no_link: [404, "There's no phone link open here."],
+        no_photo: [404, "There's no photo for that question."],
+        not_photo: [409, "This one can't be graded from a photo."],
+        no_vision: [409, "Your grading model can't see pictures. Read the photo into text and submit that, or choose a model that can."],
+        busy: [409, "It's being graded."],
+        limit: [429, "That's as many gradings as this link allows. Submit it in the box instead."],
+        too_soon: [429, "Give it a few seconds before submitting again."],
+      };
+      const [status, message] = refused[r.error] ?? [502, r.message ?? "It couldn't be graded."];
+      throw new HttpError(status, r.error, message);
+    }
     const photo = phone.photo(sessionId, key);
     // Which photo these bytes are: taken with them, so a photo taken again meanwhile isn't credited with this reading.
     const at = phone.photoAt(sessionId, key);
@@ -234,8 +262,11 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
       if (!deps.streamer) throw new HttpError(503, "unavailable", "Reading a photo isn't available.");
       const config = await loadConfig(deps.home ?? openmenteHome());
       if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      // Only by a model that can see it (PH9).
+      const chain = await visionChain(config, "tutor", { openrouter: deps.openrouterPrices });
+      if (!chain.length) throw new HttpError(409, "no_vision", "Your tutor's model can't see pictures, so it can't read a photo. Choose a model that can, or type your answer.");
       try {
-        const read = await withUsage({ goalId, ...(lessonId ? { sessionId } : {}) }, () => readHandwriting({ streamer: deps.streamer!, config }, photo));
+        const read = await withUsage({ goalId, ...(lessonId ? { sessionId } : {}) }, () => readHandwriting({ streamer: deps.streamer!, config, chain }, photo));
         // `at`: which photo this is the reading of.
         sendJson(res, 200, { text: read.text, at });
       } catch (err) {
@@ -247,7 +278,14 @@ export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; str
     throw new HttpError(405, "method_not_allowed", "Method not allowed.");
   }
   if (req.method === "GET") {
-    sendJson(res, 200, phone.status(sessionId));
+    const status = phone.status(sessionId);
+    // What a photo can be used for here (PH9): read into text by the tutor's model, graded by the grader's; each only by one that can see it.
+    if (status.open) {
+      const config = await loadConfig(deps.home ?? openmenteHome());
+      const vision = { openrouter: deps.openrouterPrices };
+      const [read, grade] = await Promise.all([visionChain(config, "tutor", vision), visionChain(config, "grader", vision)]);
+      sendJson(res, 200, { ...status, sees: { read: read.length > 0, grade: grade.length > 0 } });
+    } else sendJson(res, 200, status);
     return true;
   }
   if (req.method === "POST") {

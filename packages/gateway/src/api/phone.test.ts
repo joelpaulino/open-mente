@@ -4,8 +4,9 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigSchema, saveConfig } from "../config.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
+import { visionChain } from "../models/vision.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { PhoneLinks } from "../phone/phone.ts";
 import { createGateway, listen } from "../server.ts";
@@ -24,12 +25,24 @@ let sessionId: string;
 const recorded: Record<string, unknown>[] = [];
 const json = { "content-type": "application/json" };
 
+/** How many pictures each call was shown (PH9). */
+const pictures: number[] = [];
 const streamer: Streamer = {
   streamSimple: (_m, c) =>
     (async function* (): AsyncGenerator<StreamEvent> {
       // The grader answers in its own shape; reading a photo, with what was written.
       const grading = (c.systemPrompt ?? "").includes("grade a learner's short written answer");
-      yield { type: "text_delta", delta: grading ? '```json\n{"score": 0.9, "feedback": "Yes: near a, not at a.", "misconception": null}\n```' : "$2 + 2 = 4$" };
+      const content = c.messages[0]?.content;
+      const images = Array.isArray(content) ? content.filter((p) => p.type === "image") : [];
+      const shown = images.length;
+      pictures.push(shown);
+      // Graded from a photo: what it says comes back with the grade (a blank page, here all zeros, has no answer).
+      const blank = images.some((p) => "data" in p && /^\/9j\/4AAAAAAA/.test(p.data));
+      const graded = blank
+        ? '```json\n{"score": 0, "feedback": "There is nothing written.", "misconception": null, "transcript": "[no answer in the photo]"}\n```'
+        : shown
+          ? '```json\n{"score": 0.5, "feedback": "Half way: say why.", "misconception": null, "transcript": "near $a$"}\n```' : '```json\n{"score": 0.9, "feedback": "Yes: near a, not at a.", "misconception": null}\n```';
+      yield { type: "text_delta", delta: grading ? graded : "$2 + 2 = 4$" };
       yield { type: "done", reason: "stop", message: { usage: { input: 2000, output: 20, cacheRead: 0, cacheWrite: 0 } } };
     })(),
 };
@@ -38,21 +51,25 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-phone-api-"));
   await mkdir(join(home, "web", "assets"), { recursive: true });
   await writeFile(join(home, "web", "phone.html"), "<!doctype html><title>phone</title>");
-  await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+  // A model that can see pictures (PH9); the calls go to the stub below whatever it's called (so its key is never used).
+  vi.stubEnv("ANTHROPIC_API_KEY", "test");
+  await saveConfig(ConfigSchema.parse({ models: { primary: "anthropic/claude-test" } }), home);
   store = new Store(statePath(home));
   const goal = store.createGoal({ kind: "competence", statement: "Learn limits", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
   const conceptId = store.addConcept(goal.id, { title: "Limits", pack: "general", masteryCriteria: "Explains a limit" });
   sessionId = store.createSession(goal.id, "h", { focus: { conceptId, title: "Limits", pack: "general", masteryCriteria: "Explains a limit" } });
   const lesson = { title: "Limits", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ question: "Why does the limit ignore $f(a)$?", rubric: ["near, not at"] }, { kind: "choice", question: "Which limit exists?", options: ["A", "B", "C"], correct: 1, mistakes: [null, null, null], rubric: ["the key stays here"] }], tooBig: null };
   store.updateSession(sessionId, { status: "active", assets: { lesson, itemIds: [], models: {}, rejectedPractice: 0 } });
-  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => phoneQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base) });
+  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => phoneQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base), sees: async (role) => (await visionChain(await loadConfig(home), role)).length > 0, limits: { gapMs: 0 } });
   recorded.length = 0;
+  pictures.length = 0;
   setUsageRecorder((call) => void recorded.push(call as unknown as Record<string, unknown>));
   server = createGateway({ store, home, streamer, phone, preparer: new SessionPreparer({ store, streamer, home }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
   setUsageRecorder(null);
+  vi.unstubAllEnvs();
   phone.shutdown();
   await new Promise((done) => server.close(done));
   store.close();
@@ -69,6 +86,49 @@ async function sendPhoto(url: string, key: string, data: Buffer) {
 }
 
 describe("the computer's side of answering from a phone", () => {
+  it("grades a question's photo itself when the grader can see it, and keeps what it says as the answer (PH9)", async () => {
+    const link = await (await fetch(`${base}/api/sessions/${sessionId}/phone`, { method: "POST", headers: json, body: "{}" })).json();
+    const submitUrl = (key: string) => `${base}/api/sessions/${sessionId}/phone/submit/${encodeURIComponent(key)}`;
+    expect((await fetch(submitUrl("check:0"), { method: "POST", headers: json, body: "{}" })).status).toBe(404);
+    // As large as the phone makes them: a few hundred kilobytes.
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(400_000)]);
+    expect((await sendPhoto(link.url, "check:0", jpeg)).status).toBe(200);
+    // The computer is told what a photo can be used for here.
+    expect(await (await fetch(`${base}/api/sessions/${sessionId}/phone`)).json()).toMatchObject({ sees: { read: true, grade: true } });
+
+    const r = await (await fetch(submitUrl("check:0"), { method: "POST", headers: json, body: "{}" })).json();
+    expect(r.result).toEqual({ score: 0.5, correct: null, feedback: "Half way: say why." });
+    // One call, shown the picture; what the grader read in it is the answer kept, and the photo is forgotten.
+    expect(pictures).toEqual([1]);
+    expect(store.session(sessionId).progress.checks).toMatchObject([{ index: 0, answer: "near $a$", score: 0.5 }]);
+    expect(r.status.photos).toEqual([]);
+    expect(recorded).toMatchObject([{ sessionId, purpose: "grade", role: "grader", status: "ok" }]);
+
+    // A photo with no answer in it isn't counted: nothing is kept, and the answer above stands.
+    const blank = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000)]);
+    expect((await sendPhoto(link.url, "check:0", blank)).status).toBe(200);
+    const empty = await fetch(submitUrl("check:0"), { method: "POST", headers: json, body: "{}" });
+    expect([empty.status, (await empty.json()).message]).toEqual([502, expect.stringContaining("isn't counted")]);
+    expect(store.session(sessionId).progress.checks).toMatchObject([{ index: 0, answer: "near $a$", score: 0.5 }]);
+
+    // A multiple-choice question isn't graded from a photo (nor can one be sent for it).
+    expect((await sendPhoto(link.url, "check:1", jpeg)).status).toBe(200);
+    expect((await fetch(submitUrl("check:1"), { method: "POST", headers: json, body: "{}" })).status).toBe(409);
+
+    // A model that can't see: neither read nor graded from the photo, and nothing is called.
+    await saveConfig(ConfigSchema.parse({ models: { primary: "openai/gpt-test" } }), home);
+    expect((await sendPhoto(link.url, "check:0", jpeg)).status).toBe(200);
+    expect(await (await fetch(`${base}/api/sessions/${sessionId}/phone`)).json()).toMatchObject({ sees: { read: false, grade: false } });
+    const refused = await fetch(submitUrl("check:0"), { method: "POST", headers: json, body: "{}" });
+    expect([refused.status, (await refused.json()).error]).toEqual([409, "no_vision"]);
+    const unread = await fetch(`${base}/api/sessions/${sessionId}/phone/read/${encodeURIComponent("check:0")}`, { method: "POST", headers: json, body: "{}" });
+    expect([unread.status, (await unread.json()).error]).toEqual([409, "no_vision"]);
+    // Nor through the lesson's own route, sent a photo directly.
+    const direct = await fetch(`${base}/api/sessions/${sessionId}/check`, { method: "POST", headers: json, body: JSON.stringify({ index: 0, photo: jpeg.toString("base64") }) });
+    expect([direct.status, (await direct.json()).error]).toEqual([409, "no_vision"]);
+    expect(pictures).toEqual([1, 1]);
+  });
+
   it("opens a link on a practice page or a worksheet, with its problems (PH7)", async () => {
     const goal = store.createGoal({ kind: "competence", statement: "Algebra", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     const conceptId = store.addConcept(goal.id, { title: "Linear equations", pack: "math", masteryCriteria: "Solves them" });
@@ -104,7 +164,8 @@ describe("the computer's side of answering from a phone", () => {
     expect(q).toEqual({
       title: "Limits",
       questions: [
-        { key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true, answer: "text", gradable: true, byModel: true, result: null },
+        // A written answer can be graded from a photo of it (PH9).
+        { key: "check:0", group: "Check", prompt: "Why does the limit ignore $f(a)$?", typed: true, answer: "text", gradable: true, byModel: true, photo: true, result: null },
         // Multiple choice (MC2): the options go to the phone, the key doesn't; no model grades it.
         { key: "check:1", group: "Check", prompt: "Which limit exists?", typed: true, answer: "choice", options: ["A", "B", "C"], gradable: true, byModel: false, result: null },
         { key: "teach", group: "Teach-back", prompt: expect.stringContaining("Limits"), typed: true, answer: "text", gradable: false, result: null },

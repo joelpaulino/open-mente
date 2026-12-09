@@ -1,19 +1,19 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { LuSmartphone } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { PhoneDraft as Draft, PhoneLink as Link, PhonePhoto as Photo } from "./api.ts";
+import type { PhoneDraft as Draft, PhoneLink as Link, PhonePhoto as Photo, PhoneSees } from "./api.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 
 /** What the phone has sent for this lesson, by the answer box each belongs to: typed drafts, and photos of handwritten work. */
 type Sent = Awaited<ReturnType<typeof api.discardPhonePhoto>>;
-const Drafts = createContext<{ target: string | null; drafts: ReadonlyMap<string, Draft>; photos: ReadonlyMap<string, Photo>; took: (target: string, status: Sent) => void }>({ target: null, drafts: new Map(), photos: new Map(), took: () => {} });
+const Drafts = createContext<{ target: string | null; drafts: ReadonlyMap<string, Draft>; photos: ReadonlyMap<string, Photo>; took: (target: string, status: Sent) => void; /** What a photo can be used for here (PH9). */ sees: PhoneSees }>({ target: null, drafts: new Map(), photos: new Map(), took: () => {}, sees: { read: true, grade: false } });
 
 /**
  * A photo of handwritten work sent from the phone (PH2): shown beside what was read from it, for
  * the learner to check and correct before it becomes their answer. Reading it is one model call
  * (its cost is by the button). Once it is used, or not wanted, the photo is forgotten.
  */
-function PhonePhoto({ target, photo, onUse, took }: { target: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void }) {
+function PhonePhoto({ target, photo, onUse, took, sees, gradable }: { target: string; photo: Photo; onUse: (text: string) => void; /** What the phone has sent, after this photo was forgotten. */ took: (status: Awaited<ReturnType<typeof api.discardPhonePhoto>>) => void; sees: PhoneSees; /** The question can be graded from a photo (PH9). */ gradable: boolean }) {
   const costs = useActionEstimates();
   const [read, setRead] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
@@ -40,6 +40,20 @@ function PhonePhoto({ target, photo, onUse, took }: { target: string; photo: Pho
       setBusy(false);
     }
   }
+  /** Graded from the photo as it is (PH9): the page reads the grade again once the gateway says so. */
+  async function submitting() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      took((await api.submitPhonePhoto(target, photo.key)).status);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const graded = gradable && sees.grade;
   async function done(text: string | null) {
     if (text !== null) onUse(text);
     // Only the photo that was shown here: one taken again meanwhile stays, to be looked at.
@@ -55,11 +69,30 @@ function PhonePhoto({ target, photo, onUse, took }: { target: string; photo: Pho
       {read === null ? (
         <>
           <span className="phone-photo-actions">
-            <button type="button" className="btn secondary small" disabled={busy} onClick={() => void reading()}>{busy ? "Reading…" : "Read my handwriting"}</button>
-            <ActionCost estimate={costs?.handwriting} />
+            {/* Two ways (PH9): graded as it is, in one call; or read into text, checked, then submitted. Each only by a model that can see it. */}
+            {graded && (
+              <>
+                <button type="button" className="btn small" disabled={busy} onClick={() => void submitting()}>{busy ? "Grading…" : "Submit the photo"}</button>
+                <ActionCost estimate={costs?.gradePhoto} />
+              </>
+            )}
+            {sees.read && (
+              <>
+                <button type="button" className="btn secondary small" disabled={busy} onClick={() => void reading()}>{busy ? "Reading…" : "Read my handwriting"}</button>
+                <ActionCost estimate={costs?.handwriting} />
+              </>
+            )}
             <button type="button" className="link" disabled={busy} onClick={() => void done(null)}>Discard the photo</button>
           </span>
-          <span className="hint">The photo goes to your tutor's model, which copies it into text and formulas as written, mistakes included, for you to check. Nothing is graded yet.</span>
+          <span className="hint">
+            {graded && sees.read
+              ? "Submit the photo grades it as it is: your grader's model reads it and grades it in one step, and what it read is kept as your answer. Or read it into text first, to check and correct before you submit."
+              : graded
+                ? "Submit the photo grades it as it is: your grader's model reads it and grades it in one step, and what it read is kept as your answer. (Your tutor's model can't see pictures, so it can't read it into text for you.)"
+                : sees.read
+                  ? "The photo goes to your tutor's model, which copies it into text and formulas as written, mistakes included, for you to check. Nothing is graded yet."
+                  : "Your models can't see pictures, so this photo can't be read or graded here. Type your answer, or choose a model that can see pictures in Settings."}
+          </span>
         </>
       ) : (
         <>
@@ -69,7 +102,7 @@ function PhonePhoto({ target, photo, onUse, took }: { target: string; photo: Pho
           </label>
           <span className="phone-photo-actions">
             <button type="button" className="btn small" disabled={!read.trim()} onClick={() => void done(read)}>Use this as my answer</button>
-            <button type="button" className="link" disabled={busy} onClick={() => void reading()}>{busy ? "Reading…" : "Read it again"}</button>
+            <button type="button" className="link" disabled={busy || !sees.read} onClick={() => void reading()}>{busy ? "Reading…" : "Read it again"}</button>
             <ActionCost estimate={costs?.handwriting} />
             <button type="button" className="link" onClick={() => void done(null)}>Discard the photo</button>
           </span>
@@ -85,7 +118,7 @@ function PhonePhoto({ target, photo, onUse, took }: { target: string; photo: Pho
  * Beside an answer box: the answer typed on the phone for that question (PH1), with a button to put
  * it in the box. It is a draft: nothing is graded until the learner submits it here.
  */
-export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void; /** How a choice or an order reads (the phone sends option numbers). */ describe?: (text: string) => string }) {
+export function PhoneDraft({ k, current, onUse, describe, photoGradable = false }: { k: string; /** What the box holds now. */ current: string; onUse: (text: string) => void; /** How a choice or an order reads (the phone sends option numbers). */ describe?: (text: string) => string; /** Its photo can be graded as it is (PH9): a written check question, or a worked problem. */ photoGradable?: boolean }) {
   const all = useContext(Drafts);
   const draft = all.drafts.get(k);
   const photo = all.photos.get(k);
@@ -103,7 +136,7 @@ export function PhoneDraft({ k, current, onUse, describe }: { k: string; /** Wha
   // Both, when the phone sent both for the question.
   return (
     <>
-      {photo && id && <PhonePhoto target={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} />}
+      {photo && id && <PhonePhoto target={id} photo={photo} onUse={onUse} took={(status) => all.took(id, status)} sees={all.sees} gradable={photoGradable} />}
       {typed}
     </>
   );
@@ -129,6 +162,8 @@ function Qr({ modules }: { modules: boolean[][] }) {
 export function PhoneAnswers({ target, children, onGraded }: { /** The page's address (a lesson's, a practice page's, a worksheet's: see `api.phonePath`), or null when there is nothing to answer. */ target: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the page is read again (PH4). */ onGraded?: () => void }) {
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
+  /** What a photo can be used for here (PH9), as the gateway last said. */
+  const [sees, setSees] = useState<PhoneSees>({ read: true, grade: false });
   const [shown, setShown] = useState(false);
   /** How many answers the phone had graded, as last seen: a link starts from none, one picked up again from its own count. */
   const gradedRef = useRef(0);
@@ -151,6 +186,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
         if (!live || !s.open) return;
         gradedRef.current = s.graded ?? 0;
         setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
+        if (s.sees) setSees(s.sees);
       })
       .catch(() => {});
     return () => {
@@ -172,8 +208,10 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
             gradedRef.current = s.graded ?? 0;
             onGradedRef.current?.();
           }
-          if (s.open) setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
-          else {
+          if (s.open) {
+            setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
+            if (s.sees) setSees(s.sees);
+          } else {
             // It ended (it ran out, or the lesson did): the panel with its code goes too.
             setStatus(null);
             setLink(null);
@@ -224,7 +262,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     </button>
   );
   return (
-    <Drafts.Provider value={{ target, drafts, photos, took }}>
+    <Drafts.Provider value={{ target, drafts, photos, took, sees }}>
       {children(button)}
       {shown && (
         <div className="phone-link panel" role="dialog" aria-label="Answer on my phone">

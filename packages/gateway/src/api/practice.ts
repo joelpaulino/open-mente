@@ -1,3 +1,5 @@
+import { photoToGrade, PHOTO_BASE64, PHOTO_BODY, unanswered, UNANSWERED } from "./photo.ts";
+import type { GradePhoto } from "../session/grading.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -38,7 +40,8 @@ const GenerateSchema = z.strictObject({
 });
 /** `working`: the steps written above the answer in math and science (PW1), kept with it; only the answer is checked. */
 /** `worked`: the response is the steps and the answer together, in the check-in's box (PW2), graded by a model. */
-const AttemptSchema = z.strictObject({ response: z.string().max(20_000), working: z.string().max(20_000).optional().nullable(), worked: z.boolean().optional() });
+/** `photo`: a worked answer graded from a photo of handwritten work instead (PH9); what the grader reads in it is kept as the response. */
+const AttemptSchema = z.strictObject({ response: z.string().max(20_000), working: z.string().max(20_000).optional().nullable(), worked: z.boolean().optional(), photo: z.string().max(PHOTO_BASE64).optional() });
 const AppealSchema = z.strictObject({ reason: z.string().trim().max(1000).optional().nullable() });
 
 /**
@@ -77,7 +80,7 @@ export function workedItem(row: Pick<ItemRow, "pack" | "type" | "examOpen">, goa
 }
 
 /** Grade a worked answer as a lesson's check-in problem is graded: the working and the final result, held to the proved answer. */
-export async function gradeWorked(deps: { streamer: Streamer; config: Config }, goal: Goal, item: { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, text: string): Promise<GradeResult> {
+export async function gradeWorked(deps: { streamer: Streamer; config: Config }, goal: Goal, item: { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, text: string, photo?: GradePhoto): Promise<GradeResult & { transcript?: string }> {
   const g = await gradeOpenAnswer(
     deps,
     goal,
@@ -96,8 +99,9 @@ export async function gradeWorked(deps: { streamer: Streamer; config: Config }, 
     },
     text,
     [],
+    photo,
   );
-  return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm", model: g.model };
+  return { correct: g.score >= 0.8, score: g.score, feedback: g.feedback, grader: "llm", model: g.model, ...(g.transcript !== undefined ? { transcript: g.transcript } : {}) };
 }
 
 /**
@@ -367,7 +371,7 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         }
         if (row.attempts.some((a) => a.kind === "answer")) throw new HttpError(409, "exam", "You've already answered this one.");
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, PHOTO_BODY);
       let response: string | null = null;
       let working: string | null = null;
       let feedback: GradeResult;
@@ -381,24 +385,33 @@ export async function handlePractice(deps: PracticeDeps, req: IncomingMessage, r
         // Steps and answer in one box (PW2): only for a problem that is answered that way here; otherwise the answer line.
         const worked = !!parsed.worked && workedItem(row, goal);
         if (parsed.worked && !worked) throw new HttpError(409, "not_worked", "This problem takes its answer on the answer line.");
-        if (worked && !response.trim()) throw new HttpError(422, "not_an_answer", "Write your working and your answer first.");
+        // From a photo (PH9): only a worked answer, which a model grades.
+        if (parsed.photo && !worked) throw new HttpError(409, "not_worked", "Only a problem you work out can be graded from a photo.");
+        if (worked && !parsed.photo && !response.trim()) throw new HttpError(422, "not_an_answer", "Write your working and your answer first.");
         const refusal = worked ? null : pack.precheck?.(item, response);
         if (refusal) throw new HttpError(422, "not_an_answer", refusal);
         if (pack.needsVerifier && !deps.verifier && !worked) throw new HttpError(503, "verifier", "The checker isn't available.");
         const config = await loadConfig(home);
         if (worked && !config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+        const photo = parsed.photo ? await photoToGrade(parsed.photo, config, deps.openrouterPrices) : undefined;
         // Billed to the item's goal; an answer in a standing exam or original work is billed to that feature (U2).
         // Only while the exam is open: practising one of its questions afterwards is ordinary practice.
         const feature = row.examOpen ? examFeature(store, row.assessmentId) : undefined;
         try {
           feedback = await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () =>
             worked
-              ? gradeWorked({ streamer: deps.streamer, config }, goal, item as { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, response!)
+              ? gradeWorked({ streamer: deps.streamer, config }, goal, item as { prompt: string; answer?: string; solution: string; sigFigs?: number | null }, response!, photo)
               : pack.grade(item, response!, { streamer: deps.streamer, config, verifier: deps.verifier, goal }),
           );
         } catch (err) {
           if (worked && err instanceof ModelCallError) throw new HttpError(502, "grader", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
           throw err;
+        }
+        // What the photo says is the answer kept, as if it had been typed.
+        if (photo) {
+          // A photo with no answer in it isn't counted, as an answer that couldn't be read isn't (CK8).
+          if (unanswered((feedback as { transcript?: string }).transcript)) throw new HttpError(422, "unreadable", UNANSWERED);
+          response = (feedback as { transcript?: string }).transcript ?? "";
         }
         // Not read is not wrong (CK8): nothing is recorded, not even as a first attempt; it's written again.
         if (feedback.unreadable) throw new HttpError(422, "unreadable", `${feedback.feedback} It isn't counted: write it again.`);
