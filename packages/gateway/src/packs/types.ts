@@ -14,8 +14,6 @@ export interface PackContext {
   config: Config;
   verifier?: Verifier | undefined;
   goal: Goal;
-  /** What the class says of itself (`Store.classSays`: the goal and its parents, their syllabus, course document and roadmap). */
-  ancestors?: readonly { statement: string; targetNote: string | null }[];
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   signal?: AbortSignal;
   /** Passages the learner pasted from their own sources for this concept (N1b): facts are checked against them. */
@@ -53,8 +51,8 @@ export interface BaseItem {
 export interface Pack<I extends BaseItem = BaseItem> {
   id: string;
   types: readonly string[];
-  /** The kinds of problem this goal and concept get, when not all of them (math: no programming unless the class has it). */
-  typesFor?(goal: Goal, concept: ConceptView, classSays: readonly { statement: string; targetNote: string | null }[]): readonly string[];
+  /** The kinds of problem this goal and concept get, when not all of them (math: no programming unless the concept is about it). */
+  typesFor?(goal: Goal, concept: ConceptView): readonly string[];
   schema: z.ZodType<I>;
   system: string;
   userPrompt(opts: { goal: Goal; concept: ConceptView; count: number; difficulty: number; types: readonly string[]; avoid: string[]; material?: string }): string;

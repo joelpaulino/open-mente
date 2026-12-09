@@ -29,8 +29,8 @@ Rules:
 - Problems must practice exactly the concept described, at the requested difficulty (1 = routine, 2 = standard, 3 = challenging). Vary them; don't repeat a problem with new numbers.
 - Write prompts, hints and solutions in the learner's language.`;
 
-/** The one more kind of problem a math class with programming in it gets: said only then. */
-const CODE_TYPE = `This class has programming in it, so a problem may also be a Python function to write, where writing it is the point (at most one problem in three):
+/** The one more kind of problem a math concept about programming gets: said only then. */
+const CODE_TYPE = `This concept is about programming, so a problem may also be a Python function to write, where writing it is the point (at most one problem in three):
 { "type": "code", "prompt": "...", "starter": "def det2(m):\\n    # m is a 2x2 list of lists\\n    pass", "reference": "def det2(m):\\n    return m[0][0]*m[1][1] - m[0][1]*m[1][0]", "tests": "assert det2([[1,2],[3,4]]) == -2\\nassert det2([[2,0],[0,3]]) == 6", "solution": "...", "hints": ["..."], "difficulty": 2 }
 "tests" are assert statements, one per line, that the reference passes and the starter fails. Use only the Python standard library (no numpy).`;
 

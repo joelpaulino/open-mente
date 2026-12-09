@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { statePath } from "../../state/db.ts";
 import { Store } from "../../state/store.ts";
-import { hasProgramming } from "./pack.ts";
+import { hasProgramming, mathPack, shownInPractice } from "./pack.ts";
 
 let home: string;
 let store: Store;
@@ -19,26 +19,64 @@ afterAll(async () => {
 });
 
 const goal = (statement: string) => store.createGoal({ kind: "competence", statement, weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
-const concept = { title: "Root finding", masteryCriteria: "Finds roots by bisection." };
 
-describe("whether a math class has programming in it, from what the class says of itself (CK6, CK7)", () => {
-  it("is read from its syllabus", () => {
-    const g = goal("Numerical analysis");
-    expect(hasProgramming(g, concept, store.classSays(g.id))).toBe(false);
-    store.setSource(g.id, "syllabus", "MATH 340 syllabus", "Weekly labs: implement each method in Python and compare its error with the theory.");
-    expect(hasProgramming(g, concept, store.classSays(g.id))).toBe(true);
+describe("programming problems in mathematics are decided per concept (CK9)", () => {
+  // Joel's case: a quant goal whose roadmap has Python concepts, and a calculus part with some of its own.
+  const chainRule = { title: "Chain rule, implicit and logarithmic differentiation", masteryCriteria: "Differentiates composite and implicit functions." };
+  const integration = { title: "Numerical integration in Python", masteryCriteria: "Implements the trapezoid and Simpson rules in NumPy and compares their errors." };
+
+  it("a pure-math concept gets none, whatever else its class and the goals it is part of teach", () => {
+    const quant = goal("I want to become a Junior Quantitative Analyst");
+    store.setSource(quant.id, "syllabus", "Programme", "Weekly labs: implement each method in Python.");
+    store.addConcept(quant.id, { title: "Backtesting strategies", pack: "programming", masteryCriteria: "Builds a vectorized backtest." });
+    const calculus = goal("Calculus (single- and multivariable)");
+    store.addConcept(calculus.id, { title: integration.title, pack: "math", masteryCriteria: integration.masteryCriteria });
+    expect(hasProgramming(chainRule)).toBe(false);
+    expect(mathPack.typesFor!(calculus, chainRule as never)).toEqual(["numeric", "expression", "choice"]);
   });
-  it("is read from its roadmap: a concept taught as programming, or one that says so", () => {
-    const g = goal("Discrete mathematics");
-    store.addConcept(g.id, { title: "Graphs and trees", pack: "math", masteryCriteria: "Counts paths." });
-    expect(hasProgramming(g, concept, store.classSays(g.id))).toBe(false);
-    store.addConcept(g.id, { title: "Recursion", pack: "programming", masteryCriteria: "Writes recursive functions." });
-    expect(hasProgramming(g, concept, store.classSays(g.id))).toBe(true);
+
+  it("a concept about programming gets them", () => {
+    expect(hasProgramming(integration)).toBe(true);
+    expect(mathPack.typesFor!(goal("Calculus"), integration as never)).toContain("code");
   });
-  it("isn't read into a syllabus that only speaks of linear programming or an IB program", () => {
-    const g = goal("Optimisation");
-    store.setSource(g.id, "syllabus", "Course outline", "Linear programming, the simplex method, duality. Part of the IB program.");
-    store.addConcept(g.id, { title: "Dynamic programming", pack: "math", masteryCriteria: "Sets up a recurrence." });
-    expect(hasProgramming(g, concept, store.classSays(g.id))).toBe(false);
+
+  it("comes off worksheets made before: back to practice, which doesn't show it either", () => {
+    const g = goal("Calculus with a worksheet");
+    const pure = store.addConcept(g.id, { title: chainRule.title, pack: "math", masteryCriteria: chainRule.masteryCriteria });
+    const python = store.addConcept(g.id, { title: integration.title, pack: "math", masteryCriteria: integration.masteryCriteria });
+    const item = (concept: string, type: string) => store.addItem(concept, "math", type, { prompt: `${type} on ${concept}` }, 1, "test");
+    const keep = [item(pure, "numeric"), item(python, "code")];
+    const code = item(pure, "code");
+    const sheet = store.createWorksheet(g.id, "Friday", [...keep, code], 3);
+    expect(store.pruneWorksheets(shownInPractice)).toBe(1);
+    expect(store.worksheet(sheet.id).itemIds).toEqual(keep);
+    // Fewer asked for, not fewer that passed the checker.
+    expect(store.worksheet(sheet.id).asked).toBe(2);
+    expect(store.worksheetItemIds(pure).has(code)).toBe(false);
+    expect(store.pruneWorksheets(shownInPractice)).toBe(0);
+  });
+
+  it("leaves a worksheet alone once it is started or saved as a PDF: its numbering is the paper's", () => {
+    const g = goal("Calculus, printed");
+    const pure = store.addConcept(g.id, { title: chainRule.title, pack: "math", masteryCriteria: chainRule.masteryCriteria });
+    const item = (type: string) => store.addItem(pure, "math", type, { prompt: `${type} ${Math.random()}` }, 1, "test");
+    const started = store.createWorksheet(g.id, "Started", [item("numeric"), item("code")], 2);
+    store.recordAttempt(started.itemIds[0]!, { kind: "answer", response: "4", correct: true, score: 1, feedback: null });
+    const printed = store.createWorksheet(g.id, "Printed", [item("numeric"), item("code")], 2);
+    expect(store.pruneWorksheets(shownInPractice, (w) => w.code !== printed.code)).toBe(0);
+    expect(store.worksheet(started.id).itemIds).toHaveLength(2);
+    expect(store.worksheet(printed.id).itemIds).toHaveLength(2);
+  });
+
+  it("isn't read into a calculus concept's own wording, but is into code (review)", () => {
+    for (const m of ["Writes the derivative of composite functions in Leibniz notation.", "Writes inverse functions in terms of x.", "Writes polynomial functions in factored form.", "Implements the chain rule for functions in several variables.", "Writes linear functions in slope-intercept form.", "Writes the equation of a line in point-slope form.", "Sketches Julia sets."])
+      expect(hasProgramming({ title: "Chain rule", masteryCriteria: m }), m).toBe(false);
+    for (const m of ["Writes functions in Python that differentiate numerically.", "Implements Newton's method in code.", "Writes a script that plots the error.", "Checks the result with NumPy.", "Uses scipy.optimize.minimize to confirm the optimum."])
+      expect(hasProgramming({ title: "Optimisation", masteryCriteria: m }), m).toBe(true);
+  });
+
+  it("isn't read into linear programming, an IB program or Morse code", () => {
+    for (const title of ["Linear programming and the simplex method", "Dynamic programming", "Coding theory", "Morse code and modular arithmetic", "IB program: functions"])
+      expect(hasProgramming({ title, masteryCriteria: "Solves problems." }), title).toBe(false);
   });
 });

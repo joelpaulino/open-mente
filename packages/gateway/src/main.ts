@@ -20,6 +20,10 @@ import { OpenRouterPrices } from "./usage/prices.ts";
 import { setUsageRecorder } from "./usage/scope.ts";
 import { budgetStatus } from "./usage/budget.ts";
 import { notifyLine, Reminders } from "./session/reminders.ts";
+import { shownInPractice } from "./packs/math/pack.ts";
+import { goalDir } from "./workspace/write.ts";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * Gateway entry point.
@@ -82,6 +86,15 @@ self = `http://127.0.0.1:${bound}`;
 
 scheduler.start();
 lessonQueue.start();
+// CK9: programming problems on pure-math concepts, put on worksheets before the rule was per concept, come off the
+// ones not started and never saved as a PDF (a printed sheet keeps its numbering).
+store.pruneWorksheets(shownInPractice, ({ goalId, code }) => {
+  try {
+    return !readdirSync(join(goalDir(home, store.getGoal(goalId).slug), "worksheets")).some((f) => f.endsWith(`-${code}.pdf`));
+  } catch {
+    return true; // no folder: nothing saved
+  }
+});
 // Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();
