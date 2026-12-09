@@ -27,7 +27,11 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
+
+/** A concept row's title: its first line, without the "Up next" label shown above it. */
+const rowTitle = async (row: Locator) =>
+  (await row.locator(".title").innerText()).split("\n").map((l) => l.trim()).filter((l) => l && !/^up next$/i.test(l))[0] ?? "";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -1513,7 +1517,7 @@ try {
   /** The concept studied out of order: its lesson is ready, so it isn't one to queue (QU1). */
   let studiedOutOfOrder = "";
   if (await notYet.count()) {
-    const title = (await notYet.locator(".title").innerText()).trim();
+    const title = await rowTitle(notYet);
     studiedOutOfOrder = title;
     if (!(await notYet.getByRole("button", { name: "Build lesson" }).count())) throw new Error("a concept with no lesson doesn't offer Build lesson");
     if (await notYet.getByRole("button", { name: /^(Study|Queue)$/ }).count()) throw new Error("a concept row still offers Study or Queue");
@@ -1538,7 +1542,7 @@ try {
     const rows = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) });
     const candidates: number[] = [];
     // Not the one just studied (its lesson is ready already), nor the last (broken down in the next step).
-    for (let k = 0; k < (await rows.count()) - 1 && candidates.length < 2; k++) if ((await rows.nth(k).locator(".title").innerText()).trim() !== studiedOutOfOrder) candidates.push(k);
+    for (let k = 0; k < (await rows.count()) - 1 && candidates.length < 2; k++) if ((await rowTitle(rows.nth(k))) !== studiedOutOfOrder) candidates.push(k);
     if (candidates.length === 2) {
       // A concept whose lesson is under way offers to go on with it, not to build another (T4).
       const ready = studiedOutOfOrder ? page.locator("ol.concepts > li", { hasText: studiedOutOfOrder }).first() : null;
@@ -1550,7 +1554,7 @@ try {
       const titles: string[] = [];
       for (const k of candidates) {
         const row = rows.nth(k);
-        titles.push((await row.locator(".title").innerText()).trim());
+        titles.push(await rowTitle(row));
         await row.getByRole("button", { name: "Build lesson" }).click();
         // Waiting or being built: said on the row, with no button (T4).
         await row.locator(".row-status").getByText(/^(Queued · \d+(st|nd|rd|th) in line|Building · .*)$/).waitFor({ timeout: 10_000 });
@@ -1558,6 +1562,10 @@ try {
       }
       await rows.first().scrollIntoViewIfNeeded();
       await shot(page, "08a2b0-rows-queued");
+      // The same rows in the dark: the buttons alike, only the lesson to start filled.
+      await page.emulateMedia({ colorScheme: "dark" });
+      await shot(page, "08a2b1-rows-dark");
+      await page.emulateMedia({ colorScheme: "light" });
       // QU2: a toast says what is queued and how it's going, wherever you are, with Cancel.
       const queueToast = page.locator(".queue-toast");
       await queueToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
@@ -1618,7 +1626,7 @@ try {
   // H2: break a concept down into its own roadmap (a sub-goal), plan it there, and see it on the parent.
   const big = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
   if (await big.count()) {
-    const topic = (await big.locator(".title").innerText()).trim();
+    const topic = await rowTitle(big);
     // An ordinary concept is broken down from the menu at the end of its row; Esc puts the menu away.
     await big.scrollIntoViewIfNeeded();
     await big.getByRole("button", { name: /^More for / }).click();
@@ -1681,7 +1689,7 @@ try {
     log(`planner: told of the first goal's concepts, it marked ${planned} of the new roadmap's as the same`);
     // By hand, on a concept the planner left as this goal's own.
     const mine = page.locator("ol.concepts > li", { hasNot: page.getByRole("button", { name: "Open that goal" }) }).first();
-    const twinTitle = (await mine.locator(".title").innerText()).split("\n")[0]!.trim();
+    const twinTitle = await rowTitle(mine);
     // (Found again by its title: once it is linked it no longer answers to "not in another goal".)
     const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
     await twinRow.getByRole("button", { name: /^More for / }).click();
@@ -1748,7 +1756,7 @@ try {
     // used, that goal covers the topic (and stays its own goal); the row's menu gives the topic back. No model is called.
     const spare = page.locator("ol.concepts > li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).last();
     if (await spare.count()) {
-      const spareTitle = (await spare.locator(".title").innerText()).split("\n")[0]!.trim();
+      const spareTitle = await rowTitle(spare);
       await spare.scrollIntoViewIfNeeded();
       await spare.getByRole("button", { name: /^More for / }).click();
       await spare.getByRole("menuitem", { name: /Break down/ }).click();
