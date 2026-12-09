@@ -81,32 +81,25 @@ describe("items", () => {
   });
 });
 
-describe("programming in a math class", () => {
+describe("programming in a math concept (CK9)", () => {
   const concept = { title: "Dividing fractions", masteryCriteria: "Divides two fractions and simplifies." };
-  const said = (statement: string, targetNote: string | null = null) => ({ statement, targetNote });
-  it("is only where the class explicitly has it", () => {
-    for (const no of ["Grade 6 fractions", "Grade 6 honors program: fractions", "Prepare for the IB Mathematics program", "Year 9 programme of study", "Linear programming", "Dynamic programming and optimisation", "Coding theory", "Morse code and modular arithmetic", "QR code geometry", "Numerical methods", "Decoding matrices"])
-      expect(hasProgramming(said(no), concept), no).toBe(false);
-    for (const yes of ["Numerical methods in Python", "Discrete math for programmers", "Linear algebra with coding exercises", "Statistics (coding in R)", "Calculus and computer science", "Scientific computing"])
-      expect(hasProgramming(said(yes), concept), yes).toBe(true);
-    expect(hasProgramming(said("Number theory"), { title: "Euclid's algorithm", masteryCriteria: "Implements it in code." })).toBe(true);
-    expect(mathPack.typesFor!(said("Grade 6 fractions") as never, concept as never, [])).toEqual(["numeric", "expression", "choice"]);
-    expect(mathPack.typesFor!(said("Numerical methods in Python") as never, concept as never, [])).toContain("code");
+  it("is only where the concept itself is about it", () => {
+    for (const no of ["Grade 6 honors program: fractions", "Linear programming", "Dynamic programming and optimisation", "Coding theory", "Morse code and modular arithmetic", "QR code geometry", "Numerical methods", "Decoding matrices"])
+      expect(hasProgramming({ title: no, masteryCriteria: "Solves problems." }), no).toBe(false);
+    for (const yes of ["Numerical methods in Python", "Discrete math for programmers", "Linear algebra with coding exercises", "Statistics (coding in R)", "Scientific computing"])
+      expect(hasProgramming({ title: yes, masteryCriteria: "Solves problems." }), yes).toBe(true);
+    expect(hasProgramming({ title: "Euclid's algorithm", masteryCriteria: "Implements it in code." })).toBe(true);
+    expect(mathPack.typesFor!({} as never, concept as never)).toEqual(["numeric", "expression", "choice"]);
     // The writer is told how to write one only then.
     expect(MATH_SYSTEM).not.toContain('"type": "code"');
     expect(MATH_SYSTEM).toMatch(/Never ask the learner to write a program/);
   });
-  it("carries down to the parts of a class broken into their own roadmap", () => {
-    const part = said("Root finding", "Finds roots by bisection.");
-    expect(hasProgramming(part, concept)).toBe(false);
-    expect(hasProgramming(part, concept, [said("Numerical methods in Python")])).toBe(true);
-  });
-  it("hides a programming problem already written for a math class without it, and nothing else", () => {
+  it("hides a programming problem already written for a pure-math concept, and nothing else", () => {
     const code = { pack: "math", type: "code" };
-    expect(shownInPractice(code, said("Grade 6 fractions"), concept, [])).toBe(false);
-    expect(shownInPractice(code, said("Numerical methods in Python"), concept, [])).toBe(true);
-    expect(shownInPractice({ pack: "math", type: "numeric" }, said("Grade 6 fractions"), concept, [])).toBe(true);
-    expect(shownInPractice({ pack: "programming", type: "code" }, said("Grade 6 fractions"), concept, [])).toBe(true);
+    expect(shownInPractice(code, concept)).toBe(false);
+    expect(shownInPractice(code, { title: "Numerical methods in Python", masteryCriteria: "Implements Newton's method." })).toBe(true);
+    expect(shownInPractice({ pack: "math", type: "numeric" }, concept)).toBe(true);
+    expect(shownInPractice({ pack: "programming", type: "code" }, concept)).toBe(true);
   });
 });
 

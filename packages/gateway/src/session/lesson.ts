@@ -157,7 +157,7 @@ Rules:
 - Write everything in the learner's language. Keep the whole explanation readable in about the time given.`;
 
 /**
- * No programming in a math lesson unless the class has it (CK6, CK7): what the writer is told, and how a check
+ * No programming in a math lesson unless its concept is about programming (CK7, CK9): what the writer is told, and how a check
  * question that asks for a program anyway is known and left out.
  */
 const NO_PROGRAMMING =
@@ -167,14 +167,14 @@ const NO_PROGRAMMING =
 // implement, a programmer's function name, or a fenced block of code.
 const ASKS_FOR_CODE =
   /\b(?:python|javascript|typescript|java|matlab|pseudo-?code|source code|programming language)\b|c\+\+(?!\w)|\b(?:write|writes|writing|implement\w*)\s+(?:(?:a|the|some)\s+)?code\b(?!\s+words?\b)|\b(?:write|writes|writing|implement\w*)\s+(?:(?:a|an|the)\s+)?(?:\w+\s+)?(?:programs?|scripts?)\b(?!\s+of\b)|\b(?:in|as)\s+code\b|\bimplement\w*\b[^.?!\n]{0,60}\bfunctions?\b|\bfunction\s+\w+\s*\([^)]*\)\s+that\s+returns\b|\bdef\s+\w+\s*\(|\b[a-z]+_[a-z_]+\s*\(|```[ \t]*(?:python|py|js|javascript|ts|java|c|cpp|matlab)\b/i;
-/** Is this a math concept in a class without programming (so no code may be asked for)? */
+/** Is this a pure-math concept (so no code may be asked for)? */
 const noCodeHere = (concept: ConceptView, programming: boolean | undefined) => concept.pack === "math" && !programming;
 
 export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
   concept: ConceptView,
-  opts: { /** The class explicitly has programming in it (CK6): only then may a math lesson ask for code. */ programming?: boolean; minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null; /** Figures of the learner's course document offered to this lesson (D97), each under the code the prompt gave it. */ figures?: readonly (LessonFigure & { code: string })[] },
+  opts: { /** The concept is about programming (CK9): only then may a math lesson ask for code. */ programming?: boolean; minutes: number; remediation: string[]; prereqTitles: string[]; refresh?: boolean; /** The field tutor's brief on this learner (K4). */ brief?: string | null; /** The learner's own sources for this concept, and any assigned reading (N1). */ sources?: string | null; /** What the learner asked this session to focus on (H1). */ focus?: string | null; /** Figures of the learner's course document offered to this lesson (D97), each under the code the prompt gave it. */ figures?: readonly (LessonFigure & { code: string })[] },
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
   const band = bandOf(goal.audienceGrade);
   const user = [
@@ -271,7 +271,7 @@ export async function generateLesson(
     }
   }
   const written = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions, { ...deps, goal }));
-  // A program asked for anyway, in a math class without programming, is left out (unless nothing would be left).
+  // A program asked for anyway, on a pure-math concept, is left out (unless nothing would be left).
   const plain = noCodeHere(concept, opts.programming) ? written.filter((q) => !ASKS_FOR_CODE.test(q.question)) : written;
   const checks = plain.length ? plain : written;
   // (A multiple-choice question that wasn't proved is never asked: its key would grade the learner.)
@@ -406,7 +406,7 @@ export async function moreChecks(
   concept: ConceptView,
   lesson: VerifiedLesson,
   count: number,
-  /** The class explicitly has programming in it (CK6): only then may a math check ask for code. */
+  /** The concept is about programming (CK9): only then may a math check ask for code. */
   programming = false,
 ): Promise<{ checks: CheckQuestion[]; model: string }> {
   const math = concept.pack === "math" || concept.pack === "science";
@@ -429,7 +429,7 @@ export async function moreChecks(
   // Not asked twice, nor twice in this reply.
   const asked = new Set(lesson.checkQuestions.map((q) => q.question.trim().toLowerCase()));
   const checks = proved.filter((q) => {
-    // A program asked for anyway, in a math class without programming: left out.
+    // A program asked for anyway, on a pure-math concept: left out.
     if (noCodeHere(concept, programming) && ASKS_FOR_CODE.test(q.question)) return false;
     const key = q.question.trim().toLowerCase();
     if (asked.has(key)) return false;

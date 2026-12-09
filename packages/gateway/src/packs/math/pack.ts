@@ -70,31 +70,29 @@ export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, Mat
 }
 
 /**
- * Does this math class explicitly have programming in it? Said in the class's own words: the goal's statement or note,
- * and what `Store.classSays` gathers (the goals it is part of, the syllabus and course document, the roadmap's
- * concepts, any of them taught as programming), or the concept's title or mastery criteria ("numerical methods in Python", "implement it in
- * code", "for programmers"). Only then may a problem ask for a function to be written. The words are strict on
- * purpose: "IB program", "linear programming", "coding theory" and "Morse code" are mathematics, and a class with
- * programming in it usually has its coding concepts in the programming pack anyway.
+ * Is this concept about programming (CK9)? Said in its own title or what mastering it means ("numerical
+ * integration in Python", "implement it in code", "for programmers"). Only then may a problem on it ask for a
+ * function to be written: a pure-math concept never gets a programming problem, whatever else its class or the
+ * goals it is part of teach (a quant class's chain rule is still pure math). The words are strict on purpose: "IB
+ * program", "linear programming", "coding theory" and "Morse code" are mathematics.
  */
 const PROGRAMMING =
-  /\b(?:python|coding(?!\s+theory)|programmers?|(?<!\b(?:linear|dynamic|integer|quadratic|convex|nonlinear|non-linear|mathematical|stochastic|geometric|semidefinite)\s+)programming|computer\s+programs?|(?:write|writes|writing|implement\w*)\b[^.;\n]{0,40}?\b(?:code|programs?|functions? in)|in code|computer science|scientific computing)\b/i;
+  /\b(?:python|coding(?!\s+theory)|programmers?|(?<!\b(?:linear|dynamic|integer|quadratic|convex|nonlinear|non-linear|mathematical|stochastic|geometric|semidefinite)\s+)programming|computer\s+programs?|(?:write|writes|writing|implement\w*)\b[^.;\n]{0,40}?\b(?:code|programs?|scripts?)|functions? in (?:python|matlab|javascript|java|numpy|code)|numpy|scipy|matlab|in code|computer science|scientific computing)\b/i;
 
-type Said = Pick<Goal, "statement" | "targetNote">;
-export function hasProgramming(goal: Said, concept: Pick<ConceptView, "title" | "masteryCriteria">, ancestors: readonly Said[] = []): boolean {
-  return [goal, ...ancestors].some((g) => PROGRAMMING.test(`${g.statement}\n${g.targetNote ?? ""}`)) || PROGRAMMING.test(`${concept.title}\n${concept.masteryCriteria}`);
+export function hasProgramming(concept: Pick<ConceptView, "title" | "masteryCriteria">): boolean {
+  return PROGRAMMING.test(`${concept.title}\n${concept.masteryCriteria}`);
 }
 
-/** A stored problem this class's practice shows: no programming problem in mathematics, unless the class has it. */
-export function shownInPractice(item: { pack: string; type: string }, goal: Said, concept: Pick<ConceptView, "title" | "masteryCriteria">, ancestors: readonly Said[]): boolean {
-  return !(item.pack === "math" && item.type === "code") || hasProgramming(goal, concept, ancestors);
+/** A stored problem practice or a worksheet shows: no programming problem on a pure-math concept. */
+export function shownInPractice(item: { pack: string; type: string }, concept: Pick<ConceptView, "title" | "masteryCriteria">): boolean {
+  return !(item.pack === "math" && item.type === "code") || hasProgramming(concept);
 }
 
 export const mathPack: Pack<MathItem> = {
   id: "math",
   types: ["numeric", "expression", "code", "choice"],
-  // No programming in mathematics, unless the class explicitly has it (Joel, 2026-12-07).
-  typesFor: (goal, concept, ancestors) => (hasProgramming(goal, concept, ancestors) ? ["numeric", "expression", "code", "choice"] : ["numeric", "expression", "choice"]),
+  // No programming in mathematics, unless the concept itself is about programming (Joel, 2026-12-07, 2026-12-08).
+  typesFor: (_goal, concept) => (hasProgramming(concept) ? ["numeric", "expression", "code", "choice"] : ["numeric", "expression", "choice"]),
   schema: MathItemSchema,
   system: MATH_SYSTEM,
   userPrompt: (o) => mathUserPrompt({ ...o, types: o.types as MathItemType[] }),
