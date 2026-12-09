@@ -1473,9 +1473,25 @@ try {
 
   // LS1: a finished lesson is read again from its row, as it was taken, at no cost; back to the goal.
   if (!artGoal) {
-    const row = page.locator("ol.concepts > li", { has: page.getByRole("button", { name: "Read lesson" }) }).first();
-    await row.waitFor({ timeout: 15_000 });
-    await row.getByRole("button", { name: "Read lesson" }).click();
+    // On a mastered concept's row it is the main action; otherwise it is in the row's menu (T4).
+    const main = page.locator("ol.concepts > li", { has: page.getByRole("button", { name: "Read lesson", exact: true }) }).first();
+    await page.locator("ol.concepts > li").first().waitFor({ timeout: 15_000 });
+    if (await main.count()) await main.getByRole("button", { name: "Read lesson", exact: true }).click();
+    else {
+      let found = false;
+      const rows = page.locator("ol.concepts > li");
+      for (let k = 0; k < (await rows.count()) && !found; k++) {
+        const more = rows.nth(k).getByRole("button", { name: /^More for / });
+        if (!(await more.count())) continue;
+        await more.click();
+        const item = rows.nth(k).getByRole("menuitem", { name: /^Read (last )?lesson/ });
+        if (await item.count()) {
+          await item.click();
+          found = true;
+        } else await page.keyboard.press("Escape");
+      }
+      if (!found) throw new Error("no row offers the finished lesson to read again");
+    }
     await page.getByText(/^The lesson you took on .*, as it was\./).waitFor({ timeout: 15_000 });
     await page.locator(".past-lesson .page.lesson").waitFor({ timeout: 10_000 });
     await page.locator(".past-check .past-answer").first().waitFor({ timeout: 10_000 });
@@ -1485,14 +1501,18 @@ try {
     log("read the finished lesson again from its row, with its check answers");
   }
 
-  // Relaxed mode: skip around. "Study" on a concept that isn't up next makes a session about it on the spot.
+  // Relaxed mode: skip around. "Build and start now", in the menu of a concept that isn't up next, makes a lesson
+  // about it on the spot (T4: the row's own button builds it in the background).
   const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
   /** The concept studied out of order: its lesson is ready, so it isn't one to queue (QU1). */
   let studiedOutOfOrder = "";
   if (await notYet.count()) {
     const title = (await notYet.locator(".title").innerText()).trim();
     studiedOutOfOrder = title;
-    await notYet.getByRole("button", { name: "Study" }).click();
+    if (!(await notYet.getByRole("button", { name: "Build lesson" }).count())) throw new Error("a concept with no lesson doesn't offer Build lesson");
+    if (await notYet.getByRole("button", { name: /^(Study|Queue)$/ }).count()) throw new Error("a concept row still offers Study or Queue");
+    await notYet.getByRole("button", { name: /^More for / }).click();
+    await notYet.getByRole("menuitem", { name: /^Build and start now/ }).click();
     await page.locator(".toast").getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
     await page.locator(".toast").getByRole("button", { name: "Start", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
@@ -1514,19 +1534,24 @@ try {
     // Not the one just studied (its lesson is ready already), nor the last (broken down in the next step).
     for (let k = 0; k < (await rows.count()) - 1 && candidates.length < 2; k++) if ((await rows.nth(k).locator(".title").innerText()).trim() !== studiedOutOfOrder) candidates.push(k);
     if (candidates.length === 2) {
-      // A concept whose lesson is ready already isn't queued again: the page says to study it.
+      // A concept whose lesson is under way offers to go on with it, not to build another (T4).
       const ready = studiedOutOfOrder ? page.locator("ol.concepts > li", { hasText: studiedOutOfOrder }).first() : null;
-      if (ready && (await ready.getByRole("button", { name: "Queue", exact: true }).count())) {
-        await ready.getByRole("button", { name: "Queue", exact: true }).click();
-        await ready.locator(".error-text", { hasText: /ready already/ }).waitFor({ timeout: 10_000 });
+      if (ready) {
+        await ready.getByRole("button", { name: /^(Continue|Start) lesson$/ }).waitFor({ timeout: 15_000 });
+        if (await ready.getByRole("button", { name: "Build lesson" }).count()) throw new Error("a concept whose lesson is under way offers to build another");
+        await shot(page, "08a2a-row-continue");
       }
       const titles: string[] = [];
       for (const k of candidates) {
         const row = rows.nth(k);
         titles.push((await row.locator(".title").innerText()).trim());
-        await row.getByRole("button", { name: "Queue", exact: true }).click();
-        await row.getByRole("button", { name: "Queued", exact: true }).waitFor({ timeout: 10_000 });
+        await row.getByRole("button", { name: "Build lesson" }).click();
+        // Waiting or being built: said on the row, with no button (T4).
+        await row.locator(".row-status").getByText(/^(Queued · \d+(st|nd|rd|th) in line|Building · .*)$/).waitFor({ timeout: 10_000 });
+        if (await row.getByRole("button", { name: "Build lesson" }).count()) throw new Error("a queued concept still offers Build lesson");
       }
+      await rows.first().scrollIntoViewIfNeeded();
+      await shot(page, "08a2b0-rows-queued");
       // QU2: a toast says what is queued and how it's going, wherever you are, with Cancel.
       const queueToast = page.locator(".queue-toast");
       await queueToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
@@ -1608,7 +1633,7 @@ try {
     await page.reload();
     const bigRow = page.locator("ol.concepts > li", { hasText: topic }).first();
     await bigRow.getByText("Big topic").waitFor({ timeout: 15_000 });
-    if (await bigRow.getByRole("button", { name: "Study" }).count()) throw new Error("a big topic still offers Study");
+    if (await bigRow.getByRole("button", { name: /^(Build lesson|Start lesson)$/ }).count()) throw new Error("a big topic still offers a lesson");
     await bigRow.getByRole("button", { name: "Plan this topic" }).click();
     await bigRow.getByLabel(/What should it cover/).fill("Keep it short: three or four concepts");
     await shot(page, "08a3-break-down");
@@ -1664,7 +1689,7 @@ try {
     await twinRow.getByRole("button", { name: "It's the same concept" }).click();
     await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ timeout: 15_000 });
     await twinRow.getByText(/Studied in "/).waitFor({ timeout: 5_000 });
-    if (await twinRow.getByRole("button", { name: "Study", exact: true }).count()) throw new Error("a concept studied in another goal still offers a lesson here");
+    if (await twinRow.getByRole("button", { name: /^(Build lesson|Start lesson)$/ }).count()) throw new Error("a concept studied in another goal still offers a lesson here");
     // (What is up next depends on the roadmap: another concept of its own if one is open, else this one, in the other goal.)
     await twinRow.getByRole("button", { name: "Open that goal" }).waitFor({ timeout: 5_000 });
     await twinRow.scrollIntoViewIfNeeded();

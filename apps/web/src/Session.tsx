@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
 import { FormulaText, MathText } from "./MathText.tsx";
+import { Reviews } from "./Reviews.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
 import { PhoneAnswers, PhoneDraft, usePhotoSubmitted } from "./PhoneLink.tsx";
@@ -40,61 +41,6 @@ export function prepText(p: PrepareProgress | null): string {
   if (p.stage === "lesson") return "Writing the explanation…";
   if (p.stage === "practice") return `Making practice problems${p.detail ? ` (${p.detail})` : ""}…`;
   return "Ready.";
-}
-
-// ---------- warm-up: flashcard reviews ----------
-
-function Reviews({ slug, cards, onDone }: { slug: string; cards: DueCard[]; onDone: () => void }) {
-  const [queue, setQueue] = useState(cards);
-  const [flipped, setFlipped] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(0);
-  const card = queue[0];
-
-  async function rate(rating: 1 | 2 | 3 | 4) {
-    if (!card) return;
-    setBusy(true);
-    try {
-      await api.reviewCard(slug, card.id, rating);
-      setQueue(queue.slice(1));
-      setDone(done + 1);
-      setFlipped(false);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!card) {
-    return (
-      <div className="panel">
-        <h2>Warm-up done</h2>
-        <p className="muted">{done} card{done === 1 ? "" : "s"} reviewed. Spacing these out is what makes them stick.</p>
-        <div className="actions"><button type="button" className="btn" onClick={onDone}>Continue</button></div>
-      </div>
-    );
-  }
-  return (
-    <div className="panel flashcard">
-      <div className="head-row">
-        <span className="badge muted">Review {done + 1} of {done + queue.length}</span>
-        <button type="button" className="btn ghost small" onClick={onDone}>Skip the rest</button>
-      </div>
-      <MathText text={card.front} className="card-face" />
-      {flipped ? (
-        <>
-          <div className="card-back"><MathText text={card.back} /></div>
-          <p className="hint">How well did you remember it?</p>
-          <div className="actions ratings">
-            {([[1, "Forgot"], [2, "Hard"], [3, "Good"], [4, "Easy"]] as const).map(([r, label]) => (
-              <button key={r} type="button" className={`btn ${r === 3 ? "" : "secondary"}`} disabled={busy} onClick={() => void rate(r)}>{label}</button>
-            ))}
-          </div>
-        </>
-      ) : (
-        <div className="actions"><button type="button" className="btn" onClick={() => setFlipped(true)}>Show answer</button></div>
-      )}
-    </div>
-  );
 }
 
 // ---------- learn ----------
