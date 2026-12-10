@@ -2,7 +2,7 @@ import { createApiRegistry, createLlmRuntime, type Context, type Model, type Sim
 import { registerBuiltInApiProviders } from "@openclaw/ai/providers";
 import type { Config } from "../config.ts";
 import { resolveApiKey } from "./credentials.ts";
-import { resolveProvider, type ProviderInfo } from "./providers.ts";
+import { keepAliveValue, resolveProvider, type ProviderInfo } from "./providers.ts";
 import { parseModelRef } from "./refs.ts";
 import { heldBack, streamAnthropic } from "./live.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
@@ -138,6 +138,8 @@ export async function streamText(
       ...(options.effort && heldBack(model) ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
+      // Ollama's own field, beside the OpenAI ones its /v1 endpoint reads.
+      ...(target.provider.keepAlive ? { onPayload: (payload: unknown) => ({ ...(payload as object), keep_alive: keepAliveValue(target.provider.keepAlive!) }) } : {}),
     })) {
       if (event.type.startsWith("thinking") && !thinkingSeen) {
         // Current Claude models always think before answering; let the UI say so.

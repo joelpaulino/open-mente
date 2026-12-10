@@ -4,7 +4,7 @@ import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig
 import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
-import { BUILT_IN_PROVIDERS, resolveProvider, type ProviderInfo } from "../models/providers.ts";
+import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -23,6 +23,13 @@ const ConnectionSchema = z.strictObject({
   provider: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
   apiKey: z.string().trim().min(1).max(500).optional(),
   baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+  /** Ollama's keep_alive; empty: none is sent (Ollama's own setting). */
+  keepAlive: z
+    .string()
+    .trim()
+    .max(20)
+    .refine((v) => v === "" || isKeepAlive(v), "Keep the model loaded: a length like 10m or 24h, seconds like 3600, -1 to keep it loaded, or 0.")
+    .optional(),
 });
 type Connection = z.infer<typeof ConnectionSchema>;
 
@@ -90,7 +97,11 @@ async function loadConfigSafe(home: string): Promise<{ config: Config; error?: s
 function providerFor(conn: Connection, config: Config): ProviderInfo {
   const provider = resolveProvider(conn.provider, {
     ...config.models.providers,
-    ...(conn.baseUrl ? { [conn.provider]: { ...config.models.providers[conn.provider], baseUrl: conn.baseUrl } } : {}),
+    [conn.provider]: {
+      ...config.models.providers[conn.provider],
+      ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}),
+      ...(conn.keepAlive !== undefined ? { keepAlive: conn.keepAlive || undefined } : {}),
+    },
   });
   if (!provider) throw new HttpError(400, "unknown_provider", `Unknown provider "${conn.provider}".`);
   return provider;
@@ -115,6 +126,19 @@ function keyToList(provider: ProviderInfo, key: string | undefined): string | un
   return provider.keyOptional && key !== LOCAL_KEY ? key : undefined;
 }
 
+/**
+ * The models, as far as what is being made with them goes (D107): how long Ollama keeps one loaded changes how
+ * it's run, not which, so changing it cancels nothing.
+ */
+function whichModels(models: Config["models"]): string {
+  const providers = Object.fromEntries(
+    Object.entries(models.providers)
+      .map(([id, { keepAlive: _, ...rest }]) => [id, rest] as const)
+      .filter(([, rest]) => Object.keys(rest).length),
+  );
+  return JSON.stringify({ ...models, providers });
+}
+
 async function state(home: string) {
   const { config, error } = await loadConfigSafe(home);
   const providers = await Promise.all(
@@ -127,6 +151,8 @@ async function state(home: string) {
       // The address saved for it (oMLX's port is the person's choice), else its default.
       baseUrl: resolveProvider(p.id, config.models.providers)?.baseUrl ?? p.baseUrl,
       keyOptional: !!p.keyOptional,
+      // Offered for Ollama: what's saved, or empty for its own setting.
+      ...(p.listing === "ollama" ? { keepAlive: resolveProvider(p.id, config.models.providers)?.keepAlive ?? "" } : {}),
       hasKey: p.kind === "api-key" || p.keyOptional ? !!keyToList(p, await resolveApiKey(p, config, home)) : true,
     })),
   );
@@ -276,12 +302,18 @@ export async function handleSetup(
         const { baseUrl: _, ...rest } = config.models.providers[provider.id]!;
         config.models.providers[provider.id] = rest;
       }
+      if (body.keepAlive !== undefined && builtIn?.listing === "ollama") {
+        const { keepAlive: _, ...rest } = config.models.providers[provider.id] ?? {};
+        if (body.keepAlive) config.models.providers[provider.id] = { ...rest, keepAlive: body.keepAlive };
+        else if (Object.keys(rest).length) config.models.providers[provider.id] = rest;
+        else delete config.models.providers[provider.id];
+      }
       config.models.primary = `${provider.id}/${body.model}`;
       if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
 
-      const before = JSON.stringify((await loadConfigSafe(home)).config.models);
+      const before = whichModels((await loadConfigSafe(home)).config.models);
       await saveConfig(config, home);
-      if (JSON.stringify(config.models) !== before) deps.onModelsChanged?.();
+      if (whichModels(config.models) !== before) deps.onModelsChanged?.();
       sendJson(res, 200, await state(home));
       return true;
     }

@@ -107,6 +107,29 @@ describe("setup API", () => {
     expect(available.map((m: { ref: string }) => m.ref)).toContain("omlx/Qwen3-8B-4bit");
   });
 
+  it("keeps how long Ollama keeps a model loaded, without cancelling what's being made", async () => {
+    let changed = 0;
+    await new Promise((r) => server.close(r));
+    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const ollama = async () => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === "ollama");
+    expect(await ollama()).toMatchObject({ keepAlive: "" });
+    expect((await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === "lmstudio").keepAlive).toBeUndefined();
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    expect(changed).toBe(1);
+    // Not as Ollama reads it, or past what its clock holds (it would turn every request away): refused.
+    for (const bad of ["5 minutes", "3000000h", "99999999999"]) expect((await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", keepAlive: bad })).status).toBe(400);
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", keepAlive: "24h" });
+    expect(await ollama()).toMatchObject({ keepAlive: "24h" });
+    expect(await readFile(join(home, "openmente.json5"), "utf8")).toContain('"keepAlive": "24h"');
+    // Leaving it out keeps it; empty clears it. Neither changes which models make things.
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    expect(await ollama()).toMatchObject({ keepAlive: "24h" });
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", keepAlive: "" });
+    expect(await ollama()).toMatchObject({ keepAlive: "" });
+    expect(changed).toBe(1);
+  });
+
   it("keeps the port the person set for oMLX", async () => {
     const omlxBase = "http://127.0.0.1:8123/v1";
     await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key", baseUrl: omlxBase });
