@@ -116,6 +116,9 @@ describe("setup API", () => {
     expect((await (await post("/api/setup/models", { provider: "omlx" })).json()).models).toHaveLength(1);
     const { detected } = await (await fetch(`${base}/api/setup/detect`)).json();
     expect(detected.map((d: { provider: string }) => d.provider)).toContain("omlx");
+    // Back to its default port.
+    const back = await (await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", baseUrl: "http://127.0.0.1:8000/v1" })).json();
+    expect(back.providers.find((p: { id: string }) => p.id === "omlx").baseUrl).toBe("http://127.0.0.1:8000/v1");
   });
 
   it("lists models, requiring a key for API providers", async () => {

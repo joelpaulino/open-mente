@@ -271,6 +271,10 @@ export async function handleSetup(
       }
       if (body.baseUrl && body.baseUrl !== builtIn?.baseUrl) {
         config.models.providers[provider.id] = { ...config.models.providers[provider.id], baseUrl: body.baseUrl };
+      } else if (body.baseUrl && config.models.providers[provider.id]?.baseUrl) {
+        // Back to its default address: forget the one saved before.
+        const { baseUrl: _, ...rest } = config.models.providers[provider.id]!;
+        config.models.providers[provider.id] = rest;
       }
       config.models.primary = `${provider.id}/${body.model}`;
       if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
