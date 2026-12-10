@@ -402,6 +402,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [notesOpen, setNotesOpen] = useState(false);
   const [notebookId, setNotebookId] = useState<number | null>(null);
   useEffect(() => {
+    if (!hasTutor) return; // no tool strip (a space, a plan not yet approved): nothing to open it from
     let live = true;
     api
       .getGoalNotebook(goal.slug)
@@ -410,7 +411,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     return () => {
       live = false;
     };
-  }, [goal.slug]);
+  }, [goal.slug, hasTutor]);
   const notesShown = hasTutor && notesOpen && notebookId !== null;
   const tutorPanel = useLessonPanel(hasTutor && (tutorOpen || notesShown));
   // Concepts that can be on a worksheet (D103): they have practice of their own.
