@@ -1148,6 +1148,9 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .workspace .space-tutor .tutor-log { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
 .workspace .space-tutor .tutor-welcome { overflow-y: auto; }
 .space-notes { display: grid; gap: 12px; }
+/* The space's notebook fills the panel above its "Open the full notebook" button, its footer at the bottom of it. */
+.space-notes:has(> .notebook.with-foot) { display: flex; flex-direction: column; }
+.space-notes > .notebook.with-foot { min-height: 0; flex: 1 0 auto; }
 .space-notes[hidden], .space-side-body > [hidden], .workspace .tutor[hidden] { display: none; }
 @media (min-width: 561px) { .depth-cards.levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 

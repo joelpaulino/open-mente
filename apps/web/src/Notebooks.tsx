@@ -219,11 +219,11 @@ export function NotebookPane({
   // The open note's own controls: whether the tutor reads it, what it is, where it goes, and deleting it.
   const noteFoot = (note: Note) =>
     deleting ? (
-      <div className="note-foot note-delete" role="alertdialog" aria-label="Delete this note">
+      <div className="note-foot note-delete" role="alertdialog" aria-label="Delete this note" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setDeleting(false))}>
         <span>Delete this note? It can't be undone.</span>
         <span className="row-end">
           <button type="button" className="btn ghost small" autoFocus onClick={() => setDeleting(false)}>Cancel</button>
-          <button type="button" className="btn danger small" onClick={() => void remove(note)}>Delete it</button>
+          <button type="button" className="btn danger small" onClick={() => (setDeleting(false), void remove(note))}>Delete it</button>
         </span>
       </div>
     ) : (
