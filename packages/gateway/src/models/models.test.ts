@@ -180,6 +180,20 @@ describe("failover", () => {
     await expect(streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target)).rejects.toMatchObject({ ref: "a/one" });
   });
 
+  it("asks the model for as much as the call asks for, not the 8,192 default", async () => {
+    const asked: number[] = [];
+    const s: Streamer = {
+      streamSimple: (model) =>
+        (async function* () {
+          asked.push(model.maxTokens);
+          yield { type: "done", reason: "stop" } as StreamEvent;
+        })(),
+    };
+    await streamWithFallback(s, ["a/one"], config, { messages: [] }, () => {}, target, { maxTokens: 24_000 });
+    await streamWithFallback(s, ["a/one"], config, { messages: [] }, () => {}, target);
+    expect(asked).toEqual([24_000, 8192]);
+  });
+
   it("reports every failure when the whole chain fails", async () => {
     const s = streamer({ "a/one": [fail("x")], "b/two": [fail("y")] });
     const err = await streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target).catch((e: unknown) => e);
