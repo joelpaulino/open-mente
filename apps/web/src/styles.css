@@ -840,6 +840,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 /* Bottom centre: clear of the tutor drawer (right) and the sidebar (left). */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 50; max-width: 380px; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 .toast.failed { border-color: var(--err); }
+/* Failed: what went wrong reads across the whole toast, and the actions go in a row under it. */
+.toasts > .toast.queue-toast.failed { width: min(380px, calc(100vw - 32px)); flex-direction: column; align-items: stretch; gap: 10px; }
+.toast.failed .toast-actions { justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.toast-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 /* The job toast and the lesson queue's (QU2), stacked at the bottom: neither covers the other */
 .toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 50; display: flex; flex-direction: column-reverse; gap: 8px; align-items: center; pointer-events: none; }
 .toasts > .toast { position: static; transform: none; pointer-events: auto; width: max-content; max-width: min(380px, calc(100vw - 32px)); }
@@ -906,6 +910,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .note-saved { font-size: 13px; }
 .note-title { font-size: 20px; font-weight: 650; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 0; background: transparent; color: inherit; }
 .note-title:focus { outline: none; border-bottom-color: var(--accent); }
+.note-title.note-title-inline { font-size: 15px; padding: 4px 0; }
 .quote-card { margin: 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--radius) var(--radius) 0; display: grid; gap: 6px; }
 .quote-card blockquote { margin: 0; white-space: pre-wrap; }
 /* A quoted passage in a lesson's list of reports: as selected (its formulas drawn), cut short by its box when long. */

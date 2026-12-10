@@ -742,6 +742,8 @@ try {
   await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
   const noteBox = page.locator(".highlight-note");
   await noteBox.locator(".quote-card blockquote").waitFor({ timeout: 10_000 });
+  // A title if you like (inline, optional), then your own words.
+  await noteBox.getByLabel("Title").fill("First note");
   await noteBox.locator(".note-body").click();
   await page.keyboard.type("My own words about this passage.");
   await shot(page, "05f-note-on-highlight");
@@ -751,7 +753,7 @@ try {
   const notes = page.locator("aside.notes-drawer");
   await notes.locator(".quote-card blockquote").waitFor({ timeout: 10_000 });
   await notes.locator(".note-body", { hasText: "My own words about this passage." }).waitFor({ timeout: 10_000 });
-  await notes.getByLabel("Title").fill("First note");
+  if ((await notes.getByLabel("Title").inputValue()) !== "First note") throw new Error("the title written with the note wasn't kept");
   const body = notes.locator(".note-body");
   await body.click();
   await page.keyboard.type("Remember the zebrafish example. ");

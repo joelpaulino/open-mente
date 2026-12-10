@@ -198,7 +198,7 @@ export function QueueToast({
           {item.conceptTitle}
           {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
         </span>
-        {item.state !== "ready" && <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
+        {item.state !== "ready" && <span className={item.state === "failed" ? "error-text toast-error" : item.state === "building" ? "muted thinking" : "muted"} {...(item.state === "failed" ? { title: stateText(item, ahead) } : {})}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
         {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to start it.</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}
         {error && <span className="error-text">{error}</span>}

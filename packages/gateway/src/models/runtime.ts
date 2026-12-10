@@ -49,9 +49,11 @@ export interface ModelTarget {
 
 /**
  * Build the `@openclaw/ai` Model descriptor. We don't keep a model catalog (token limits,
- * pricing, reasoning flags) yet, so these are conservative defaults.
+ * pricing, reasoning flags) yet, so these are conservative defaults. The library caps a call's
+ * output at the descriptor's `maxTokens`, so a call that asks for more says so here: otherwise a
+ * long reply (a lesson asks for 24,000) is cut off at 8,192 and its JSON never ends.
  */
-export function buildModel(target: ModelTarget, images = false): Model {
+export function buildModel(target: ModelTarget, images = false, maxTokens = 8192): Model {
   return {
     id: target.modelId,
     name: target.modelId,
@@ -62,7 +64,7 @@ export function buildModel(target: ModelTarget, images = false): Model {
     // Pictures are sent only where a call says it has one (a photo of handwritten work, PH2).
     input: images ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    maxTokens: 8192,
+    maxTokens,
   } as Model;
 }
 
@@ -124,7 +126,7 @@ export async function streamText(
   let status: "ok" | "error" | "cancelled" = "error";
   const started = performance.now();
   try {
-    for await (const event of streamer.streamSimple(buildModel(target, options.images ?? false), context, {
+    for await (const event of streamer.streamSimple(buildModel(target, options.images ?? false, options.maxTokens), context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
       ...(options.signal ? { signal: options.signal } : {}),

@@ -73,7 +73,10 @@ async function jsonCallInner<S extends z.ZodType>(
     } catch (err) {
       lastError = (err as Error).message;
     }
-    prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
+    // Cut off at the output limit (and not usable as it is): say so, rather than what that did to the JSON ("Unterminated string").
+    const cut = r.stopReason === "length";
+    if (cut) lastError = `it was cut off at the ${(opts.maxTokens ?? 16_000).toLocaleString("en-US")}-token limit before it ended`;
+    prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}${cut ? ". Write it more briefly." : ""}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
   }
   throw new Error(`The model's reply couldn't be used: ${lastError}`);
 }
