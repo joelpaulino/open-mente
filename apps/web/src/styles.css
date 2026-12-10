@@ -972,7 +972,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
    Colours are written out: a highlight can't always read the page's variables. */
 ::highlight(note-passage) { background-color: rgb(245 165 36 / 0.26); }
 ::highlight(note-own) { text-decoration: underline; text-decoration-color: #f5a524; text-decoration-thickness: 2px; }
-.note-mark-tip { position: fixed; z-index: 46; max-width: 280px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
+.note-mark-tip { position: fixed; z-index: 53; max-width: 280px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
 @media (max-width: 700px) { .reader-body { padding: 18px 16px; } }
 
 /* A passage pointed out in the reader */
@@ -1145,7 +1145,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13.5px; }
 
 /* A note on a highlight (NB5): a small editor by the selection */
-.highlight-note { position: fixed; z-index: 45; display: grid; gap: 10px; padding: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.22); overflow-y: auto; }
+/* A note being written is above the toasts (50): what the learner is doing comes first. */
+.highlight-note { position: fixed; z-index: 52; display: grid; gap: 10px; padding: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.22); overflow-y: auto; }
 .highlight-note .quote-card blockquote { font-size: 13.5px; max-height: 5.6em; overflow: hidden; }
 .highlight-note .note-body { min-height: 72px; max-height: 180px; overflow-y: auto; }
 .highlight-note-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -1196,8 +1197,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .find-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.22); }
 .find-bar input { width: 220px; height: 32px; }
 .find-count { min-width: 64px; padding: 0 6px; font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.note-choices-backdrop { position: fixed; inset: 0; z-index: 46; }
-.note-choices { position: fixed; z-index: 47; width: 290px; display: grid; gap: 4px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.note-choices-backdrop { position: fixed; inset: 0; z-index: 53; }
+.note-choices { position: fixed; z-index: 54; width: 290px; display: grid; gap: 4px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
 .note-choices .link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .note-not-found { margin: 4px 0 0; }
 
