@@ -151,9 +151,12 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
         <div className="panel">
           <h2>{provider.label}</h2>
 
-          {provider.kind === "api-key" && (
+          {(provider.kind === "api-key" || provider.keyOptional) && (
             <label className="field">
-              <span>API key {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}</span>
+              <span>
+                API key{provider.keyOptional && " (if it asks for one)"}{" "}
+                {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}
+              </span>
               <div className="path">
                 <input
                   type="password"
@@ -169,9 +172,9 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
               </div>
               {provider.keyUrl && (
                 <span className="hint">
-                  No key yet?{" "}
+                  {provider.keyOptional ? "Its key is on its admin page:" : "No key yet?"}{" "}
                   <a href={provider.keyUrl} target="_blank" rel="noreferrer">
-                    Get one from {provider.label} ↗
+                    {provider.keyOptional ? `Open ${provider.label}'s admin page` : `Get one from ${provider.label}`} ↗
                   </a>
                 </span>
               )}
@@ -179,7 +182,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
           )}
 
           {provider.kind === "local" && busy === "models" && <p className="muted">Looking for models…</p>}
-          {provider.kind === "local" && !models && busy !== "models" && (
+          {provider.kind === "local" && !provider.keyOptional && !models && busy !== "models" && (
             <div className="actions">
               <button type="button" className="btn secondary" onClick={() => void findModels()}>Try again</button>
             </div>

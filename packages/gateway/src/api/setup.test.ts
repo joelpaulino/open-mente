@@ -37,9 +37,14 @@ const fakeStreamer: Streamer = {
     })(),
 };
 
-const fakeFetch = (async (input: string | URL | Request) => {
+const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
   if (url.startsWith("http://127.0.0.1:11434/api/tags")) return Response.json({ models: [{ name: "qwen3:8b" }] });
+  // oMLX with its key check on: lists models only for its key.
+  if (url.startsWith("http://127.0.0.1:8000/v1/models")) {
+    const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
+    return auth === "Bearer om-key" ? Response.json({ data: [{ id: "Qwen3-8B-4bit" }] }) : Response.json({}, { status: 401 });
+  }
   if (url.startsWith("https://api.anthropic.com/v1/models")) return Response.json({ data: [{ id: "claude-x", display_name: "Claude X" }] });
   throw new TypeError("fetch failed");
 }) as typeof fetch;
@@ -79,7 +84,27 @@ describe("setup API", () => {
 
   it("detects a running local server", async () => {
     const { detected } = await (await fetch(`${base}/api/setup/detect`)).json();
-    expect(detected).toEqual([expect.objectContaining({ provider: "ollama", models: [{ id: "qwen3:8b", label: "qwen3:8b" }] })]);
+    expect(detected).toEqual([
+      expect.objectContaining({ provider: "ollama", models: [{ id: "qwen3:8b", label: "qwen3:8b" }] }),
+      { provider: "omlx", found: "oMLX is running on this computer and asks for its API key" },
+    ]);
+  });
+
+  it("lists oMLX's models with its key, pasted or saved", async () => {
+    const without = await post("/api/setup/models", { provider: "omlx" });
+    expect(without.status).toBe(401);
+    expect((await without.json()).message).toBe("oMLX on this computer asks for an API key. Paste the one from its admin page.");
+    const pasted = await post("/api/setup/models", { provider: "omlx", apiKey: "om-key" });
+    expect((await pasted.json()).models).toEqual([{ id: "Qwen3-8B-4bit", label: "Qwen3-8B-4bit" }]);
+
+    const omlx = async () => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === "omlx");
+    expect(await omlx()).toMatchObject({ kind: "local", keyOptional: true, hasKey: false });
+    await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key" });
+    expect(await omlx()).toMatchObject({ hasKey: true });
+    // Saved: found again without pasting it, and offered among the models to choose from.
+    expect((await (await post("/api/setup/models", { provider: "omlx" })).json()).models).toHaveLength(1);
+    const { available } = await (await fetch(`${base}/api/setup/roles`)).json();
+    expect(available.map((m: { ref: string }) => m.ref)).toContain("omlx/Qwen3-8B-4bit");
   });
 
   it("lists models, requiring a key for API providers", async () => {
