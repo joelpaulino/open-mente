@@ -2106,17 +2106,38 @@ export class Store {
     return id;
   }
 
-  /** A lesson the queue built for this concept (and this focus, or none), ready and waiting to be started (QU1). */
+  /**
+   * A lesson on the shelf for this concept (and this focus, or none): one the queue built (QU1), or one set aside
+   * when another lesson was opened (PK1). One under way comes first, and is found whatever its focus when none is
+   * asked for: "Continue lesson" goes back to it.
+   */
   shelvedSession(goalId: string, conceptId: string, context: string | null): SessionRow | undefined {
     const r = this.db.get<{ id: string }>(
-      `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status = 'ready' AND json_extract(blueprint, '$.focus.conceptId') = ?
-         AND coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, '')
-       ORDER BY created_at LIMIT 1`,
+      `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.focus.conceptId') = ?
+         AND (coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, '') OR (status = 'active' AND ? IS NULL))
+       ORDER BY status = 'active' DESC, created_at LIMIT 1`,
       goalId,
       conceptId,
       context,
+      context,
     );
     return r ? this.session(r.id) : undefined;
+  }
+
+  /** Set a lesson aside (PK1): another lesson of the goal was opened. It keeps where the learner got to. */
+  parkSession(id: string): void {
+    this.db.run("UPDATE sessions SET shelved = 1 WHERE id = ?", id);
+  }
+
+  /** The lessons set aside on a goal (PK1), not the queue's: the concept each is about, and whether it was started. */
+  parkedLessons(goalId: string): { conceptId: string; status: "ready" | "active" }[] {
+    return this.db.all<{ conceptId: string; status: "ready" | "active" }>(
+      `SELECT json_extract(blueprint, '$.focus.conceptId') AS conceptId, status FROM sessions
+         WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.queued') IS NULL
+           AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL
+         ORDER BY created_at`,
+      goalId,
+    );
   }
 
   /**
@@ -2218,7 +2239,7 @@ export class Store {
     // left half-built when the app stopped: thrown away.
     this.db.run(
       `UPDATE sessions SET status = 'discarded' WHERE shelved = 1 AND (status = 'ready' ${restarting ? "OR status = 'preparing'" : ""})
-         AND id NOT IN (SELECT session_id FROM lesson_queue WHERE session_id IS NOT NULL)`,
+         AND json_extract(blueprint, '$.queued') IS NOT NULL AND id NOT IN (SELECT session_id FROM lesson_queue WHERE session_id IS NOT NULL)`,
     );
   }
 

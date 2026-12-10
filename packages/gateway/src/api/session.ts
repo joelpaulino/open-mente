@@ -271,6 +271,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
       sendJson(res, 200, {
         session: s ? sessionView(store, s, fresh) : null,
         preparing: preparer.isPreparing(goal.id),
+        parked: store.parkedLessons(goal.id),
         dueCards: store.dueCards(goal.id, 30),
         hasRoadmap: store.concepts(goal.id).length > 0,
       });

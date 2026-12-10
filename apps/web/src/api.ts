@@ -874,6 +874,8 @@ export interface DueCard {
 export interface SessionState {
   session: SessionView | null;
   preparing: boolean;
+  /** Lessons set aside when another was opened (PK1): gone back to from their concept's row. */
+  parked: { conceptId: string; status: "ready" | "active" }[];
   dueCards: DueCard[];
   hasRoadmap: boolean;
 }

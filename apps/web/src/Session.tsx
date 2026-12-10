@@ -514,7 +514,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   }
 
   // Partway through a session on another concept when the learner chose one to study.
-  const [switchFrom, setSwitchFrom] = useState<SessionView | null>(null);
   // The concept this page is about when the learner chose it ("Study"): every retry, "new session"
   // and regenerate stays on it rather than falling back to the roadmap's next concept.
   const chosenRef = useRef<string | null>(conceptId);
@@ -597,14 +596,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         const focus = current?.blueprint.focus?.conceptId ?? null;
         const asked = contextRef.current;
         if ((conceptId && focus !== conceptId) || (asked && current?.blueprint.context !== asked)) {
-          // Started but not finished: ask before replacing it (a new focus alone doesn't interrupt it).
-          // Otherwise prepare what was asked for.
-          if (current?.status === "active") {
-            if (conceptId && focus !== conceptId) setSwitchFrom(current);
-            else {
-              setFocusNote(true);
-              adopt(current);
-            }
+          // Another concept: its lesson opens, and the one under way is set aside where it is (PK1).
+          // A new focus alone doesn't interrupt a lesson under way.
+          if (current?.status === "active" && !(conceptId && focus !== conceptId)) {
+            setFocusNote(true);
+            adopt(current);
           } else void prepare();
         } else if (current) adopt(current);
         // Opened to show a note's passage (NB6b): the lesson it was in is gone, so nothing is prepared in its place.
@@ -879,38 +875,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         )}
       </div>
 
-      {switchFrom && (
-        <div className="panel confirm" role="alertdialog" aria-label="Switch lessons">
-          <p>
-            You're partway through a lesson on <strong>{switchFrom.blueprint.focus?.title ?? "another concept"}</strong>. What you've answered there is
-            already counted.
-          </p>
-          <div className="actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setSwitchFrom(null);
-                void prepare(false, conceptId);
-              }}
-            >
-              Study {conceptTitle ?? "this concept"} instead
-            </button>
-            <ActionCost estimate={costs?.session} />
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => {
-                adopt(switchFrom);
-                setSwitchFrom(null);
-              }}
-            >
-              Continue that lesson
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* When no session could be prepared, the panel below says why: once is enough. */}
       {error && (usable(session) || preparing) && <p className="alert error" role="alert">{error}</p>}
       {showGone && <p className="alert muted-alert" role="status">The lesson that note was made in is finished, so its passage can't be shown. The note is kept in your notebook.</p>}
@@ -990,7 +954,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             </p>
           )}
         </>
-      ) : switchFrom ? null : !loaded ? (
+      ) : !loaded ? (
         <p className="muted thinking">Loading your lesson</p>
       ) : !usable(session) ? (
         <div className="panel next working" aria-live="polite">

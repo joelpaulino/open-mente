@@ -131,11 +131,11 @@ export class SessionPreparer {
     // about it (then "regenerate" means a different one): what was asked for was made ahead, so it isn't remade.
     const shelved = chosenId ? this.#deps.store.shelvedSession(goalId, chosenId, context) : undefined;
     if (shelved && !(current && current.status !== "done" && asked(current.blueprint as Blueprint) && regenerate)) {
-      if (current?.status === "active" && asked(current.blueprint as Blueprint) && !regenerate) return current;
+      // What was asked for is the current lesson already: under way, or ready and up to date.
+      if (current && asked(current.blueprint as Blueprint) && !regenerate && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
-      const now = this.#deps.store.currentSession(goalId);
-      if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
+      this.#setAside(this.#deps.store.currentSession(goalId));
       return this.#handOver(shelved);
     }
     if ((chosenId || context) && !regenerate) {
@@ -149,7 +149,7 @@ export class SessionPreparer {
       if (now?.status === "ready" && asked(now.blueprint as Blueprint) && this.isFresh(now)) return now;
       // A focus alone never interrupts a session in progress; only "Study" (confirmed in the app) or a new session does.
       if (now?.status === "active" && !chosenId) return now;
-      if (now && now.status !== "done") this.#deps.store.updateSession(now.id, { status: "discarded" });
+      this.#setAside(now);
       return this.prepare(goalId, onProgress, chosenId, context);
     }
     if (regenerate) {
@@ -184,6 +184,17 @@ export class SessionPreparer {
     return this.#run(goalId, onProgress, signal, conceptId, context, true);
   }
 
+  /**
+   * The goal's current lesson, as another is opened (PK1): one under way, or ready and up to date, goes on the shelf
+   * as it is, to be gone back to; anything else is thrown away.
+   */
+  #setAside(session: SessionRow | undefined): void {
+    if (!session || session.status === "done") return;
+    const keep = (session.blueprint as Blueprint).focus && (session.status === "active" || (session.status === "ready" && this.isFresh(session)));
+    if (keep) this.#deps.store.parkSession(session.id);
+    else this.#deps.store.updateSession(session.id, { status: "discarded" });
+  }
+
   /** A queued lesson (QU1) taken off the shelf: up to date as of now, and judged like any other lesson from here on. */
   #handOver(session: SessionRow): SessionRow {
     const bp = session.blueprint as Blueprint;
@@ -194,7 +205,9 @@ export class SessionPreparer {
   /** A queued lesson (QU1) on the concept the roadmap would teach next: what "the next lesson" should be, as built. */
   shelvedNext(goalId: string): SessionRow | undefined {
     const next = buildBlueprint(this.#deps.store, goalId, this.#now(), null, null).focus?.conceptId;
-    return next ? this.#deps.store.shelvedSession(goalId, next, null) : undefined;
+    const shelved = next ? this.#deps.store.shelvedSession(goalId, next, null) : undefined;
+    // Only one the queue built: a lesson set aside (PK1) is gone back to from its row, not taken as the next one.
+    return (shelved?.blueprint as Blueprint | undefined)?.queued ? shelved : undefined;
   }
 
   /** Stop an in-flight preparation: model calls are aborted and the half-made session discarded. */

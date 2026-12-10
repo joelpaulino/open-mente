@@ -329,6 +329,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const [lookAgain, setLookAgain] = useState(0);
   // The goal's own lesson being written ("Build and start now"): its row is built once it's done.
   const [preparing, setPreparing] = useState(false);
+  // Lessons set aside when another was opened (PK1): their rows go back to them.
+  const [parked, setParked] = useState<api.SessionState["parked"]>([]);
   useEffect(() => {
     let live = true;
     void api
@@ -340,6 +342,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       .then((s) => {
         if (!live) return;
         setPreparing(!!s.preparing);
+        setParked(s.parked ?? []);
         setOwnLesson(s.session ? { status: s.session.status, fresh: s.session.fresh, focusId: s.session.blueprint.focus?.conceptId ?? null } : null);
         const due = new Map<string, api.DueCard[]>();
         for (const card of s.dueCards) due.set(card.conceptId, [...(due.get(card.conceptId) ?? []), card]);
@@ -849,7 +852,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         if (c.subgoal) return <span className="row-menu-space" aria-hidden="true" />;
                         const readItem: Item[] = read ? [{ label: c.status === "mastered" ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
                         if (c.big) return <RowMenu label={`More for ${c.title}`} items={readItem} />;
-                        const state = rowState(c, { session: ownLesson, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
+                        const state = rowState(c, { session: ownLesson, parked, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
                         const study = () => {
                           onStudy({ id: c.id, title: c.title });
                           // Its lesson is being written now: look again, so the row follows it.
