@@ -2129,6 +2129,21 @@ export class Store {
     this.db.run("UPDATE sessions SET shelved = 1 WHERE id = ?", id);
   }
 
+  /**
+   * Throw away the lesson set aside on this concept (PK2) that its row stands for: the one under way first, as
+   * `shelvedSession` finds it. How many were thrown away (0 or 1).
+   */
+  discardParked(goalId: string, conceptId: string): number {
+    return this.db.run(
+      `UPDATE sessions SET status = 'discarded' WHERE id = (
+         SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active')
+           AND json_extract(blueprint, '$.queued') IS NULL AND json_extract(blueprint, '$.focus.conceptId') = ?
+         ORDER BY status = 'active' DESC, created_at LIMIT 1)`,
+      goalId,
+      conceptId,
+    ).changes;
+  }
+
   /** The lessons set aside on a goal (PK1), not the queue's, oldest first. */
   parkedLessons(goalId: string): SessionRow[] {
     return this.db

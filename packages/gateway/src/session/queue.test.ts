@@ -317,6 +317,25 @@ describe("the lesson queue", () => {
     expect(written).toEqual(["Photosynthesis", "Respiration", "Osmosis", "Respiration"]);
   });
 
+  it("removes a lesson set aside, and only that one (PK1)", async () => {
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true });
+    const current = await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    const removed = await call("POST", `/api/goals/${slug}/session/parked/remove`, { conceptId: concept.Photosynthesis });
+    expect((removed.body as unknown as { removed: number }).removed).toBe(1);
+    expect(store.session(first.id).status).toBe("discarded");
+    expect(store.currentSession(goalId)?.id).toBe(current.id); // the lesson shown is left alone
+    expect(preparer.parked(goalId)).toEqual([]);
+    // Two set aside on one concept (one under way, one with a focus, not started): the one under way goes, alone.
+    const underWay = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(underWay.id, { status: "active", startedAt: true });
+    const focused = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, "only the light reactions");
+    await preparer.ensure(goalId, undefined, false, concept.Osmosis!, null);
+    await call("POST", `/api/goals/${slug}/session/parked/remove`, { conceptId: concept.Photosynthesis });
+    expect(store.session(underWay.id).status).toBe("discarded");
+    expect(preparer.parked(goalId).map((p) => p.id)).toEqual([current.id, focused.id]); // Respiration, set aside on the way
+  });
+
   it("moves a lesson, and refuses one that can't be studied", async () => {
     mode = "hang";
     queue.hold(true);

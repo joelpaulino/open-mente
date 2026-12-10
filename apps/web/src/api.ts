@@ -997,6 +997,8 @@ export async function prepareSession(
   });
 }
 
+/** Throw away the lesson set aside on a concept (PK2): the one under way first. */
+export const removeParkedLesson = (slug: string, conceptId: string) => send<{ removed: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/parked/remove`, { conceptId });
 /** Stop an in-flight preparation (its model calls are aborted on the gateway). */
 export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
 

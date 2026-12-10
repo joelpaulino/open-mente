@@ -66,6 +66,7 @@ export function checkStudyable(store: Store, goal: { id: string; mode: string },
   }
 }
 
+const ParkedSchema = z.strictObject({ conceptId: z.string().min(1).max(64) });
 const PrepareSchema = z.strictObject({
   regenerate: z.boolean().optional(),
   conceptId: z.string().max(64).optional(),
@@ -231,7 +232,7 @@ function toHttp(err: unknown): never {
 
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/goals/:id/lessons`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|reviews|lessons)$/.exec(path);
+  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|session\/parked\/remove|reviews|lessons)$/.exec(path);
   const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|more-checks|complete)$/.exec(path);
   const finishedRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)$/.exec(path);
   if (!goalRoute && !sessionRoute && !finishedRoute) return false;
@@ -275,6 +276,13 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         dueCards: store.dueCards(goal.id, 30),
         hasRoadmap: store.concepts(goal.id).length > 0,
       });
+      return true;
+    }
+
+    // POST /api/goals/:id/session/parked/remove — { conceptId } throw away the lesson set aside on it (PK1).
+    if (goalRoute[2] === "session/parked/remove" && method === "POST") {
+      const { conceptId } = ParkedSchema.parse(await readJsonBody(req));
+      sendJson(res, 200, { removed: store.discardParked(goal.id, conceptId) });
       return true;
     }
 

@@ -916,6 +916,23 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         };
                         const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
                         const refresher: Item = { label: "Build a refresher lesson", hint: `A new lesson on it, built in the background${cost}`, onSelect: () => queue(c) };
+                        // A lesson set aside on this concept (PK1), not the goal's current one: it can be thrown away.
+                        const parkedHere = ownLesson?.focusId !== c.id ? (parked.find((p) => p.conceptId === c.id && p.status === "active") ?? parked.find((p) => p.conceptId === c.id)) : undefined;
+                        const removeParked: Item[] = parkedHere
+                          ? [
+                              {
+                                label: "Remove this lesson",
+                                hint: parkedHere.status === "active" ? "Thrown away; what you answered stays counted" : "Thrown away; you can build it again later",
+                                onSelect: () => {
+                                  setRowError(null);
+                                  api
+                                    .removeParkedLesson(goal.slug, c.id)
+                                    .then(() => setLookAgain((n) => n + 1))
+                                    .catch((e: Error) => setRowError({ id: c.id, message: e.message }));
+                                },
+                              },
+                            ]
+                          : [];
                         let main: ReactNode = null;
                         let items: Item[] = [];
                         switch (state.kind) {
@@ -954,6 +971,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                               ...(dueHere ? [{ label: `Review · ${dueHere} card${dueHere === 1 ? "" : "s"}`, onSelect: () => setReviewing(c.id) }] : []),
                               ...practice,
                               ...(item ? [{ label: "Build it again", hint: `A new lesson in place of this one${cost}`, onSelect: () => queueChange(c, api.unqueueLesson(item.id).then(() => api.queueLesson(goal.slug, c.id))) }] : []),
+                              ...(item ? [] : removeParked),
                               ...readItem,
                               ...links,
                             ];
@@ -961,7 +979,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                           }
                           case "open":
                             main = <button type="button" className="btn small" onClick={study}>Continue lesson</button>;
-                            items = [...practice, ...readItem];
+                            items = [...practice, ...removeParked, ...readItem];
                             break;
                           case "due":
                             main = (
