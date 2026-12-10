@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { CostHint } from "./CostEstimate.tsx";
-import { MathText } from "./MathText.tsx";
+import { InlineText, MathText } from "./MathText.tsx";
 
 /** What a settled proposal says under its changes. */
 const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string> = {
@@ -82,7 +82,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
                 <div className={`roadmap-proposal ${m.proposal.status}`}>
                   <strong>{m.proposal.status === "applied" ? "Changes made" : "Proposed changes"}</strong>
                   <ul>
-                    {m.proposal.lines.map((l, i) => <li key={i}>{l}</li>)}
+                    {m.proposal.lines.map((l, i) => <li key={i}><InlineText text={l} /></li>)}
                   </ul>
                   {m.proposal.status === "proposed" ? (
                     <div className="actions">
