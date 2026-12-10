@@ -917,7 +917,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
                         const refresher: Item = { label: "Build a refresher lesson", hint: `A new lesson on it, built in the background${cost}`, onSelect: () => queue(c) };
                         // A lesson set aside on this concept (PK1), not the goal's current one: it can be thrown away.
-                        const parkedHere = ownLesson?.focusId !== c.id ? parked.find((p) => p.conceptId === c.id) : undefined;
+                        const parkedHere = ownLesson?.focusId !== c.id ? (parked.find((p) => p.conceptId === c.id && p.status === "active") ?? parked.find((p) => p.conceptId === c.id)) : undefined;
                         const removeParked: Item[] = parkedHere
                           ? [
                               {

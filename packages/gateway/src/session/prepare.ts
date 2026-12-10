@@ -135,6 +135,8 @@ export class SessionPreparer {
       if (current && asked(current.blueprint as Blueprint) && !regenerate && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
+      // Removed from the shelf meanwhile (PK2, or taken out of the queue): asked for again, as things now stand.
+      if (this.#shelf(goalId, chosenId!, context)?.id !== shelved.id) return this.ensure(goalId, onProgress, regenerate, chosenId, context);
       this.#setAside(this.#deps.store.currentSession(goalId));
       return this.#handOver(shelved);
     }
