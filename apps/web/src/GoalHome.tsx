@@ -892,7 +892,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                                 Start lesson
                               </button>
                             );
+                            const dueHere = dueByConcept.get(c.id)?.length ?? 0;
                             items = [
+                              // A refresher on a mastered concept: its due cards are reviewed from here.
+                              ...(dueHere ? [{ label: `Review · ${dueHere} card${dueHere === 1 ? "" : "s"}`, onSelect: () => setReviewing(c.id) }] : []),
                               ...practice,
                               ...(item ? [{ label: "Build it again", hint: `A new lesson in place of this one${cost}`, onSelect: () => queueChange(c, api.unqueueLesson(item.id).then(() => api.queueLesson(goal.slug, c.id))) }] : []),
                               ...readItem,
