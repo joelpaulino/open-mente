@@ -87,7 +87,7 @@ Rules:
 - An addition that is a whole subject in itself gets one item with "big": true and honest estHours (up to 80); it gets its own roadmap later.
 - New concepts go in new milestones, placed after the existing ones; a concept's new prerequisites are in the same or an earlier new milestone.
 - capstone: a task that proves the new level (or null to keep the current one).
-- masteryCriteria must be checkable. Write in the learner's language.`;
+- masteryCriteria must be checkable, with mathematics as LaTeX in $...$ (never plain text like x^2); titles stay plain words. Write in the learner's language.`;
 
 export function extendUserPrompt(
   goal: Goal,

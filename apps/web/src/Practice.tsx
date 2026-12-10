@@ -5,7 +5,7 @@ import type { PracticeItem, PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { MathAnswer } from "./MathAnswer.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
-import { MathText } from "./MathText.tsx";
+import { InlineText, MathText } from "./MathText.tsx";
 import { WorkedAnswer } from "./WorkedAnswer.tsx";
 import { ProblemTools } from "./ProblemTools.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
@@ -622,7 +622,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
           {score !== null && <span className="badge soft">{answered.length} answered · {score}% first-try</span>}
         </div>
         <h1>{concept.title}</h1>
-        <p className="lede">{concept.masteryCriteria}</p>
+        <p className="lede"><InlineText text={concept.masteryCriteria} /></p>
         {state.trend && state.trend.length >= 2 && (
           <div className="trend" aria-label="Recent scores, oldest first">
             <span className="hint">Recent scores</span>

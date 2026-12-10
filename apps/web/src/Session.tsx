@@ -4,7 +4,7 @@ import { TeachBack } from "./TeachBack.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
-import { FormulaText, MathText } from "./MathText.tsx";
+import { FormulaText, InlineText, MathText } from "./MathText.tsx";
 import { Reviews } from "./Reviews.tsx";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
@@ -843,7 +843,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         )}
         <h1>{bp?.focus ? bp.focus.title : summary ? "Lesson complete" : "Lesson"}</h1>
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
-        {bp?.focus && <p className="lede">{bp.focus.masteryCriteria}</p>}
+        {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
         {!summary && step && (
           <ol className="stepper session-steps">
             {steps.map((s) => {

@@ -6,6 +6,7 @@ import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { useJobs } from "./jobs.tsx";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
+import { InlineText } from "./MathText.tsx";
 
 const PACK_LABEL: Record<string, string> = {
   math: "Math",
@@ -169,7 +170,7 @@ function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsPr
                     </div>
                     {/* Another goal of yours already teaches this (D93): it isn't planned again here. */}
                     {c.sameAs && <div className="hint">Studied in "{c.sameAs.goal}", as "{c.sameAs.title}". After you approve, its row's menu has <em>Study it here instead</em>.</div>}
-                    <div className="hint">{c.masteryCriteria}</div>
+                    <div className="hint"><InlineText text={c.masteryCriteria} /></div>
                     {c.anchorRef && <div className="hint">Syllabus: {c.anchorRef}</div>}
                   </div>
                   <div className="concept-meta">
