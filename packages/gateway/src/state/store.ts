@@ -2106,17 +2106,38 @@ export class Store {
     return id;
   }
 
-  /** A lesson the queue built for this concept (and this focus, or none), ready and waiting to be started (QU1). */
+  /**
+   * A lesson on the shelf for this concept (and this focus, or none): one the queue built (QU1), or one set aside
+   * when another lesson was opened (PK1). One under way comes first. One set aside is found whatever its focus when
+   * none is asked for: its row's Continue or Start goes back to it.
+   */
   shelvedSession(goalId: string, conceptId: string, context: string | null): SessionRow | undefined {
     const r = this.db.get<{ id: string }>(
-      `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status = 'ready' AND json_extract(blueprint, '$.focus.conceptId') = ?
-         AND coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, '')
-       ORDER BY created_at LIMIT 1`,
+      `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.focus.conceptId') = ?
+         AND (coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, '') OR (json_extract(blueprint, '$.queued') IS NULL AND ? IS NULL))
+       ORDER BY status = 'active' DESC, created_at LIMIT 1`,
       goalId,
       conceptId,
       context,
+      context,
     );
     return r ? this.session(r.id) : undefined;
+  }
+
+  /** Set a lesson aside (PK1): another lesson of the goal was opened. It keeps where the learner got to. */
+  parkSession(id: string): void {
+    this.db.run("UPDATE sessions SET shelved = 1 WHERE id = ?", id);
+  }
+
+  /** The lessons set aside on a goal (PK1), not the queue's, oldest first. */
+  parkedLessons(goalId: string): SessionRow[] {
+    return this.db
+      .all<{ id: string }>(
+        `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.queued') IS NULL
+           AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL ORDER BY created_at`,
+        goalId,
+      )
+      .map((r) => this.session(r.id));
   }
 
   /**
@@ -2204,7 +2225,7 @@ export class Store {
     // way): thrown away, and out of the queue.
     const superseded = `SELECT q.id FROM lesson_queue q JOIN sessions s ON s.id = q.session_id
        WHERE q.state = 'ready' AND s.shelved = 1 AND EXISTS (
-         SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.shelved = 0 AND o.started_at IS NOT NULL
+         SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.id != q.session_id AND o.started_at IS NOT NULL
            AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at
            AND coalesce(json_extract(o.blueprint, '$.context'), '') = coalesce(q.context, ''))`;
     this.db.run(`UPDATE sessions SET status = 'discarded' WHERE id IN (SELECT session_id FROM lesson_queue WHERE id IN (${superseded}))`);
@@ -2218,7 +2239,12 @@ export class Store {
     // left half-built when the app stopped: thrown away.
     this.db.run(
       `UPDATE sessions SET status = 'discarded' WHERE shelved = 1 AND (status = 'ready' ${restarting ? "OR status = 'preparing'" : ""})
-         AND id NOT IN (SELECT session_id FROM lesson_queue WHERE session_id IS NOT NULL)`,
+         AND json_extract(blueprint, '$.queued') IS NOT NULL AND id NOT IN (SELECT session_id FROM lesson_queue WHERE session_id IS NOT NULL)`,
+    );
+    // A lesson set aside (PK1) whose concept is gone (the roadmap was changed): nothing leads back to it.
+    this.db.run(
+      `UPDATE sessions SET status = 'discarded' WHERE shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.queued') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM concepts c WHERE c.id = json_extract(sessions.blueprint, '$.focus.conceptId'))`,
     );
   }
 

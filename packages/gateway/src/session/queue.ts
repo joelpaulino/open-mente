@@ -85,6 +85,9 @@ export class LessonQueue {
 
   /** Why this lesson needn't be built: one on the concept (with this focus) is ready or under way already. */
   #alreadyThere(goalId: string, conceptId: string, context: string | null): string | null {
+    // Set aside when another lesson was opened (PK1): its row goes back to it.
+    const parked = this.#preparer.parked(goalId).find((p) => (p.blueprint as Blueprint).focus?.conceptId === conceptId && (context === null || ((p.blueprint as Blueprint).context ?? null) === context));
+    if (parked) return `A lesson on "${(parked.blueprint as Blueprint).focus!.title}" is ${parked.status === "active" ? "under way" : "ready"} already: ${parked.status === "active" ? "Continue" : "Start"} it.`;
     const current = this.#store.currentSession(goalId);
     const bp = current?.blueprint as Blueprint | undefined;
     const fresh = current?.status === "active" || (current?.status === "ready" && this.#preparer.isFresh(current));

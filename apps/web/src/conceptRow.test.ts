@@ -15,7 +15,7 @@ const item = (conceptId: string, state: QueueItem["state"]): QueueItem => ({
   stage: null,
   message: null,
 });
-const facts = (f: Partial<RowFacts> = {}): RowFacts => ({ session: null, queue: [], dueCards: 0, relaxed: false, ...f });
+const facts = (f: Partial<RowFacts> = {}): RowFacts => ({ session: null, parked: [], queue: [], dueCards: 0, relaxed: false, ...f });
 
 describe("a concept row's state (T4)", () => {
   it("is new until a lesson is queued, then follows the queue", () => {
@@ -37,6 +37,11 @@ describe("a concept row's state (T4)", () => {
     expect(rowState(c, facts({ session: { status: "active", fresh: true, focusId: "b" } })).kind).toBe("new");
     // Under way comes first, even with a lesson in the queue.
     expect(rowState(c, facts({ session: { status: "active", fresh: true, focusId: "a" }, queue: [item("a", "ready")] })).kind).toBe("open");
+    // A lesson set aside when another was opened (PK1): under way, it is continued; not started, it is started.
+    expect(rowState(c, facts({ session: { status: "active", fresh: true, focusId: "b" }, parked: [{ conceptId: "a", status: "active" }] })).kind).toBe("open");
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "ready" }] }))).toEqual({ kind: "built", item: null });
+    // On a mastered concept it is a refresher the learner asked for: it is started from the row (reviews are in its menu).
+    expect(rowState({ id: "a", status: "mastered" }, facts({ dueCards: 2, parked: [{ conceptId: "a", status: "ready" }] })).kind).toBe("built");
   });
 
   it("is due for review when mastered with cards due, and mastered otherwise", () => {

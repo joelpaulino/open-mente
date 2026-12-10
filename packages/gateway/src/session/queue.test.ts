@@ -270,6 +270,53 @@ describe("the lesson queue", () => {
     expect(preparer.isFresh(store.session(started.id))).toBe(false);
   });
 
+  it("sets a lesson aside when another is opened, and goes back to it as it was (PK1)", async () => {
+    // A lesson under way on one concept; two more built by the queue.
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true, progress: { step: "check" } });
+    await add("Respiration");
+    await add("Osmosis");
+    await queue.settled();
+    // Opening one sets the lesson under way aside; opening the other sets that one aside, ready as it was built.
+    const second = await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    const third = await preparer.ensure(goalId, undefined, false, concept.Osmosis!, null);
+    expect(store.currentSession(goalId)?.id).toBe(third.id);
+    await list(); // tidies the queue: what was set aside stays
+    const shelf = (id: string) => store.db.get<{ status: string; shelved: number }>("SELECT status, shelved FROM sessions WHERE id = ?", id);
+    expect(shelf(first.id)).toEqual({ status: "active", shelved: 1 });
+    expect(shelf(second.id)).toEqual({ status: "ready", shelved: 1 });
+    const state = (await (await fetch(`${base}/api/goals/${slug}/session`)).json()) as { parked: { conceptId: string; status: string }[] };
+    expect(state.parked).toEqual([
+      { conceptId: concept.Photosynthesis, status: "active" },
+      { conceptId: concept.Respiration, status: "ready" },
+    ]);
+    // Going back to each is that lesson, where the learner left it: nothing is written again.
+    const back = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    expect(back.id).toBe(first.id);
+    expect(back.progress).toEqual({ step: "check" });
+    expect((await preparer.ensure(goalId, undefined, false, concept.Respiration!, null)).id).toBe(second.id);
+    expect(written).toEqual(["Photosynthesis", "Respiration", "Osmosis"]);
+  });
+
+  it("takes a lesson set aside as the next lesson when it is next; finds one with a focus; isn't queued again (PK1)", async () => {
+    // Under way on the roadmap's next concept, then set aside for another, which is then finished.
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true });
+    const other = await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    store.updateSession(other.id, { status: "done", endedAt: true });
+    expect(preparer.shelvedNext(goalId)?.id).toBe(first.id); // the scheduler prepares nothing
+    expect((await preparer.ensure(goalId)).id).toBe(first.id);
+    // A lesson with a focus, set aside before it was started: its row (no focus asked) opens it.
+    const focused = await preparer.ensure(goalId, undefined, false, concept.Osmosis!, "only water potential");
+    await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    // The queue doesn't build it again.
+    const queued = await add("Osmosis");
+    expect(queued.status).toBe(409);
+    expect(JSON.stringify(queued.body)).toContain("is ready already: Start it.");
+    expect((await preparer.ensure(goalId, undefined, false, concept.Osmosis!, null)).id).toBe(focused.id);
+    expect(written).toEqual(["Photosynthesis", "Respiration", "Osmosis", "Respiration"]);
+  });
+
   it("moves a lesson, and refuses one that can't be studied", async () => {
     mode = "hang";
     queue.hold(true);

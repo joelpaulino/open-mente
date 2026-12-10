@@ -5,8 +5,8 @@ import type { ConceptView, QueueItem, SessionView } from "./api.ts";
  * row, and the rest is in the row's menu.
  * - `new`: no lesson built for it. Main: Build lesson (in the background, by the lesson queue).
  * - `queued` / `building` / `failed`: in the lesson queue. No button while it waits; Try again once it failed.
- * - `built`: a lesson is ready for it (on the queue's shelf, or the goal's lesson prepared ahead). Main: Start lesson.
- * - `open`: a lesson on it is under way. Main: Continue lesson.
+ * - `built`: a lesson is ready for it (on the queue's shelf, set aside, or the goal's lesson prepared ahead). Main: Start lesson.
+ * - `open`: a lesson on it is under way (or was, and was set aside when another was opened). Main: Continue lesson.
  * - `due`: mastered, with flashcards due. Main: Review.
  * - `mastered`: Main: Read lesson, when there is one to read.
  * - `locked`: waiting for a checkpoint (strict mode). No button.
@@ -27,6 +27,8 @@ export interface RowFacts {
   session: Pick<SessionView, "status" | "fresh"> & { focusId: string | null } | null;
   /** The whole lesson queue, in queue order: places in it count every goal's lessons. */
   queue: QueueItem[];
+  /** Lessons set aside when another was opened (PK1). */
+  parked: { conceptId: string; status: "ready" | "active" }[];
   /** Flashcards due on this concept. */
   dueCards: number;
   relaxed: boolean;
@@ -35,7 +37,8 @@ export interface RowFacts {
 export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): RowState {
   if (c.status === "locked" && !f.relaxed) return { kind: "locked" };
   const own = f.session?.focusId === c.id ? f.session : null;
-  if (own?.status === "active") return { kind: "open" };
+  const parked = f.parked.filter((p) => p.conceptId === c.id);
+  if (own?.status === "active" || parked.some((p) => p.status === "active")) return { kind: "open" };
   const items = f.queue.filter((i) => i.conceptId === c.id);
   const find = (state: QueueItem["state"]) => items.find((i) => i.state === state);
   const waiting = find("waiting");
@@ -44,7 +47,9 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   if (building) return { kind: "building", item: building };
   const ready = find("ready");
   if (ready) return { kind: "built", item: ready };
-  if (own?.status === "ready" && own.fresh) return { kind: "built", item: null };
+  // A lesson set aside before it was started (PK1) is started from its row, like the goal's own ready lesson: on a
+  // mastered concept it is a refresher the learner asked for.
+  if ((own?.status === "ready" && own.fresh) || parked.length) return { kind: "built", item: null };
   // A failed build matters only while nothing better stands: a lesson ready to start, or the concept mastered.
   if (c.status === "mastered") return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
   const failed = find("failed");
