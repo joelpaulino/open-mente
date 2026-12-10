@@ -7,7 +7,8 @@ import { CostHint, costText, RoadmapCost, useGoalEstimate, roadmapCostShort } fr
 import { FitBanner, fitHeadline, PlanBuilder } from "./PlanBuilder.tsx";
 import { GoalTutor } from "./GoalTutor.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
-import { LuClipboardList, LuMessageCircleQuestion } from "react-icons/lu";
+import { LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { NotebookPane } from "./Notebooks.tsx";
 import { Library } from "./Library.tsx";
 import { SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
@@ -397,7 +398,21 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // research space, which has its own beside its document.
   const hasTutor = plan?.status === "approved" && !goal.space && concepts.length > 0;
   const [tutorOpen, setTutorOpen] = useState(false);
-  const tutorPanel = useLessonPanel(hasTutor && tutorOpen);
+  // The goal's notebook, beside its page as beside its lessons: the same notes.
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [notebookId, setNotebookId] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .getGoalNotebook(goal.slug)
+      .then((r) => live && setNotebookId(r.notebook.id))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [goal.slug]);
+  const notesShown = hasTutor && notesOpen && notebookId !== null;
+  const tutorPanel = useLessonPanel(hasTutor && (tutorOpen || notesShown));
   // Concepts that can be on a worksheet (D103): they have practice of their own.
   const sheetConcepts = hasTutor ? concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
   // Read the page's worksheets again after one is deleted in the Worksheets dialog (WS7).
@@ -444,15 +459,37 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   }
 
   return (
-    <section className={`page ${hasTutor ? `workspace ${tutorOpen ? "with-tutor" : ""}` : ""}`}>
+    <section className={`page ${hasTutor ? `workspace ${tutorOpen || notesShown ? "with-tutor" : ""}` : ""}`}>
       {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
       {hasTutor && (
         <>
           <nav className="lesson-rail" aria-label="Tools for this goal">
-            <button type="button" className={tutorOpen ? "active" : ""} aria-pressed={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}>
+            <button
+              type="button"
+              className={tutorOpen ? "active" : ""}
+              aria-pressed={tutorOpen}
+              onClick={() => {
+                setNotesOpen(false);
+                setTutorOpen(!tutorOpen);
+              }}
+            >
               <LuMessageCircleQuestion aria-hidden="true" />
               <span>Ask the tutor</span>
             </button>
+            {notebookId !== null && (
+              <button
+                type="button"
+                className={notesOpen ? "active" : ""}
+                aria-pressed={notesOpen}
+                onClick={() => {
+                  setTutorOpen(false);
+                  setNotesOpen(!notesOpen);
+                }}
+              >
+                <LuNotebookPen aria-hidden="true" />
+                <span>Notes</span>
+              </button>
+            )}
             {sheetConcepts.length > 0 && (
               <button type="button" onClick={() => setMakingSheet(true)}>
                 <LuClipboardList aria-hidden="true" />
@@ -461,7 +498,25 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             )}
           </nav>
           {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} />}
-          {tutorOpen && <PanelResizer {...tutorPanel} />}
+          {(tutorOpen || notesShown) && <PanelResizer {...tutorPanel} />}
+          {notesShown && (
+            <aside className="tutor notes-drawer" aria-label="Notes">
+              <div className="head-row">
+                <h2>Notes</h2>
+                <button type="button" className="icon-btn" aria-label="Close" onClick={() => setNotesOpen(false)}>×</button>
+              </div>
+              <div className="notes-drawer-body">
+                <NotebookPane
+                  notebookId={notebookId!}
+                  compact
+                  footer
+                  onShow={(note) =>
+                    note.origin?.kind === "session" ? "That passage is in a lesson: open the lesson to see it." : "That passage is in a document: open it from the Notebooks page or the goal's resources."
+                  }
+                />
+              </div>
+            </aside>
+          )}
           {/* Hidden, not removed, when closed: a question half typed stays as it was. */}
           <aside className="tutor" hidden={!tutorOpen} aria-label="Ask the tutor">
             <div className="head-row">

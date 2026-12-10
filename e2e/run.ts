@@ -1728,6 +1728,14 @@ try {
     await twinRow.locator(".concept-label", { hasText: "In another goal" }).waitFor({ state: "detached", timeout: 15_000 });
     log(`same concept: "${twinTitle}" linked to a concept of the first goal, shown as studied there, then studied here again`);
 
+    // The goal's notebook from its page, as beside its lessons: Notes in the strip at the right.
+    await page.locator("nav.lesson-rail").getByRole("button", { name: "Notes" }).click();
+    const goalNotes = page.locator("aside.notes-drawer");
+    await goalNotes.locator(".notebook-foot").getByRole("button", { name: "New note" }).waitFor({ timeout: 10_000 });
+    await shot(page, "08a6b-goal-notes");
+    await goalNotes.getByRole("button", { name: "Close" }).click();
+    log("goal page: Notes opens the goal's notebook beside the roadmap");
+
     // The tutor on the goal's page (D94): asked for a change to the roadmap, it proposes one; nothing changes until it is applied.
     // It is where every tutor is: a tool in the strip at the right, its conversation in the panel beside it.
     await page.locator("nav.lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
