@@ -153,7 +153,8 @@ export class LessonQueue {
   /** Build the next lesson that is waiting, unless one is being built, the queue is resting or it is held. */
   #kick(): void {
     if (this.#running || this.held()) return;
-    const rest = this.#restUntil - this.#now();
+    // Never longer than the gap, even if the clock was set back during it.
+    const rest = Math.min(this.#restUntil - this.#now(), this.#gapMs);
     if (rest > 0) {
       if (!this.#rest) {
         this.#rest = setTimeout(() => {
