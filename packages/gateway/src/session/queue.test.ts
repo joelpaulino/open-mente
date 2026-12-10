@@ -53,7 +53,8 @@ let base: string;
 let slug: string;
 let goalId: string;
 const concept: Record<string, string> = {};
-const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c) });
+// No rest between lessons here; one test sets it.
+const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c), gapMs: 0 });
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-queue-"));
@@ -64,7 +65,7 @@ beforeAll(async () => {
   goalId = goal.id;
   slug = goal.slug;
   // A non-practice pack keeps these tests to the lesson (no SymPy needed).
-  for (const title of ["Photosynthesis", "Respiration", "Osmosis"]) concept[title] = store.addConcept(goal.id, { title, pack: "general", masteryCriteria: `Explain ${title}` });
+  for (const title of ["Photosynthesis", "Respiration", "Osmosis", "Diffusion", "Mitosis", "Meiosis"]) concept[title] = store.addConcept(goal.id, { title, pack: "general", masteryCriteria: `Explain ${title}` });
   preparer = new SessionPreparer({ store, streamer, home });
   queue = new LessonQueue(store, preparer, queueOpts());
   queue.start();
@@ -278,5 +279,29 @@ describe("the lesson queue", () => {
     expect((await call("POST", `/api/lesson-queue/${second}/move`, { by: -1 })).body.items.map((i) => i.conceptTitle)).toEqual(["Respiration", "Photosynthesis"]);
     expect((await call("POST", "/api/lesson-queue", { goal: slug, conceptId: "nope" })).status).toBe(404);
     expect((await call("POST", "/api/lesson-queue/nope/retry", {})).status).toBe(404);
+  });
+
+  it("holds five lessons at most", async () => {
+    queue.hold(true);
+    for (const title of ["Photosynthesis", "Respiration", "Osmosis", "Diffusion", "Mitosis"]) expect((await add(title)).status).toBe(200);
+    const sixth = await add("Meiosis");
+    expect(sixth.status).toBe(409);
+    expect(JSON.stringify(sixth.body)).toContain("The queue holds 5 lessons at most");
+    // The same lesson asked for again is still the one in the queue, not a sixth.
+    expect((await add("Osmosis")).status).toBe(200);
+    expect((await list()).items).toHaveLength(5);
+  });
+
+  it("rests between one lesson and the next", async () => {
+    queue.hold(true);
+    store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    store.enqueueLesson(goalId, concept["Respiration"]!, null);
+    const resting = new LessonQueue(store, preparer, { ...queueOpts(), gapMs: 300 });
+    resting.start();
+    await resting.settled();
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "waiting"]);
+    await until(() => store.lessonQueue()[1]!.state !== "waiting");
+    await resting.settled();
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "ready"]);
   });
 });

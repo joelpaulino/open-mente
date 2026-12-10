@@ -6,6 +6,10 @@ import type { PrepareProgress, SessionPreparer } from "./prepare.ts";
 
 /** How long a hold lasts unless the page holding it says again that it still is (it says so every 20 s). */
 const HOLD_MS = 60_000;
+/** The most lessons the queue holds at once: waiting, being built, built and not started, or failed. */
+export const QUEUE_MAX = 5;
+/** How long the queue rests after one lesson before it starts building the next. */
+const GAP_MS = 5000;
 
 export interface LessonQueueView {
   items: QueueRow[];
@@ -34,14 +38,19 @@ export class LessonQueue {
   #running: { id: string; abort: AbortController; why: "models" | "removed" | null } | null = null;
   #heldUntil = 0;
   #wake: ReturnType<typeof setTimeout> | null = null;
+  readonly #gapMs: number;
+  /** No lesson starts before this time: the rest after the last one. */
+  #restUntil = 0;
+  #rest: ReturnType<typeof setTimeout> | null = null;
   #idle: Promise<void> = Promise.resolve();
   #now: () => number;
 
-  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; now?: () => number }) {
+  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; now?: () => number; gapMs?: number }) {
     this.#store = store;
     this.#preparer = preparer;
     this.#studyable = opts.studyable;
     this.#now = opts.now ?? Date.now;
+    this.#gapMs = opts.gapMs ?? GAP_MS;
   }
 
   /** Pick up where the queue was when the app last stopped. */
@@ -68,6 +77,7 @@ export class LessonQueue {
     const already = this.#alreadyThere(goalId, conceptId, context);
     if (already) throw new StateError("conflict", already);
     if (same) return this.retry(same.id);
+    if (this.#store.lessonQueue().length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context);
     this.#kick();
     return row;
@@ -140,9 +150,20 @@ export class LessonQueue {
     }
   }
 
-  /** Build the next lesson that is waiting, unless one is being built or the queue is held. */
+  /** Build the next lesson that is waiting, unless one is being built, the queue is resting or it is held. */
   #kick(): void {
     if (this.#running || this.held()) return;
+    const rest = this.#restUntil - this.#now();
+    if (rest > 0) {
+      if (!this.#rest) {
+        this.#rest = setTimeout(() => {
+          this.#rest = null;
+          this.#kick();
+        }, rest);
+        this.#rest.unref?.();
+      }
+      return;
+    }
     this.#store.tidyLessonQueue();
     const next = this.#store.lessonQueue().find((q) => q.state === "waiting");
     if (!next) return;
@@ -150,6 +171,7 @@ export class LessonQueue {
     this.#running = { id: next.id, abort, why: null };
     this.#idle = this.#build(next, abort).finally(() => {
       this.#running = null;
+      this.#restUntil = this.#now() + this.#gapMs;
       this.#kick();
     });
   }
