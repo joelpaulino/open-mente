@@ -5,6 +5,8 @@ export interface ProviderSummary {
   kind: "api-key" | "local";
   blurb: string;
   keyUrl?: string;
+  /** A local server that may ask for a key of its own. */
+  keyOptional?: boolean;
   baseUrl: string;
   hasKey: boolean;
 }

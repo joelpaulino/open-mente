@@ -134,6 +134,17 @@ describe("listModels", () => {
     expect(err).toBeInstanceOf(DiscoveryError);
     expect((err as DiscoveryError).message).toMatch(/running/);
   });
+
+  it("sends a key to oMLX, which may ask for one, but never to LM Studio", async () => {
+    const seen: Record<string, string | undefined> = {};
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen[new URL(String(input)).port] = (init?.headers as Record<string, string>).authorization;
+      return Response.json({ data: [{ id: "m" }] });
+    }) as typeof fetch;
+    await listModels(resolveProvider("omlx")!, "om-key", f);
+    await listModels(resolveProvider("lmstudio")!, "lm-key", f);
+    expect(seen).toEqual({ "8000": "Bearer om-key", "1234": undefined });
+  });
 });
 
 describe("detectExistingAccess", () => {

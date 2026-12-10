@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
-import { resolveApiKey, storeApiKey } from "../models/credentials.ts";
+import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, resolveProvider, type ProviderInfo } from "../models/providers.ts";
@@ -61,7 +61,7 @@ async function availableModels(config: Config, home: string, fetchImpl: typeof f
       const key = await resolveApiKey(provider, config, home);
       if (provider.kind === "api-key" && !key) return [];
       try {
-        const models = await listModels(provider, provider.kind === "local" ? undefined : key, fetchImpl);
+        const models = await listModels(provider, keyToList(provider, key), fetchImpl);
         return models.map((m) => ({ ref: `${provider.id}/${m.id}`, label: m.label, provider: provider.label, recommended: !!m.recommended }));
       } catch {
         return [];
@@ -109,6 +109,12 @@ async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, 
   return key;
 }
 
+/** The key to list a provider's models with: none for a local server, unless it takes one and one is saved. */
+function keyToList(provider: ProviderInfo, key: string | undefined): string | undefined {
+  if (provider.kind !== "local") return key;
+  return provider.keyOptional && key !== LOCAL_KEY ? key : undefined;
+}
+
 async function state(home: string) {
   const { config, error } = await loadConfigSafe(home);
   const providers = await Promise.all(
@@ -118,8 +124,10 @@ async function state(home: string) {
       kind: p.kind,
       blurb: p.blurb,
       keyUrl: p.keyUrl,
-      baseUrl: p.baseUrl,
-      hasKey: p.kind === "api-key" ? !!(await resolveApiKey(p, config, home)) : true,
+      // The address saved for it (oMLX's port is the person's choice), else its default.
+      baseUrl: resolveProvider(p.id, config.models.providers)?.baseUrl ?? p.baseUrl,
+      keyOptional: !!p.keyOptional,
+      hasKey: p.kind === "api-key" || p.keyOptional ? !!keyToList(p, await resolveApiKey(p, config, home)) : true,
     })),
   );
   return {
@@ -157,7 +165,10 @@ export async function handleSetup(
     }
 
     case "GET /api/setup/detect": {
-      sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl) });
+      // Local servers are looked for at the addresses saved for them, not only their defaults.
+      const { config } = await loadConfigSafe(home);
+      const providers = BUILT_IN_PROVIDERS.map((p) => resolveProvider(p.id, config.models.providers) ?? p);
+      sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl, providers) });
       return true;
     }
 
@@ -165,7 +176,7 @@ export async function handleSetup(
       const conn = ConnectionSchema.parse(await readJsonBody(req));
       const { config } = await loadConfigSafe(home);
       const provider = providerFor(conn, config);
-      const key = provider.kind === "local" ? undefined : await keyFor(conn, provider, config, home);
+      const key = provider.kind === "local" && !provider.keyOptional ? undefined : keyToList(provider, await keyFor(conn, provider, config, home));
       const models = await listModels(provider, key, fetchImpl).catch(discoveryToHttp);
       sendJson(res, 200, { models });
       return true;
@@ -260,6 +271,10 @@ export async function handleSetup(
       }
       if (body.baseUrl && body.baseUrl !== builtIn?.baseUrl) {
         config.models.providers[provider.id] = { ...config.models.providers[provider.id], baseUrl: body.baseUrl };
+      } else if (body.baseUrl && config.models.providers[provider.id]?.baseUrl) {
+        // Back to its default address: forget the one saved before.
+        const { baseUrl: _, ...rest } = config.models.providers[provider.id]!;
+        config.models.providers[provider.id] = rest;
       }
       config.models.primary = `${provider.id}/${body.model}`;
       if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);

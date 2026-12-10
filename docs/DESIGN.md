@@ -185,7 +185,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 
 ## 5. Onboarding (mirrors `openclaw onboard`)
 
-1. **Detect existing AI access:** API keys in env, running Ollama / LM Studio, logged-in Claude/Codex CLIs.
+1. **Detect existing AI access:** API keys in env, running Ollama / LM Studio / oMLX, logged-in Claude/Codex CLIs.
 2. **Connect:** paste an API key, sign in with a subscription (only where the provider's terms allow third-party use — verify per provider before shipping), or choose a local model.
 3. **Verify with a real completion**, plus a short **language-capability probe** if the learner's language isn't English. Report honestly if a small local model will tutor poorly.
 4. **Pick a primary model and a fallback;** optionally assign roles (see §6).

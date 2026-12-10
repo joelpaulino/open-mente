@@ -32,6 +32,9 @@ async function resolveSecret(ref: SecretRef, provider: string, home: string): Pr
   return (await readStore(home)).apiKeys[provider];
 }
 
+/** The placeholder key a local server gets when it has none of its own. */
+export const LOCAL_KEY = "local";
+
 /**
  * The API key for a provider: explicit `auth.<provider>.apiKey` ref first, then the provider's
  * conventional env var. Local providers need none (adapters still want a non-empty string).
@@ -47,6 +50,6 @@ export async function resolveApiKey(
     if (value) return value;
   }
   if (provider.envKey && process.env[provider.envKey]) return process.env[provider.envKey];
-  if (provider.kind === "local") return "local";
+  if (provider.kind === "local") return LOCAL_KEY;
   return undefined;
 }

@@ -1,7 +1,7 @@
 # OpenMente
 
 **A personal tutor that takes you from "I want to learn this" to knowing it, with the evidence to show for it, over weeks or months.**
-It runs on your own computer (macOS for now), with the AI models you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama or LM Studio. What it knows about you stays on your machine, with your goals, plans and progress also written out as plain files you can read.
+It runs on your own computer (macOS for now), with the AI models you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. What it knows about you stays on your machine, with your goals, plans and progress also written out as plain files you can read.
 
 A chatbot answers questions. OpenMente does what a good human tutor does: it finds out where you are, plans the whole path, teaches each step, tests you, remembers what you got wrong, and brings it back in later lessons.
 
@@ -72,7 +72,7 @@ flowchart TB
   end
 
   cloud["Model provider you chose<br/>Claude, OpenAI, Gemini, OpenRouter"]
-  local["Local models<br/>Ollama, LM Studio"]
+  local["Local models<br/>Ollama, LM Studio, oMLX"]
   lookups["Public lookups<br/>museum and Wikipedia pictures,<br/>pages you save to read"]
 
   shell -->|starts as a sidecar| api

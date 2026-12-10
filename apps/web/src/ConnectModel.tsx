@@ -151,7 +151,15 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
         <div className="panel">
           <h2>{provider.label}</h2>
 
-          {provider.kind === "api-key" && (
+          {provider.keyOptional && (
+            <label className="field">
+              <span>Server address</span>
+              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
+              <span className="hint">With the port you set in {provider.label}.</span>
+            </label>
+          )}
+
+          {(provider.kind === "api-key" || provider.keyOptional) && (
             <label className="field">
               <span>API key {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}</span>
               <div className="path">
@@ -160,7 +168,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
                   autoComplete="off"
                   spellCheck={false}
                   value={apiKey}
-                  placeholder={provider.hasKey ? "••••••••••••" : "Paste your key"}
+                  placeholder={provider.hasKey ? "••••••••••••" : provider.keyOptional ? "The key you set, if any" : "Paste your key"}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
                 <button type="button" className="btn secondary" disabled={busy !== null || (needsKey && !apiKey.trim())} onClick={() => void findModels()}>
@@ -175,11 +183,12 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
                   </a>
                 </span>
               )}
+              {provider.keyOptional && <span className="hint">The key you set in {provider.label}. Leave it empty if you turned its key check off.</span>}
             </label>
           )}
 
           {provider.kind === "local" && busy === "models" && <p className="muted">Looking for models…</p>}
-          {provider.kind === "local" && !models && busy !== "models" && (
+          {provider.kind === "local" && !provider.keyOptional && !models && busy !== "models" && (
             <div className="actions">
               <button type="button" className="btn secondary" onClick={() => void findModels()}>Try again</button>
             </div>
@@ -225,13 +234,15 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
 
           {error && <p className="alert error" role="alert">{error}</p>}
 
-          <details className="advanced">
-            <summary>Advanced</summary>
-            <label className="field">
-              <span>Server address</span>
-              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
-            </label>
-          </details>
+          {!provider.keyOptional && (
+            <details className="advanced">
+              <summary>Advanced</summary>
+              <label className="field">
+                <span>Server address</span>
+                <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
+              </label>
+            </details>
+          )}
         </div>
       )}
 

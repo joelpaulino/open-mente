@@ -19,6 +19,8 @@ export interface ProviderInfo {
   envKey?: string;
   /** Where a non-developer gets a key. */
   keyUrl?: string;
+  /** A local server that may ask for a key of its own (sent as a Bearer token when one is saved). */
+  keyOptional?: boolean;
   listing: ModelListing;
   /** Preselected in onboarding when the provider lists it. */
   recommendedModel?: string;
@@ -89,6 +91,16 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     kind: "local",
     listing: "openai",
     blurb: "Models running on this computer through LM Studio.",
+  },
+  {
+    id: "omlx",
+    label: "oMLX",
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:8000/v1",
+    kind: "local",
+    listing: "openai",
+    keyOptional: true,
+    blurb: "Models running on this computer through oMLX, for Apple silicon Macs.",
   },
 ];
 

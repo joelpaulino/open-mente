@@ -92,8 +92,15 @@ export async function listModels(
       break;
     }
     case "openai": {
-      const headers: Record<string, string> = apiKey && provider.kind !== "local" ? { authorization: `Bearer ${apiKey}` } : {};
-      const body = await getJson(fetchImpl, `${base}/models`, headers, label);
+      const sendKey = apiKey && (provider.kind !== "local" || provider.keyOptional);
+      const headers: Record<string, string> = sendKey ? { authorization: `Bearer ${apiKey}` } : {};
+      const body = await getJson(fetchImpl, `${base}/models`, headers, label).catch((err: unknown) => {
+        // A local server that wants a key it wasn't given: say so, rather than "rejected that key".
+        if (err instanceof DiscoveryError && err.kind === "auth" && !sendKey && provider.keyOptional) {
+          throw new DiscoveryError("auth", `${label} asks for an API key. Enter the one you set in its settings.`);
+        }
+        throw err;
+      });
       models = arrayAt(body, "data").flatMap((m) => {
         const id = str(m.id);
         return id ? [{ id, label: str(m.name) ?? id }] : [];

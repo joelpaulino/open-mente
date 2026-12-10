@@ -1,5 +1,5 @@
 import { BUILT_IN_PROVIDERS, type ProviderInfo } from "./providers.ts";
-import { listModels, type ModelOption } from "./discovery.ts";
+import { DiscoveryError, listModels, type ModelOption } from "./discovery.ts";
 
 export interface Detection {
   provider: string;
@@ -31,7 +31,11 @@ export async function detectExistingAccess(
       try {
         const models = await listModels(p, undefined, fetchImpl);
         return { provider: p.id, found: `${p.label} is running on this computer`, models } satisfies Detection;
-      } catch {
+      } catch (err) {
+        // Running, but wants its key before it lists models: still worth showing as found.
+        if (p.keyOptional && err instanceof DiscoveryError && err.kind === "auth") {
+          return { provider: p.id, found: `${p.label} is running on this computer and asks for its API key` } satisfies Detection;
+        }
         return null;
       }
     }),
