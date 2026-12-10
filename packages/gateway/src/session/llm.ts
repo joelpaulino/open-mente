@@ -17,6 +17,8 @@ export interface LlmDeps {
  */
 export interface JsonCallOpts {
   maxTokens?: number;
+  /** See `StreamOptions.effort`. */
+  effort?: "low";
   onThinking?: () => void;
   /** JPEG photos shown with the prompt (PH9); then `chain` must hold only models that can see them. */
   images?: Buffer[];
@@ -64,7 +66,7 @@ async function jsonCallInner<S extends z.ZodType>(
       },
       () => {},
       deps.resolve ?? resolveTarget,
-      { maxTokens: opts.maxTokens ?? 16_000, ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
+      { maxTokens: opts.maxTokens ?? 16_000, ...(opts.effort ? { effort: opts.effort } : {}), ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
     );
     try {
       const parsed = schema.safeParse(extractJson(r.text));
