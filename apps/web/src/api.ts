@@ -7,6 +7,8 @@ export interface ProviderSummary {
   keyUrl?: string;
   /** A local server that may ask for a key of its own. */
   keyOptional?: boolean;
+  /** Ollama: how long it keeps a model loaded after each request, as saved ("" for its own setting). Absent: not offered. */
+  keepAlive?: string;
   baseUrl: string;
   hasKey: boolean;
 }
@@ -36,6 +38,8 @@ export interface Connection {
   provider: string;
   apiKey?: string;
   baseUrl?: string;
+  /** Ollama's keep_alive; empty: none is sent. */
+  keepAlive?: string;
 }
 
 export class ApiError extends Error {}

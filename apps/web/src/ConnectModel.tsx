@@ -24,6 +24,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
   const [providerId, setProviderId] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [keepAlive, setKeepAlive] = useState("");
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState<"models" | "save" | null>(null);
@@ -43,6 +44,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     provider: providerId!,
     ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
     ...(baseUrl.trim() && baseUrl.trim() !== provider?.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
+    ...(provider?.keepAlive !== undefined ? { keepAlive: keepAlive.trim() } : {}),
   });
 
   function choose(p: ProviderSummary, found?: Detection) {
@@ -50,6 +52,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     setProviderId(p.id);
     setApiKey("");
     setBaseUrl(p.baseUrl);
+    setKeepAlive(p.keepAlive ?? "");
     setError(null);
     setTest({ kind: "idle" });
     setModels(found?.models ?? null);
@@ -230,6 +233,16 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
                 )}
               </div>
             </>
+          )}
+
+          {provider.keepAlive !== undefined && (
+            <label className="field">
+              <span>Keep the model loaded</span>
+              <input value={keepAlive} spellCheck={false} placeholder="Ollama's own setting (5m unless you changed it)" onChange={(e) => setKeepAlive(e.target.value)} />
+              <span className="hint">
+                Sent with every request: how long {provider.label} keeps the model in memory afterwards. 10m or 24h, seconds like 3600, -1 to keep it loaded, 0 to unload it right away.
+              </span>
+            </label>
           )}
 
           {error && <p className="alert error" role="alert">{error}</p>}

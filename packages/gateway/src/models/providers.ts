@@ -21,6 +21,8 @@ export interface ProviderInfo {
   keyUrl?: string;
   /** A local server that may ask for a key of its own (sent as a Bearer token when one is saved). */
   keyOptional?: boolean;
+  /** Ollama: how long it keeps a model loaded after each request, sent as `keep_alive` with every one. */
+  keepAlive?: string;
   listing: ModelListing;
   /** Preselected in onboarding when the provider lists it. */
   recommendedModel?: string;
@@ -108,7 +110,15 @@ export interface ProviderOverride {
   label?: string | undefined;
   api?: string | undefined;
   baseUrl?: string | undefined;
+  keepAlive?: string | undefined;
 }
+
+/**
+ * Ollama's keep_alive (its docs: "10m" or "24h", seconds as a number, a negative number to keep the model loaded,
+ * 0 to unload it right away). A string is read as a Go duration, which needs its unit, so bare seconds go as a number.
+ */
+export const KEEP_ALIVE = /^-?(\d+|(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+)$/;
+export const keepAliveValue = (v: string): string | number => (/^-?\d+$/.test(v) ? Number(v) : v);
 
 /**
  * Resolve a provider by id: built-ins, optionally overridden, plus custom OpenAI-compatible
@@ -126,6 +136,7 @@ export function resolveProvider(
       ...(override?.label ? { label: override.label } : {}),
       ...(override?.api ? { api: override.api } : {}),
       ...(override?.baseUrl ? { baseUrl: override.baseUrl } : {}),
+      ...(override?.keepAlive && builtIn.listing === "ollama" ? { keepAlive: override.keepAlive } : {}),
     };
   }
   if (override?.baseUrl) {
