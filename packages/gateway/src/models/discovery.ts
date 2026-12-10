@@ -96,8 +96,8 @@ export async function listModels(
       const headers: Record<string, string> = sendKey ? { authorization: `Bearer ${apiKey}` } : {};
       const body = await getJson(fetchImpl, `${base}/models`, headers, label).catch((err: unknown) => {
         // A local server that wants a key it wasn't given: say so, rather than "rejected that key".
-        if (err instanceof DiscoveryError && err.kind === "auth" && !sendKey) {
-          throw new DiscoveryError("auth", `${label} asks for an API key. Paste the one from its admin page.`);
+        if (err instanceof DiscoveryError && err.kind === "auth" && !sendKey && provider.keyOptional) {
+          throw new DiscoveryError("auth", `${label} asks for an API key. Enter the one you set in its settings.`);
         }
         throw err;
       });

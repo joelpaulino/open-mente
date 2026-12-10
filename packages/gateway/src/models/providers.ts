@@ -100,7 +100,6 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     kind: "local",
     listing: "openai",
     keyOptional: true,
-    keyUrl: "http://127.0.0.1:8000/admin",
     blurb: "Models running on this computer through oMLX, for Apple silicon Macs.",
   },
 ];

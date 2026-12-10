@@ -151,19 +151,24 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
         <div className="panel">
           <h2>{provider.label}</h2>
 
+          {provider.keyOptional && (
+            <label className="field">
+              <span>Server address</span>
+              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
+              <span className="hint">With the port you set in {provider.label}.</span>
+            </label>
+          )}
+
           {(provider.kind === "api-key" || provider.keyOptional) && (
             <label className="field">
-              <span>
-                API key{provider.keyOptional && " (if it asks for one)"}{" "}
-                {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}
-              </span>
+              <span>API key {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}</span>
               <div className="path">
                 <input
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
                   value={apiKey}
-                  placeholder={provider.hasKey ? "••••••••••••" : "Paste your key"}
+                  placeholder={provider.hasKey ? "••••••••••••" : provider.keyOptional ? "The key you set, if any" : "Paste your key"}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
                 <button type="button" className="btn secondary" disabled={busy !== null || (needsKey && !apiKey.trim())} onClick={() => void findModels()}>
@@ -172,12 +177,13 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
               </div>
               {provider.keyUrl && (
                 <span className="hint">
-                  {provider.keyOptional ? "Its key is on its admin page:" : "No key yet?"}{" "}
+                  No key yet?{" "}
                   <a href={provider.keyUrl} target="_blank" rel="noreferrer">
-                    {provider.keyOptional ? `Open ${provider.label}'s admin page` : `Get one from ${provider.label}`} ↗
+                    Get one from {provider.label} ↗
                   </a>
                 </span>
               )}
+              {provider.keyOptional && <span className="hint">The key you set in {provider.label}. Leave it empty if you turned its key check off.</span>}
             </label>
           )}
 
@@ -228,13 +234,15 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
 
           {error && <p className="alert error" role="alert">{error}</p>}
 
-          <details className="advanced">
-            <summary>Advanced</summary>
-            <label className="field">
-              <span>Server address</span>
-              <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
-            </label>
-          </details>
+          {!provider.keyOptional && (
+            <details className="advanced">
+              <summary>Advanced</summary>
+              <label className="field">
+                <span>Server address</span>
+                <input value={baseUrl} spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />
+              </label>
+            </details>
+          )}
         </div>
       )}
 

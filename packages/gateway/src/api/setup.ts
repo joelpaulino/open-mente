@@ -124,7 +124,8 @@ async function state(home: string) {
       kind: p.kind,
       blurb: p.blurb,
       keyUrl: p.keyUrl,
-      baseUrl: p.baseUrl,
+      // The address saved for it (oMLX's port is the person's choice), else its default.
+      baseUrl: resolveProvider(p.id, config.models.providers)?.baseUrl ?? p.baseUrl,
       keyOptional: !!p.keyOptional,
       hasKey: p.kind === "api-key" || p.keyOptional ? !!keyToList(p, await resolveApiKey(p, config, home)) : true,
     })),
@@ -164,7 +165,10 @@ export async function handleSetup(
     }
 
     case "GET /api/setup/detect": {
-      sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl) });
+      // Local servers are looked for at the addresses saved for them, not only their defaults.
+      const { config } = await loadConfigSafe(home);
+      const providers = BUILT_IN_PROVIDERS.map((p) => resolveProvider(p.id, config.models.providers) ?? p);
+      sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl, providers) });
       return true;
     }
 
