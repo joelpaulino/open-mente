@@ -901,6 +901,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .note-list .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-open { display: grid; gap: 10px; min-width: 0; }
 .note-bar, .note-foot { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+/* Deleting a note: the question and its two answers in one bar, in place of the note's actions. */
+.note-foot.note-delete { padding: 8px 10px; border: 1px solid var(--err); border-radius: var(--radius); background: var(--err-soft); font-size: 13.5px; font-weight: 550; }
 .note-saved { font-size: 13px; }
 .note-title { font-size: 20px; font-weight: 650; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 0; background: transparent; color: inherit; }
 .note-title:focus { outline: none; border-bottom-color: var(--accent); }
@@ -942,6 +944,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 /* Notes beside a session: the tutor's drawer, a little wider */
 .notes-drawer { width: min(440px, calc(100vw - 32px)); }
 .notes-drawer-body { flex: 1; overflow-y: auto; padding-right: 4px; }
+/* In a drawer the notebook fills it, and its footer (the tutor reads it; New note, New question) stays at the bottom. */
+.notebook.with-foot { min-height: 100%; display: flex; flex-direction: column; }
+.notebook.with-foot > .notebook-foot { position: sticky; bottom: 0; margin-top: auto; display: grid; gap: 10px; margin-right: -4px; padding: 12px 4px 2px 0; border-top: 1px solid var(--line); background: var(--surface); }
 .graph-drawer { width: min(520px, calc(100vw - 32px)); overflow-y: auto; }
 .graph-panel { display: grid; gap: 10px; }
 .graph-equation { overflow-x: auto; }

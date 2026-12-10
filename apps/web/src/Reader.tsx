@@ -408,6 +408,7 @@ export function Reader({
               openNoteId={notes.noteId}
               openSeq={notes.openSeq}
               compact
+              footer
               onChanged={() => data && void readHighlights(data.source.goalSlug)}
               notFound={new Set(noteMarks.missing)}
               onShow={(note) => {

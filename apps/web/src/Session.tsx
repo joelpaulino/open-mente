@@ -1283,6 +1283,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               openSeq={notes.openSeq}
               refresh={notes.refresh}
               compact
+              footer
               onChanged={() => setSavedSeq((n) => n + 1)}
               notFound={new Set(marks.missing)}
               onShow={(note) => {
