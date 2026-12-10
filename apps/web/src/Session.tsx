@@ -293,7 +293,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
           {rubric && (
             <details>
               <summary>What a full answer covers</summary>
-              <ul className="rubric">{rubric.map((r) => <li key={r}>{r}</li>)}</ul>
+              <ul className="rubric">{rubric.map((r) => <li key={r}><MathText text={r} /></li>)}</ul>
             </details>
           )}
         </div>
