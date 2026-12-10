@@ -513,7 +513,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     }
   }
 
-  // Partway through a session on another concept when the learner chose one to study.
   // The concept this page is about when the learner chose it ("Study"): every retry, "new session"
   // and regenerate stays on it rather than falling back to the roadmap's next concept.
   const chosenRef = useRef<string | null>(conceptId);

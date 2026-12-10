@@ -298,6 +298,25 @@ describe("the lesson queue", () => {
     expect(written).toEqual(["Photosynthesis", "Respiration", "Osmosis"]);
   });
 
+  it("takes a lesson set aside as the next lesson when it is next; finds one with a focus; isn't queued again (PK1)", async () => {
+    // Under way on the roadmap's next concept, then set aside for another, which is then finished.
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true });
+    const other = await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    store.updateSession(other.id, { status: "done", endedAt: true });
+    expect(preparer.shelvedNext(goalId)?.id).toBe(first.id); // the scheduler prepares nothing
+    expect((await preparer.ensure(goalId)).id).toBe(first.id);
+    // A lesson with a focus, set aside before it was started: its row (no focus asked) opens it.
+    const focused = await preparer.ensure(goalId, undefined, false, concept.Osmosis!, "only water potential");
+    await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    // The queue doesn't build it again.
+    const queued = await add("Osmosis");
+    expect(queued.status).toBe(409);
+    expect(JSON.stringify(queued.body)).toContain("is ready already: Start it.");
+    expect((await preparer.ensure(goalId, undefined, false, concept.Osmosis!, null)).id).toBe(focused.id);
+    expect(written).toEqual(["Photosynthesis", "Respiration", "Osmosis", "Respiration"]);
+  });
+
   it("moves a lesson, and refuses one that can't be studied", async () => {
     mode = "hang";
     queue.hold(true);

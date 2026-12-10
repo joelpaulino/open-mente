@@ -39,6 +39,7 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   const own = f.session?.focusId === c.id ? f.session : null;
   const parked = f.parked.filter((p) => p.conceptId === c.id);
   if (own?.status === "active" || parked.some((p) => p.status === "active")) return { kind: "open" };
+  // A lesson set aside before it was started (PK1) waits behind mastery and reviews, like a failed build.
   const items = f.queue.filter((i) => i.conceptId === c.id);
   const find = (state: QueueItem["state"]) => items.find((i) => i.state === state);
   const waiting = find("waiting");
@@ -47,9 +48,10 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   if (building) return { kind: "building", item: building };
   const ready = find("ready");
   if (ready) return { kind: "built", item: ready };
-  if ((own?.status === "ready" && own.fresh) || parked.length) return { kind: "built", item: null };
+  if (own?.status === "ready" && own.fresh) return { kind: "built", item: null };
   // A failed build matters only while nothing better stands: a lesson ready to start, or the concept mastered.
   if (c.status === "mastered") return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
+  if (parked.length) return { kind: "built", item: null };
   const failed = find("failed");
   if (failed) return { kind: "failed", item: failed };
   return { kind: "new" };

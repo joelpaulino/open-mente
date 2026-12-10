@@ -40,6 +40,8 @@ describe("a concept row's state (T4)", () => {
     // A lesson set aside when another was opened (PK1): under way, it is continued; not started, it is started.
     expect(rowState(c, facts({ session: { status: "active", fresh: true, focusId: "b" }, parked: [{ conceptId: "a", status: "active" }] })).kind).toBe("open");
     expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "ready" }] }))).toEqual({ kind: "built", item: null });
+    // Mastered with cards due, reviewing comes before a lesson set aside unstarted.
+    expect(rowState({ id: "a", status: "mastered" }, facts({ dueCards: 2, parked: [{ conceptId: "a", status: "ready" }] })).kind).toBe("due");
   });
 
   it("is due for review when mastered with cards due, and mastered otherwise", () => {
