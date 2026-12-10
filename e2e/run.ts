@@ -773,6 +773,14 @@ try {
   await notes.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
   await shot(page, "05e-notes-beside-session");
   log("notebook: highlight added as a quote card; note written with bold, a link and a formula");
+  // The drawer's footer (whether the tutor reads it; New note, New question) stays at its bottom.
+  await notes.getByRole("button", { name: "← All notes" }).click();
+  const foot = notes.locator(".notebook-foot");
+  await foot.getByRole("button", { name: "New note" }).waitFor({ timeout: 5_000 });
+  const footBox = (await foot.boundingBox())!;
+  const drawerBox = (await notes.boundingBox())!;
+  if (drawerBox.y + drawerBox.height - (footBox.y + footBox.height) > 40) throw new Error("the notes drawer's footer isn't at its bottom");
+  await shot(page, "05e1-notes-drawer-footer");
   await notes.getByRole("button", { name: "Close" }).click();
   // Highlights stay visible (NB6): the passage is marked in the lesson, with the note marker because it has
   // your words; pointing at it shows them, and clicking it opens the note.
@@ -807,8 +815,13 @@ try {
   await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
   await page.evaluate(() => getSelection()?.removeAllRanges());
   await page.waitForFunction(() => Number(document.querySelector<HTMLElement>("[data-note-marks]")?.dataset.noteMarks ?? 0) >= 2, undefined, { timeout: 10_000 });
-  const markedAgain = (await marked.boundingBox())!;
-  await page.mouse.click(markedAgain.x + 60, markedAgain.y + 12);
+  // On the marked passage itself, wherever it starts in the paragraph (that depends on what the lesson says).
+  const markedAgain = await page.evaluate(() => {
+    const range = [...(CSS.highlights.get("note-passage") as unknown as Set<Range>)][0]!;
+    const r = [...range.getClientRects()].find((b) => b.width > 8)!;
+    return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(markedAgain.x, markedAgain.y);
   const choices = page.locator(".note-choices");
   await choices.waitFor({ timeout: 5_000 });
   if ((await choices.getByRole("menuitem").count()) < 2) throw new Error("two notes on one passage should both be offered");

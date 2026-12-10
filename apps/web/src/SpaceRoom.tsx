@@ -238,7 +238,7 @@ export function SpaceRoom({
             </div>
           )}
           <div hidden={tab !== "notebook"} className="space-notes">
-            {notebookId !== null && <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact onShow={(note) => {
+            {notebookId !== null && <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact footer onShow={(note) => {
               // A passage of one of this space's documents: that document, at the passage.
               const id = note.origin?.kind === "resource" ? note.origin.resourceId : undefined;
               if (id !== undefined && view?.material.some((m) => m.sourceId === id) && note.quote) return void open(id, { find: note.quote });

@@ -1,5 +1,4 @@
 import { FormulaText } from "./MathText.tsx";
-import { ConfirmButton } from "./Confirm.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { Note, Notebook, NoteHit, NoteInput, NoteSummary } from "./api.ts";
@@ -55,6 +54,7 @@ export function NotebookPane({
   openSeq = 0,
   refresh = 0,
   compact = false,
+  footer = false,
   movable = [],
   onChanged,
   onShow,
@@ -65,6 +65,8 @@ export function NotebookPane({
   openSeq?: number;
   refresh?: number;
   compact?: boolean;
+  /** In a drawer: whether the tutor reads it, and New note / New question, are in a footer fixed at its bottom. */
+  footer?: boolean;
   movable?: Notebook[];
   onChanged?: () => void;
   /** Show the passage a note was highlighted on, in its document or its lesson (NB6). A message back says why it can't be. */
@@ -78,6 +80,9 @@ export function NotebookPane({
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   // The open note, with its document as the editor started from it (the editor holds what's typed since).
   const [note, setNote] = useState<Note | null>(null);
+  // Deleting the open note: asked in a bar of its own, in place of the note's actions.
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => setDeleting(false), [note?.id]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [fresh, setFresh] = useState<number | null>(null);
@@ -211,19 +216,57 @@ export function NotebookPane({
 
   if (!book) return error ? <p className="error-text">{error}</p> : <p className="muted thinking">Opening your notebook…</p>;
   const others = movable.filter((b) => b.id !== book.id);
+  // The open note's own controls: whether the tutor reads it, what it is, where it goes, and deleting it.
+  const noteFoot = (note: Note) =>
+    deleting ? (
+      <div className="note-foot note-delete" role="alertdialog" aria-label="Delete this note" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setDeleting(false))}>
+        <span>Delete this note? It can't be undone.</span>
+        <span className="row-end">
+          <button type="button" className="btn ghost small" autoFocus onClick={() => setDeleting(false)}>Cancel</button>
+          <button type="button" className="btn danger small" onClick={() => (setDeleting(false), void remove(note))}>Delete it</button>
+        </span>
+      </div>
+    ) : (
+      <div className="note-foot">
+        <Switch on={note.tutorReads} label="Your tutor reads this note" hint="Off: your tutor skips this note." onChange={(on) => edit(note.id, { tutorReads: on })} />
+        <span className="row-end">
+          {note.kind !== "explanation" && (
+            <button type="button" className="btn ghost small" onClick={() => edit(note.id, { kind: note.kind === "question" ? "note" : "question" })}>
+              {note.kind === "question" ? "Make it a plain note" : "Make it a question"}
+            </button>
+          )}
+          {others.length > 0 && (
+            <select aria-label="Move to another notebook" value="" onChange={(e) => e.target.value && void move(note, Number(e.target.value))}>
+              <option value="">Move to…</option>
+              {others.map((b) => <option key={b.id} value={b.id}>{b.kind === "general" ? "General notes" : b.title}</option>)}
+            </select>
+          )}
+          <button type="button" className="btn danger secondary small" onClick={() => setDeleting(true)}>Delete note</button>
+        </span>
+      </div>
+    );
+  const reads = (
+    <Switch
+      on={book.tutorReads}
+      label="Your tutor reads this notebook"
+      hint="Your tutor uses these notes when it writes lessons and answers you. Grading never sees them."
+      onChange={(on) => void api.setNotebookTutorReads(book.id, on).then(setBook).catch((e) => setError((e as Error).message))}
+    />
+  );
+  const actions = (
+    <div className="actions">
+      <button type="button" className="btn" onClick={() => void create()}>New note</button>
+      <button type="button" className="btn secondary" onClick={() => void create("question")} title="Something you still want to understand: your tutor sees it first and comes back to it">New question</button>
+    </div>
+  );
   return (
-    <div className={`notebook ${compact ? "compact" : ""}`}>
+    <div className={`notebook ${compact ? "compact" : ""} ${footer ? "with-foot" : ""}`}>
       <div className="notebook-head">
         <div>
           <h2>{book.kind === "general" ? "General notes" : book.title}</h2>
           {book.kind === "kept" && <p className="hint">Notes kept from a goal you deleted.</p>}
         </div>
-        <Switch
-          on={book.tutorReads}
-          label="Your tutor reads this notebook"
-          hint="Your tutor uses these notes when it writes lessons and answers you. Grading never sees them."
-          onChange={(on) => void api.setNotebookTutorReads(book.id, on).then(setBook).catch((e) => setError((e as Error).message))}
-        />
+        {!footer && reads}
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {note ? (
@@ -282,30 +325,11 @@ export function NotebookPane({
             <NoteEditor key={note.id} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
           </Suspense>
           {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
-          <div className="note-foot">
-            <Switch on={note.tutorReads} label="Your tutor reads this note" hint="Off: your tutor skips this note." onChange={(on) => edit(note.id, { tutorReads: on })} />
-            <span className="row-end">
-              {note.kind !== "explanation" && (
-                <button type="button" className="btn ghost small" onClick={() => edit(note.id, { kind: note.kind === "question" ? "note" : "question" })}>
-                  {note.kind === "question" ? "Make it a plain note" : "Make it a question"}
-                </button>
-              )}
-              {others.length > 0 && (
-                <select aria-label="Move to another notebook" value="" onChange={(e) => e.target.value && void move(note, Number(e.target.value))}>
-                  <option value="">Move to…</option>
-                  {others.map((b) => <option key={b.id} value={b.id}>{b.kind === "general" ? "General notes" : b.title}</option>)}
-                </select>
-              )}
-              <ConfirmButton key={note.id} className="btn danger secondary small" ask="Delete this note? It can't be undone." yes="Delete it" onConfirm={() => void remove(note)}>Delete note</ConfirmButton>
-            </span>
-          </div>
+          {!footer && noteFoot(note)}
         </div>
       ) : (
         <>
-          <div className="actions">
-            <button type="button" className="btn" onClick={() => void create()}>New note</button>
-            <button type="button" className="btn secondary" onClick={() => void create("question")} title="Something you still want to understand: your tutor sees it first and comes back to it">New question</button>
-          </div>
+          {!footer && actions}
           {notes.length === 0 ? (
             <p className="muted">No notes yet. Write one, or highlight something in a lesson and choose <strong>Add note</strong>.</p>
           ) : (
@@ -325,6 +349,16 @@ export function NotebookPane({
             </ul>
           )}
         </>
+      )}
+      {footer && (
+        <div className="notebook-foot">
+          {note ? noteFoot(note) : (
+            <>
+              {reads}
+              {actions}
+            </>
+          )}
+        </div>
       )}
     </div>
   );
