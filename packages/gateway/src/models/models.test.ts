@@ -194,6 +194,23 @@ describe("failover", () => {
     expect(asked).toEqual([24_000, 8192]);
   });
 
+  it("asks Anthropic models for low effort when the call does, and no other provider", async () => {
+    const asked: (string | undefined)[] = [];
+    const s: Streamer = {
+      streamSimple: (_model, _context, options) =>
+        (async function* () {
+          asked.push(options?.reasoning);
+          yield { type: "done", reason: "stop" } as StreamEvent;
+        })(),
+    };
+    const anthropic = (ref: string): Promise<ModelTarget> =>
+      Promise.resolve({ provider: { ...resolveProvider("anthropic")!, id: ref.split("/")[0]! }, modelId: ref.split("/")[1]!, apiKey: "k" });
+    await streamWithFallback(s, ["a/one"], config, { messages: [] }, () => {}, anthropic, { effort: "low" });
+    await streamWithFallback(s, ["a/one"], config, { messages: [] }, () => {}, anthropic);
+    await streamWithFallback(s, ["a/one"], config, { messages: [] }, () => {}, target, { effort: "low" });
+    expect(asked).toEqual(["low", undefined, undefined]);
+  });
+
   it("reports every failure when the whole chain fails", async () => {
     const s = streamer({ "a/one": [fail("x")], "b/two": [fail("y")] });
     const err = await streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target).catch((e: unknown) => e);

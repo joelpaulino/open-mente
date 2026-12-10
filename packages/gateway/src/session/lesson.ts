@@ -114,6 +114,12 @@ export interface LessonReading {
 export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[]; reading?: LessonReading };
 
 /** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
+/**
+ * A lesson is long JSON. Thinking counts against the output limit, so the model thinks briefly
+ * and the limit leaves room to spare; only the tokens used are paid for.
+ */
+const LESSON_CALL = { maxTokens: 48_000, effort: "low" } as const;
+
 const lessonProse = (l: Lesson): string => [l.intro, ...(l.explore ?? []), ...l.sections.flatMap((s) => [s.body, s.rule ?? "", s.note ?? ""]), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
@@ -207,7 +213,7 @@ export async function generateLesson(
   ]
     .filter(Boolean)
     .join("\n");
-  let { value, model } = await jsonCall(deps, "tutor", "lesson", SYSTEM, user, LessonSchema, { maxTokens: 24_000 });
+  let { value, model } = await jsonCall(deps, "tutor", "lesson", SYSTEM, user, LessonSchema, LESSON_CALL);
   // Written for a grade (D100): how hard it reads is measured by code, and a lesson that reads above
   // the grade's band is asked for once more, simpler. The second is kept either way; what it measures is shown.
   let reading: LessonReading | undefined;
@@ -224,7 +230,7 @@ export async function generateLesson(
           SYSTEM,
           `${user}\n\nA first version of this lesson read ${measured}: too hard for ${gradeLabel(goal.audienceGrade)}. Write the lesson with shorter sentences (about ${band.sentenceWords} words at most) and plainer words; say each needed term in everyday words when it first appears. JSON only.`,
           LessonSchema,
-          { maxTokens: 24_000 },
+          LESSON_CALL,
         );
         value = again.value;
         model = again.model;

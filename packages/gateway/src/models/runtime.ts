@@ -102,6 +102,11 @@ export interface StreamOptions {
   images?: boolean;
   /** An earlier model in the chain failed (recorded in the usage ledger). */
   fallback?: boolean;
+  /**
+   * Think briefly: Claude models that always think spend part of the output limit on it. Sent to
+   * Anthropic models only; on other providers asking for an effort can turn thinking on.
+   */
+  effort?: "low";
 }
 
 const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
@@ -129,6 +134,7 @@ export async function streamText(
     for await (const event of streamer.streamSimple(buildModel(target, options.images ?? false, options.maxTokens), context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
+      ...(options.effort && target.provider.api === "anthropic-messages" ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
     })) {
