@@ -317,6 +317,17 @@ describe("the lesson queue", () => {
     expect(written).toEqual(["Photosynthesis", "Respiration", "Osmosis", "Respiration"]);
   });
 
+  it("removes a lesson set aside, and only that one (PK1)", async () => {
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true });
+    const current = await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    const removed = await call("POST", `/api/goals/${slug}/session/parked/remove`, { conceptId: concept.Photosynthesis });
+    expect((removed.body as unknown as { removed: number }).removed).toBe(1);
+    expect(store.session(first.id).status).toBe("discarded");
+    expect(store.currentSession(goalId)?.id).toBe(current.id); // the lesson shown is left alone
+    expect(preparer.parked(goalId)).toEqual([]);
+  });
+
   it("moves a lesson, and refuses one that can't be studied", async () => {
     mode = "hang";
     queue.hold(true);
