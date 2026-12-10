@@ -4,7 +4,7 @@ import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig
 import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
-import { BUILT_IN_PROVIDERS, KEEP_ALIVE, resolveProvider, type ProviderInfo } from "../models/providers.ts";
+import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -28,7 +28,7 @@ const ConnectionSchema = z.strictObject({
     .string()
     .trim()
     .max(20)
-    .refine((v) => v === "" || KEEP_ALIVE.test(v), "Keep the model loaded: a length like 10m or 24h, seconds like 3600, -1 to keep it loaded, or 0.")
+    .refine((v) => v === "" || isKeepAlive(v), "Keep the model loaded: a length like 10m or 24h, seconds like 3600, -1 to keep it loaded, or 0.")
     .optional(),
 });
 type Connection = z.infer<typeof ConnectionSchema>;

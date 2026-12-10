@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import JSON5 from "json5";
 import { z } from "zod";
 import { parseModelRef } from "./models/refs.ts";
-import { KEEP_ALIVE } from "./models/providers.ts";
+import { isKeepAlive } from "./models/providers.ts";
 
 /** Root for config, credentials and (later) state. `OPENMENTE_HOME` overrides `~/.openmente`. */
 export function openmenteHome(): string {
@@ -52,7 +52,7 @@ export const ConfigSchema = z.strictObject({
             label: z.string().optional(),
             api: z.string().optional(),
             baseUrl: z.url().optional(),
-            keepAlive: z.string().regex(KEEP_ALIVE).optional(),
+            keepAlive: z.string().refine(isKeepAlive).optional(),
           }),
         )
         .prefault({}),
