@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { resolveProvider } from "../models/providers.ts";
 import { jsonCall } from "./llm.ts";
 
 describe("a structured call cut off at its output limit", () => {
@@ -33,5 +34,22 @@ describe("a structured call cut off at its output limit", () => {
     const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
     const { value } = await jsonCall(deps, "tutor", "lesson", "Write a lesson.", "On limits.", z.object({ title: z.string() }), { maxTokens: 24_000 });
     expect(value.title).toBe("Limits");
+  });
+});
+
+describe("a structured call's effort", () => {
+  it("reaches the model on every attempt", async () => {
+    const asked: (string | undefined)[] = [];
+    const streamer: Streamer = {
+      streamSimple: (_m, _c, options) =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          asked.push(options?.reasoning);
+          yield { type: "text_delta", delta: "not json" };
+          yield { type: "done", reason: "stop" };
+        })(),
+    };
+    const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "anthropic/claude-opus-5-5" } }), resolve: async () => ({ provider: resolveProvider("anthropic")!, modelId: "claude-opus-5-5", apiKey: "k" }) };
+    await jsonCall(deps, "tutor", "lesson", "Write a lesson.", "On effort.", z.object({ title: z.string() }), { effort: "low" }).catch(() => {});
+    expect(asked).toEqual(["low", "low"]);
   });
 });

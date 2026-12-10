@@ -103,8 +103,8 @@ export interface StreamOptions {
   /** An earlier model in the chain failed (recorded in the usage ledger). */
   fallback?: boolean;
   /**
-   * Think briefly: Claude models that always think spend part of the output limit on it. Sent to
-   * Anthropic models only; on other providers asking for an effort can turn thinking on.
+   * Think briefly: Claude 5 models always think, and thinking spends the output limit. Sent to
+   * those only: on any other model asking for an effort can turn thinking on.
    */
   effort?: "low";
 }
@@ -131,10 +131,11 @@ export async function streamText(
   let status: "ok" | "error" | "cancelled" = "error";
   const started = performance.now();
   try {
-    for await (const event of streamer.streamSimple(buildModel(target, options.images ?? false, options.maxTokens), context, {
+    const model = buildModel(target, options.images ?? false, options.maxTokens);
+    for await (const event of streamer.streamSimple(model, context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
-      ...(options.effort && target.provider.api === "anthropic-messages" ? { reasoning: options.effort } : {}),
+      ...(options.effort && heldBack(model) ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
     })) {

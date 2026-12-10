@@ -113,13 +113,13 @@ export interface LessonReading {
 }
 export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> & { workedExamples: WorkedExample[]; checkQuestions: CheckQuestion[]; reading?: LessonReading };
 
-/** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
 /**
  * A lesson is long JSON. Thinking counts against the output limit, so the model thinks briefly
  * and the limit leaves room to spare; only the tokens used are paid for.
  */
 const LESSON_CALL = { maxTokens: 48_000, effort: "low" } as const;
 
+/** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
 const lessonProse = (l: Lesson): string => [l.intro, ...(l.explore ?? []), ...l.sections.flatMap((s) => [s.body, s.rule ?? "", s.note ?? ""]), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
