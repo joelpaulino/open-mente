@@ -21,4 +21,17 @@ describe("a structured call cut off at its output limit", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain("Write it more briefly.");
   });
+
+  it("is used when its JSON was complete and only what followed was cut off", async () => {
+    const streamer: Streamer = {
+      streamSimple: () =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          yield { type: "text_delta", delta: '```json\n{"title": "Limits"}\n```\nAnd one more thing' };
+          yield { type: "done", reason: "length" };
+        })(),
+    };
+    const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
+    const { value } = await jsonCall(deps, "tutor", "lesson", "Write a lesson.", "On limits.", z.object({ title: z.string() }), { maxTokens: 24_000 });
+    expect(value.title).toBe("Limits");
+  });
 });
