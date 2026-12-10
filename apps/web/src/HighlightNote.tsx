@@ -10,8 +10,8 @@ const written = (doc: Record<string, unknown> | null) => !!doc && /"type":"(text
 
 /**
  * A note on a highlight (NB5, D64): a small editor by the selected passage, with the passage as a
- * quote card and a box below it for your own words. Save keeps both in the notebook you pick; with
- * nothing written, the passage alone. ⌘↵ saves, Esc cancels.
+ * quote card and a box below it for your own words, with a title if you like. Save keeps both in the notebook
+ * you pick; with nothing written, the passage alone. ⌘↵ saves, Esc cancels.
  */
 export function HighlightNote({
   quote,
@@ -34,6 +34,7 @@ export function HighlightNote({
   const [book, setBook] = useState(notebookId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
   const doc = useRef<Record<string, unknown> | null>(null);
   useEffect(() => {
     let live = true;
@@ -48,14 +49,14 @@ export function HighlightNote({
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.addNote(book, { quote, origin, ...(written(doc.current) ? { doc: doc.current! } : {}) }));
+      onSaved(await api.addNote(book, { quote, origin, ...(title.trim() ? { title: title.trim() } : {}), ...(written(doc.current) ? { doc: doc.current! } : {}) }));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
   }
   const WIDTH = 400;
-  const HEIGHT = 330;
+  const HEIGHT = 370;
   // Below the selection; above it when there's no room below and there is above.
   const top = at.bottom + 8 + HEIGHT <= window.innerHeight || at.top - HEIGHT - 8 < 8 ? Math.max(8, Math.min(at.bottom + 8, window.innerHeight - HEIGHT - 8)) : at.top - HEIGHT - 8;
   return (
@@ -76,6 +77,7 @@ export function HighlightNote({
       // Esc cancels, unless something inside used it (leaving a formula, closing the @ menu).
       onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && onCancel()}
     >
+      <input className="note-title note-title-inline" value={title} maxLength={200} placeholder="Title (optional)" aria-label="Title" onChange={(e) => setTitle(e.target.value)} />
       <figure className="quote-card">
         <blockquote><FormulaText text={quote} /></blockquote>
       </figure>
