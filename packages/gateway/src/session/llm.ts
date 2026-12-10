@@ -66,6 +66,12 @@ async function jsonCallInner<S extends z.ZodType>(
       deps.resolve ?? resolveTarget,
       { maxTokens: opts.maxTokens ?? 16_000, ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
     );
+    // Cut off at the output limit: say so, rather than what that does to the JSON ("Unterminated string").
+    if (r.stopReason === "length") {
+      lastError = `it was cut off at the ${(opts.maxTokens ?? 16_000).toLocaleString("en-US")}-token limit before it ended`;
+      prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}. Write it more briefly.\nReturn the complete JSON object only, in a \`\`\`json code block.`;
+      continue;
+    }
     try {
       const parsed = schema.safeParse(extractJson(r.text));
       if (parsed.success) return { value: parsed.data, model: r.ref };
