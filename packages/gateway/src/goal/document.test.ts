@@ -103,5 +103,9 @@ describe("a goal's course document (D97)", () => {
     expect(lessonDocumentTokens(store, goal.id)).toBe(0);
     // Nothing in the document about it: nothing is said.
     expect(documentForConcept(store, goal.id, { title: "Photosynthesis", masteryCriteria: "Describe the light reactions" })).toBeNull();
+    // A formula's LaTeX command names (\\left, \\right) aren't words of the criteria: a page full of "right" isn't about it.
+    await post(`/api/goals/${goal.slug}/document`, { title: "Directions", pages: ["Turn right, right again, then right, right, right and right.", "Nothing here."] });
+    expect(documentForConcept(store, goal.id, { title: "Photosynthesis", masteryCriteria: "Evaluates $\\left( 1 + \\frac{r}{n} \\right)^n$" })).toBeNull();
+    expect(documentForConcept(store, goal.id, { title: "Photosynthesis", masteryCriteria: "Says which way is right" })).not.toBeNull();
   });
 });

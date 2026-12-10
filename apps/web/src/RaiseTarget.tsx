@@ -4,6 +4,7 @@ import type { Estimate, ExtensionView, Goal, GoalInput, LowerSuggestion, PlanPro
 import { CostHint } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FitBanner, progressText } from "./PlanBuilder.tsx";
+import { InlineText } from "./MathText.tsx";
 
 type Level = GoalInput["targetLevel"];
 const LEVELS: { value: Level; label: string; hint: string }[] = [
@@ -159,7 +160,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
             <ul className="rubric">
               {m.conceptKeys.map((k) => {
                 const c = ext.concepts.find((x) => x.key === k);
-                return c ? <li key={k}><strong>{c.title}</strong> · {c.estHours} h — {c.masteryCriteria}</li> : null;
+                return c ? <li key={k}><strong>{c.title}</strong> · {c.estHours} h — <InlineText text={c.masteryCriteria} /></li> : null;
               })}
             </ul>
             <p className="hint"><strong>Checkpoint:</strong> {m.checkpoint}</p>

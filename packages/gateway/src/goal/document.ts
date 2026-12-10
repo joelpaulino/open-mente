@@ -157,7 +157,8 @@ export function documentForConcept(store: Store, goalId: string, concept: { titl
   const info = documentInfo(store, goalId);
   if (!info) return null;
   const title = wordsOf(concept.title);
-  const more = wordsOf(concept.masteryCriteria).filter((w) => !title.includes(w));
+  // (LaTeX command names, like \right or \text, aren't words of the criteria.)
+  const more = wordsOf(concept.masteryCriteria.replace(/\\[a-zA-Z]+/g, " ")).filter((w) => !title.includes(w));
   if (!title.length && !more.length) return null;
   const scored = pagesOf(store, goalId)
     .map((p) => {

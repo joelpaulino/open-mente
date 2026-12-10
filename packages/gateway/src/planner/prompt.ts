@@ -69,7 +69,7 @@ Rules:
 - Size honestly. When an item is a whole subject in itself (for example "Calculus" inside a goal about becoming a quant: it needs its own sequence of many concepts, far more than 10 hours), don't squeeze it into one concept and don't expand it here either: give it one item with "big": true and its honest estHours (up to 80). It gets its own roadmap when the learner reaches it. Use big only for such items; everything a few lessons can teach stays an ordinary concept.
 - prereqs lists only concepts that genuinely must be mastered first. No cycles.
 - Every concept belongs to exactly one milestone. Milestones are in learning order, so a concept's prerequisites are in the same or an earlier milestone.
-- masteryCriteria must be checkable: what the learner can do, not what they have read.
+- masteryCriteria must be checkable: what the learner can do, not what they have read. It writes mathematics as LaTeX in $...$ (for example $f(a+h) \\approx f(a) + f'(a)h$), never as plain text like x^2 or e^r; titles stay plain words.
 - pack is the kind of teaching material the concept needs: math (pure math: calculation or proof), science (physics, chemistry, biology, earth science, including their calculations with units), programming (writing Python code: its exercises run in Python, so use it only when the goal is Python or language-neutral programming; other languages → general), history, writing, visual-art (images and visual analysis), or general.
 - estHours are honest estimates for this learner at their starting level. Do not shrink the plan to fit their time; the app checks feasibility itself.
 - Describe only the plan. Don't promise app features such as placement tests, diagnostics or reminders.

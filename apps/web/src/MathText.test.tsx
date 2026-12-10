@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { displayTex, FormulaText, MathText, tableCells, unescapeTex } from "./MathText.tsx";
+import { displayTex, FormulaText, InlineText, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("a quoted passage (FormulaText)", () => {
   const shown = (t: string) => renderToStaticMarkup(<FormulaText text={t} />);
@@ -12,6 +12,17 @@ describe("a quoted passage (FormulaText)", () => {
   });
   it("is not read as Markdown: code, stars, hashes and list marks are the passage's own", () => {
     for (const own of ["x**2 + y**2", "def f(x):\n    return x * 2", "a *b* c", "# of users", "- 5 apples\n3) third", "| a | b |", "costs $5 and $10"]) expect(shown(own)).toBe(own.replace(/&/g, "&amp;"));
+  });
+});
+
+describe("a concept's mastery criteria (InlineText)", () => {
+  it("draws its formulas inside the line, and leaves plain criteria as written", () => {
+    const html = renderToStaticMarkup(<p><InlineText text={"Estimates changes with $f(a+h) \\approx f(a) + f'(a)h$ and evaluates $(1 + r/n)^n \\to e^r$."} /></p>);
+    expect(html).toContain("katex");
+    expect(html).not.toContain("katex-error");
+    expect(html).not.toContain("$");
+    expect(html).not.toMatch(/<p>.*<p>/);
+    expect(renderToStaticMarkup(<InlineText text="Explains why a limit exists" />)).toBe("Explains why a limit exists");
   });
 });
 

@@ -4,6 +4,7 @@ import { GRADES, gradeLabel, type ExtensionView, type Goal, type GoalInput, type
 import { gradeInText } from "./gradeInText.ts";
 import { RaiseTarget } from "./RaiseTarget.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { InlineText } from "./MathText.tsx";
 
 const KINDS: { value: GoalKind; label: string; hint: string }[] = [
   { value: "competence", label: "Get good at something", hint: "Build real competence, at your own pace" },
@@ -349,7 +350,7 @@ export function GoalForm({ first, weeklyHours, learnerGrade = null, editing, roa
           {!editing!.space && (
             <p className="hint">
               Target: <strong>{TARGETS.find((t) => t.value === editing!.targetLevel)?.label}</strong>
-              {editing!.targetNote ? ` (${editing!.targetNote})` : ""}. Your roadmap was planned for this level.
+              {editing!.targetNote ? <> (<InlineText text={editing!.targetNote} />)</> : ""}. Your roadmap was planned for this level.
             </p>
           )}
           <RaiseTarget goal={editing!} pending={extension} onApproved={() => onRaised?.()} onChanged={() => onProposalChanged?.()} />
