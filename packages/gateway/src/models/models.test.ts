@@ -194,6 +194,27 @@ describe("failover", () => {
     expect(asked).toEqual([24_000, 8192]);
   });
 
+  it("asks Claude 5 models for low effort when the call does, and no other model", async () => {
+    const asked: (string | undefined)[] = [];
+    const s: Streamer = {
+      streamSimple: (_model, _context, options) =>
+        (async function* () {
+          asked.push(options?.reasoning);
+          yield { type: "done", reason: "stop" } as StreamEvent;
+        })(),
+    };
+    const anthropic = (ref: string): Promise<ModelTarget> =>
+      Promise.resolve({ provider: resolveProvider("anthropic")!, modelId: ref.split("/")[1]!, apiKey: "k" });
+    const call = (ref: string, resolve: typeof target, effort?: "low") =>
+      streamWithFallback(s, [ref], config, { messages: [] }, () => {}, resolve, effort ? { effort } : {});
+    await call("anthropic/claude-opus-5-5", anthropic, "low");
+    await call("anthropic/claude-opus-5-5", anthropic);
+    // Opus 4.8 doesn't think unless asked: an effort would turn thinking on.
+    await call("anthropic/claude-opus-4-8", anthropic, "low");
+    await call("a/one", target, "low");
+    expect(asked).toEqual(["low", undefined, undefined, undefined]);
+  });
+
   it("reports every failure when the whole chain fails", async () => {
     const s = streamer({ "a/one": [fail("x")], "b/two": [fail("y")] });
     const err = await streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target).catch((e: unknown) => e);

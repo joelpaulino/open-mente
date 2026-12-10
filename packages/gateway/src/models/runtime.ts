@@ -102,6 +102,11 @@ export interface StreamOptions {
   images?: boolean;
   /** An earlier model in the chain failed (recorded in the usage ledger). */
   fallback?: boolean;
+  /**
+   * Think briefly: Claude 5 models always think, and thinking spends the output limit. Sent to
+   * those only: on any other model asking for an effort can turn thinking on.
+   */
+  effort?: "low";
 }
 
 const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
@@ -126,9 +131,11 @@ export async function streamText(
   let status: "ok" | "error" | "cancelled" = "error";
   const started = performance.now();
   try {
-    for await (const event of streamer.streamSimple(buildModel(target, options.images ?? false, options.maxTokens), context, {
+    const model = buildModel(target, options.images ?? false, options.maxTokens);
+    for await (const event of streamer.streamSimple(model, context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
+      ...(options.effort && heldBack(model) ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
     })) {
