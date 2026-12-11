@@ -873,10 +873,10 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         return <span className={`badge ${l.badge} concept-label`} {...(l.title ? { title: l.title } : {})}>{l.label}</span>;
                       })()}
                       {c.subgoal && (
-                        <button type="button" className="btn secondary small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
+                        <button type="button" className="btn secondary small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{c.status === "mastered" ? "Review" : c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
                       )}
                       {c.sameAs && (
-                        <button type="button" className="btn secondary small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>Open that goal</button>
+                        <button type="button" className="btn secondary small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>{c.status === "mastered" ? "Review" : "Open that goal"}</button>
                       )}
                       {/* A big topic's roadmap is its next step, so that stays on the row; breaking an ordinary concept down is in the menu at the end. */}
                       {!c.subgoal && c.big && c.status !== "mastered" && (
@@ -901,7 +901,17 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         // No menu: the same space, so this row's button lines up with the others'.
                         if (c.subgoal) return <span className="row-menu-space" aria-hidden="true" />;
                         const readItem: Item[] = read ? [{ label: c.status === "mastered" ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
-                        if (c.big) return <RowMenu label={`More for ${c.title}`} items={readItem} />;
+                        if (c.big)
+                          return (
+                            <>
+                              {c.status === "mastered" && read && (
+                                <button type="button" className="btn secondary small" title="Read the lesson you took, as it was: free, nothing is written again" onClick={read}>
+                                  Review
+                                </button>
+                              )}
+                              <RowMenu label={`More for ${c.title}`} items={readItem} />
+                            </>
+                          );
                         const state = rowState(c, { session: ownLesson, parked, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
                         const study = () => {
                           onStudy({ id: c.id, title: c.title });
@@ -976,22 +986,50 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             items = [...practice, ...removeParked, ...readItem];
                             break;
                           case "due":
-                            main = (
-                              // Just "Review": how many cards is on hover, not on the button.
-                              <button type="button" className="btn secondary small" title={`${state.cards} card${state.cards === 1 ? "" : "s"} due`} aria-expanded={reviewing === c.id} onClick={() => setReviewing(reviewing === c.id ? null : c.id)}>
-                                Review
-                              </button>
-                            );
-                            items = [...readItem, refresher, ...practice];
-                            break;
                           case "mastered":
-                            // A mastered lesson says "Review" like one with cards due; with none due it reopens the lesson.
-                            main = read && <button type="button" className="btn secondary small" title="Read the lesson you took, as it was: free, nothing is written again" onClick={read}>Review</button>;
+                            // Its button, Review, is set below.
                             items = [...readItem, refresher, ...practice];
                             break;
                           case "locked":
                             items = [...readItem, ...links];
                             break;
+                        }
+                        // A mastered lesson always says just "Review" (RV3). What it does: the cards due, else the refresher
+                        // lesson (continued, or started once built), else the lesson taken, else practice, else a refresher
+                        // built in the background. The rest stays in the menu.
+                        if (c.status === "mastered") {
+                          const busy = state.kind === "queued" || state.kind === "building";
+                          const status = state.kind === "queued" ? `Refresher queued, ${ordinal(state.position)} in line` : state.kind === "building" ? "Building a refresher lesson" : null;
+                          const [onReview, title]: [(() => void) | null, string] =
+                            state.kind === "due"
+                              ? [() => setReviewing(reviewing === c.id ? null : c.id), `${state.cards} card${state.cards === 1 ? "" : "s"} due`]
+                              : state.kind === "open"
+                                ? [study, "Continue your refresher lesson"]
+                                : state.kind === "built"
+                                  ? [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), "Start your refresher lesson: it is built, nothing is written again"]
+                                  : read
+                                    ? [read, "Read the lesson you took, as it was: free, nothing is written again"]
+                                    : c.practice
+                                      ? [() => onPractice(c.id), "Problems on this concept, without a lesson"]
+                                      : busy
+                                        ? [null, status ?? ""]
+                                        : [() => queue(c), `Build a refresher lesson in the background${cost}`];
+                          const willBuild = onReview !== null && !read && !c.practice && !["due", "open", "built"].includes(state.kind);
+                          main = (
+                            <span className={willBuild ? "row-build" : undefined}>
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                title={busy && onReview ? `${title} · ${status}` : title}
+                                disabled={!onReview}
+                                {...(state.kind === "due" ? { "aria-expanded": reviewing === c.id } : {})}
+                                onClick={() => onReview?.()}
+                              >
+                                Review
+                              </button>
+                              {willBuild && estimate && <CostHint estimate={estimate.session} />}
+                            </span>
+                          );
                         }
                         return (
                           <>
