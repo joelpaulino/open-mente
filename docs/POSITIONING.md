@@ -20,8 +20,9 @@ OpenMente leads to knowing.
 
 Other lines, each for its own place:
 - **Know what you know.** For Standing, evidence and exams.
-- **Note apps and second brains remember things for you. OpenMente makes sure *you* remember.** The
-  one-line contrast. Use it directly under the headline.
+- **Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.** The enemy in three
+  pictures everyone has lived. Use it directly under the headline.
+- **OpenMente makes learning stick.** What it is, in four words.
 - **An open mind, on your machine.** A play on the name (*mente* is "mind") for the privacy and
   local-first message. Use it as a section title or footer line, never as the headline.
 
@@ -43,7 +44,7 @@ Other lines, each for its own place:
 
 ## "Second brain"
 
-Use it only as the contrast above. Don't make it the category. The space is crowded (Obsidian, Notion,
+Not in public copy, not even as a contrast: it reads as forced, the space is crowded (Obsidian, Notion,
 Tana, Mem) and it stands for storage. Second-brain *features* are built only when they turn saving into
 knowing (the second-brain track in `PLAN.md`).
 
@@ -56,7 +57,7 @@ on a "how it works" page. Never in the headline: learners don't use the word.
 ## Words
 
 - **Use:** know, remember, evidence, prove, practice, your machine, your files, the AI you choose.
-- **Avoid:** second brain as what we are; "AI-powered" as the lead; revolutionize, supercharge,
+- **Avoid:** "second brain" (see above); "AI-powered" as the lead; revolutionize, supercharge,
   effortless, unlock. Learning takes effort, and we say so.
 - **Don't imply** code grades everything, or that no AI judgment is involved: a model grades most answers against a rubric. The mastery score is computed by code from those grades, so say "graded" and name the code checks (math, programs, multiple choice) where they apply.
 - **Don't promise** what isn't built. Features from the second-brain track stay out of public copy until
