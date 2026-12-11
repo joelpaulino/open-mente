@@ -59,3 +59,15 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
 
 /** "1st", "2nd", "3rd", "4th"… */
 export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+/**
+ * What a goal's next lesson is about ("Up next"), of its required concepts: this goal's own next concept first; a topic
+ * with its own roadmap only when nothing here is open. (Big topics rank like sub-goals: the gateway's sessions teach
+ * this goal's ordinary concepts first.) Studied in this goal's own lessons, or apart: in a roadmap of its own, or in
+ * another goal (D93).
+ */
+export function upNext<C extends Pick<ConceptView, "status" | "subgoal" | "big" | "sameAs">>(required: C[]): C | undefined {
+  const own = required.filter((c) => !c.subgoal && !c.big && !c.sameAs);
+  const apart = required.filter((c) => c.subgoal || c.big || c.sameAs);
+  return own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? apart.find((c) => c.status === "in_progress") ?? apart.find((c) => c.status === "ready");
+}

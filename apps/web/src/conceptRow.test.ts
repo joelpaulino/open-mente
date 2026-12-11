@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueueItem } from "./api.ts";
-import { ordinal, rowState, type RowFacts } from "./conceptRow.ts";
+import { ordinal, rowState, upNext, type RowFacts } from "./conceptRow.ts";
 
 const item = (conceptId: string, state: QueueItem["state"]): QueueItem => ({
   id: `q-${conceptId}`,
@@ -68,5 +68,15 @@ describe("a concept row's state (T4)", () => {
 
   it("counts places in the queue", () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]);
+  });
+});
+
+describe("what a goal's next lesson is about (upNext)", () => {
+  const c = (id: string, status: "mastered" | "in_progress" | "ready" | "locked", apart: Partial<{ big: boolean; subgoal: { slug: string; statement: string; planned: boolean; mastered: number; total: number }; sameAs: { conceptId: string; title: string; goalSlug: string; goalStatement: string } }> = {}) => ({ id, status, ...apart });
+  it("is this goal's own concept under way, then its next ready one, before anything studied apart", () => {
+    expect(upNext([c("a", "mastered"), c("b", "ready"), c("c", "in_progress")])?.id).toBe("c");
+    expect(upNext([c("big", "ready", { big: true }), c("b", "ready")])?.id).toBe("b");
+    expect(upNext([c("sub", "in_progress", { subgoal: { slug: "s", statement: "S", planned: true, mastered: 0, total: 3 } }), c("b", "locked")])?.id).toBe("sub");
+    expect(upNext([c("a", "mastered"), c("b", "locked")])).toBeUndefined();
   });
 });
