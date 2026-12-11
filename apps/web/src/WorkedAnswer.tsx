@@ -59,7 +59,8 @@ export function formulaPiece(tex: string, before: string, after: string): string
  * Also a tutor's question box, in a math or science chat (`compact`): the same, with the symbols folded away
  * behind a button, since the panel is narrow. `boxRef` gives the box to whoever needs to put the caret in it;
  * `onKeyDown` is the box's own (Enter sends a question); in compact, the box is at the full width with one row under
- * it: the tools at its start and `beside` (the cost and Send) at its end; `onWriting` says while a formula is being written (it isn't in the question yet).
+ * it: the tools at its start and `beside` (the cost and Send) at its end, with the formula being written or the
+ * symbols opened between the box and that row; `onWriting` says while a formula is being written (it isn't in the question yet).
  */
 export function WorkedAnswer({
   value,
@@ -243,14 +244,15 @@ export function WorkedAnswer({
         />
         {!compact && beside}
       </div>
+      {/* What is being written or picked sits between the question and Send, where it goes into the question. */}
+      {compact && panel}
+      {compact && editor}
       {compact && (
         <div className="composer-row">
           {tools}
           {beside && <div className="composer-send">{beside}</div>}
         </div>
       )}
-      {compact && panel}
-      {compact && editor}
       {value.includes("$") && (
         <div className="worked-preview">
           <span className="hint">As it reads:</span>
