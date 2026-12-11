@@ -2,11 +2,11 @@
 
 **Don't just save it. Know it.**
 
-Hand OpenMente something you want to learn: a goal, a textbook, a paper, a course syllabus. It plans the path, teaches each step, makes you explain and practice, and brings back what you're about to forget. Every answer you write is graded, and each concept carries a mastery score built from that work, so you can see what you actually know, and show it.
+Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.
 
-Note apps and second brains remember things for you. Chatbots answer, then forget you. OpenMente makes sure *you* remember.
+OpenMente makes learning stick. Give it a goal, a textbook, a paper or a syllabus. It plans the path, teaches each step, makes you explain it back, and returns to whatever you're starting to forget. Every answer you write is graded, so you know what you know, and can prove it.
 
-It runs on your Mac with the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. What it knows about you stays on your machine, in a database and plain Markdown files you can read. No account, no telemetry.
+Your mind, your machine, the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. Everything it knows about you stays on your Mac, in a database and plain Markdown files you can read. No account. No telemetry.
 
 ## What it does
 
