@@ -53,10 +53,10 @@ Other lines, each for its own place:
 
 1. **Parents teaching their kids, and learning themselves**: one app for the household, each learner with
    their own courses, level and record. Message: every mind gets its own school.
-1. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
+2. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
    a job, a career change). Message: Know it, Keep it.
-2. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).
-3. **Developers and the local-first crowd**: they hear about it first and pass it on. Message: Own it,
+3. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).
+4. **Developers and the local-first crowd**: they hear about it first and pass it on. Message: Own it,
    plus "learning harness".
 
 ## "Second brain"
