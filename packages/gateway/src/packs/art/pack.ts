@@ -105,14 +105,15 @@ export function gradeIdentify(item: Extract<ArtItem, { type: "identify" }>, resp
     parsed = { artist: response };
   }
   const answer = parsed && typeof parsed === "object" ? (parsed as { artist?: unknown; year?: unknown }) : {};
-  const parts: { score: number; note: string }[] = [];
+  // `note` names the answer; `hint`, said while the answer is still wrong, doesn't.
+  const parts: { score: number; note: string; hint: string }[] = [];
   const keys = artistKeys(work.artist);
   if (keys.length) {
     // Every name word the learner gives must belong to the artist ("Claude", "Monet", "Van Gogh"),
     // so a different artist who shares a first name ("Paul Cézanne" for Gauguin) doesn't count.
     const given = words(String(answer.artist ?? "")).filter((w) => w.length >= 3 && !PARTICLES.has(w));
     const ok = given.length > 0 && given.every((w) => keys.includes(w));
-    parts.push({ score: ok ? 1 : 0, note: ok ? `Yes, ${work.artist}.` : `The artist is ${work.artist}.` });
+    parts.push({ score: ok ? 1 : 0, note: `Yes, ${work.artist}.`, hint: ok ? "The artist is right." : "Not the artist." });
   }
   if (work.yearStart !== null) {
     const year = parseYear(answer.year);
@@ -121,11 +122,13 @@ export function gradeIdentify(item: Extract<ArtItem, { type: "identify" }>, resp
     const off = Number.isFinite(year) ? (year < lo ? lo - year : year > hi ? year - hi : 0) : Infinity;
     const tol = TOLERANCE[item.difficulty as 1 | 2 | 3] ?? 25;
     const score = off <= tol ? 1 : off <= tol * 2 ? 0.5 : 0;
-    parts.push({ score, note: score === 1 ? `Dated ${when(work)}: close enough.` : score > 0 ? `Dated ${when(work)}: you're within ${tol * 2} years.` : `It's dated ${when(work)}.` });
+    parts.push({ score, note: `Dated ${when(work)}: close enough.`, hint: score === 1 ? "The date is close enough." : score > 0 ? `Close on the date: within ${tol * 2} years, but not ${tol}.` : `The date is off by more than ${tol * 2} years.` });
   }
   if (parts.length === 0) return { correct: false, score: 0, feedback: "This work has no artist or date on record.", grader: "deterministic" };
   const score = parts.reduce((s, p) => s + p.score, 0) / parts.length;
-  return { correct: score === 1, score, feedback: `${parts.map((p) => p.note).join(" ")} It's "${work.title}".`, grader: "deterministic" };
+  // A wrong answer names nothing, so trying again means something; the answer shows once right or on Show solution.
+  if (score < 1) return { correct: false, score, feedback: parts.map((p) => p.hint).join(" "), grader: "deterministic" };
+  return { correct: true, score, feedback: `${parts.map((p) => p.note).join(" ")} It's "${work.title}".`, grader: "deterministic" };
 }
 
 /** Does this text give away the work: an artist name word, its year, or its title? */

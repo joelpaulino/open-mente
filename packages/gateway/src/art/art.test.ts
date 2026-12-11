@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { artistKeys, artPack, ArtItemSchema, givesAway, gradeIdentify, parseYear } from "../packs/art/pack.ts";
+import { publicItem } from "../api/practice.ts";
 import { generateItems } from "../packs/generate.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
@@ -110,6 +111,18 @@ describe("identify grading", () => {
     expect(gradeIdentify(item, JSON.stringify({ artist: "Renoir", year: "1700" })).score).toBe(0);
     expect(artistKeys("Attributed to Jan van Eyck (Netherlandish, ca. 1390–1441)")).toEqual(["jan", "eyck"]);
     expect(artistKeys("Unknown artist")).toEqual([]);
+  });
+
+  it("names the artist, date and title only once the answer is right, so trying again means something", () => {
+    expect(gradeIdentify(item, JSON.stringify({ artist: "Monet", year: "1860" })).feedback).toBe("The artist is right. Close on the date: within 50 years, but not 25.");
+    expect(gradeIdentify(item, JSON.stringify({ artist: "Renoir", year: "1700" })).feedback).toBe("Not the artist. The date is off by more than 50 years.");
+    expect(gradeIdentify(item, JSON.stringify({ artist: "Monet", year: "1900" })).feedback).toBe('Yes, Claude Monet. Dated 1906: close enough. It\'s "Water Lilies".');
+    // The label and the How to tell stay hidden after a wrong answer, and show once right or revealed.
+    const attempt = (kind: "answer" | "reveal", correct: boolean) => ({ id: 1, kind, response: null, working: null, score: correct ? 1 : 0, correct, feedback: null, model: null, ts: "", appeal: null });
+    const row = (attempts: ReturnType<typeof attempt>[]) => publicItem({ id: "i1", conceptId: "c1", pack: "visual-art", type: "identify", body: item, difficulty: 2, model: null, createdAt: "", attempts, assessmentId: null, examOpen: false } as Parameters<typeof publicItem>[0]);
+    expect(JSON.stringify(row([attempt("answer", false)]))).not.toMatch(/Monet|1906|Water Lilies|brushwork/);
+    expect(row([attempt("answer", false), attempt("answer", true)])).toMatchObject({ artwork: { title: "Water Lilies" }, solution: "Loose broken brushwork on water." });
+    expect(row([attempt("reveal", false)])).toMatchObject({ artwork: { title: "Water Lilies" } });
   });
 
   it("matches the names learners actually give, and survives odd answers", () => {

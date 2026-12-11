@@ -134,7 +134,8 @@ export function publicItem(row: ItemRow) {
     // (A worked answer (PW2) is model-graded too: a number, formula or quantity graded by a model was worked.)
     appealable: !row.examOpen && (!!pack?.appealable?.(item as never) || WORKED_TYPES.has(row.type)) && !![...row.attempts].reverse().find((a) => a.kind === "answer")?.model,
     firstScore: first ? first.score : null,
-    ...(done ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
+    // An identify question names its artist and date, so it keeps them hidden until answered right or revealed.
+    ...(done && (row.type !== "identify" || row.attempts.some((a) => a.correct || a.kind === "reveal")) ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
   };
 }
 
