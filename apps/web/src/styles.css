@@ -1290,7 +1290,8 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 .tutor .head-row .tutor-clear { margin-left: auto; margin-right: 8px; font-size: 13px; }
 .home-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
 .home-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; min-height: 180px; }
-.home-card.loading { opacity: 0.6; }
+.home-empty { max-width: 560px; margin-top: 8px; padding: 28px 28px 24px; border: 1px dashed var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 8px; }
+.home-empty h2 { font-size: 20px; }
 .home-card h2 { font-size: 18px; line-height: 1.3; text-wrap: balance; }
 .home-goal { align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-goal:hover { color: var(--fg); text-decoration: underline; }

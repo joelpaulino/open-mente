@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAdvisor } from "./Advisor.tsx";
 import * as api from "./api.ts";
-import type { Goal } from "./api.ts";
+import type { ConceptView, Goal } from "./api.ts";
 import { upNext } from "./conceptRow.ts";
 import { CostHint, useGoalEstimate } from "./CostEstimate.tsx";
 import { InlineText } from "./MathText.tsx";
@@ -17,32 +17,69 @@ export function inSpace(goals: Listed[]): (g: Listed) => boolean {
   };
 }
 
+/** The lesson a goal has to start or continue now, if any: its roadmap approved, and its next concept one to study here (not a big topic, nor one studied in another goal). */
+export function lessonOf(summary: api.GoalSummary): ConceptView | null {
+  if (summary.plan?.status !== "approved") return null;
+  const next = upNext(summary.concepts.filter((c) => !c.optional));
+  return next && !next.big && !next.subgoal && !next.sameAs ? next : null;
+}
+
 /**
- * Home (HM1): the next lesson in each of the learner's active goals, one card each, to start from here. A goal whose
- * next step is studied in another goal (its sub-goal, or the goal that teaches the same concept) shows no card: that
- * goal has its own. Beside them, the advisor (AD1, AD2) in the docked panel, to plan what to learn next; New goal
- * makes one by hand.
+ * Home (HM1, HM3): the next lesson of each active course, one card each, to start from here; only courses with a
+ * lesson to start or continue have one. With none, an empty state that leads to the advisor or New goal. Beside it,
+ * the advisor (AD1, AD2) in the docked panel, to plan what to learn next; New goal makes one by hand.
  */
 export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: { goals: Listed[]; onOpenGoal: (slug: string) => void; onStart: (goal: Goal) => void; onNewGoal: () => void; onGoalStarted: () => void }) {
   const space = inSpace(goals);
   const active = goals.filter((g) => g.status === "active" && !space(g));
   const advisor = useAdvisor({ goals, onOpenGoal, onGoalStarted });
+  // Every active course is read first: which have a lesson is known only then, and so is whether there are none.
+  const [cards, setCards] = useState<{ goal: Goal; summary: api.GoalSummary; lesson: ConceptView }[] | null>(null);
+  const slugs = active.map((g) => g.slug).join(" ");
+  useEffect(() => {
+    let live = true;
+    void Promise.all(active.map((g) => api.getGoal(g.slug).then((summary) => ({ goal: g, summary }), () => null))).then((read) => {
+      if (!live) return;
+      setCards(read.flatMap((r) => {
+        const lesson = r && lessonOf(r.summary);
+        return r && lesson ? [{ ...r, lesson }] : [];
+      }));
+    });
+    return () => {
+      live = false;
+    };
+    // (Read again when the courses change, not on every new list of the same ones.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slugs]);
   return (
     <section className={`page home workspace ${advisor.open ? "with-tutor" : ""}`}>
       {advisor.node}
       <div className="page-head home-head">
         <div>
           <h1>Up next</h1>
-          <p className="lede">The next lesson in each of your goals.</p>
+          <p className="lede">The next lesson in each of your courses.</p>
         </div>
         <button type="button" className="btn secondary" onClick={onNewGoal}>New goal</button>
       </div>
-      {active.length === 0 ? (
-        <p className="muted">No active goals. Plan one with your advisor, or make one with New goal.</p>
+      {cards === null ? (
+        <p className="hint" role="status">Finding your next lessons…</p>
+      ) : cards.length === 0 ? (
+        <div className="home-empty">
+          <h2>Nothing up next</h2>
+          <p className="muted">
+            {active.length === 0
+              ? "You have no active courses. Talk to your advisor about what you'd like to learn, or make a goal yourself."
+              : "None of your courses has a lesson ready: a roadmap to build or approve is on its course's page. Or plan something new with your advisor."}
+          </p>
+          <div className="home-cta">
+            <button type="button" className="btn" onClick={advisor.show}>Talk to your advisor</button>
+            <button type="button" className="btn secondary" onClick={onNewGoal}>New goal</button>
+          </div>
+        </div>
       ) : (
         <div className="home-cards">
-          {active.map((g) => (
-            <NextLesson key={g.id} goal={g} onOpen={() => onOpenGoal(g.slug)} onStart={() => onStart(g)} />
+          {cards.map((c) => (
+            <NextLesson key={c.goal.id} goal={c.goal} summary={c.summary} lesson={c.lesson} onOpen={() => onOpenGoal(c.goal.slug)} onStart={() => onStart(c.goal)} />
           ))}
         </div>
       )}
@@ -50,76 +87,17 @@ export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: {
   );
 }
 
-function NextLesson({ goal, onOpen, onStart }: { goal: Goal; onOpen: () => void; onStart: () => void }) {
-  const [summary, setSummary] = useState<api.GoalSummary | null | "failed">(null);
-  useEffect(() => {
-    let live = true;
-    api
-      .getGoal(goal.slug)
-      .then((s) => live && setSummary(s))
-      .catch(() => live && setSummary("failed"));
-    return () => {
-      live = false;
-    };
-  }, [goal.slug]);
+function NextLesson({ goal, summary, lesson, onOpen, onStart }: { goal: Goal; summary: api.GoalSummary; lesson: ConceptView; onOpen: () => void; onStart: () => void }) {
   const estimate = useGoalEstimate(goal.slug, summary);
-  if (summary === "failed") return null;
-  const required = summary ? summary.concepts.filter((c) => !c.optional) : [];
-  const next = upNext(required);
-  // Studied in another goal: that goal's card shows it.
-  if (next?.subgoal || next?.sameAs) return null;
-  const head = (
-    <button type="button" className="home-goal" title={goal.statement} onClick={onOpen}>
-      {goal.statement}
-    </button>
-  );
-  if (!summary) return <article className="home-card loading" aria-busy="true">{head}</article>;
-  // (A roadmap still to approve, or reopened to plan again, has no lesson yet.)
-  if (summary.concepts.length === 0 || summary.plan?.status !== "approved") {
-    const drafted = summary.plan?.status === "draft";
-    return (
-      <article className="home-card">
-        {head}
-        <h2>{drafted ? "Roadmap to approve" : "No roadmap yet"}</h2>
-        <p className="muted">{drafted ? "Look it over and approve it on its page." : "Its roadmap is planned on its page, with the cost shown first."}</p>
-        <div className="home-cta">
-          <button type="button" className="btn secondary" onClick={onOpen}>Open goal</button>
-        </div>
-      </article>
-    );
-  }
-  if (!next) {
-    const mastered = required.length > 0 && required.every((c) => c.status === "mastered");
-    return (
-      <article className="home-card">
-        {head}
-        <h2>{mastered ? "Every concept mastered" : "Nothing to start yet"}</h2>
-        <p className="muted">{mastered ? "Open it to review or extend it." : "The next concepts wait on a checkpoint."}</p>
-        <div className="home-cta">
-          <button type="button" className="btn secondary" onClick={onOpen}>Open goal</button>
-        </div>
-      </article>
-    );
-  }
-  if (next.big) {
-    return (
-      <article className="home-card">
-        {head}
-        <h2>{next.title}</h2>
-        <p className="muted">A big topic: it gets a roadmap of its own, planned on the goal's page.</p>
-        <div className="home-cta">
-          <button type="button" className="btn secondary" onClick={onOpen}>Open goal</button>
-        </div>
-      </article>
-    );
-  }
   return (
     <article className="home-card">
-      {head}
-      <h2>{next.title}</h2>
-      <p className="muted home-criteria"><InlineText text={next.masteryCriteria} /></p>
+      <button type="button" className="home-goal" title={goal.statement} onClick={onOpen}>
+        {goal.statement}
+      </button>
+      <h2>{lesson.title}</h2>
+      <p className="muted home-criteria"><InlineText text={lesson.masteryCriteria} /></p>
       <div className="home-cta">
-        <button type="button" className="btn" onClick={onStart}>{next.status === "in_progress" ? "Continue lesson" : "Start lesson"}</button>
+        <button type="button" className="btn" onClick={onStart}>{lesson.status === "in_progress" ? "Continue lesson" : "Start lesson"}</button>
         {estimate && <CostHint estimate={estimate.session} per="a lesson" />}
       </div>
     </article>
