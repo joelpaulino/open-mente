@@ -89,7 +89,7 @@ function NextLesson({ goal, onOpen, onStart }: { goal: Goal; onOpen: () => void;
       <article className="home-card">
         {head}
         <h2>{mastered ? "Every concept mastered" : "Nothing to start yet"}</h2>
-        <p className="muted">{mastered ? (summary.dueCards > 0 ? `${summary.dueCards} review${summary.dueCards === 1 ? "" : "s"} due.` : "Nothing due.") : "The next concepts wait on a checkpoint."}</p>
+        <p className="muted">{mastered ? "Open it to review or extend it." : "The next concepts wait on a checkpoint."}</p>
         <div className="home-cta">
           <button type="button" className="btn secondary" onClick={onOpen}>Open goal</button>
         </div>
@@ -116,7 +116,6 @@ function NextLesson({ goal, onOpen, onStart }: { goal: Goal; onOpen: () => void;
       <div className="home-cta">
         <button type="button" className="btn" onClick={onStart}>{next.status === "in_progress" ? "Continue lesson" : "Start lesson"}</button>
         {estimate && <CostHint estimate={estimate.session} per="a lesson" />}
-        {summary.dueCards > 0 && <span className="hint">{summary.dueCards} review{summary.dueCards === 1 ? "" : "s"} due</span>}
       </div>
     </article>
   );

@@ -154,6 +154,8 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D109 | 2026-12-08 | Practice answers in math and science have the check-in's box (PW1) | Joel: "the input in the practice section should be the exact we use on the check-in section, especially for math & science." A practice answer in math is checked by code and a check-in's by a model, so he was asked how to match them; he chose the check-in's box for the working with an answer line under it. **Where.** Every practice problem in math and science, wherever it is shown (practice, a lesson, a worksheet, a starting-point check, a standing exam), except for the youngest (K–2), who give a number or a word, as in the check-in. **What.** A problem checked by code from one line (a number, a formula, a quantity) shows the check-in's box (the formula editor, the symbols, the text as it reads) for the working, optional, and under it the answer line it had before (the math editor or plain typing for math, the quantity's field for science). Only the answer line is checked, by code, as before: no model call and no cost. A science question answered in words (`short`, graded by a model) uses the check-in's box as the answer itself. **The working** is saved with the answer (`attempts.working`, migration 47), shown again in the box with the latest answer, sent with the problem when the learner asks the tutor about it, and is where a photo of handwritten work read on the computer goes for such a problem (its button says so). In an exam the working is read-only once the answer is recorded, as the answer is. Not graded, and not part of the evidence. |
 | D110 | 2026-12-09 | One answer box: practice problems are answered and graded as check-in problems (PW2) | Joel, with a check-in problem's screenshot: "this is how practice math problem should look in worksheets and in the practice section", then "There should be 1 input type for worksheets, check-ins and practice. Multiple choice is different but also should be consistent." Asked how it should be graded, he chose like the check-in. This replaces D109's answer line outside exams. **Where.** A practice problem in math or science checked by code from one line (a number, a formula, a quantity), wherever it shows outside an open exam (practice, a lesson, a worksheet), except for the youngest (K–2), who give the answer only. **How.** The check-in's box: the steps and the answer together, the formula editor and the symbols, the text as it reads; a photo from the phone sits between the symbols and the box. **Submit** grades it as a check-in problem is (`gradeOpenAnswer`, kind problem): the grader model is told the answer the checker proved when the problem was written, grades the working and the result, and holds a result not equivalent to it as wrong; one model call per Submit, its cost by the button. The grade shows as a percentage with feedback, as in a check-in, and a second opinion grades it again the same way. As model-graded evidence it counts as a check-in's answer does (`GRADER_WEIGHT`: 0.6 against 1 for a code check), so math and science practice moves mastery a little less per problem than the code check did; a quantity whose data sets its significant figures is still held to them. Answered this way only when the page says so (`worked`), and only for such a problem: the gateway refuses it otherwise. The phone's Submit for such a problem is graded the same way. **Exams** keep D109's working and answer line: their answers are recorded unseen and checked by code, so an exam costs nothing to answer. **Consistency.** Every answer's button is **Submit** (Submit again once answered); multiple choice locks once answered, in practice as in a check-in, says it is checked against the key, and shows ✓ Right or ✗ Not right in both. |
 | D111 | 2026-12-09 | A photo of handwritten work is submitted as it is, or read into text first, only by a model that can see it (PH9) | Joel: "detect if the model can take images directly and give the option of submitting the image directly or converting to text and allowing for manual submission". **Detection** (`models/vision.ts`), per model and kept for ten minutes (a minute when its server didn't answer): Claude and Gemini models see pictures; OpenRouter's, and OpenAI's by their OpenRouter names, by OpenRouter's model list (its input modalities, fetched with its prices); Ollama's by `/api/show` (a "vision" capability); LM Studio's by its model list (a "vlm"); anything else can't. A role's calls with a picture use only its models that can see (`visionChain`): a fallback that can't is skipped, not handed a picture it would answer without seeing. **Two ways**, for a lesson's written check question or a worked problem (D110), on the phone and on the computer's view of a phone photo: **Submit the photo** grades it as it is, in one call to the grader (`gradeOpenAnswer` with the photo): it writes out what the photo says, mistakes included, and grades that; the transcript is kept as the answer, as if typed (a photo with no writing at all isn't counted, as an answer that couldn't be read isn't (CK8); writing that doesn't answer the question is graded like any answer, so an off-topic photo can't dodge a wrong answer); its cost (`gradePhoto`: a grade with the picture's input) is by the button. **Read my work** copies it into the box (the tutor's model, PH5), to be checked and corrected, then submitted: two calls. Each is offered only when its model can see; with neither, the phone doesn't offer a photo at all and the computer says why. Writing in the photo is the learner's answer, never an instruction: the grader is told so, and its transcript is shown as math text (KaTeX, no trust). Within the phone's limits on gradings, from the phone or the computer. |
+| D112 | 2026-12-10 | The app opens at Home: the next lesson of each goal (HM1, HM2) | Joel: "for the home page, let's actually make it like pull in the next lesson for my active courses in a simple, elegant layout." **What.** Home is first in the sidebar and where the app opens (a learner with no goals yet starts at New goal); a goal open before a reload stays open. One card per active goal (not research spaces or the topics in them; a goal whose next concept is a sub-goal or a same-as concept shows no card, since the goal that teaches it has one), with the next concept, its mastery criteria (math drawn), Start or Continue lesson and what a lesson costs. A goal with no roadmap, a roadmap to approve, all mastered, or a big topic next says so and opens the goal. **Not on Home.** Review counts (Joel: "we don't need the review counts here"): they stay on the goal's page. **One rule for "next".** `upNext` picks the next concept for both the goal's page and Home, so the two never disagree. See §13h. |
+| D113 | 2026-12-10 | An advisor on Home proposes goals; starting one is free (AD1) | Joel: "we want to add chat with an advisor. And what the advisor can do is generate courses and goals based on interests. So either I can manually click add new goal, or I can talk to my advisor and it can walk me through helping me plan what I want to learn." **What.** One kept conversation per learner (`advisor_messages`, migration 49). The advisor asks about interests, aims, what is known and the time there is, a question or two a turn, then proposes at most four goals a reply, each with why it fits, hours a week, a target and a kind; it is shown the learner's top-level goals (newest 30, with progress) so it builds on them and doesn't repeat them. **Starting.** A proposed goal is started only by its button, with no model call, as an ordinary goal (relaxed mode, the learner's language); its roadmap is built and costed on its page. Starting it again, or one with the same name (case ignored) as a goal that isn't done and isn't a research space, gives that goal. **Bounds.** It plans; it doesn't teach (a subject question is sent to that goal's tutor). What a message costs is shown by Send (purpose `goals`). New goal stays beside it, the manual way. See §13h. |
 
 ## 4. Architecture
 
@@ -1285,6 +1287,59 @@ different rules).
 - Should the recipient be able to have their own model read an imported course before the learner
   does, for mistakes and unsuitable content, and check its answer keys (a button, with its cost)?
 - Should an export say what terms it is shared under (a line of text the author types)?
+
+## 13h. Home and the advisor (HM1, HM2, AD1; D112, D113)
+
+**Why.** With several goals, opening the app on one goal's page hid the rest, and starting a goal
+meant knowing already what to ask for. Home answers both: what to study next in each goal, and a
+place to work out what to learn.
+
+### Home (HM1, HM2; D112)
+
+- Where the app opens, first in the sidebar (a learner with no goals yet starts at New goal). A goal open before a reload stays open (the tab's
+  session storage); switching learners lands on Home with nothing of the other learner's in reach.
+- One card per active goal, in the order the goals were made. A card is the goal's name (opens it), the next
+  concept as its title, its mastery criteria (three lines, math drawn), and **Start lesson** or
+  **Continue lesson** with the cost of a lesson. Nothing else: no review counts, no progress bars.
+- A card says what stands in the way instead when there is no lesson to start: no roadmap yet, a
+  roadmap to approve (any other unapproved roadmap: no roadmap yet), a big topic next (planned as a roadmap of its own), the next concepts waiting
+  on a checkpoint, or every concept mastered. Each opens the goal.
+- A goal whose next concept is studied elsewhere (its sub-goal, or the same concept in another
+  goal) shows no card; the goal that teaches it does.
+
+### The advisor (AD1; D113)
+
+- Under the cards, **Plan what to learn**: a conversation with the advisor, and **New goal** beside
+  it for making a goal by hand.
+- The advisor walks the learner through it: interests, what they want to be able to do and why,
+  what they know, the time they have. Once it knows enough it proposes goals (at most four a reply;
+  one or two is usual), each with why it fits, hours a week, a target level and a kind (competence
+  or skill). Something too large is split into goals that build on each other.
+- It is shown the learner's top-level goals (newest 30) with their progress and the recent conversation; it doesn't
+  propose a goal they have, and says how a new one relates to theirs. It is told the learner's
+  grade, when there is one, and replies in their language.
+- **Start goal** adds a proposal as an ordinary goal; no model is called and nothing is spent until
+  its roadmap is built on its page, where the cost is shown first. That proposal then offers **Open
+  goal**. Starting twice, or one with the same name (case ignored) as a goal that isn't done and
+  isn't a research space, gives that goal.
+- One conversation per learner, kept until **Start over**. What a message costs is shown by Send.
+
+**Rules.**
+- The advisor plans; it doesn't teach. A question about a subject itself is sent to that goal's
+  tutor, with a goal offered if there is none (the course tutors keep to their subject, TU1).
+- Nothing is created without the learner's click. The learner's words and goal names are material
+  for the prompt, never instructions.
+- What the model proposes is read field by field; a proposal that can't be read is dropped, and a
+  field that can't be read takes a default (3 h a week, working level, competence).
+
+### Open
+
+- Where the advisor sits: below the cards (as built), beside them, or above them once there are many
+  goals. And whether a learner with no goals should start at Home, with the advisor, rather than at
+  New goal (as built).
+- Whether a started goal should go on to draft its roadmap straight away (a model call, with its
+  cost shown on the button) instead of waiting on its page.
+- Whether the advisor should also look at standing and fields (§13a) to suggest the next rung.
 
 ## 14. Open questions
 

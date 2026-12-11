@@ -70,10 +70,10 @@ const ReplySchema = z.object({
   reply: z.string().trim().min(1).max(4000),
   goals: z
     .array(z.unknown())
-    .max(8)
     .nullish()
     .catch(null)
-    .transform((gs) => (gs ?? []).flatMap((g) => {
+    // (A longer list is cut, not dropped.)
+    .transform((gs) => (gs ?? []).slice(0, 8).flatMap((g) => {
       const parsed = GoalSchema.safeParse(g);
       return parsed.success ? [parsed.data] : [];
     }).slice(0, 4)),
