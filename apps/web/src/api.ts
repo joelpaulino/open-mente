@@ -1855,31 +1855,26 @@ export interface GoalTutorView {
   /** What one question costs, and who answers; null without a model. */
   ask: { estimate: Estimate | null; model: string } | null;
 }
-/** A goal the advisor on Home proposed (AD1); `startedSlug` once it has been started. */
-export interface AdvisedGoal {
-  statement: string;
-  why: string;
-  kind: "competence" | "skill";
-  weeklyHours: number;
-  targetLevel: "familiar" | "working" | "proficient" | "expert";
-  startedSlug?: string;
-}
-export interface AdvisorMessage {
-  id: number;
-  role: "user" | "advisor";
-  text: string;
-  goals: AdvisedGoal[];
-  createdAt: string;
-}
+/** The advisor (AD1, AD2): a tutor for planning what to learn. Its conversation, kept per learner, and what a reply costs (null without a model). */
 export interface AdvisorView {
-  messages: AdvisorMessage[];
-  /** What one message costs, and who answers; null without a model. */
+  messages: { role: "user" | "assistant"; text: string; ts: string }[];
   ask: { estimate: Estimate | null; model: string } | null;
 }
 export const advisor = () => call<AdvisorView>("/api/advisor");
-export const askAdvisor = (question: string) => call<{ messages: AdvisorMessage[] }>("/api/advisor", { question }).then((r) => r.messages);
-export const startAdvisedGoal = (messageId: number, index: number) => call<{ message: AdvisorMessage; slug: string }>(`/api/advisor/${messageId}/start/${index}`, {});
-export const clearAdvisor = () => sendAs<{ messages: AdvisorMessage[] }>("DELETE", "/api/advisor", {}).then((r) => r.messages);
+/** Ask the advisor: streamed as a tutor's reply is; the turn is kept once it has finished. `signal` stops it. */
+export async function askAdvisor(question: string, onDelta: (t: string) => void, signal?: AbortSignal): Promise<void> {
+  const res = await fetch("/api/advisor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }), ...(signal ? { signal } : {}) });
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The advisor couldn't answer (${res.status}).`);
+  let error: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "delta") onDelta((data as { text: string }).text);
+    else if (name === "error") error = (data as { message: string }).message;
+  });
+  if (error) throw new ApiError(error);
+}
+/** Start a course the advisor proposed. No model is called. */
+export const startAdvisedGoal = (g: { title: string; why: string }) => call<{ slug: string }>("/api/advisor/goals", { title: g.title, why: g.why });
+export const clearAdvisor = () => sendAs<{ messages: [] }>("DELETE", "/api/advisor", {});
 
 const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/tutor`;
 export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slug));

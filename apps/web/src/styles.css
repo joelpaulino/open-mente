@@ -1286,12 +1286,8 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 
 /* Home (HM1): the next lesson in each goal, a card each. */
 .home-nav { margin: 0 0 14px; }
-.advisor { margin-top: 36px; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
-.advisor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.advisor-head h2 { font-size: 20px; }
-.advisor > .hint { margin: 0; }
-.advisor-thread { max-height: 460px; padding: 4px 4px 4px 0; }
-.advisor .tutor-goals { margin-top: 10px; }
+.page-head.home-head { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.tutor .head-row .tutor-clear { margin-left: auto; margin-right: 8px; font-size: 13px; }
 .home-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
 .home-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; min-height: 180px; }
 .home-card.loading { opacity: 0.6; }
