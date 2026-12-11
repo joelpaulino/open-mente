@@ -295,6 +295,8 @@ try {
   const homeCard = page.locator(".home-card", { hasText: GOAL.statement });
   await homeCard.getByRole("button", { name: /^(Start|Continue) lesson$/ }).waitFor({ timeout: 15_000 });
   await homeCard.getByText(/a lesson$/).waitFor({ timeout: 10_000 });
+  // HM2: the card is the next lesson and its cost; reviews stay on the goal's page.
+  if (await homeCard.getByText(/reviews? due/).count()) throw new Error("a Home card shows a review count");
   await shot(page, "03a-home");
   // AD1: the advisor on Home, with what a message costs, proposes a goal; starting it calls no model and lists it.
   const advisor = page.locator(".advisor");
