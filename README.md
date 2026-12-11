@@ -1,9 +1,12 @@
 # OpenMente
 
-**A personal tutor that takes you from "I want to learn this" to knowing it, with the evidence to show for it, over weeks or months.**
-It runs on your own computer (macOS for now), with the AI models you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. What it knows about you stays on your machine, with your goals, plans and progress also written out as plain files you can read.
+**Don't just save it. Know it.**
 
-A chatbot answers questions. OpenMente does what a good human tutor does: it finds out where you are, plans the whole path, teaches each step, tests you, remembers what you got wrong, and brings it back in later lessons.
+Hand OpenMente something you want to learn: a goal, a textbook, a paper, a course syllabus. It plans the path, teaches each step, makes you explain and practice, and brings back what you're about to forget. Every answer you give is graded, and each concept carries a mastery score built from that work, so you can see what you actually know, and show it.
+
+Note apps and second brains remember things for you. Chatbots answer, then forget you. OpenMente makes sure *you* remember.
+
+It runs on your Mac with the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. What it knows about you stays on your machine, in a database and plain Markdown files you can read. No account, no telemetry.
 
 ## What it does
 
@@ -43,6 +46,8 @@ A chatbot answers questions. OpenMente does what a good human tutor does: it fin
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap, status and known gaps.
 
 ## Architecture
+
+OpenMente is a learning harness: the plan, the schedule and your record of what you know live in the app, around whichever model you choose, so you can swap the model and keep your progress.
 
 Everything runs on one computer. The gateway is the only part that holds state or talks to the outside; the
 window, the phone page and the desktop shell are clients of it.

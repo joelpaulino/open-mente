@@ -282,6 +282,14 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 **Product track:** in progress as P1–P3 above. Later: chat-app channels (Telegram first, OpenClaw-style pairing) · email · syllabus import (PDF/photo).
 
+**Second-brain track** (Joel, 2026-12-11; positioning in [`docs/POSITIONING.md`](docs/POSITIONING.md)). Not a note app: each step turns something you saved into something you know. In order of return:
+- **SB1 Cards from anything you keep:** finish NB3 (a note → a flashcard) and offer it on every highlight, in lessons, notebooks and research spaces, with the card drafted for you to edit. The direct answer to the "collector's fallacy" (saving mistaken for knowing).
+- **SB2 Capture to an inbox:** a tray hotkey, the phone page and saved links drop into one inbox; each item becomes a card, a source on a goal or a new goal. The inbox shows how old each item is.
+- **SB3 Your mind over MCP:** a local MCP server, read-only by default, so Claude Code and other agents can ask what you know about a topic and how well (mastery and evidence, not your notes' full text unless you allow it).
+- **SB4 Concept pages:** one page per concept across every goal: your explanations, highlights, sources, mix-ups and mastery together.
+- **SB5 Ask my mind:** search and ask across everything you studied, read and noted, answered with quotes and with your mastery beside each concept.
+- Not planned: PARA folders, an archive of finished goals, a weekly review (low return, or goals, fields and the library already cover them).
+
 ## PR workflow
 
 1. Branch from `main` for each step; open the PR against `main` with this file updated.
