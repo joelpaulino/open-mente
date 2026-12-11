@@ -1,16 +1,16 @@
 # OpenMente
 
-**A university of one.**
+**Every mind deserves its own school.**
 
-*Mente* means mind. OpenMente is built around yours: part university, part research library, part extension of your own mind.
+*Mente* means mind. OpenMente builds a school around each one in your house, yours and your kids': part school, part research library, part extension of the mind it teaches.
 
-**Courses.** Name a subject, or hand it a textbook. It builds the full course around you: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
+**Courses.** Name a subject, or hand it a textbook. It builds the full course around the learner, pitched at their level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
 
 **Research.** Open a paper, an article or a document and read it with a tutor that answers from the text and quotes what it relies on. Your highlights and notes collect in notebooks.
 
-**An extension of your mind.** It knows what you've mastered and what's slipping, across everything you study, and keeps a record of what you actually know.
+**An extension of your mind.** It knows what each learner has mastered and what's slipping, across everything they study, and keeps a record of what they actually know.
 
-Any subject. Your pace. Your computer, with the AI you choose.
+Any subject. Any age. Your computer, with the AI you choose.
 
 ## What it does
 

@@ -2,18 +2,20 @@
 
 For the README, the website and anything we say about the product. Decided 2026-12-11.
 
-## The idea: a whole school, built for one person
+## The idea: a whole school, built around each learner
 
 OpenMente is more than a tutor. From a subject or a textbook it produces a full course, at the level the learner chooses,
-and it does so for one student, who it comes to know across every course they take. That is the thing
+and it does so for each learner in a household (any number, any age: a parent and their kids), coming to
+know each one across every course they take. That is the thing
 to sell: what you get, not what is wrong with other tools.
 
 ## Headline
 
-**A university of one.**
+**Every mind deserves its own school.**
 
-It is big, it is personal, and it is understood at once. It also holds every part of the product without
-a feature list, because each part of a university maps to something built:
+It states a belief, it uses the name (*mente* is "mind"), and it fits one adult or a whole family, at
+any age: "school" covers a first grader and a graduate student, where "university" left the kids out. It also holds every part of the product without
+a feature list, because each part of a school maps to something built:
 
 | In the copy | In the app |
 |---|---|
@@ -28,15 +30,15 @@ history, writing and art. Other subjects get lessons and check questions for now
 "in any subject".
 
 Other lines, each for its own place:
-- **_Mente_ means mind. OpenMente is built around yours: part university, part research library, part
-  extension of your own mind.** The line under the headline. It names the three things the product is:
+- **_Mente_ means mind. OpenMente builds a school around each one in your house: part school, part
+  research library, part extension of the mind it teaches.** The line under the headline. It names the three things the product is:
   courses, research (reading with a tutor, notebooks) and the record of what you know across all of it.
 - **Turn anything into a course.** The literal version: a second line, a button, a demo title.
 - **Name a subject, or hand it a textbook.** How it starts.
-- **Any subject. Your pace. Your computer, with the AI you choose.** The closing line.
+- **Any subject. Any age. Your computer, with the AI you choose.** The closing line.
 - **Know what you know.** For Standing, evidence and exams.
 - Say "record", not "transcript" or "degree": nothing here is an official credential.
-- Retired: "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
+- Retired: "A university of one" (the app holds several learners, and kids aren't at university); "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
   that won't do it for you" (it scolds; sell what the learner gets).
 
 ## Three pillars
@@ -49,6 +51,8 @@ Other lines, each for its own place:
 
 ## Who it is for
 
+1. **Parents teaching their kids, and learning themselves**: one app for the household, each learner with
+   their own courses, level and record. Message: every mind gets its own school.
 1. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
    a job, a career change). Message: Know it, Keep it.
 2. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).

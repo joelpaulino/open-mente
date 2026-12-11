@@ -282,7 +282,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 **Product track:** in progress as P1–P3 above. Later: chat-app channels (Telegram first, OpenClaw-style pairing) · email · syllabus import (PDF/photo).
 
-**Second-brain track** (Joel, 2026-12-11; positioning in [`docs/POSITIONING.md`](docs/POSITIONING.md), headline "A university of one.": courses, research, an extension of your mind). Not a note app: each step turns something you saved into something you know. In order of return:
+**Second-brain track** (Joel, 2026-12-11; positioning in [`docs/POSITIONING.md`](docs/POSITIONING.md), headline "Every mind deserves its own school.": courses, research, an extension of your mind). Not a note app: each step turns something you saved into something you know. In order of return:
 - **SB1 Cards from anything you keep:** finish NB3 (a note → a flashcard) and offer it on every highlight, in lessons, notebooks and research spaces, with the card drafted for you to edit. It answers the "collector's fallacy": saving something is mistaken for knowing it.
 - **SB2 Capture to an inbox:** a tray hotkey, the phone page and saved links drop into one inbox; each item becomes a card, a source on a goal or a new goal. The inbox shows how old each item is.
 - **SB3 Your mind over MCP:** a local MCP server, read-only by default, so Claude Code and other agents can ask what you know about a topic and how well (mastery and evidence, not your notes' full text unless you allow it).
