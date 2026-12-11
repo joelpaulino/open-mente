@@ -2438,7 +2438,7 @@ try {
     await page.setViewportSize({ width: 1700, height: 900 });
     const learner = page.locator(".learner-switch select");
     await learner.waitFor({ timeout: 10_000 });
-    const mine = await page.locator(".sidebar .nav-title").count();
+    const mine = await page.locator(".sidebar ul.nav:not(.home-nav) .nav-title").count();
     if (mine === 0) throw new Error("the first learner has no goals in the sidebar before another is added");
     await learner.selectOption("+");
     await page.getByRole("heading", { name: "Add a learner" }).waitFor({ timeout: 10_000 });
@@ -2447,12 +2447,12 @@ try {
     await shot(page, "13-add-learner");
     await page.getByRole("button", { name: "Add learner" }).click();
     await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });
-    if ((await page.locator(".sidebar .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
+    if ((await page.locator(".sidebar ul.nav:not(.home-nav) .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
     if (!/Maya · grade 4/.test(await learner.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent ?? ""))) throw new Error("the learner just added isn't the one shown");
     await shot(page, "13b-new-learner");
     const first = (await learner.locator("option").first().getAttribute("value"))!;
     await learner.selectOption(first);
-    await page.waitForFunction((n) => document.querySelectorAll(".sidebar .nav-title").length === n, mine, { timeout: 15_000 });
+    await page.waitForFunction((n) => document.querySelectorAll(".sidebar ul.nav:not(.home-nav) .nav-title").length === n, mine, { timeout: 15_000 });
     log(`learners: "Maya, grade 4" added and shown with no goals of her own yet; back to the first learner, whose ${mine} goal(s) return`);
   }
 
