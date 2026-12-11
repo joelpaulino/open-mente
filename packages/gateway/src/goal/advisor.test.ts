@@ -88,7 +88,7 @@ describe("the advisor (AD1, AD2)", () => {
     expect(await stat(goalDir(home, slug))).toBeTruthy();
     // Again, or a goal of that name already there (case aside): the same goal.
     expect((await (await post("/api/advisor/goals", { title: "read sheet music FLUENTLY", why: "" })).json()).slug).toBe(slug);
-    expect((await (await post("/api/advisor/goals", { title: "Become competent at Linear Algebra" })).json()).slug).toBe(store.listGoals()[0]!.slug);
+    expect((await (await post("/api/advisor/goals", { title: "Become competent at Linear Algebra." })).json()).slug).toBe(store.listGoals()[0]!.slug);
     expect(store.listGoals()).toHaveLength(2);
     expect((await post("/api/advisor/goals", { title: "x" })).status).toBe(400);
   });

@@ -55,6 +55,7 @@ export function TutorDrawer({
   estimate,
   goalsFrom,
   onClear,
+  canAsk = true,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -90,6 +91,8 @@ export function TutorDrawer({
   goalsFrom?: { started: { title: string; slug: string }[]; start: (g: { title: string; why: string }) => Promise<unknown> };
   /** The conversation is kept: Start over clears it. */
   onClear?: () => Promise<void>;
+  /** A question can be sent (false: no model to answer it). */
+  canAsk?: boolean;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -178,12 +181,12 @@ export function TutorDrawer({
   const sendOnEnter = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.repeat && !busy && !writing) {
       e.preventDefault();
-      void ask();
+      if (canAsk) void ask();
     }
   };
   // A formula still being written isn't in the question yet: it is put in, or cancelled, before the question goes.
   const sendButton = (
-    <button type="button" className="btn small" disabled={busy || writing || (!question.trim() && !quote)} {...(writing ? { title: "Insert the formula into your question first, or cancel it" } : {})} onClick={() => void ask()}>
+    <button type="button" className="btn small" disabled={!canAsk || busy || writing || (!question.trim() && !quote)} {...(writing ? { title: "Insert the formula into your question first, or cancel it" } : {})} onClick={() => void ask()}>
       Send
     </button>
   );
@@ -192,8 +195,9 @@ export function TutorDrawer({
     <aside className="tutor" aria-label={title}>
       <div className="head-row">
         <h2>{title}</h2>
-        {onClear && messages.length > 0 && (
-          <ConfirmButton className="link tutor-clear" disabled={busy} ask="Clear this conversation? Goals you started stay." yes="Clear it" onConfirm={() => void onClear().then(() => setMessages([]), (e: Error) => setError(e.message))}>
+        {/* (Not while a reply is coming: it would bring the conversation back.) */}
+        {onClear && messages.length > 0 && !busy && (
+          <ConfirmButton className="link tutor-clear" ask="Clear this conversation? Goals you started stay." yes="Clear it" onConfirm={() => void onClear().then(() => setMessages([]), (e: Error) => setError(e.message))}>
             Start over
           </ConfirmButton>
         )}

@@ -4,6 +4,9 @@ import * as api from "./api.ts";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
+/** A goal's name as a GOAL line's title is read. */
+const goalName = (s: string) => s.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+
 /**
  * The advisor beside Home (AD1, AD2): a tutor for planning what to learn, in the strip and docked panel every tutor
  * has. It replies as a tutor does (streamed, math drawn), tuned to design courses and advise on them; a course it
@@ -28,8 +31,9 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
     };
   }, []);
   const send: TutorSend = (question, onDelta) => api.askAdvisor(question, onDelta, leaving.current.signal);
-  // What it proposes and the learner already has (a goal still being studied) offers Open goal.
-  const started = goals.filter((g) => g.status !== "done" && !g.space).map((g) => ({ title: g.statement, slug: g.slug }));
+  // What it proposes and the learner already has (a goal still being studied) offers Open goal: names compared as a
+  // GOAL line's are read (spaces and a closing full stop aside), as the gateway compares them.
+  const started = goals.filter((g) => g.status !== "done" && !g.space).map((g) => ({ title: goalName(g.statement), slug: g.slug }));
   const node = (
     <>
       <nav className="lesson-rail" aria-label="Tools for this page">
@@ -51,7 +55,8 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
           gradedOption={false}
           title="Your advisor"
           intro={view.ask ? "Tell your advisor what you're curious about, or what you want to be able to do. It asks a few questions, then designs courses that fit; you choose which to start. Ask it for advice on your goals too." : "Connect a model in Settings to talk with your advisor."}
-          estimate={view.ask?.estimate ?? null}
+          canAsk={!!view.ask}
+          {...(view.ask?.estimate ? { estimate: view.ask.estimate } : {})}
           slug=""
           goalsFrom={{ started, start: (g) => api.startAdvisedGoal(g) }}
           onGoalStarted={onGoalStarted}

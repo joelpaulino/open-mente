@@ -314,7 +314,7 @@ try {
     await page.locator(".home-card", { hasText: advisedName.slice(0, 30) }).waitFor({ timeout: 10_000 });
     log(`advisor: proposed and started "${advisedName}"`);
   } else {
-    const said = (await advisor.locator(".bubble.assistant").last().innerText()).trim();
+    const said = (await advisor.locator(".bubble.assistant").count()) ? (await advisor.locator(".bubble.assistant").last().innerText()).trim() : "";
     if (!said || /^Thinking/.test(said)) throw new Error("the advisor didn't answer");
     log("advisor: replied with a question first; no course proposed");
   }
