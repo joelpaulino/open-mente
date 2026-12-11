@@ -296,6 +296,21 @@ try {
   await homeCard.getByRole("button", { name: /^(Start|Continue) lesson$/ }).waitFor({ timeout: 15_000 });
   await homeCard.getByText(/a lesson$/).waitFor({ timeout: 10_000 });
   await shot(page, "03a-home");
+  // AD1: the advisor on Home, with what a message costs, proposes a goal; starting it calls no model and lists it.
+  const advisor = page.locator(".advisor");
+  await advisor.getByText(/a message$/).waitFor({ timeout: 10_000 });
+  await advisor.getByLabel("Your message to the advisor").fill("I'd like to learn to draw portraits from life. I'm a beginner with 2 hours a week. Please propose one goal now.");
+  await advisor.getByRole("button", { name: "Send" }).click();
+  await advisor.locator(".bubble.assistant").first().waitFor({ timeout: 60_000 });
+  const proposed = advisor.locator(".tutor-goals li:not(.hint)").first();
+  if (await proposed.count()) {
+    const advisedName = (await proposed.locator("strong").innerText()).trim();
+    await proposed.getByRole("button", { name: "Start goal" }).click();
+    await proposed.getByRole("button", { name: "Open goal" }).waitFor({ timeout: 10_000 });
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: advisedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    log(`advisor: proposed and started "${advisedName}"`);
+  } else log("advisor: replied with a question first; no goal proposed");
+  await shot(page, "03b-advisor");
   await homeCard.locator(".home-goal").click();
   await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 15_000 });
 

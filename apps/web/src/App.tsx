@@ -771,7 +771,7 @@ export function App() {
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "home":
-        return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void openGoal(slug)} onStart={(g) => void startSession(g.slug, g.statement, null, null)} />;
+        return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void openGoal(slug)} onStart={(g) => void startSession(g.slug, g.statement, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
       case "goal":
         // A research space is its document, not a roadmap (D66).
         if (goal?.goal.space) {

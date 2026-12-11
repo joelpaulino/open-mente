@@ -1855,6 +1855,32 @@ export interface GoalTutorView {
   /** What one question costs, and who answers; null without a model. */
   ask: { estimate: Estimate | null; model: string } | null;
 }
+/** A goal the advisor on Home proposed (AD1); `startedSlug` once it has been started. */
+export interface AdvisedGoal {
+  statement: string;
+  why: string;
+  kind: "competence" | "skill";
+  weeklyHours: number;
+  targetLevel: "familiar" | "working" | "proficient" | "expert";
+  startedSlug?: string;
+}
+export interface AdvisorMessage {
+  id: number;
+  role: "user" | "advisor";
+  text: string;
+  goals: AdvisedGoal[];
+  createdAt: string;
+}
+export interface AdvisorView {
+  messages: AdvisorMessage[];
+  /** What one message costs, and who answers; null without a model. */
+  ask: { estimate: Estimate | null; model: string } | null;
+}
+export const advisor = () => call<AdvisorView>("/api/advisor");
+export const askAdvisor = (question: string) => call<{ messages: AdvisorMessage[] }>("/api/advisor", { question }).then((r) => r.messages);
+export const startAdvisedGoal = (messageId: number, index: number) => call<{ message: AdvisorMessage; slug: string }>(`/api/advisor/${messageId}/start/${index}`, {});
+export const clearAdvisor = () => sendAs<{ messages: AdvisorMessage[] }>("DELETE", "/api/advisor", {}).then((r) => r.messages);
+
 const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/tutor`;
 export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slug));
 export const askGoalTutor = (slug: string, question: string) => call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }).then((r) => r.messages);

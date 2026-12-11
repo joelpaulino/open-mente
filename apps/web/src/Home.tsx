@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Advisor } from "./Advisor.tsx";
 import * as api from "./api.ts";
 import type { Goal } from "./api.ts";
 import { upNext } from "./conceptRow.ts";
@@ -19,9 +20,9 @@ export function inSpace(goals: Listed[]): (g: Listed) => boolean {
 /**
  * Home (HM1): the next lesson in each of the learner's active goals, one card each, to start from here. A goal whose
  * next step is studied in another goal (its sub-goal, or the goal that teaches the same concept) shows no card: that
- * goal has its own.
+ * goal has its own. Under them, the advisor (AD1), to plan what to learn next, beside "New goal".
  */
-export function Home({ goals, onOpenGoal, onStart }: { goals: Listed[]; onOpenGoal: (slug: string) => void; onStart: (goal: Goal) => void }) {
+export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: { goals: Listed[]; onOpenGoal: (slug: string) => void; onStart: (goal: Goal) => void; onNewGoal: () => void; onGoalStarted: () => void }) {
   const space = inSpace(goals);
   const active = goals.filter((g) => g.status === "active" && !space(g));
   return (
@@ -31,7 +32,7 @@ export function Home({ goals, onOpenGoal, onStart }: { goals: Listed[]; onOpenGo
         <p className="lede">The next lesson in each of your goals.</p>
       </div>
       {active.length === 0 ? (
-        <p className="muted">No active goals. Start one with + beside Goals.</p>
+        <p className="muted">No active goals. Plan one with your advisor below, or make one with New goal.</p>
       ) : (
         <div className="home-cards">
           {active.map((g) => (
@@ -39,6 +40,7 @@ export function Home({ goals, onOpenGoal, onStart }: { goals: Listed[]; onOpenGo
           ))}
         </div>
       )}
+      <Advisor onNewGoal={onNewGoal} onOpenGoal={onOpenGoal} onGoalStarted={onGoalStarted} />
     </section>
   );
 }

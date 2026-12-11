@@ -890,4 +890,17 @@ export const MIGRATIONS: readonly string[] = [
       )
   );
   `,
+  // 49 — the advisor on the home page (AD1): one conversation per learner about what to learn, and with a reply the
+  // goals it proposed (in `data`), each started as a goal of its own or not.
+  `
+  CREATE TABLE advisor_messages (
+    id         INTEGER PRIMARY KEY,
+    learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL CHECK (role IN ('user','advisor')),
+    text       TEXT NOT NULL,
+    data       TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX advisor_messages_by_learner ON advisor_messages (learner_id, id);
+  `,
 ];
