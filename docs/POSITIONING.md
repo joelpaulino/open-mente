@@ -15,7 +15,7 @@ to sell: what you get, not what is wrong with other tools.
 
 Joel's choice (2026-12-11). Three words, understood at once, and "personal" holds for each learner in a
 household. Public copy never translates the name (*mente* is "mind"); "an extension of your own mind"
-carries it. It also holds every part of the product without
+carries it. The headline also holds every part of the product without
 a feature list, because each part of a university maps to something built:
 
 | In the copy | In the app |
@@ -27,7 +27,7 @@ a feature list, because each part of a university maps to something built:
 | A record of what you actually know | Mastery per concept and the Standing page |
 
 A limit to respect in longer copy: problem sets and exams exist for math, science, programming (Python),
-history, writing and art. Other subjects get lessons and check questions for now, so don't promise exams
+history, writing and art. Other subjects get lessons and check questions for now (plus rubric-graded practice tasks for skills), so don't promise exams
 "in any subject".
 
 Other lines, each for its own place:
@@ -38,7 +38,7 @@ Other lines, each for its own place:
 - **Any subject. Any age. Your computer, with the AI you choose.** The closing line.
 - **Know what you know.** For Standing, evidence and exams.
 - Say "record", not "transcript" or "degree": nothing here is an official credential.
-- Retired: "A university of one" (the app holds several learners); "Every mind deserves its own school"; "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
+- Retired: "A university of one" (the app holds several learners); "Every mind deserves its own school" (Joel preferred the plainer line); "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
   that won't do it for you" (it scolds; sell what the learner gets).
 
 ## Three pillars

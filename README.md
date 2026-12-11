@@ -46,7 +46,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - Your study data lives on your machine, in a SQLite database with readable Markdown files beside it (your goals, plans, progress and a daily journal). There is no account, no telemetry and no update check.
 - What goes out: your prompts (and a photo of handwritten work, if you use that) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter, a download of its price list. With local models, no prompt leaves your computer.
 
-**Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Problem sets and exams exist for math, science, programming (Python), history, writing and art; other subjects get lessons and check questions for now. Builds are unsigned.
+**Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Problem sets and exams exist for math, science, programming (Python), history, writing and art; other subjects get lessons and check questions for now, plus rubric-graded practice tasks for skills. Builds are unsigned.
 
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap, status and known gaps.
 
