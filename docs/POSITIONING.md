@@ -2,34 +2,36 @@
 
 For the README, the website and anything we say about the product. Decided 2026-12-11.
 
-## The enemy: answers without understanding
+## The idea: a whole school, built for one person
 
-AI made answers free. Ask anything, get it in seconds, forget it by dinner. Most AI products
-compete to do more of the thinking for you, and people feel it: they finish more and know less.
-The older form of the same thing is saving, highlighting and bookmarking, which feel like learning and
-aren't (the *collector's fallacy*: "having a text at hand does nothing to increase our knowledge",
-Christian Tietze, zettelkasten.de, 2014). Understanding still costs what it always did: doing the work.
-OpenMente is an AI built to make you do it.
+OpenMente is more than a tutor. From a subject or a textbook it produces a full college-level course,
+and it does so for one student, who it comes to know across every course they take. That is the thing
+to sell: what you get, not what is wrong with other tools.
 
 ## Headline
 
-**The AI that won't do it for you.**
+**A university of one.**
 
-It is the opposite of what most AI products say, so it is noticed and remembered. It is true:
-the product teaches, then makes the learner explain, solve and be graded, and a solution you ask to see
-counts as not knowing it yet. It says what the product is
-(an AI) and what it believes (the work is yours) in eight words. And it suits the people we want: those
-who would rather know a thing than have it done.
+It is big, it is personal, and it is understood at once. It also holds every part of the product without
+a feature list, because each part of a university maps to something built:
+
+| In the copy | In the app |
+|---|---|
+| A syllabus in the right order | The roadmap, ordered by what depends on what |
+| Lessons, problem sets, exams | Lessons, practice and worksheets, checkpoint and standing exams |
+| Office hours that never close | The tutor beside every lesson |
+| The library | Sources, saved articles, research spaces, notebooks |
+| A record of what you actually know | Mastery per concept and the Standing page |
 
 Other lines, each for its own place:
-- **Answers are free now. Understanding still costs what it always did.** The problem, directly under
-  the headline.
-- **Then it hands you the pen.** The turn in every lesson, and the product's character in one picture.
-- **You don't have a folder of notes. You have the subject in your head, and the evidence to show for it.**
-  The outcome.
-- **_Mente_ means mind. This one is yours.** The name, and the bridge to local, private, any model.
+- **Turn anything into a course.** The literal version: a second line, a button, a demo title.
+- **Name a subject, or hand it a textbook.** How it starts.
+- **Any subject. Your pace. Your computer, with the AI you choose.** The closing line.
+- **_Mente_ means mind. This one is yours.** For the local, private, any-model message.
 - **Know what you know.** For Standing, evidence and exams.
-- Retired: "Don't just save it. Know it." and "makes learning stick" (true, but anyone could say them).
+- Say "record", not "transcript" or "degree": nothing here is an official credential.
+- Retired: "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
+  that won't do it for you" (it scolds; sell what the learner gets).
 
 ## Three pillars
 
@@ -62,7 +64,7 @@ on a "how it works" page. Never in the headline: learners don't use the word.
 ## Words
 
 - **Use:** know, understand, the work, evidence, prove, practice, your machine, your files, the AI you choose.
-- **Tone:** plain and a little stern, like a good teacher. Short sentences. No exclamation marks.
+- **Tone:** ambitious and warm. Sell what the learner gets, never scold. Short sentences. No exclamation marks.
 - **Avoid:** "second brain" (see above); "AI-powered" as the lead; revolutionize, supercharge,
   effortless, unlock. Learning takes effort, and we say so.
 - **Don't imply** code grades everything, or that no AI judgment is involved: a model grades most answers against a rubric. The mastery score is computed by code from those grades, so say "graded" and name the code checks (math, programs, multiple choice) where they apply.
