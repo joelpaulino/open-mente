@@ -7,7 +7,7 @@ For the README, the website and anything we say about the product. Decided 2026-
 Saving, highlighting, bookmarking, watching a video, asking a chatbot: each one feels like learning,
 and most of it is forgotten within a week. Second-brain apps made this worse by turning it into a
 system. The best-known criticism of them is the *collector's fallacy*: collecting material is mistaken
-for knowing it ("having a text at hand does nothing to increase our knowledge", Andy Matuschak).
+for knowing it ("having a text at hand does nothing to increase our knowledge", Christian Tietze, zettelkasten.de, 2014).
 Every note app sells storage: *we remember for you*. OpenMente sells the opposite.
 
 ## Headline
@@ -29,9 +29,9 @@ Other lines, each for its own place:
 
 | Pillar | Promise | Proof (built) |
 |---|---|---|
-| **Know it** | You can see what you actually know, and show it | Every answer graded, by a model against a rubric, with math checked by SymPy and programs run; a mastery score per concept built from those grades; Standing and exams |
+| **Know it** | You can see what you actually know, and show it | Every answer you write graded: by a model against a rubric, or by code where it can (math with SymPy, programs run, multiple choice by key); a mastery score per concept computed from those grades and your reviews; Standing and exams |
 | **Keep it** | What you learn stays learned | Spaced review, mix-ups brought back in the next lesson, scores that fade without review, teach-back |
-| **Own it** | Your mind, your machine, your model | Runs locally; any provider or a local model; plain Markdown files; no account, no telemetry; cost shown before every click |
+| **Own it** | Your mind, your machine, your model | Runs locally; the provider you choose (Claude, OpenAI, Gemini, OpenRouter) or a local model; plain Markdown files; no account, no telemetry; cost shown before every model call |
 
 ## Who it is for
 
@@ -58,6 +58,6 @@ on a "how it works" page. Never in the headline: learners don't use the word.
 - **Use:** know, remember, evidence, prove, practice, your machine, your files, the AI you choose.
 - **Avoid:** second brain as what we are; "AI-powered" as the lead; revolutionize, supercharge,
   effortless, unlock. Learning takes effort, and we say so.
-- **Don't say** "scored by code" or "no AI judgment": a model grades most answers. Say "graded", and name the code checks (math, programs) where they apply.
+- **Don't imply** code grades everything, or that no AI judgment is involved: a model grades most answers against a rubric. The mastery score is computed by code from those grades, so say "graded" and name the code checks (math, programs, multiple choice) where they apply.
 - **Don't promise** what isn't built. Features from the second-brain track stay out of public copy until
   they ship.

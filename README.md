@@ -2,7 +2,7 @@
 
 **Don't just save it. Know it.**
 
-Hand OpenMente something you want to learn: a goal, a textbook, a paper, a course syllabus. It plans the path, teaches each step, makes you explain and practice, and brings back what you're about to forget. Every answer you give is graded, and each concept carries a mastery score built from that work, so you can see what you actually know, and show it.
+Hand OpenMente something you want to learn: a goal, a textbook, a paper, a course syllabus. It plans the path, teaches each step, makes you explain and practice, and brings back what you're about to forget. Every answer you write is graded, and each concept carries a mastery score built from that work, so you can see what you actually know, and show it.
 
 Note apps and second brains remember things for you. Chatbots answer, then forget you. OpenMente makes sure *you* remember.
 
