@@ -36,6 +36,10 @@ Any subject. Any age. Your computer, with the AI you choose.
 - Ask the tutor on a goal's page why the plan is ordered as it is, or to change it: add or drop a concept, reorder, mark what you already know, consolidate with another goal. It proposes; nothing changes until you approve.
 - Raise or lower the target, change your hours, or start a roadmap over at any time.
 
+**Teaches everyone in the house**
+- Add a learner for each person, of any age: you, and the students you add. Each has their own goals, level, standing, reviews and notebooks; you switch between them in the sidebar. Models, keys and the budget are shared, and there is no sign-in.
+- Give a learner a grade (K–12) and lessons, problems, the tutor and feedback are written for that age, with the page laid out to match. The youngest are asked for a number, a word or a pick, never an explanation.
+
 **Reads with you**
 - A research space takes a paper, an article or a document and opens it beside a tutor that answers from the text: what it says the document says carries a quote, checked by code, and its own explanations are marked as its own. It also proposes goals for understanding the material.
 - Highlight and take notes in lessons and in what you read; notebooks collect them per goal.
