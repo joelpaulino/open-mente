@@ -2,29 +2,44 @@
 
 For the README, the website and anything we say about the product. Decided 2026-12-11.
 
-## The enemy: the illusion of learning
+## The idea: a whole school, built around each learner
 
-Saving, highlighting, bookmarking, watching a video, asking a chatbot: each one feels like learning,
-and most of it is forgotten within a week. Second-brain apps made this worse by turning it into a
-system. The best-known criticism of them is the *collector's fallacy*: collecting material is mistaken
-for knowing it ("having a text at hand does nothing to increase our knowledge", Christian Tietze, zettelkasten.de, 2014).
-Every note app sells storage: *we remember for you*. OpenMente sells the opposite.
+OpenMente is more than a tutor. From a subject or a textbook it produces a full course, at the level the learner chooses,
+and it does so for each learner in a household (any number, any age: a parent and their kids), coming to
+know each one across every course they take. That is the thing
+to sell: what you get, not what is wrong with other tools.
 
 ## Headline
 
-**Don't just save it. Know it.**
+**Your personal university.**
 
-It works in five seconds. It sets the product apart from note apps (saving) and from chatbots (answers
-you don't keep). It is true today, and it stays true as capture features arrive, because capture in
-OpenMente leads to knowing.
+Joel's choice (2026-12-11). Three words, understood at once, and "personal" holds for each learner in a
+household. Public copy never translates the name (*mente* is "mind"); "an extension of your own mind"
+carries it. The headline also holds every part of the product without
+a feature list, because each part of a university maps to something built:
+
+| In the copy | In the app |
+|---|---|
+| A syllabus in the right order | The roadmap, ordered by what depends on what |
+| Lessons, problem sets, exams | Lessons, practice and worksheets, checkpoint and standing exams |
+| A tutor whose office hours never close | The tutor beside every lesson |
+| A research library | Sources, saved articles, research spaces, notebooks |
+| A record of what you actually know | Mastery per concept and the Standing page |
+
+A limit to respect in longer copy: problem sets and exams exist for math, science, programming (Python),
+history, writing and art. Other subjects get lessons and check questions for now (plus rubric-graded practice tasks for skills), so don't promise exams
+"in any subject".
 
 Other lines, each for its own place:
+- **OpenMente is built around you: part university, part research library, part extension of your own mind.** The line under the headline. It names the three things the product is:
+  courses, research (reading with a tutor, notebooks) and the record of what you know across all of it.
+- **Turn anything into a course.** The literal version: a second line, a button, a demo title.
+- **Name a subject, or hand it a textbook.** How it starts.
+- **Any subject. Any age. Your computer, with the AI you choose.** The closing line.
 - **Know what you know.** For Standing, evidence and exams.
-- **Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.** The enemy in three
-  pictures everyone has lived. Use it directly under the headline.
-- **OpenMente makes learning stick.** What it is, in four words.
-- **An open mind, on your machine.** A play on the name (*mente* is "mind") for the privacy and
-  local-first message. Use it as a section title or footer line, never as the headline.
+- Say "record", not "transcript" or "degree": nothing here is an official credential.
+- Retired: "A university of one" (the app holds several learners); "Every mind deserves its own school" (Joel preferred the plainer line); "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
+  that won't do it for you" (it scolds; sell what the learner gets).
 
 ## Three pillars
 
@@ -36,10 +51,12 @@ Other lines, each for its own place:
 
 ## Who it is for
 
-1. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
+1. **Parents teaching their kids, and learning themselves**: one app for the household, each learner with
+   their own courses, level and record. Message: a personal university for each of you.
+2. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
    a job, a career change). Message: Know it, Keep it.
-2. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).
-3. **Developers and the local-first crowd**: they hear about it first and pass it on. Message: Own it,
+3. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).
+4. **Developers and the local-first crowd**: they hear about it first and pass it on. Message: Own it,
    plus "learning harness".
 
 ## "Second brain"
@@ -56,7 +73,8 @@ on a "how it works" page. Never in the headline: learners don't use the word.
 
 ## Words
 
-- **Use:** know, remember, evidence, prove, practice, your machine, your files, the AI you choose.
+- **Use:** know, understand, the work, evidence, prove, practice, your machine, your files, the AI you choose.
+- **Tone:** ambitious and warm. Sell what the learner gets, never scold. Short sentences. No exclamation marks.
 - **Avoid:** "second brain" (see above); "AI-powered" as the lead; revolutionize, supercharge,
   effortless, unlock. Learning takes effort, and we say so.
 - **Don't imply** code grades everything, or that no AI judgment is involved: a model grades most answers against a rubric. The mastery score is computed by code from those grades, so say "graded" and name the code checks (math, programs, multiple choice) where they apply.

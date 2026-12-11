@@ -1,12 +1,16 @@
 # OpenMente
 
-**Don't just save it. Know it.**
+**Your personal university.**
 
-Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.
+OpenMente is built around you: part university, part research library, part extension of your own mind.
 
-OpenMente makes learning stick. Give it a goal, a textbook, a paper or a syllabus. It plans the path, teaches each step, makes you explain it back, and returns to whatever you're starting to forget. Every answer you write is graded, so you know what you know, and can prove it.
+**Courses.** Name a subject, or hand it a textbook. It builds the full course around you, at any level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close.
 
-Your mind, your machine, the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. Your record stays on your computer, in a database and plain Markdown files you can read; with a local model, nothing leaves it. No account. No telemetry.
+**Research.** Open a paper, an article or a document and read it with a tutor that answers from the text and quotes what it relies on. Your highlights and notes collect in notebooks.
+
+**An extension of your mind.** It knows what you've mastered and what's slipping, across everything you study, and keeps a record of what you actually know.
+
+Any subject. Any age. Your computer, with the AI you choose.
 
 ## What it does
 
@@ -37,11 +41,12 @@ Your mind, your machine, the AI you choose: Claude, OpenAI, Gemini, OpenRouter, 
 - Highlight and take notes in lessons and in what you read; notebooks collect them per goal.
 
 **Is upfront about cost, and keeps your data with you**
+- Works with the AI you choose: Claude, OpenAI, Gemini or OpenRouter, or local models through Ollama, LM Studio or oMLX.
 - Every button that calls a model shows an estimate of what it will cost before you click (tokens, for local models), and a Usage page shows what each goal has cost.
 - Your study data lives on your machine, in a SQLite database with readable Markdown files beside it (your goals, plans, progress and a daily journal). There is no account, no telemetry and no update check.
 - What goes out: your prompts (and a photo of handwritten work, if you use that) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter, a download of its price list. With local models, no prompt leaves your computer.
 
-**Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Builds are unsigned.
+**Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Problem sets and exams exist for math, science, programming (Python), history, writing and art; other subjects get lessons and check questions for now, plus rubric-graded practice tasks for skills. Builds are unsigned.
 
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap, status and known gaps.
 
