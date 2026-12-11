@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
-import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
+import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, onTopicRule, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { audienceLines, bandOf } from "../learner/band.ts";
 
 const OpenGradeSchema = z.object({
@@ -151,6 +151,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     brief,
     "Answer briefly and clearly (usually under 150 words), with Markdown and LaTeX in $...$. Check understanding with a short question when it helps.",
     "If the learner is stuck on a practice problem, give a hint or ask a guiding question rather than the final answer.",
+    onTopicRule("that they can study it as a goal of its own (you may offer it as a GOAL line, below)"),
     SUGGEST_GOALS_RULE,
     SHOW_ARTWORKS_RULE,
     DRAW_VECTORS_RULE,
