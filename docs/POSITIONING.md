@@ -13,7 +13,8 @@ to sell: what you get, not what is wrong with other tools.
 
 **Every mind deserves its own school.**
 
-It states a belief, it uses the name (*mente* is "mind"), and it fits one adult or a whole family, at
+It states a belief, it echoes the name (*mente* is "mind") without explaining it (public copy never
+translates the name), and it fits one adult or a whole family, at
 any age: "school" covers a first grader and a graduate student, where "university" left the kids out. It also holds every part of the product without
 a feature list, because each part of a school maps to something built:
 
@@ -30,8 +31,8 @@ history, writing and art. Other subjects get lessons and check questions for now
 "in any subject".
 
 Other lines, each for its own place:
-- **_Mente_ means mind. OpenMente builds a school around each one in your house: part school, part
-  research library, part extension of the mind it teaches.** The line under the headline. It names the three things the product is:
+- **OpenMente builds a school around each mind in your house: part school, part research library, part
+  extension of the mind it teaches.** The line under the headline. It names the three things the product is:
   courses, research (reading with a tutor, notebooks) and the record of what you know across all of it.
 - **Turn anything into a course.** The literal version: a second line, a button, a demo title.
 - **Name a subject, or hand it a textbook.** How it starts.

@@ -2,7 +2,7 @@
 
 **Every mind deserves its own school.**
 
-*Mente* means mind. OpenMente builds a school around each one in your house, yours and your kids': part school, part research library, part extension of the mind it teaches.
+OpenMente builds a school around each mind in your house, yours and your kids': part school, part research library, part extension of the mind it teaches.
 
 **Courses.** Name a subject, or hand it a textbook. It builds the full course around the learner, pitched at their level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
 
