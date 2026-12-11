@@ -35,8 +35,8 @@ Other lines, each for its own place:
 
 ## Who it is for
 
-1. **Self-directed learners**: adults learning something hard over months (a new field, the math
-   of math, a career change). Message: Know it, Keep it.
+1. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
+   a job, a career change). Message: Know it, Keep it.
 2. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).
 3. **Developers and the local-first crowd**: they hear about it first and pass it on. Message: Own it,
    plus "learning harness".
