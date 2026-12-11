@@ -1,12 +1,14 @@
 # OpenMente
 
-**Don't just save it. Know it.**
+**The AI that won't do it for you.**
 
-Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.
+Answers are free now. Ask anything, get it in seconds, forget it by dinner. Understanding still costs what it always did: you have to do the work.
 
-OpenMente makes learning stick. Give it a goal, a textbook, a paper or a syllabus. It plans the path, teaches each step, makes you explain it back, and returns to whatever you're starting to forget. Every answer you write is graded, so you know what you know, and can prove it.
+OpenMente is the AI on the other side of that work. Give it a goal, a textbook, a paper or a syllabus. It finds where you are, maps the path, and teaches one step at a time. Then it hands you the pen: explain it, solve it, get it wrong, try again. What you're starting to forget comes back until you don't. What you know goes on the record, one graded answer at a time.
 
-Your mind, your machine, the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. Your record stays on your computer, in a database and plain Markdown files you can read; with a local model, nothing leaves it. No account. No telemetry.
+A few weeks in, you don't have a folder of notes. You have the subject in your head, and the evidence to show for it.
+
+*Mente* means mind. This one is yours: it runs on your computer, with the AI you choose (Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX). Your record stays with you, in a database and plain Markdown files you can read; with a local model, nothing leaves the machine. No account. No telemetry.
 
 ## What it does
 

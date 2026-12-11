@@ -9,8 +9,8 @@ The learner states a goal, an optional estimate of their current level, and the 
 OpenMente diagnoses where they actually are, builds a prerequisite-aware plan, runs structured
 study sessions, tests them, tracks evidence of mastery, and holds them accountable on a schedule.
 
-How it is presented (2026-12-11, [`POSITIONING.md`](POSITIONING.md)): "Don't just save it. Know it." OpenMente
-makes learning stick, instead of storing it for the learner. Architecturally it is a
+How it is presented (2026-12-11, [`POSITIONING.md`](POSITIONING.md)): "The AI that won't do it for you." Answers
+are free now; OpenMente makes the learner do the work that understanding takes. Architecturally it is a
 learning harness: plan, schedule and the learner's record live in the app, around whichever model is chosen.
 
 Model: what would a real PhD-level personal tutor do and need?

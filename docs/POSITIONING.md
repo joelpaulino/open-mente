@@ -2,29 +2,33 @@
 
 For the README, the website and anything we say about the product. Decided 2026-12-11.
 
-## The enemy: the illusion of learning
+## The enemy: answers without understanding
 
-Saving, highlighting, bookmarking, watching a video, asking a chatbot: each one feels like learning,
-and most of it is forgotten within a week. Second-brain apps made this worse by turning it into a
-system. The best-known criticism of them is the *collector's fallacy*: collecting material is mistaken
-for knowing it ("having a text at hand does nothing to increase our knowledge", Christian Tietze, zettelkasten.de, 2014).
-Every note app sells storage: *we remember for you*. OpenMente sells the opposite.
+AI made answers free. Ask anything, get it in seconds, forget it by dinner. Every other AI product
+competes to do more of the thinking for you, and people feel it: they finish more and know less.
+The older form of the same thing is saving, highlighting and bookmarking, which feel like learning and
+aren't (the *collector's fallacy*: "having a text at hand does nothing to increase our knowledge",
+Christian Tietze, zettelkasten.de, 2014). Understanding still costs what it always did: doing the work.
+OpenMente is the one AI built to make you do it.
 
 ## Headline
 
-**Don't just save it. Know it.**
+**The AI that won't do it for you.**
 
-It works in five seconds. It sets the product apart from note apps (saving) and from chatbots (answers
-you don't keep). It is true today, and it stays true as capture features arrive, because capture in
-OpenMente leads to knowing.
+It is the opposite of what every other AI product says, so it is noticed and remembered. It is true:
+the product teaches, then makes the learner explain, solve and be graded. It says what the product is
+(an AI) and what it believes (the work is yours) in seven words. And it suits the people we want: those
+who would rather know a thing than have it done.
 
 Other lines, each for its own place:
+- **Answers are free now. Understanding still costs what it always did.** The problem, directly under
+  the headline.
+- **Then it hands you the pen.** The turn in every lesson, and the product's character in one picture.
+- **You don't have a folder of notes. You have the subject in your head, and the evidence to show for it.**
+  The outcome.
+- ***Mente* means mind. This one is yours.** The name, and the bridge to local, private, any model.
 - **Know what you know.** For Standing, evidence and exams.
-- **Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.** The enemy in three
-  pictures everyone has lived. Use it directly under the headline.
-- **OpenMente makes learning stick.** What it is, in four words.
-- **An open mind, on your machine.** A play on the name (*mente* is "mind") for the privacy and
-  local-first message. Use it as a section title or footer line, never as the headline.
+- Retired: "Don't just save it. Know it." and "makes learning stick" (true, but anyone could say them).
 
 ## Three pillars
 
@@ -56,7 +60,8 @@ on a "how it works" page. Never in the headline: learners don't use the word.
 
 ## Words
 
-- **Use:** know, remember, evidence, prove, practice, your machine, your files, the AI you choose.
+- **Use:** know, understand, the work, evidence, prove, practice, your machine, your files, the AI you choose.
+- **Tone:** plain and a little stern, like a good teacher. Short sentences. No exclamation marks.
 - **Avoid:** "second brain" (see above); "AI-powered" as the lead; revolutionize, supercharge,
   effortless, unlock. Learning takes effort, and we say so.
 - **Don't imply** code grades everything, or that no AI judgment is involved: a model grades most answers against a rubric. The mastery score is computed by code from those grades, so say "graded" and name the code checks (math, programs, multiple choice) where they apply.
