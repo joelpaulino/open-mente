@@ -4,20 +4,21 @@ For the README, the website and anything we say about the product. Decided 2026-
 
 ## The enemy: answers without understanding
 
-AI made answers free. Ask anything, get it in seconds, forget it by dinner. Every other AI product
-competes to do more of the thinking for you, and people feel it: they finish more and know less.
+AI made answers free. Ask anything, get it in seconds, forget it by dinner. Most AI products
+compete to do more of the thinking for you, and people feel it: they finish more and know less.
 The older form of the same thing is saving, highlighting and bookmarking, which feel like learning and
 aren't (the *collector's fallacy*: "having a text at hand does nothing to increase our knowledge",
 Christian Tietze, zettelkasten.de, 2014). Understanding still costs what it always did: doing the work.
-OpenMente is the one AI built to make you do it.
+OpenMente is an AI built to make you do it.
 
 ## Headline
 
 **The AI that won't do it for you.**
 
-It is the opposite of what every other AI product says, so it is noticed and remembered. It is true:
-the product teaches, then makes the learner explain, solve and be graded. It says what the product is
-(an AI) and what it believes (the work is yours) in seven words. And it suits the people we want: those
+It is the opposite of what most AI products say, so it is noticed and remembered. It is true:
+the product teaches, then makes the learner explain, solve and be graded, and a solution you ask to see
+counts as not knowing it yet. It says what the product is
+(an AI) and what it believes (the work is yours) in eight words. And it suits the people we want: those
 who would rather know a thing than have it done.
 
 Other lines, each for its own place:
@@ -26,7 +27,7 @@ Other lines, each for its own place:
 - **Then it hands you the pen.** The turn in every lesson, and the product's character in one picture.
 - **You don't have a folder of notes. You have the subject in your head, and the evidence to show for it.**
   The outcome.
-- ***Mente* means mind. This one is yours.** The name, and the bridge to local, private, any model.
+- **_Mente_ means mind. This one is yours.** The name, and the bridge to local, private, any model.
 - **Know what you know.** For Standing, evidence and exams.
 - Retired: "Don't just save it. Know it." and "makes learning stick" (true, but anyone could say them).
 

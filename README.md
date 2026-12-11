@@ -8,7 +8,7 @@ OpenMente is the AI on the other side of that work. Give it a goal, a textbook, 
 
 A few weeks in, you don't have a folder of notes. You have the subject in your head, and the evidence to show for it.
 
-*Mente* means mind. This one is yours: it runs on your computer, with the AI you choose (Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX). Your record stays with you, in a database and plain Markdown files you can read; with a local model, nothing leaves the machine. No account. No telemetry.
+*Mente* means mind. This one is yours: it runs on your computer, with the AI you choose (Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX). Your record stays with you, in a database and plain Markdown files you can read; with a local model, your prompts and answers never leave the machine. No account. No telemetry.
 
 ## What it does
 
