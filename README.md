@@ -2,13 +2,13 @@
 
 **Every mind deserves its own school.**
 
-OpenMente builds a school around each mind in your house, yours and your kids': part school, part research library, part extension of the mind it teaches.
+OpenMente is built around yours: part school, part research library, part extension of your own mind. Add your kids, and each of them gets their own.
 
-**Courses.** Name a subject, or hand it a textbook. It builds the full course around the learner, pitched at their level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
+**Courses.** Name a subject, or hand it a textbook. It builds the full course around you, at any level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
 
 **Research.** Open a paper, an article or a document and read it with a tutor that answers from the text and quotes what it relies on. Your highlights and notes collect in notebooks.
 
-**An extension of your mind.** It knows what each learner has mastered and what's slipping, across everything they study, and keeps a record of what they actually know.
+**An extension of your mind.** It knows what you've mastered and what's slipping, across everything you study, and keeps a record of what you actually know.
 
 Any subject. Any age. Your computer, with the AI you choose.
 

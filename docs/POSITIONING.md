@@ -31,8 +31,8 @@ history, writing and art. Other subjects get lessons and check questions for now
 "in any subject".
 
 Other lines, each for its own place:
-- **OpenMente builds a school around each mind in your house: part school, part research library, part
-  extension of the mind it teaches.** The line under the headline. It names the three things the product is:
+- **OpenMente is built around yours: part school, part research library, part extension of your own mind.
+  Add your kids, and each of them gets their own.** The line under the headline. It names the three things the product is:
   courses, research (reading with a tutor, notebooks) and the record of what you know across all of it.
 - **Turn anything into a course.** The literal version: a second line, a button, a demo title.
 - **Name a subject, or hand it a textbook.** How it starts.
