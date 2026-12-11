@@ -4,7 +4,7 @@
 
 OpenMente is built around you: part university, part research library, part extension of your own mind.
 
-**Courses.** Name a subject, or hand it a textbook. It builds the full course around you, at any level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
+**Courses.** Name a subject, or hand it a textbook. It builds the full course around you, at any level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close.
 
 **Research.** Open a paper, an article or a document and read it with a tutor that answers from the text and quotes what it relies on. Your highlights and notes collect in notebooks.
 

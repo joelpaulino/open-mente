@@ -22,7 +22,7 @@ a feature list, because each part of a university maps to something built:
 |---|---|
 | A syllabus in the right order | The roadmap, ordered by what depends on what |
 | Lessons, problem sets, exams | Lessons, practice and worksheets, checkpoint and standing exams |
-| Office hours that never close | The tutor beside every lesson |
+| A tutor whose office hours never close | The tutor beside every lesson |
 | A research library | Sources, saved articles, research spaces, notebooks |
 | A record of what you actually know | Mastery per concept and the Standing page |
 
