@@ -962,7 +962,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             const dueHere = dueByConcept.get(c.id)?.length ?? 0;
                             items = [
                               // A refresher on a mastered concept: its due cards are reviewed from here.
-                              ...(dueHere ? [{ label: `Review · ${dueHere} card${dueHere === 1 ? "" : "s"}`, onSelect: () => setReviewing(c.id) }] : []),
+                              ...(dueHere ? [{ label: "Review", hint: `${dueHere} card${dueHere === 1 ? "" : "s"} due`, onSelect: () => setReviewing(c.id) }] : []),
                               ...practice,
                               ...(item ? [{ label: "Build it again", hint: `A new lesson in place of this one${cost}`, onSelect: () => queueChange(c, api.unqueueLesson(item.id).then(() => api.queueLesson(goal.slug, c.id))) }] : []),
                               ...(item ? [] : removeParked),
@@ -977,8 +977,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             break;
                           case "due":
                             main = (
-                              <button type="button" className="btn secondary small" aria-expanded={reviewing === c.id} onClick={() => setReviewing(reviewing === c.id ? null : c.id)}>
-                                Review · {state.cards} card{state.cards === 1 ? "" : "s"}
+                              // Just "Review": how many cards is on hover, not on the button.
+                              <button type="button" className="btn secondary small" title={`${state.cards} card${state.cards === 1 ? "" : "s"} due`} aria-expanded={reviewing === c.id} onClick={() => setReviewing(reviewing === c.id ? null : c.id)}>
+                                Review
                               </button>
                             );
                             items = [...readItem, refresher, ...practice];
