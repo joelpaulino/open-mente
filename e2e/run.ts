@@ -301,6 +301,7 @@ try {
   // AD1, AD2: the advisor is a tutor in the panel beside Home, with what a reply costs; it proposes a course as a GOAL line,
   // and starting it calls no model and lists it.
   const advisor = page.locator('aside.tutor[aria-label="Your advisor"]');
+  let advised: string | null = null;
   if (!(await advisor.isVisible())) await page.locator(".lesson-rail").getByRole("button", { name: "Advisor" }).click();
   await advisor.getByText(/a reply$/).waitFor({ timeout: 10_000 });
   await advisor.locator("textarea").fill("I'd like to learn to draw portraits from life. I'm a beginner with 2 hours a week. Please propose one course now.");
@@ -310,8 +311,7 @@ try {
     const advisedName = (await proposed.locator("strong").innerText()).trim();
     await proposed.getByRole("button", { name: "Start goal" }).click();
     await proposed.getByRole("button", { name: "Open goal" }).waitFor({ timeout: 10_000 });
-    // (Its card on Home: the sidebar may have stepped aside for the panel at this width.)
-    await page.locator(".home-card", { hasText: advisedName.slice(0, 30) }).waitFor({ timeout: 10_000 });
+    advised = advisedName;
     log(`advisor: proposed and started "${advisedName}"`);
   } else {
     const said = (await advisor.locator(".bubble.assistant").count()) ? (await advisor.locator(".bubble.assistant").last().innerText()).trim() : "";
@@ -321,6 +321,13 @@ try {
   await shot(page, "03b-advisor");
   // (Closed again, out of the cards' way at this width.)
   await advisor.getByRole("button", { name: "Close" }).click();
+  if (advised) {
+    // HM3: listed among the goals, but no card on Home: it has no lesson until its roadmap is built.
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: advised.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    // (Once Home has read the courses again, the new one with them.)
+    await page.locator('section.home[aria-busy="false"]').waitFor({ timeout: 15_000 });
+    if (await page.locator(".home-card", { hasText: advised.slice(0, 30) }).count()) throw new Error("a course with no roadmap yet has a card on Home");
+  }
   await homeCard.locator(".home-goal").click();
   await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 15_000 });
 
@@ -2475,6 +2482,13 @@ try {
     if ((await page.locator(".sidebar ul.nav:not(.home-nav) .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
     if (!/Maya · grade 4/.test(await learner.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent ?? ""))) throw new Error("the learner just added isn't the one shown");
     await shot(page, "13b-new-learner");
+    // HM3: their Home has nothing up next, and says where to begin.
+    await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
+    const empty = page.locator(".home-empty");
+    await empty.getByRole("heading", { name: "Nothing up next" }).waitFor({ timeout: 10_000 });
+    await empty.getByRole("button", { name: "Talk to your advisor" }).click();
+    await page.waitForFunction(() => document.activeElement?.closest('aside.tutor[aria-label="Your advisor"]') !== null, undefined, { timeout: 5_000 });
+    await shot(page, "13c-home-empty");
     const first = (await learner.locator("option").first().getAttribute("value"))!;
     await learner.selectOption(first);
     await page.waitForFunction((n) => document.querySelectorAll(".sidebar ul.nav:not(.home-nav) .nav-title").length === n, mine, { timeout: 15_000 });

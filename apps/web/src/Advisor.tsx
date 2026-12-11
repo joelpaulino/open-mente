@@ -13,7 +13,7 @@ const goalName = (s: string) => s.replace(/\s+/g, " ").replace(/[.\s]+$/, "").tr
  * proposes comes with Start goal, which calls no model. Its conversation is kept, per learner. Open when Home opens,
  * where the panel fits beside the sidebar.
  */
-export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { statement: string; slug: string; status: string; space?: unknown }[]; onOpenGoal: (slug: string) => void; onGoalStarted: () => void }): { open: boolean; node: ReactNode } {
+export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { statement: string; slug: string; status: string; space?: unknown }[]; onOpenGoal: (slug: string) => void; onGoalStarted: () => void }): { open: boolean; node: ReactNode; /** Open the panel. */ show: () => void } {
   const [open, setOpen] = useState(panelFitsBesideSidebar);
   const [view, setView] = useState<api.AdvisorView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,5 +71,10 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       )}
     </>
   );
-  return { open, node };
+  const show = () => {
+    setOpen(true);
+    // Where to type, also when it was already open.
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('aside.tutor[aria-label="Your advisor"] textarea')?.focus());
+  };
+  return { open, node, show };
 }

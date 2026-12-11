@@ -157,6 +157,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D112 | 2026-12-10 | The app opens at Home: the next lesson of each goal (HM1, HM2) | Joel: "for the home page, let's actually make it like pull in the next lesson for my active courses in a simple, elegant layout." **What.** Home is first in the sidebar and where the app opens (a learner with no goals yet starts at New goal); a goal open before a reload stays open. One card per active goal (not research spaces or the topics in them; a goal whose next concept is a sub-goal or a same-as concept shows no card, since the goal that teaches it has one), with the next concept, its mastery criteria (math drawn), Start or Continue lesson and what a lesson costs. A goal with no roadmap, a roadmap to approve, all mastered, or a big topic next says so and opens the goal. **Not on Home.** Review counts (Joel: "we don't need the review counts here"): they stay on the goal's page. **One rule for "next".** `upNext` picks the next concept for both the goal's page and Home, so the two never disagree. See §13h. |
 | D113 | 2026-12-10 | An advisor on Home proposes goals; starting one is free (AD1) | Joel: "we want to add chat with an advisor. And what the advisor can do is generate courses and goals based on interests. So either I can manually click add new goal, or I can talk to my advisor and it can walk me through helping me plan what I want to learn." **What.** One kept conversation per learner (`advisor_messages`, migration 49). The advisor asks about interests, aims, what is known and the time there is, a question or two a turn, then proposes at most four goals a reply, each with why it fits, hours a week, a target and a kind; it is shown the learner's top-level goals (newest 30, with progress) so it builds on them and doesn't repeat them. **Starting.** A proposed goal is started only by its button, with no model call, as an ordinary goal (relaxed mode, the learner's language); its roadmap is built and costed on its page. Starting it again, or one with the same name (case ignored) as a goal that isn't done and isn't a research space, gives that goal. **Bounds.** It plans; it doesn't teach (a subject question is sent to that goal's tutor). What a message costs is shown by Send (purpose `goals`). New goal stays beside it, the manual way. See §13h. |
 | D114 | 2026-12-10 | The advisor is a tutor in the docked panel, tuned for course creation and advice (AD2) | Joel: "the advisor should be like the tutor with the system prompt of being tune for course creation and advice", then "the main interface should be a chat and be on a side panel like the tutor". Replaces D113's chat under the cards and its JSON replies: the advisor is the tutors' panel (the same strip, panel, streaming and drawing of replies), open when Home opens where it fits, with its own instructions (design courses, advise, walk the learner through it; plan, don't teach). Courses come as GOAL lines with Start goal (D67), started with no model call; a proposal no longer carries hours or a target (defaults, changeable on the goal's page). Its conversation is kept per learner; replies from before keep their proposals, shown as GOAL lines. Its calls are now counted as the tutor's (purpose `tutor`, not `goals`). See §13h. |
+| D115 | 2026-12-10 | Home shows only the lessons up next, with an empty state (HM3) | Joel: "the home page should only show me the up next lesson for active courses and it should have empty state." Replaces D112's cards for courses with nothing to start (no roadmap, a roadmap to approve, all mastered, waiting on a checkpoint, a big topic next): those get no card and are reached from the sidebar. With no lesson to show, **Nothing up next** says why and offers **Talk to your advisor** and **New goal**. See §13h. |
 
 ## 4. Architecture
 
@@ -1289,24 +1290,30 @@ different rules).
   does, for mistakes and unsuitable content, and check its answer keys (a button, with its cost)?
 - Should an export say what terms it is shared under (a line of text the author types)?
 
-## 13h. Home and the advisor (HM1, HM2, AD1, AD2; D112–D114)
+## 13h. Home and the advisor (HM1–HM3, AD1, AD2; D112–D115)
 
 **Why.** With several goals, opening the app on one goal's page hid the rest, and starting a goal
 meant knowing already what to ask for. Home answers both: what to study next in each goal, and a
 place to work out what to learn.
 
-### Home (HM1, HM2; D112)
+### Home (HM1, HM2, HM3; D112, D115)
 
-- Where the app opens, first in the sidebar (a learner with no goals yet starts at New goal). A goal open before a reload stays open (the tab's
-  session storage); switching learners lands on Home with nothing of the other learner's in reach.
-- One card per active goal, in the order the goals were made. A card is the goal's name (opens it), the next
-  concept as its title, its mastery criteria (three lines, math drawn), and **Start lesson** or
-  **Continue lesson** with the cost of a lesson. Nothing else: no review counts, no progress bars.
-- A card says what stands in the way instead when there is no lesson to start: no roadmap yet, a
-  roadmap to approve (any other unapproved roadmap: no roadmap yet), a big topic next (planned as a roadmap of its own), the next concepts waiting
-  on a checkpoint, or every concept mastered. Each opens the goal.
-- A goal whose next concept is studied elsewhere (its sub-goal, or the same concept in another
-  goal) shows no card; the goal that teaches it does.
+- Where the app opens, first in the sidebar (a learner with no goals yet starts at New goal). A goal
+  open before a reload stays open (the tab's session storage); switching learners lands on Home with
+  nothing of the other learner's in reach.
+- Only lessons (HM3): one card per active course that has a lesson to start or continue, in the
+  order the goals were made. A card is the course's name (opens it), the next concept as its title,
+  its mastery criteria (three lines, math drawn), and **Start lesson** or **Continue lesson** with
+  the cost of a lesson. Nothing else: no review counts, no progress bars.
+- A course with no lesson to start gets no card: no roadmap yet, a roadmap to approve, a big topic
+  next (planned as a roadmap of its own), the next concepts waiting on a checkpoint, every concept
+  mastered, or a next concept studied in another goal (its sub-goal, or the same concept elsewhere,
+  whose own course has the card). It is reached from the sidebar.
+- Every active course is read before anything is shown, so the page doesn't fill in card by card.
+  With no card to show, the empty state: **Nothing up next**, a line on why (no active courses, or
+  none with a lesson ready), and **Talk to your advisor** (opens the panel, at its question box) and
+  **New goal**. A course that couldn't be read is said so, with **Try again**: it isn't taken for one
+  with nothing to start.
 
 ### The advisor (AD1, AD2; D113, D114)
 
