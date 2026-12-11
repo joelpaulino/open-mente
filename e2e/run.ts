@@ -290,6 +290,15 @@ try {
   if ((await page.locator(".concept-label", { hasText: /^Up next$/ }).count()) !== 1) throw new Error('expected exactly one "Up next" concept');
   await shot(page, "03-goal-home");
 
+  // HM1: Home shows the goal's next lesson, with its cost, and opens the goal again.
+  await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
+  const homeCard = page.locator(".home-card", { hasText: GOAL.statement });
+  await homeCard.getByRole("button", { name: /^(Start|Continue) lesson$/ }).waitFor({ timeout: 15_000 });
+  await homeCard.getByText(/a lesson$/).waitFor({ timeout: 10_000 });
+  await shot(page, "03a-home");
+  await homeCard.locator(".home-goal").click();
+  await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 15_000 });
+
   // D44: before any study, changing what the roadmap was planned for offers a rebuild (cancelled here; R1 rebuilds below).
   await page.getByRole("button", { name: "Edit goal" }).click();
   await page.getByLabel("Your goal").fill("Become competent at linear algebra and its proofs");
@@ -617,8 +626,9 @@ try {
   await page.setViewportSize({ width: 1200, height: 820 });
   log("workspace: the panel is docked; the sidebar steps aside at 1200 px and stays at 1734 px; the panel's edge resizes it");
   // A work of art the tutor names is looked up by the app and shown under the reply (D89): the tutor
-  // can't show pictures, and writes no address. (Asks Wikipedia, the museums and Wikimedia Commons.)
-  await drawer.locator("textarea").fill("Can you show me Hokusai's The Great Wave off Kanagawa? One sentence about it is enough.");
+  // can't show pictures, and writes no address. (Asks Wikipedia, the museums and Wikimedia Commons.) A work that
+  // pictures the lesson's subject: a course's tutor declines art far from it (TU1).
+  await drawer.locator("textarea").fill("Can you show me M. C. Escher's Circle Limit III? Its fish shrink without end toward the edge: one sentence on how that pictures a limit is enough.");
   await drawer.getByRole("button", { name: "Send" }).click();
   const shown = drawer.locator(".tutor-artwork").last();
   await shown.locator("img, .find-link").first().waitFor({ timeout: 120_000 }).catch(async () => {
@@ -726,9 +736,9 @@ try {
   }
   await drawer.getByRole("button", { name: "Close" }).click();
   // The sidebar steps aside for an open panel in a window this narrow (D88): the new goal is listed once it is back.
-  await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+  await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
   // Resting the pointer on a sidebar entry shows its full name, in a label the page draws (the app's window shows no native tooltips).
-  await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().hover();
+  await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().hover();
   await page.locator(".tip").waitFor({ timeout: 5_000 });
   if ((await page.locator(".tip").innerText()) !== suggestedName) throw new Error("hovering a sidebar entry doesn't show its full name");
   await shot(page, "05g-sidebar-hover-name");
@@ -1688,7 +1698,7 @@ try {
     // The goal started from the tutor's suggestion gets its roadmap; from a row's menu one of its concepts
     // is said to be the same as a concept of the first goal; then it shows where that one stands and
     // isn't taught here, until "Study it here instead". Linking calls no model.
-    await page.locator("nav ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().click();
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: suggestedName.slice(0, 20) }).first().click();
     await page.getByRole("heading", { level: 1, name: suggestedName }).waitFor({ timeout: 30_000 });
     await page.getByRole("button", { name: "Build my roadmap" }).click();
     await page.getByRole("button", { name: "Approve roadmap" }).first().waitFor({ timeout: 600_000 });
@@ -1802,7 +1812,7 @@ try {
       await page.getByRole("heading", { level: 1, name: suggestedName }).waitFor({ timeout: 30_000 });
       const covered = page.locator("ol.concepts > li", { hasText: spareTitle }).first();
       await covered.getByRole("button", { name: "Open that goal" }).waitFor({ timeout: 15_000 });
-      if (await page.locator("nav ul.nav").first().getByRole("button", { name: spareTitle, includeHidden: true }).count()) throw new Error("the goal made for the topic is still listed after an existing goal was used for it");
+      if (await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: spareTitle, includeHidden: true }).count()) throw new Error("the goal made for the topic is still listed after an existing goal was used for it");
       await covered.scrollIntoViewIfNeeded();
       await shot(page, "08a11-topic-covered");
       await covered.getByRole("button", { name: /^More for / }).click();
@@ -1810,7 +1820,7 @@ try {
       await covered.getByRole("button", { name: "Open that goal" }).waitFor({ state: "detached", timeout: 15_000 });
       log(`topic "${spareTitle}": offered the first goal in place of a new roadmap, covered by it, then given back`);
     }
-    await page.locator("nav ul.nav").first().getByRole("button", { name: GOAL.statement.slice(0, 20) }).first().click();
+    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: GOAL.statement.slice(0, 20) }).first().click();
     await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 30_000 });
     await page.evaluate(() => window.scrollTo(0, 0));
   }
@@ -2428,7 +2438,7 @@ try {
     await page.setViewportSize({ width: 1700, height: 900 });
     const learner = page.locator(".learner-switch select");
     await learner.waitFor({ timeout: 10_000 });
-    const mine = await page.locator(".sidebar .nav-title").count();
+    const mine = await page.locator(".sidebar ul.nav:not(.home-nav) .nav-title").count();
     if (mine === 0) throw new Error("the first learner has no goals in the sidebar before another is added");
     await learner.selectOption("+");
     await page.getByRole("heading", { name: "Add a learner" }).waitFor({ timeout: 10_000 });
@@ -2437,12 +2447,12 @@ try {
     await shot(page, "13-add-learner");
     await page.getByRole("button", { name: "Add learner" }).click();
     await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });
-    if ((await page.locator(".sidebar .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
+    if ((await page.locator(".sidebar ul.nav:not(.home-nav) .nav-title").count()) !== 0) throw new Error("a new learner sees another learner's goals");
     if (!/Maya · grade 4/.test(await learner.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent ?? ""))) throw new Error("the learner just added isn't the one shown");
     await shot(page, "13b-new-learner");
     const first = (await learner.locator("option").first().getAttribute("value"))!;
     await learner.selectOption(first);
-    await page.waitForFunction((n) => document.querySelectorAll(".sidebar .nav-title").length === n, mine, { timeout: 15_000 });
+    await page.waitForFunction((n) => document.querySelectorAll(".sidebar ul.nav:not(.home-nav) .nav-title").length === n, mine, { timeout: 15_000 });
     log(`learners: "Maya, grade 4" added and shown with no goals of her own yet; back to the first learner, whose ${mine} goal(s) return`);
   }
 

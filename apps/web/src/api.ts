@@ -195,6 +195,8 @@ export interface Goal extends Required<Omit<GoalInput, "grade">> {
 export interface ConceptView {
   id: string;
   title: string;
+  /** What the learner can do once it is mastered (math in $...$). */
+  masteryCriteria: string;
   pack?: string;
   /** Ids of concepts that must be mastered first. */
   prereqs: string[];

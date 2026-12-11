@@ -18,7 +18,7 @@ import { Modal } from "./Modal.tsx";
 import { Explanations } from "./Explanations.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { Reviews } from "./Reviews.tsx";
-import { ordinal, rowState, type RowFacts } from "./conceptRow.ts";
+import { ordinal, rowState, upNext, type RowFacts } from "./conceptRow.ts";
 
 /** What a lesson being built in the queue is doing, on its concept's row. */
 const BUILD_STAGE: Record<string, string> = { planning: "choosing what to cover", lesson: "writing the explanation", practice: "making practice" };
@@ -435,13 +435,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // (A concept studied in another goal shows that goal's work on it: counted there, not here.)
   const lessonsDone = concepts.reduce((n, c) => n + (c.sameAs ? 0 : (c.lessons ?? 0)), 0);
   const underway = required.filter((c) => c.status !== "mastered" && !c.subgoal && !c.sameAs && ((c.lessons ?? 0) > 0 || c.mastery.evidenceCount > 0)).length;
-  // This goal's own next concept first; a topic with its own roadmap only when nothing here is open.
-  // (Big topics rank like sub-goals: the gateway's sessions teach this goal's ordinary concepts first.)
-  // Studied in this goal's own lessons, or apart: in a roadmap of its own, or in another goal (D93).
-  const own = required.filter((c) => !c.subgoal && !c.big && !c.sameAs);
-  const apart = required.filter((c) => c.subgoal || c.big || c.sameAs);
-  const next =
-    own.find((c) => c.status === "in_progress") ?? own.find((c) => c.status === "ready") ?? apart.find((c) => c.status === "in_progress") ?? apart.find((c) => c.status === "ready");
+  const next = upNext(required);
   // A concept another goal teaches (D93) that comes next here: a prerequisite, when something still to be learned in this goal needs it.
   const neededHere = !!next?.sameAs && required.some((c) => c.status !== "mastered" && c.prereqs.includes(next.id));
   // What was typed for one big topic isn't sent for the next.

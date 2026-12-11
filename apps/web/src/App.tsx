@@ -23,8 +23,9 @@ import { StandingExam, type StandingExamStart } from "./StandingExam.tsx";
 import { Assessment, type AssessmentStart } from "./Assessment.tsx";
 import { ProfileForm } from "./ProfileForm.tsx";
 import { WorksheetPage } from "./Worksheets.tsx";
+import { Home, inSpace } from "./Home.tsx";
 
-type View = "loading" | "queue" | "past-lesson" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
+type View = "loading" | "home" | "queue" | "past-lesson" | "welcome" | "connect" | "profile" | "learner-new" | "worksheet" | "goal-new" | "goal-edit" | "goal" | "models" | "practice" | "session" | "usage" | "assessment" | "standing" | "standing-exam" | "map" | "notebooks" | "reader" | "space-new";
 
 const STEPS = ["Connect a model", "About you", "First goal"];
 
@@ -87,6 +88,9 @@ interface ShellProps {
   onMap: () => void;
   onNotebooks: () => void;
   onQueue: () => void;
+  /** The home page (HM1), and whether it is the page shown. */
+  onHome: () => void;
+  home: boolean;
   /** Lessons in the queue (waiting, being built, ready, or failed), for the count beside its link. */
   queued: number;
   children: ReactNode;
@@ -108,13 +112,8 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
   return out;
 }
 
-function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, queued, children }: ShellProps) {
-  // A research space, or a topic broken down from one (it belongs with its space).
-  const bySlug = new Map(goals.map((g) => [g.slug, g as Goal & { parentSlug?: string | null }]));
-  const inSpace = (g: Goal & { parentSlug?: string | null }): boolean => {
-    for (let at: (Goal & { parentSlug?: string | null }) | undefined = g, n = 0; at && n < 8; at = at.parentSlug ? bySlug.get(at.parentSlug) : undefined, n++) if (at.space) return true;
-    return false;
-  };
+function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
+  const space = inSpace(goals);
   /** A space is named for its material: "Understand "X"" reads as X here. */
   const navName = (g: Goal) => (g.space ? g.statement.replace(/^Understand "(.*)"$/, "$1") : g.statement);
   const list = (rows: { g: Goal & { parentSlug?: string | null }; depth: number }[]) => (
@@ -153,18 +152,25 @@ function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, acti
           </select>
         </label>
         <nav>
+          <ul className="nav home-nav">
+            <li>
+              <button type="button" className={home ? "active" : ""} onClick={onHome}>
+                <span className="nav-title">Home</span>
+              </button>
+            </li>
+          </ul>
           {/* Each section's "add" sits beside its heading, where it stays put however long the list is. */}
           <div className="nav-head">
             <span className="nav-label">Goals</span>
             <button type="button" className="nav-add" aria-label="New goal" title="New goal" onClick={onNewGoal}><LuPlus aria-hidden="true" /></button>
           </div>
-          {list(nested(goals).filter(({ g }) => !inSpace(g)))}
+          {list(nested(goals).filter(({ g }) => !space(g)))}
           {/* Research spaces have their own place: they start from material, not from a goal. */}
           <div className="nav-head nav-section">
             <span className="nav-label">Research</span>
             <button type="button" className="nav-add" aria-label="New research space" title="New research space" onClick={onNewSpace}><LuPlus aria-hidden="true" /></button>
           </div>
-          {list(nested(goals).filter(({ g }) => inSpace(g)))}
+          {list(nested(goals).filter(({ g }) => space(g)))}
         </nav>
         <div className="sidebar-foot">
           <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
@@ -190,6 +196,22 @@ function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, acti
 interface AskedSession { slug: string; statement: string; concept: { id: string; title: string } | null; context: string | null }
 interface AskedPlan { slug: string; statement: string; kind: string; feedback: string | null }
 const ASKED_SESSION = "openmente.preparing";
+const SHOWN_GOAL = "openmente.goal";
+function sessionGoal(): string | null {
+  try {
+    return sessionStorage.getItem(SHOWN_GOAL);
+  } catch {
+    return null;
+  }
+}
+function keepSessionGoal(slug: string | null): void {
+  try {
+    if (slug) sessionStorage.setItem(SHOWN_GOAL, slug);
+    else sessionStorage.removeItem(SHOWN_GOAL);
+  } catch {
+    // no storage: a reload starts at Home
+  }
+}
 const ASKED_PLAN = "openmente.building";
 function remember(key: string, asked: AskedSession | AskedPlan): void {
   try {
@@ -493,13 +515,19 @@ export function App() {
     api.getBudget().then(setBudget).catch(() => setBudget(null));
     if (!s.configured) return setView("welcome");
     if (!p) return setView("profile");
-    const target = list.find((g) => g.slug === preferSlug) ?? list.find((g) => g.status === "active") ?? list[0];
-    if (!target) {
+    const target = list.find((g) => g.slug === preferSlug);
+    if (list.length === 0) {
       // (A learner with no goal yet: nothing of another learner's stays on the page.)
       setGoal(null);
       return setView("goal-new");
     }
-    await openGoal(target.slug);
+    // Opening the app (or another learner) starts at Home (HM1); coming back from somewhere in a goal returns to it.
+    if (target) await openGoal(target.slug);
+    else {
+      // (Another learner's goal stays out of reach: a Cancel elsewhere would otherwise show it.)
+      setGoal(null);
+      setView("home");
+    }
     // A session the learner asked for before a reload: pick its toast (and Cancel) up again. Once, at start.
     // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
     if (resumed.current) return;
@@ -521,8 +549,14 @@ export function App() {
   }
 
   useEffect(() => {
-    load().catch(() => setLoadError(true));
+    // A reload stays on the goal it showed; opening the app starts at Home (HM1).
+    load(sessionGoal() ?? undefined).catch(() => setLoadError(true));
   }, []);
+  // (Kept for the window's life: a reload reads it, a new window doesn't have it.)
+  useEffect(() => {
+    if (view === "goal" && goal) keepSessionGoal(goal.goal.slug);
+    else if (view === "home") keepSessionGoal(null);
+  }, [view, goal?.goal.slug]);
 
   // A new page starts at the top (and shows any banner), not where the last one was scrolled to.
   useEffect(() => {
@@ -596,13 +630,13 @@ export function App() {
               setProfile(p);
               void load(goal?.goal.slug);
             }}
-            {...(onboarded ? { onCancel: () => setView(goal ? "goal" : "goal-new") } : {})}
+            {...(onboarded ? { onCancel: () => setView(goal ? "goal" : goals.length ? "home" : "goal-new") } : {})}
           />
         );
       case "learner-new":
-        return <ProfileForm key="learner-new" adding initial={null} onSaved={() => void load()} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
+        return <ProfileForm key="learner-new" adding initial={null} onSaved={() => void load()} onCancel={() => setView(goal ? "goal" : goals.length ? "home" : "goal-new")} />;
       case "space-new":
-        return <SpaceNew onCreated={(slug) => void load(slug)} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
+        return <SpaceNew onCreated={(slug) => void load(slug)} onCancel={() => setView(goal ? "goal" : goals.length ? "home" : "goal-new")} />;
       case "goal-new":
         return (
           <GoalForm
@@ -610,7 +644,7 @@ export function App() {
             weeklyHours={weeklyHours}
             learnerGrade={profile?.grade ?? null}
             onCreated={(g) => void load(g.goal.slug)}
-            {...(onboarded && goal ? { onCancel: () => setView("goal") } : {})}
+            {...(onboarded && goals.length ? { onCancel: () => setView(goal ? "goal" : "home") } : {})}
           />
         );
       case "goal-edit":
@@ -736,6 +770,8 @@ export function App() {
         return <Usage onDone={() => void load(goal?.goal.slug)} onBudgetChanged={setBudget} />;
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
+      case "home":
+        return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void openGoal(slug)} onStart={(g) => void startSession(g.slug, g.statement, null, null)} />;
       case "goal":
         // A research space is its document, not a roadmap (D66).
         if (goal?.goal.space) {
@@ -820,6 +856,8 @@ export function App() {
         onMap={() => setView("map")}
         onNotebooks={() => setView("notebooks")}
         onQueue={() => setView("queue")}
+        onHome={() => setView("home")}
+        home={view === "home"}
         queued={queued}
       >
         <div className="toasts">
