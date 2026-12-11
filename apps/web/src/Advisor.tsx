@@ -116,7 +116,8 @@ export function Advisor({ onNewGoal, onOpenGoal, onGoalStarted }: { onNewGoal: (
       <div className="tutor-ask-row tutor-foot">
         {/* What a message costs, always in sight. */}
         <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="a message" />}</span>
-        {messages.length > 0 && (
+        {/* (Not while a reply is coming: it would bring the conversation back.) */}
+        {messages.length > 0 && !waiting && (
           <ConfirmButton className="link" ask="Clear this conversation? Goals you started stay." yes="Clear it" onConfirm={() => void api.clearAdvisor().then(() => setView((v) => (v ? { ...v, messages: [] } : v)), (e: Error) => setError(e.message))}>
             Start over
           </ConfirmButton>

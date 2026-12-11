@@ -136,7 +136,7 @@ export async function askAdvisor(deps: LlmDeps, store: Store, said: string, now:
 
 /**
  * Start one of the goals a reply proposed. No model is called. Starting it again, or starting a goal
- * with the same name as one the learner has, gives the goal that is already there.
+ * with the same name as a goal the learner is still on, gives the goal that is already there.
  */
 export function startAdvisedGoal(store: Store, messageId: number, index: number): { goal: Goal; message: AdvisorMessage } {
   const learner = store.currentLearner();
@@ -146,7 +146,7 @@ export function startAdvisedGoal(store: Store, messageId: number, index: number)
   const proposed = data?.goals?.[index];
   if (!row || !data || !proposed) throw new StateError("not_found", "That proposed goal wasn't found.");
   return store.db.tx(() => {
-    const existing = (proposed.startedSlug ? store.goalsOf(learner.id).find((g) => g.slug === proposed.startedSlug) : undefined) ?? store.goalsOf(learner.id).find((g) => g.statement.toLowerCase() === proposed.statement.toLowerCase());
+    const existing = (proposed.startedSlug ? store.goalsOf(learner.id).find((g) => g.slug === proposed.startedSlug) : undefined) ?? store.goalsOf(learner.id).find((g) => g.status !== "done" && !g.space && g.statement.toLowerCase() === proposed.statement.toLowerCase());
     const goal =
       existing ??
       store.createGoal({ learnerId: learner.id, kind: proposed.kind, statement: proposed.statement, why: proposed.why || null, weeklyHours: proposed.weeklyHours, targetLevel: proposed.targetLevel, mode: "relaxed", language: learner.language });
