@@ -523,7 +523,11 @@ export function App() {
     }
     // Opening the app (or another learner) starts at Home (HM1); coming back from somewhere in a goal returns to it.
     if (target) await openGoal(target.slug);
-    else setView("home");
+    else {
+      // (Another learner's goal stays out of reach: a Cancel elsewhere would otherwise show it.)
+      setGoal(null);
+      setView("home");
+    }
     // A session the learner asked for before a reload: pick its toast (and Cancel) up again. Once, at start.
     // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
     if (resumed.current) return;
@@ -626,13 +630,13 @@ export function App() {
               setProfile(p);
               void load(goal?.goal.slug);
             }}
-            {...(onboarded ? { onCancel: () => setView(goal ? "goal" : "goal-new") } : {})}
+            {...(onboarded ? { onCancel: () => setView(goal ? "goal" : goals.length ? "home" : "goal-new") } : {})}
           />
         );
       case "learner-new":
-        return <ProfileForm key="learner-new" adding initial={null} onSaved={() => void load()} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
+        return <ProfileForm key="learner-new" adding initial={null} onSaved={() => void load()} onCancel={() => setView(goal ? "goal" : goals.length ? "home" : "goal-new")} />;
       case "space-new":
-        return <SpaceNew onCreated={(slug) => void load(slug)} onCancel={() => setView(goal ? "goal" : "goal-new")} />;
+        return <SpaceNew onCreated={(slug) => void load(slug)} onCancel={() => setView(goal ? "goal" : goals.length ? "home" : "goal-new")} />;
       case "goal-new":
         return (
           <GoalForm
@@ -640,7 +644,7 @@ export function App() {
             weeklyHours={weeklyHours}
             learnerGrade={profile?.grade ?? null}
             onCreated={(g) => void load(g.goal.slug)}
-            {...(onboarded && goal ? { onCancel: () => setView("goal") } : {})}
+            {...(onboarded && goals.length ? { onCancel: () => setView(goal ? "goal" : "home") } : {})}
           />
         );
       case "goal-edit":
@@ -767,7 +771,7 @@ export function App() {
       case "models":
         return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void load(goal?.goal.slug)} />;
       case "home":
-        return <Home goals={goals} onOpenGoal={(slug) => void openGoal(slug)} onStart={(g) => void startSession(g.slug, g.statement, null, null)} />;
+        return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void openGoal(slug)} onStart={(g) => void startSession(g.slug, g.statement, null, null)} />;
       case "goal":
         // A research space is its document, not a roadmap (D66).
         if (goal?.goal.space) {

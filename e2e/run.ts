@@ -626,8 +626,9 @@ try {
   await page.setViewportSize({ width: 1200, height: 820 });
   log("workspace: the panel is docked; the sidebar steps aside at 1200 px and stays at 1734 px; the panel's edge resizes it");
   // A work of art the tutor names is looked up by the app and shown under the reply (D89): the tutor
-  // can't show pictures, and writes no address. (Asks Wikipedia, the museums and Wikimedia Commons.)
-  await drawer.locator("textarea").fill("Can you show me Hokusai's The Great Wave off Kanagawa? One sentence about it is enough.");
+  // can't show pictures, and writes no address. (Asks Wikipedia, the museums and Wikimedia Commons.) A work that
+  // pictures the lesson's subject: a course's tutor declines art far from it (TU1).
+  await drawer.locator("textarea").fill("Can you show me M. C. Escher's Circle Limit III? Its fish shrink without end toward the edge: one sentence on how that pictures a limit is enough.");
   await drawer.getByRole("button", { name: "Send" }).click();
   const shown = drawer.locator(".tutor-artwork").last();
   await shown.locator("img, .find-link").first().waitFor({ timeout: 120_000 }).catch(async () => {

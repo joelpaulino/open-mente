@@ -67,12 +67,14 @@ function NextLesson({ goal, onOpen, onStart }: { goal: Goal; onOpen: () => void;
     </button>
   );
   if (!summary) return <article className="home-card loading" aria-busy="true">{head}</article>;
-  if (summary.concepts.length === 0) {
+  // (A roadmap still to approve, or reopened to plan again, has no lesson yet.)
+  if (summary.concepts.length === 0 || summary.plan?.status !== "approved") {
+    const drafted = summary.plan?.status === "draft";
     return (
       <article className="home-card">
         {head}
-        <h2>No roadmap yet</h2>
-        <p className="muted">Its roadmap is planned on its page, with the cost shown first.</p>
+        <h2>{drafted ? "Roadmap to approve" : "No roadmap yet"}</h2>
+        <p className="muted">{drafted ? "Look it over and approve it on its page." : "Its roadmap is planned on its page, with the cost shown first."}</p>
         <div className="home-cta">
           <button type="button" className="btn secondary" onClick={onOpen}>Open goal</button>
         </div>
