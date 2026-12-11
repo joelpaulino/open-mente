@@ -1538,19 +1538,13 @@ try {
 
   // LS1: a finished lesson is read again from its row, as it was taken, at no cost; back to the goal.
   if (!artGoal) {
-    // On a mastered concept's row it is the main action; otherwise it is in the row's menu (T4).
+    // It is in the row's menu (T4); on a mastered concept's row the main button, Review, does the same.
     // The lessons to read again load after the rows: look again for a while before giving up.
     const rows = page.locator("ol.concepts > li");
     await rows.first().waitFor({ timeout: 15_000 });
     let found = false;
     for (let attempt = 0; attempt < 8 && !found; attempt++) {
       if (attempt) await page.waitForTimeout(2_000);
-      const main = rows.filter({ has: page.getByRole("button", { name: "Read lesson", exact: true }) }).first();
-      if (await main.count()) {
-        await main.getByRole("button", { name: "Read lesson", exact: true }).click();
-        found = true;
-        break;
-      }
       for (let k = 0; k < (await rows.count()) && !found; k++) {
         const more = rows.nth(k).getByRole("button", { name: /^More for / });
         if (!(await more.count())) continue;

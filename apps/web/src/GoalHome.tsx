@@ -985,8 +985,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                             items = [...readItem, refresher, ...practice];
                             break;
                           case "mastered":
-                            main = read && <button type="button" className="btn secondary small" title="The lesson you took, as it was: free, nothing is written again" onClick={read}>Read lesson</button>;
-                            items = [refresher, ...practice];
+                            // A mastered lesson says "Review" like one with cards due; with none due it reopens the lesson.
+                            main = read && <button type="button" className="btn secondary small" title="Read the lesson you took, as it was: free, nothing is written again" onClick={read}>Review</button>;
+                            items = [...readItem, refresher, ...practice];
                             break;
                           case "locked":
                             items = [...readItem, ...links];
