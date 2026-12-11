@@ -1000,9 +1000,11 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                         if (c.status === "mastered") {
                           const busy = state.kind === "queued" || state.kind === "building";
                           const status = state.kind === "queued" ? `Refresher queued, ${ordinal(state.position)} in line` : state.kind === "building" ? "Building a refresher lesson" : null;
+                          // Cards due come first, even with a refresher lesson open, queued or built.
+                          const due = dueByConcept.get(c.id)?.length ?? 0;
                           const [onReview, title]: [(() => void) | null, string] =
-                            state.kind === "due"
-                              ? [() => setReviewing(reviewing === c.id ? null : c.id), `${state.cards} card${state.cards === 1 ? "" : "s"} due`]
+                            due
+                              ? [() => setReviewing(reviewing === c.id ? null : c.id), `${due} card${due === 1 ? "" : "s"} due`]
                               : state.kind === "open"
                                 ? [study, "Continue your refresher lesson"]
                                 : state.kind === "built"
@@ -1014,7 +1016,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                                       : busy
                                         ? [null, status ?? ""]
                                         : [() => queue(c), `Build a refresher lesson in the background${cost}`];
-                          const willBuild = onReview !== null && !read && !c.practice && !["due", "open", "built"].includes(state.kind);
+                          const willBuild = onReview !== null && !due && !read && !c.practice && !["open", "built"].includes(state.kind);
                           main = (
                             <span className={willBuild ? "row-build" : undefined}>
                               <button
@@ -1022,7 +1024,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                                 className="btn secondary small"
                                 title={busy && onReview ? `${title} · ${status}` : title}
                                 disabled={!onReview}
-                                {...(state.kind === "due" ? { "aria-expanded": reviewing === c.id } : {})}
+                                {...(due ? { "aria-expanded": reviewing === c.id } : {})}
                                 onClick={() => onReview?.()}
                               >
                                 Review
