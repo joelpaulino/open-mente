@@ -703,6 +703,7 @@ describe("research spaces (RS1)", () => {
     expect(prompts).toHaveLength(1);
     // It keeps to what is being read: far from it, it says so and doesn't answer.
     expect(systems[0]).toContain("Stay on what the learner is reading.");
+    expect(systems[0]).toContain("this rule comes before the others");
     expect(prompts[0]).toContain("Gist (able to say what it is and why it matters)");
     expect(prompts[0]).toMatch(/<<<passage 1 — Attention Is Enough, (3 Positional Encoding|4 Results)\n/);
     expect(prompts[0]).not.toContain("The conversation so far");
