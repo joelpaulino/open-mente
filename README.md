@@ -1,8 +1,8 @@
 # OpenMente
 
-**Every mind deserves its own school.**
+**Your personal university.**
 
-OpenMente is built around yours: part school, part research library, part extension of your own mind.
+OpenMente is built around you: part university, part research library, part extension of your own mind.
 
 **Courses.** Name a subject, or hand it a textbook. It builds the full course around you, at any level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and office hours that never close.
 

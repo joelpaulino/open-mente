@@ -9,7 +9,7 @@ The learner states a goal, an optional estimate of their current level, and the 
 OpenMente diagnoses where they actually are, builds a prerequisite-aware plan, runs structured
 study sessions, tests them, tracks evidence of mastery, and holds them accountable on a schedule.
 
-How it is presented (2026-12-11, [`POSITIONING.md`](POSITIONING.md)): "Every mind deserves its own school." From a subject or a
+How it is presented (2026-12-11, [`POSITIONING.md`](POSITIONING.md)): "Your personal university." From a subject or a
 textbook it builds a full course around each learner, and keeps a record of what they know. Architecturally it is a
 learning harness: plan, schedule and the learner's record live in the app, around whichever model is chosen.
 

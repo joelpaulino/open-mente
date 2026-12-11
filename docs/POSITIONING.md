@@ -11,12 +11,12 @@ to sell: what you get, not what is wrong with other tools.
 
 ## Headline
 
-**Every mind deserves its own school.**
+**Your personal university.**
 
-It states a belief, it echoes the name (*mente* is "mind") without explaining it (public copy never
-translates the name), and it fits one adult or a whole family, at
-any age: "school" covers a first grader and a graduate student, where "university" left the kids out. It also holds every part of the product without
-a feature list, because each part of a school maps to something built:
+Joel's choice (2026-12-11). Three words, understood at once, and "personal" holds for each learner in a
+household. Public copy never translates the name (*mente* is "mind"); "an extension of your own mind"
+carries it. It also holds every part of the product without
+a feature list, because each part of a university maps to something built:
 
 | In the copy | In the app |
 |---|---|
@@ -31,14 +31,14 @@ history, writing and art. Other subjects get lessons and check questions for now
 "in any subject".
 
 Other lines, each for its own place:
-- **OpenMente is built around yours: part school, part research library, part extension of your own mind.** The line under the headline. It names the three things the product is:
+- **OpenMente is built around you: part university, part research library, part extension of your own mind.** The line under the headline. It names the three things the product is:
   courses, research (reading with a tutor, notebooks) and the record of what you know across all of it.
 - **Turn anything into a course.** The literal version: a second line, a button, a demo title.
 - **Name a subject, or hand it a textbook.** How it starts.
 - **Any subject. Any age. Your computer, with the AI you choose.** The closing line.
 - **Know what you know.** For Standing, evidence and exams.
 - Say "record", not "transcript" or "degree": nothing here is an official credential.
-- Retired: "A university of one" (the app holds several learners, and kids aren't at university); "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
+- Retired: "A university of one" (the app holds several learners); "Every mind deserves its own school"; "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI
   that won't do it for you" (it scolds; sell what the learner gets).
 
 ## Three pillars
@@ -52,7 +52,7 @@ Other lines, each for its own place:
 ## Who it is for
 
 1. **Parents teaching their kids, and learning themselves**: one app for the household, each learner with
-   their own courses, level and record. Message: every mind gets its own school.
+   their own courses, level and record. Message: a personal university for each of you.
 2. **Self-directed learners**: adults learning something hard over months (a new field, the math behind
    a job, a career change). Message: Know it, Keep it.
 3. **Students**: a course or exam with a syllabus and a date. Message: Know it (prove you are ready).
