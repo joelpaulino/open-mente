@@ -4,7 +4,7 @@ For the README, the website and anything we say about the product. Decided 2026-
 
 ## The idea: a whole school, built for one person
 
-OpenMente is more than a tutor. From a subject or a textbook it produces a full college-level course,
+OpenMente is more than a tutor. From a subject or a textbook it produces a full course, at the level the learner chooses,
 and it does so for one student, who it comes to know across every course they take. That is the thing
 to sell: what you get, not what is wrong with other tools.
 
@@ -20,8 +20,12 @@ a feature list, because each part of a university maps to something built:
 | A syllabus in the right order | The roadmap, ordered by what depends on what |
 | Lessons, problem sets, exams | Lessons, practice and worksheets, checkpoint and standing exams |
 | Office hours that never close | The tutor beside every lesson |
-| The library | Sources, saved articles, research spaces, notebooks |
+| A research library | Sources, saved articles, research spaces, notebooks |
 | A record of what you actually know | Mastery per concept and the Standing page |
+
+A limit to respect in longer copy: problem sets and exams exist for math, science, programming (Python),
+history, writing and art. Other subjects get lessons and check questions for now, so don't promise exams
+"in any subject".
 
 Other lines, each for its own place:
 - **_Mente_ means mind. OpenMente is built around yours: part university, part research library, part
