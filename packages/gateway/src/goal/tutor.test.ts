@@ -33,6 +33,7 @@ let server: Server;
 let base: string;
 let goal: Goal;
 let prompts: string[];
+let systems: string[];
 let replies: unknown[];
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
@@ -47,12 +48,14 @@ beforeEach(async () => {
   const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
   store.approvePlan(goal.id, plan.id);
   prompts = [];
+  systems = [];
   replies = [];
   const streamer: Streamer = {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
         prompts.push(typeof content === "string" ? content : "");
+        systems.push(ctx.systemPrompt ?? "");
         yield { type: "text_delta", delta: "```json\n" + JSON.stringify(replies.shift() ?? { reply: "Nothing queued." }) + "\n```" };
         yield { type: "done", reason: "stop" };
       })(),
@@ -75,6 +78,9 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(prompts[0]).toContain('M1: "Foundations"');
     expect(prompts[0]).toContain('  C2: "Matrices" — not started; about 5 h; needs C1; mastered when: "Multiply and invert"');
     expect(prompts).toHaveLength(1);
+    // It keeps to the goal's subject: far from it, even another goal's subject, it says so and doesn't answer.
+    expect(systems[0]).toContain("Stay on this goal's subject.");
+    expect(systems[0]).toContain("the page of the goal it belongs to");
     const view = await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json();
     expect(view.messages).toHaveLength(2);
     expect(view.ask.model).toBe("ollama/test");

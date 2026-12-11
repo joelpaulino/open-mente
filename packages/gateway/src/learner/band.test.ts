@@ -116,6 +116,9 @@ describe("a goal's grade", () => {
     expect(tutorSystemPrompt(goal, "Halves", null)).not.toContain("WORKSHEET");
     // Every tutor can graph functions: it is told how, and told not to plot them point by point.
     expect(tutorSystemPrompt(goal, "Halves", null)).toContain("```graph");
+    // A lesson's tutor keeps to the course, and offers what's far from it as a goal of its own.
+    expect(tutorSystemPrompt(goal, "Halves", null)).toContain("Stay on this goal's subject.");
+    expect(tutorSystemPrompt(goal, "Halves", null)).toContain("offer it as a GOAL line");
   });
 });
 
