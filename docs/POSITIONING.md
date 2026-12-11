@@ -24,10 +24,12 @@ a feature list, because each part of a university maps to something built:
 | A record of what you actually know | Mastery per concept and the Standing page |
 
 Other lines, each for its own place:
+- **_Mente_ means mind. OpenMente is built around yours: part university, part research library, part
+  extension of your own mind.** The line under the headline. It names the three things the product is:
+  courses, research (reading with a tutor, notebooks) and the record of what you know across all of it.
 - **Turn anything into a course.** The literal version: a second line, a button, a demo title.
 - **Name a subject, or hand it a textbook.** How it starts.
 - **Any subject. Your pace. Your computer, with the AI you choose.** The closing line.
-- **_Mente_ means mind. This one is yours.** For the local, private, any-model message.
 - **Know what you know.** For Standing, evidence and exams.
 - Say "record", not "transcript" or "degree": nothing here is an official credential.
 - Retired: "Don't just save it. Know it.", "makes learning stick" (anyone could say them) and "The AI

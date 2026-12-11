@@ -2,7 +2,13 @@
 
 **A university of one.**
 
-Name a subject, or hand it a textbook. OpenMente builds the full course around you: a syllabus in the right order, every lesson, problem sets, exams, and office hours that never close. It knows what you've mastered and what's slipping, across every course you take, and keeps a record of what you actually know.
+*Mente* means mind. OpenMente is built around yours: part university, part research library, part extension of your own mind.
+
+**Courses.** Name a subject, or hand it a textbook. It builds the full course around you: a syllabus in the right order, every lesson, problem sets, exams, and office hours that never close.
+
+**Research.** Open a paper, an article or a document and read it with a tutor that answers from the text and quotes what it relies on. Your highlights and notes collect in notebooks.
+
+**An extension of your mind.** It knows what you've mastered and what's slipping, across everything you study, and keeps a record of what you actually know.
 
 Any subject. Your pace. Your computer, with the AI you choose.
 
