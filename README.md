@@ -6,7 +6,7 @@ Bookmarks pile up. Highlights fade. Chatbot answers close with the tab.
 
 OpenMente makes learning stick. Give it a goal, a textbook, a paper or a syllabus. It plans the path, teaches each step, makes you explain it back, and returns to whatever you're starting to forget. Every answer you write is graded, so you know what you know, and can prove it.
 
-Your mind, your machine, the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. Everything it knows about you stays on your Mac, in a database and plain Markdown files you can read. No account. No telemetry.
+Your mind, your machine, the AI you choose: Claude, OpenAI, Gemini, OpenRouter, or local models through Ollama, LM Studio or oMLX. Your record stays on your Mac, in a database and plain Markdown files you can read; with a local model, nothing leaves it. No account. No telemetry.
 
 ## What it does
 
