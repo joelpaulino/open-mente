@@ -1311,7 +1311,9 @@ place to work out what to learn.
   whose own course has the card). It is reached from the sidebar.
 - Every active course is read before anything is shown, so the page doesn't fill in card by card.
   With no card to show, the empty state: **Nothing up next**, a line on why (no active courses, or
-  none with a lesson ready), and **Talk to your advisor** (opens the panel) and **New goal**.
+  none with a lesson ready), and **Talk to your advisor** (opens the panel, at its question box) and
+  **New goal**. A course that couldn't be read is said so, with **Try again**: it isn't taken for one
+  with nothing to start.
 
 ### The advisor (AD1, AD2; D113, D114)
 

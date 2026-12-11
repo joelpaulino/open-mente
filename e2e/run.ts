@@ -324,6 +324,8 @@ try {
   if (advised) {
     // HM3: listed among the goals, but no card on Home: it has no lesson until its roadmap is built.
     await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: advised.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    // (Once Home has read the courses again, the new one with them.)
+    await page.locator('section.home[aria-busy="false"]').waitFor({ timeout: 15_000 });
     if (await page.locator(".home-card", { hasText: advised.slice(0, 30) }).count()) throw new Error("a course with no roadmap yet has a card on Home");
   }
   await homeCard.locator(".home-goal").click();
@@ -2484,7 +2486,8 @@ try {
     await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
     const empty = page.locator(".home-empty");
     await empty.getByRole("heading", { name: "Nothing up next" }).waitFor({ timeout: 10_000 });
-    await empty.getByRole("button", { name: "Talk to your advisor" }).waitFor();
+    await empty.getByRole("button", { name: "Talk to your advisor" }).click();
+    await page.waitForFunction(() => document.activeElement?.closest('aside.tutor[aria-label="Your advisor"]') !== null, undefined, { timeout: 5_000 });
     await shot(page, "13c-home-empty");
     const first = (await learner.locator("option").first().getAttribute("value"))!;
     await learner.selectOption(first);

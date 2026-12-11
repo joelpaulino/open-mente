@@ -71,5 +71,10 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       )}
     </>
   );
-  return { open, node, show: () => setOpen(true) };
+  const show = () => {
+    setOpen(true);
+    // Where to type, also when it was already open.
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('aside.tutor[aria-label="Your advisor"] textarea')?.focus());
+  };
+  return { open, node, show };
 }

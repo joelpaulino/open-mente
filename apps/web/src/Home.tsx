@@ -34,25 +34,33 @@ export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: {
   const active = goals.filter((g) => g.status === "active" && !space(g));
   const advisor = useAdvisor({ goals, onOpenGoal, onGoalStarted });
   // Every active course is read first: which have a lesson is known only then, and so is whether there are none.
-  const [cards, setCards] = useState<{ goal: Goal; summary: api.GoalSummary; lesson: ConceptView }[] | null>(null);
+  const [read, setRead] = useState<{ for: string; cards: { goal: Goal; summary: api.GoalSummary; lesson: ConceptView }[]; failed: number } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const slugs = active.map((g) => g.slug).join(" ");
   useEffect(() => {
     let live = true;
-    void Promise.all(active.map((g) => api.getGoal(g.slug).then((summary) => ({ goal: g, summary }), () => null))).then((read) => {
+    void Promise.all(active.map((g) => api.getGoal(g.slug).then((summary) => ({ goal: g, summary }), () => null))).then((all) => {
       if (!live) return;
-      setCards(read.flatMap((r) => {
-        const lesson = r && lessonOf(r.summary);
-        return r && lesson ? [{ ...r, lesson }] : [];
-      }));
+      setRead({
+        for: `${slugs}#${attempt}`,
+        cards: all.flatMap((r) => {
+          const lesson = r && lessonOf(r.summary);
+          return r && lesson ? [{ ...r, lesson }] : [];
+        }),
+        failed: all.filter((r) => !r).length,
+      });
     });
     return () => {
       live = false;
     };
     // (Read again when the courses change, not on every new list of the same ones.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slugs]);
+  }, [slugs, attempt]);
+  const cards = read?.cards ?? null;
+  // What is shown was read for another set of courses: the new one is being read.
+  const reading = read?.for !== `${slugs}#${attempt}`;
   return (
-    <section className={`page home workspace ${advisor.open ? "with-tutor" : ""}`}>
+    <section className={`page home workspace ${advisor.open ? "with-tutor" : ""}`} aria-busy={reading}>
       {advisor.node}
       <div className="page-head home-head">
         <div>
@@ -61,9 +69,16 @@ export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: {
         </div>
         <button type="button" className="btn secondary" onClick={onNewGoal}>New goal</button>
       </div>
+      {/* A course that couldn't be read isn't taken for one with nothing to start. */}
+      {!!read?.failed && (
+        <p className="error-text" role="alert">
+          {read.failed === 1 ? "A course" : `${read.failed} courses`} couldn't be read just now.{" "}
+          <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </p>
+      )}
       {cards === null ? (
         <p className="hint" role="status">Finding your next lessons…</p>
-      ) : cards.length === 0 ? (
+      ) : cards.length === 0 && read!.failed === active.length && active.length > 0 ? null : cards.length === 0 ? (
         <div className="home-empty">
           <h2>Nothing up next</h2>
           <p className="muted">
