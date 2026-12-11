@@ -19,6 +19,7 @@ import { handleLibrary } from "./api/library.ts";
 import { handleNotes } from "./api/notes.ts";
 import { handleSpace } from "./api/space.ts";
 import { handleGoalTutor } from "./api/goal-tutor.ts";
+import { handleAdvisor } from "./api/advisor.ts";
 import { handleDocument } from "./api/document.ts";
 import { DRAWINGS_MAX, drawingsIn } from "./draw/drawings.ts";
 import { handleExplanations } from "./api/explanations.ts";
@@ -131,6 +132,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleStanding(opts, req, res, url.pathname)) return;
     if (await handleSpace(opts, req, res, url.pathname)) return;
     if (await handleGoalTutor(opts, req, res, url.pathname)) return;
+    if (await handleAdvisor(opts, req, res, url.pathname)) return;
     if (await handleDocument(opts, req, res, url.pathname)) return;
     if (await handleLibrary(opts, req, res, url.pathname)) return;
     if (await handleNotes(opts, req, res, url)) return;
