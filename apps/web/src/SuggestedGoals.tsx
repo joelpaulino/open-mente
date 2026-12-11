@@ -6,6 +6,8 @@ import type { Suggested } from "./suggested.ts";
 export function useStartedGoals(fromSlug: string): { started: { title: string; slug: string }[]; setStarted: (s: { title: string; slug: string }[]) => void } {
   const [started, setStarted] = useState<{ title: string; slug: string }[]>([]);
   useEffect(() => {
+    // (No goal to have started them from: the advisor's, which says itself what is started.)
+    if (!fromSlug) return;
     let live = true;
     api.startedGoals(fromSlug).then((s) => live && setStarted(s)).catch(() => {});
     return () => {
@@ -26,6 +28,7 @@ export function SuggestedGoals({
   started,
   onStarted,
   onOpenGoal,
+  start: startGoal,
 }: {
   fromSlug: string;
   goals: Suggested[];
@@ -33,6 +36,8 @@ export function SuggestedGoals({
   /** One was started: the goals started from here, now. */
   onStarted: (started: { title: string; slug: string }[]) => void;
   onOpenGoal: (slug: string) => void;
+  /** How one is started, where it isn't started from a goal (the advisor's): the goals started, now. */
+  start?: (g: Suggested) => Promise<{ title: string; slug: string }[]>;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +47,7 @@ export function SuggestedGoals({
     setBusy(g.title);
     setError(null);
     try {
-      onStarted((await api.startSuggestedGoal(fromSlug, g)).started);
+      onStarted(startGoal ? await startGoal(g) : (await api.startSuggestedGoal(fromSlug, g)).started);
     } catch (e) {
       setError((e as Error).message);
     } finally {

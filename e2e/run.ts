@@ -298,21 +298,29 @@ try {
   // HM2: the card is the next lesson and its cost; reviews stay on the goal's page.
   if (await homeCard.getByText(/reviews? due/).count()) throw new Error("a Home card shows a review count");
   await shot(page, "03a-home");
-  // AD1: the advisor on Home, with what a message costs, proposes a goal; starting it calls no model and lists it.
-  const advisor = page.locator(".advisor");
-  await advisor.getByText(/a message$/).waitFor({ timeout: 10_000 });
-  await advisor.getByLabel("Your message to the advisor").fill("I'd like to learn to draw portraits from life. I'm a beginner with 2 hours a week. Please propose one goal now.");
+  // AD1, AD2: the advisor is a tutor in the panel beside Home, with what a reply costs; it proposes a course as a GOAL line,
+  // and starting it calls no model and lists it.
+  const advisor = page.locator('aside.tutor[aria-label="Your advisor"]');
+  if (!(await advisor.isVisible())) await page.locator(".lesson-rail").getByRole("button", { name: "Advisor" }).click();
+  await advisor.getByText(/a reply$/).waitFor({ timeout: 10_000 });
+  await advisor.locator("textarea").fill("I'd like to learn to draw portraits from life. I'm a beginner with 2 hours a week. Please propose one course now.");
   await advisor.getByRole("button", { name: "Send" }).click();
-  await advisor.locator(".bubble.assistant").first().waitFor({ timeout: 60_000 });
   const proposed = advisor.locator(".tutor-goals li:not(.hint)").first();
-  if (await proposed.count()) {
+  if (await proposed.waitFor({ timeout: 90_000 }).then(() => true, () => false)) {
     const advisedName = (await proposed.locator("strong").innerText()).trim();
     await proposed.getByRole("button", { name: "Start goal" }).click();
     await proposed.getByRole("button", { name: "Open goal" }).waitFor({ timeout: 10_000 });
-    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: advisedName.slice(0, 20) }).first().waitFor({ timeout: 10_000 });
+    // (Its card on Home: the sidebar may have stepped aside for the panel at this width.)
+    await page.locator(".home-card", { hasText: advisedName.slice(0, 30) }).waitFor({ timeout: 10_000 });
     log(`advisor: proposed and started "${advisedName}"`);
-  } else log("advisor: replied with a question first; no goal proposed");
+  } else {
+    const said = (await advisor.locator(".bubble.assistant").count()) ? (await advisor.locator(".bubble.assistant").last().innerText()).trim() : "";
+    if (!said || /^Thinking/.test(said)) throw new Error("the advisor didn't answer");
+    log("advisor: replied with a question first; no course proposed");
+  }
   await shot(page, "03b-advisor");
+  // (Closed again, out of the cards' way at this width.)
+  await advisor.getByRole("button", { name: "Close" }).click();
   await homeCard.locator(".home-goal").click();
   await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 15_000 });
 

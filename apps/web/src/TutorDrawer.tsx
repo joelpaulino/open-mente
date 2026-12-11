@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { SessionView } from "./api.ts";
+import type { Estimate, SessionView } from "./api.ts";
+import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
@@ -50,6 +51,11 @@ export function TutorDrawer({
   onClearQuote,
   onRestoreQuote,
   onKeep,
+  title = "Ask the tutor",
+  estimate,
+  goalsFrom,
+  onClear,
+  canAsk = true,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -77,6 +83,16 @@ export function TutorDrawer({
   quoteIsProblem?: boolean;
   onClearQuote: () => void;
   onRestoreQuote: (q: string) => void;
+  /** The panel's name. */
+  title?: string;
+  /** What a reply costs, where it isn't a lesson tutor's. */
+  estimate?: Estimate | null;
+  /** Goals it suggests are started here, not from the goal being studied (the advisor's): the goals already there, and how one is started. */
+  goalsFrom?: { started: { title: string; slug: string }[]; start: (g: { title: string; why: string }) => Promise<unknown> };
+  /** The conversation is kept: Start over clears it. */
+  onClear?: () => Promise<void>;
+  /** A question can be sent (false: no model to answer it). */
+  canAsk?: boolean;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -84,7 +100,8 @@ export function TutorDrawer({
     if (quote && open) inputRef.current?.focus();
   }, [quote, open]);
   const costs = useActionEstimates();
-  const { started, setStarted } = useStartedGoals(slug);
+  const own = useStartedGoals(goalsFrom ? "" : slug);
+  const started = goalsFrom?.started ?? own.started;
   const [messages, setMessages] = useState(initial);
   const [question, setQuestion] = useState("");
   /** A formula is being written in the question box's editor. */
@@ -164,20 +181,26 @@ export function TutorDrawer({
   const sendOnEnter = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.repeat && !busy && !writing) {
       e.preventDefault();
-      void ask();
+      if (canAsk) void ask();
     }
   };
   // A formula still being written isn't in the question yet: it is put in, or cancelled, before the question goes.
   const sendButton = (
-    <button type="button" className="btn small" disabled={busy || writing || (!question.trim() && !quote)} {...(writing ? { title: "Insert the formula into your question first, or cancel it" } : {})} onClick={() => void ask()}>
+    <button type="button" className="btn small" disabled={!canAsk || busy || writing || (!question.trim() && !quote)} {...(writing ? { title: "Insert the formula into your question first, or cancel it" } : {})} onClick={() => void ask()}>
       Send
     </button>
   );
   if (!open) return null;
   return (
-    <aside className="tutor" aria-label="Ask the tutor">
+    <aside className="tutor" aria-label={title}>
       <div className="head-row">
-        <h2>Ask the tutor</h2>
+        <h2>{title}</h2>
+        {/* (Not while a reply is coming: it would bring the conversation back.) */}
+        {onClear && messages.length > 0 && !busy && (
+          <ConfirmButton className="link tutor-clear" ask="Clear this conversation? Goals you started stay." yes="Clear it" onConfirm={() => void onClear().then(() => setMessages([]), (e: Error) => setError(e.message))}>
+            Start over
+          </ConfirmButton>
+        )}
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
       </div>
       <div className="tutor-log">
@@ -202,10 +225,11 @@ export function TutorDrawer({
                       goals={replyParts(m.text).goals}
                       started={started}
                       onStarted={(now) => {
-                        setStarted(now);
+                        own.setStarted(now);
                         onGoalStarted();
                       }}
                       onOpenGoal={onOpenGoal}
+                      {...(goalsFrom ? { start: async (g: { title: string; why: string }) => (await goalsFrom.start(g), []) } : {})}
                     />
                   )}
                   {/* A worksheet the tutor offered (WS5): the button opens the form on it, where the cost is shown before anything is made. */}
@@ -262,7 +286,7 @@ export function TutorDrawer({
             onWriting={setWriting}
             beside={
               <>
-                <ActionCost estimate={costs?.tutor} per="a reply" />
+                <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
                 {sendButton}
               </>
             }
@@ -274,7 +298,7 @@ export function TutorDrawer({
           <textarea rows={2} ref={inputRef} value={question} maxLength={QUESTION_MAX} placeholder={placeholder} onChange={(e) => setQuestion(e.target.value)} onKeyDown={sendOnEnter} />
           <div className="composer-row">
             <div className="composer-send">
-              <ActionCost estimate={costs?.tutor} per="a reply" />
+              <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
               {sendButton}
             </div>
           </div>

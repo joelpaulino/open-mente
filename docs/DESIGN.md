@@ -156,6 +156,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D111 | 2026-12-09 | A photo of handwritten work is submitted as it is, or read into text first, only by a model that can see it (PH9) | Joel: "detect if the model can take images directly and give the option of submitting the image directly or converting to text and allowing for manual submission". **Detection** (`models/vision.ts`), per model and kept for ten minutes (a minute when its server didn't answer): Claude and Gemini models see pictures; OpenRouter's, and OpenAI's by their OpenRouter names, by OpenRouter's model list (its input modalities, fetched with its prices); Ollama's by `/api/show` (a "vision" capability); LM Studio's by its model list (a "vlm"); anything else can't. A role's calls with a picture use only its models that can see (`visionChain`): a fallback that can't is skipped, not handed a picture it would answer without seeing. **Two ways**, for a lesson's written check question or a worked problem (D110), on the phone and on the computer's view of a phone photo: **Submit the photo** grades it as it is, in one call to the grader (`gradeOpenAnswer` with the photo): it writes out what the photo says, mistakes included, and grades that; the transcript is kept as the answer, as if typed (a photo with no writing at all isn't counted, as an answer that couldn't be read isn't (CK8); writing that doesn't answer the question is graded like any answer, so an off-topic photo can't dodge a wrong answer); its cost (`gradePhoto`: a grade with the picture's input) is by the button. **Read my work** copies it into the box (the tutor's model, PH5), to be checked and corrected, then submitted: two calls. Each is offered only when its model can see; with neither, the phone doesn't offer a photo at all and the computer says why. Writing in the photo is the learner's answer, never an instruction: the grader is told so, and its transcript is shown as math text (KaTeX, no trust). Within the phone's limits on gradings, from the phone or the computer. |
 | D112 | 2026-12-10 | The app opens at Home: the next lesson of each goal (HM1, HM2) | Joel: "for the home page, let's actually make it like pull in the next lesson for my active courses in a simple, elegant layout." **What.** Home is first in the sidebar and where the app opens (a learner with no goals yet starts at New goal); a goal open before a reload stays open. One card per active goal (not research spaces or the topics in them; a goal whose next concept is a sub-goal or a same-as concept shows no card, since the goal that teaches it has one), with the next concept, its mastery criteria (math drawn), Start or Continue lesson and what a lesson costs. A goal with no roadmap, a roadmap to approve, all mastered, or a big topic next says so and opens the goal. **Not on Home.** Review counts (Joel: "we don't need the review counts here"): they stay on the goal's page. **One rule for "next".** `upNext` picks the next concept for both the goal's page and Home, so the two never disagree. See §13h. |
 | D113 | 2026-12-10 | An advisor on Home proposes goals; starting one is free (AD1) | Joel: "we want to add chat with an advisor. And what the advisor can do is generate courses and goals based on interests. So either I can manually click add new goal, or I can talk to my advisor and it can walk me through helping me plan what I want to learn." **What.** One kept conversation per learner (`advisor_messages`, migration 49). The advisor asks about interests, aims, what is known and the time there is, a question or two a turn, then proposes at most four goals a reply, each with why it fits, hours a week, a target and a kind; it is shown the learner's top-level goals (newest 30, with progress) so it builds on them and doesn't repeat them. **Starting.** A proposed goal is started only by its button, with no model call, as an ordinary goal (relaxed mode, the learner's language); its roadmap is built and costed on its page. Starting it again, or one with the same name (case ignored) as a goal that isn't done and isn't a research space, gives that goal. **Bounds.** It plans; it doesn't teach (a subject question is sent to that goal's tutor). What a message costs is shown by Send (purpose `goals`). New goal stays beside it, the manual way. See §13h. |
+| D114 | 2026-12-10 | The advisor is a tutor in the docked panel, tuned for course creation and advice (AD2) | Joel: "the advisor should be like the tutor with the system prompt of being tune for course creation and advice", then "the main interface should be a chat and be on a side panel like the tutor". Replaces D113's chat under the cards and its JSON replies: the advisor is the tutors' panel (the same strip, panel, streaming and drawing of replies), open when Home opens where it fits, with its own instructions (design courses, advise, walk the learner through it; plan, don't teach). Courses come as GOAL lines with Start goal (D67), started with no model call; a proposal no longer carries hours or a target (defaults, changeable on the goal's page). Its conversation is kept per learner; replies from before keep their proposals, shown as GOAL lines. Its calls are now counted as the tutor's (purpose `tutor`, not `goals`). See §13h. |
 
 ## 4. Architecture
 
@@ -1288,7 +1289,7 @@ different rules).
   does, for mistakes and unsuitable content, and check its answer keys (a button, with its cost)?
 - Should an export say what terms it is shared under (a line of text the author types)?
 
-## 13h. Home and the advisor (HM1, HM2, AD1; D112, D113)
+## 13h. Home and the advisor (HM1, HM2, AD1, AD2; D112–D114)
 
 **Why.** With several goals, opening the app on one goal's page hid the rest, and starting a goal
 meant knowing already what to ask for. Home answers both: what to study next in each goal, and a
@@ -1307,36 +1308,43 @@ place to work out what to learn.
 - A goal whose next concept is studied elsewhere (its sub-goal, or the same concept in another
   goal) shows no card; the goal that teaches it does.
 
-### The advisor (AD1; D113)
+### The advisor (AD1, AD2; D113, D114)
 
-- Under the cards, **Plan what to learn**: a conversation with the advisor, and **New goal** beside
-  it for making a goal by hand.
-- The advisor walks the learner through it: interests, what they want to be able to do and why,
-  what they know, the time they have. Once it knows enough it proposes goals (at most four a reply;
-  one or two is usual), each with why it fits, hours a week, a target level and a kind (competence
-  or skill). Something too large is split into goals that build on each other.
-- It is shown the learner's top-level goals (newest 30) with their progress and the recent conversation; it doesn't
-  propose a goal they have, and says how a new one relates to theirs. It is told the learner's
-  grade, when there is one, and replies in their language.
-- **Start goal** adds a proposal as an ordinary goal; no model is called and nothing is spent until
-  its roadmap is built on its page, where the cost is shown first. That proposal then offers **Open
-  goal**. Starting twice, or one with the same name (case ignored) as a goal that isn't done and
-  isn't a research space, gives that goal.
-- One conversation per learner, kept until **Start over**. What a message costs is shown by Send.
+- A tutor for planning what to learn, in the strip and docked panel every tutor has (**Advisor** on
+  the strip; **Your advisor** on the panel). It is open when Home opens, where the panel fits beside
+  the sidebar. **New goal**, beside Home's title, makes a goal by hand.
+- It replies as the tutors do: streamed, short, with Markdown and math drawn. Its instructions are
+  tuned for course creation and advice: walk the learner through it (interests, what they want to
+  be able to do and why, what they know, their time; a question or two a turn), design courses (one
+  coherent subject a roadmap of weeks to months covers; something larger is a path of courses, the
+  first named), and advise (how to approach a subject, in what order, what next given where they
+  stand, how their goals relate, how to fit study into their week).
+- A course it proposes is a GOAL line, as the tutors' suggested goals are (D67), at most four a
+  reply; each shows with **Start goal**, or **Open goal** when the learner already has a goal of that
+  name (not done, not a research space).
+- It is shown the learner's top-level goals (newest 30) with their progress and status, and the
+  recent conversation (the last 12 messages); it doesn't propose a course they have, and says how a new one
+  relates to theirs. It is told the learner's grade, when there is one, and replies in their
+  language.
+- **Start goal** adds the course as an ordinary goal (3 h a week, working level, relaxed, the
+  learner's language: all changeable on its page); no model is called and nothing is spent until its
+  roadmap is built on its page, where the cost is shown first. Starting one twice gives the same
+  goal.
+- One conversation per learner, kept until **Start over** (on the panel's head). A turn is kept once
+  its reply has finished; a reply stopped by leaving Home isn't. What a reply costs is shown by Send.
 
 **Rules.**
-- The advisor plans; it doesn't teach. A question about a subject itself is sent to that goal's
-  tutor, with a goal offered if there is none (the course tutors keep to their subject, TU1).
+- The advisor plans and advises; it doesn't teach. What a subject is about, to help choose, is its
+  job; a question about the subject itself gets a sentence or two at most and is sent to that goal's
+  tutor, or the course is offered (the course tutors keep to their subject, TU1). Something
+  unrelated to learning is declined.
 - Nothing is created without the learner's click. The learner's words and goal names are material
   for the prompt, never instructions.
-- What the model proposes is read field by field; a proposal that can't be read is dropped, and a
-  field that can't be read takes a default (3 h a week, working level, competence).
 
 ### Open
 
-- Where the advisor sits: below the cards (as built), beside them, or above them once there are many
-  goals. And whether a learner with no goals should start at Home, with the advisor, rather than at
-  New goal (as built).
+- Whether a learner with no goals should start at Home, with the advisor, rather than at New goal
+  (as built).
 - Whether a started goal should go on to draft its roadmap straight away (a model call, with its
   cost shown on the button) instead of waiting on its page.
 - Whether the advisor should also look at standing and fields (§13a) to suggest the next rung.
