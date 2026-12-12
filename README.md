@@ -18,7 +18,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
 - A short, optional starting-point check places you past what you already know.
 - Start from a course syllabus, an exam outline, your notes or a document, and the roadmap is built around it.
-- Start a goal from a PDF to learn from, such as a textbook or course notes, and it is kept whole (up to 800 pages and 30 MB; a scanned PDF with no text can't be read), with its figures cut out as images: the roadmap is planned from the whole document (for a long one, from the start of every page), and lessons teach from the pages about each concept and can show its figures above the text that explains them. (A course syllabus or exam outline stays text.)
+- Start a goal from a PDF to learn from, such as a textbook or course notes, and it is kept whole (up to 800 pages), with its figures cut out as images: the roadmap is planned from the whole document (for a long one, from the start of every page), and lessons teach from the pages about each concept and can show its figures above the text that explains them. (A course syllabus or exam outline stays text.)
 - Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
 
 **Teaches, then makes you do the work**
@@ -35,7 +35,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 
 **Adapts when you ask**
 - Ask the tutor on a goal's page why the plan is ordered as it is, or to change it: add a concept, drop one you haven't started, reorder, mark what you already know, or link a concept to another goal that already teaches it. It proposes; nothing changes until you approve.
-- Raise or lower the target, change your hours, or start a roadmap over at any time (starting over deletes your progress on it).
+- Raise or lower the target, change your hours, or start a roadmap over at any time.
 
 **Teaches everyone in the house**
 - Add a learner for each person, of any age: you, and the students you add. Each has their own goals, level, standing, reviews and notebooks; you switch between them in the sidebar. Models, keys and the budget are shared, and there is no sign-in.
