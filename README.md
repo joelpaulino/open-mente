@@ -18,7 +18,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
 - A short, optional starting-point check places you past what you already know.
 - Start from a course syllabus, an exam outline, your notes or a document, and the roadmap is built around it.
-- Start a goal from a PDF to learn from, such as a textbook or course notes, and it is kept whole (up to 800 pages), with its figures cut out as images: the roadmap is planned from the whole document, and lessons teach from the pages about each concept and can show its figures above the text that explains them. (A course syllabus or exam outline stays text.)
+- Start a goal from a PDF, such as a textbook or course notes (up to 800 pages): the roadmap is planned from it, and lessons teach from its pages and show its figures.
 - Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
 
 **Teaches, then makes you do the work**
