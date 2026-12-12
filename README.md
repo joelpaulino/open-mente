@@ -23,12 +23,12 @@ Any subject. Any age. Your computer, with the AI you choose.
 
 **Teaches, then makes you do the work**
 - Each lesson is a short warm-up on what is due for review, an explanation written for you, questions you answer in your own words, and practice.
-- Math answers are computed independently before you see them, and Python examples are run. Art lessons show the works they discuss when a public-domain picture can be found.
+- Math answers are computed independently before you see them. Art lessons show the works they discuss when a public-domain picture can be found.
 - Answer by typing, in a math editor, or by photographing handwritten work with your phone (on the same network, with a model that reads images).
 - A tutor sits beside every lesson: select any passage and ask about it, and keep its replies as notes.
 
 **Knows what you actually know**
-- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the subject allows and by a model against a rubric elsewhere; the model never sets the score itself.
+- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the subject allows and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer when there is one. A model grades an answer; it never sets your mastery score.
 - Mix-ups are recorded and addressed in the next lesson. Flashcards are scheduled with spaced repetition, earlier concepts come back in later practice, and a score fades without review.
 - A Standing page shows where you are across every subject, with exams you can take to back it up.
 
