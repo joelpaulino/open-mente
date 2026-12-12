@@ -22,7 +22,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
 
 **Teaches, then makes you do the work**
-- Each lesson is an explanation written for you, then check questions and practice, with a short warm-up first when reviews are due.
+- Each lesson starts with an explanation written for you. Your understanding is then checked with questions and reinforced with practice. A short warm-up comes first when reviews are due.
 - Math answers are computed independently before you see them. Art lessons show the works they discuss when a public-domain picture can be found.
 - Answer by typing, in a math editor, or by photographing handwritten work with your phone, on the same network, if your model reads images.
 - A tutor sits beside every lesson: select any passage and ask about it, and keep its replies as notes.
