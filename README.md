@@ -39,7 +39,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 
 **Teaches everyone in the house**
 - Add a learner for each person, of any age: you, and the students you add. Each has their own goals, level, standing, reviews and notebooks; you switch between them in the sidebar. Models, keys and the budget are shared, and there is no sign-in.
-- Give a learner a grade from K to 12 and lessons, problems, the tutor and feedback are written for that age, and up to grade 8 the lesson page is laid out to match. From kindergarten to grade 2, a lesson's check questions are written to ask for a number, a word or a pick, not an explanation.
+- Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and feedback. Up to grade 8 the lesson page looks the part too, with larger type, shorter lines and more colour. Up to grade 2, a lesson's questions ask for a number, a word or a pick, not an explanation.
 
 **Reads with you**
 - A research space takes a paper, an article or a document and opens it beside a tutor that answers from the text: what it says the document says carries a quote, checked by code, and its own explanations are marked as its own. It also proposes goals for understanding the material.
