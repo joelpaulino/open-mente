@@ -26,10 +26,10 @@ Any subject. Any age. Your computer, with the AI you choose.
 - Math answers are computed independently before you see them. Art lessons show the works they discuss when a public-domain picture can be found.
 - Answer by typing, in a math editor, or by photographing handwritten work with your phone (on the same network, with a model that reads images).
 - A tutor sits beside every lesson: select any passage and ask about it, and keep its replies as notes.
-- Worksheets are sets of checked problems to answer on screen or print as a PDF with an answer key. In teach-back you explain a concept to a simulated student, and the explanation is graded. A model's grade can be sent to a second model for another opinion when you have one connected.
+- Worksheets are sets of checked problems to answer on screen or print as a PDF with an answer key. In teach-back you explain a concept to a simulated student, and the explanation is graded. A model's grade can be graded again for a second opinion, by a different model when you have one connected.
 
 **Knows what you actually know**
-- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the question allows (multiple choice, putting things in order, code that is run) and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer when there is one. A model grades an answer; it never sets your mastery score.
+- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the question allows (such as multiple choice, putting things in order, naming an artwork, or code that is run) and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer when there is one. A model grades an answer; it never sets your mastery score.
 - Mix-ups are recorded and addressed in the next lesson on that concept. Flashcards are scheduled with spaced repetition, earlier concepts come back in later practice, and a level you reached shows as rusty on the Standing page when it goes too long without review.
 - A Standing page shows where you are across every subject, with exams you can take to back it up.
 
@@ -49,7 +49,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - Works with the AI you choose: Claude, OpenAI, Gemini or OpenRouter, or local models through Ollama, LM Studio or oMLX.
 - Buttons that call a model show an estimate of what the click will cost (tokens, for local models), all but the test message sent when you connect a model. A Usage page shows what each goal has cost.
 - Your study data lives on your machine, in a SQLite database with readable Markdown files beside it (your goals, plans, progress and a daily journal). There is no account, no telemetry and no update check.
-- What goes out: your prompts (and a photo of handwritten work, if you use that), with your API key, to the model provider you picked; the names of artworks a lesson or the tutor shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met, where their pictures are downloaded; the pages you ask it to save from a link, with their images; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list (prices, and which models read images). When every model you use runs on this computer, no prompt leaves it.
+- What goes out: your prompts (and a photo of handwritten work, if you use that), with your API key, to the model provider you picked, which is also asked for its list of models; the names of artworks a lesson, a practice question or the tutor shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met, where their pictures are downloaded; the pages you ask it to save from a link, with their images; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list (prices, and which models read images). When every model you use runs on this computer, no prompt leaves it.
 
 **Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Problem sets and exams exist for math, science, programming (Python), history, writing and art, and rubric-graded tasks and exams for practical skills; other subjects get lessons and check questions for now. Builds are unsigned.
 
@@ -93,7 +93,7 @@ flowchart TB
 
   shell -->|starts as a sidecar| api
   web <-->|HTTP on this computer| api
-  phone <-->|a link for one lesson| phonelink
+  phone <-->|a link for one page| phonelink
   phonelink --> api
   api --> planner
   api --> session
@@ -104,6 +104,7 @@ flowchart TB
   planner --> models
   session --> models
   packs --> models
+  exams --> models
   library --> models
   session --> verifier
   packs --> verifier
@@ -120,7 +121,7 @@ flowchart TB
   models -->|your prompts| cloud
   models --> local
   packs -->|names of artworks| lookups
-  session -->|names of artworks| lookups
+  api -->|names of artworks| lookups
   library -->|pages you save| lookups
 ```
 
