@@ -18,7 +18,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
 - A short, optional starting-point check places you past what you already know.
 - Start from a course syllabus, an exam outline, your notes or a document, and the roadmap is built around it.
-- Start a goal from a PDF to learn from, such as a textbook or course notes, and it is kept whole (up to 800 pages), with its figures cut out as images: the roadmap is planned from the whole document (for a long one, from the start of every page), and lessons teach from the pages about each concept and can show its figures above the text that explains them. (A course syllabus or exam outline stays text.)
+- Start a goal from a PDF, such as a textbook or course notes (up to 800 pages): the roadmap is planned from it, and lessons teach from its pages and show its figures.
 - Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
 
 **Teaches, then makes you do the work**
@@ -29,7 +29,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - Worksheets are sets of checked problems to answer on screen or print as a PDF with an answer key. In teach-back you explain a concept to a simulated student, and the explanation is graded. A model's grade can be graded again for a second opinion, by a different model when you have one connected.
 
 **Knows what you actually know**
-- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the question allows (such as multiple choice, putting things in order, naming an artwork, or code that is run) and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer when there is one. A model grades an answer; it never sets your mastery score.
+- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the question allows (such as multiple choice, putting things in order, naming an artwork, or code that is run) and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer. A model grades an answer; it never sets your mastery score.
 - Mix-ups are recorded and addressed in the next lesson on that concept. Flashcards are scheduled with spaced repetition, earlier concepts come back in later practice, and a level you reached shows as rusty on the Standing page when it goes too long without review.
 - A Standing page shows where you are across every subject, with exams you can take to back it up.
 
