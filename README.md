@@ -28,7 +28,7 @@ Any subject. Any age. Your computer, with the AI you choose.
 - A tutor sits beside every lesson: select any passage and ask about it, and keep its replies as notes.
 
 **Knows what you actually know**
-- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the subject allows and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer. A model grades an answer; it never sets your mastery score.
+- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the subject allows and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer when there is one. A model grades an answer; it never sets your mastery score.
 - Mix-ups are recorded and addressed in the next lesson. Flashcards are scheduled with spaced repetition, earlier concepts come back in later practice, and a score fades without review.
 - A Standing page shows where you are across every subject, with exams you can take to back it up.
 
